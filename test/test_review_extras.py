@@ -1891,6 +1891,19 @@ def test_long_text_in_the_windows_stays_inside_their_border(env):
     assert seen["task"] and all(seen["task"]) and seen["organise"] and all(seen["organise"])
 
 
+||||||| parent of b98a490 (Several libraries: config --path says where the path came from, the review title names a non-default library, a how-to with the alias)
+
+def test_the_title_names_a_library_that_is_not_the_default(env):
+    db, root, paths = env
+    seen = {}
+
+    async def script(app, pilot, lib):
+        seen["title"] = app.title
+
+    drive(db, root, script)
+    assert seen["title"] == "bdnex review · lib.sqlite"  # the test's library is not the default one
+
+
 def test_a_view_longer_than_its_page_asks_whether_to_do_every_page(env):
     db, root, paths = env
     seen = {}
