@@ -1891,7 +1891,6 @@ def test_long_text_in_the_windows_stays_inside_their_border(env):
     assert seen["task"] and all(seen["task"]) and seen["organise"] and all(seen["organise"])
 
 
-||||||| parent of b98a490 (Several libraries: config --path says where the path came from, the review title names a non-default library, a how-to with the alias)
 
 def test_the_title_names_a_library_that_is_not_the_default(env):
     db, root, paths = env
