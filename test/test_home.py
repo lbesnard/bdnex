@@ -124,3 +124,19 @@ def test_the_screen_gets_fifty_files_a_batch_unless_told_otherwise(settings, mon
     home.run(["series:nains"])
     home.run(["--batch", "20", "--continue"])
     assert seen == [["--batch", "50", "series:nains"], ["--batch", "20", "--continue"]]
+
+
+def test_an_older_library_is_upgraded_not_refused_when_bdnex_opens_the_screen(settings, make_cbz):
+    import sqlite3
+
+    with Library(settings.library_path) as lib:
+        lib.add_file(make_cbz("a.cbz"), lib.add_album(AlbumInfo("b", "1", "T")))
+    old = sqlite3.connect(settings.library_path)  # as it was one schema ago: v18, no journal columns
+    for column in ("kind", "before", "after", "trash_id"):
+        old.execute(f"ALTER TABLE operations DROP COLUMN {column}")
+    old.execute("PRAGMA user_version = 18")
+    old.commit()
+    old.close()
+    assert not home.library_is_empty(settings)  # it used to raise SchemaTooNewError: the read-only open refuses a newer schema
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.stats()["files"] == 1

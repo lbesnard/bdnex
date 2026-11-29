@@ -71,7 +71,7 @@ def test_an_older_schema_opened_read_only_names_a_command_that_actually_migrates
     old.execute("PRAGMA user_version = 4")
     old.commit()
     old.close()
-    with pytest.raises(SchemaTooNewError, match=r"bdnex review"):
+    with pytest.raises(SchemaTooNewError, match=r"run `bdnex` once"):
         Library(path, readonly=True)
     conf = tmp_path / "bdnex.yaml"
     conf.write_text(yaml.safe_dump({"config_version": 2, "library": str(path)}))
