@@ -61,7 +61,7 @@ cover:
 alias bdkids='BDNEX_CONFIG=~/.config/bdnex/kids.yaml uv run bdnex'    # one alias per library
 bdkids init            # once: the album list is downloaded into this database
 bdkids import --match --auto=all ~/comics/kids
-bdkids review          # the title says "bdnex review · kids.sqlite"
+bdkids review          # the title says "bdnex · kids.sqlite"
 bdkids config --path   # which file this is (and whether it came from $BDNEX_CONFIG)
 bdkids config --update # adds the options this file does not list yet; each file has its own
 ```
@@ -254,6 +254,7 @@ remembered and not asked about again.
 ```bash
 bdnex stats                 # albums complete (page read) or only matched, files by format and size
 bdnex stats series:nains    # for part of it
+bdnex stats --by publisher  # your albums by publisher, a bar each (--by decade, genre, author...)
 bdnex ls partial:true -c    # how many albums still wait for their page
 ```
 
@@ -374,6 +375,21 @@ bdnex series nains --long        # which ones, with their address
 
 The list of a series' albums comes from its page, read the first time one of its albums is fetched
 (`bdnex import --fetch`). See [Maintaining](maintaining.md#series-what-you-have-and-what-is-missing).
+
+## …make a shopping list of the volumes I am missing?
+
+```{how} cli
+```
+
+```bash
+bdnex missing                        # every series: the volumes you lack, with their address
+bdnex missing --as list > wanted.txt # one line each, to print or paste: "Nains T04  Titre"
+bdnex missing --as markdown          # a checklist ("- [ ] Nains T04 ...") for your notes
+bdnex missing --new                  # only what appeared in your series in the last 60 days
+```
+
+It lists the numbered volumes of the series whose page was read (`bdnex import --fetch`); the number of series without a list is
+said at the end. See [Maintaining](maintaining.md#series-what-you-have-and-what-is-missing).
 
 ## …find the files that did not match?
 
@@ -609,13 +625,12 @@ Paths under `collection_path` are stored relative to it, so nothing in the datab
 In the review screen: **U**, or **Actions, Undo** (a preview first). Finding files moved by hand is the command line.
 
 ```bash
-bdnex undo                 # the runs of `bdnex move` that can be taken back
+bdnex undo                 # the runs of write / move / convert that can be taken back
 bdnex undo last -n         # preview, then without -n
 bdnex relocate --find -n ~/comics   # files moved or renamed outside bdnex: found again by their content
 ```
 
-`undo` moves the files back to where they were; tags already written stay, a converted CBR or PDF is in
-`bdnex trash`. `relocate --find` touches nothing on disk. If the whole folder moved, see "move my whole collection" above
+`undo` puts the files back where they were, the tags a CBZ had before, and a converted CBR or PDF out of the trash. `relocate --find` touches nothing on disk. If the whole folder moved, see "move my whole collection" above
 (`bdnex relocate OLD NEW` for folders stored with their full path).
 
 ## …look at the doubtful covers and the duplicates?

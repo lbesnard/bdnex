@@ -26,6 +26,7 @@ GROUPS: tuple[tuple[str, tuple[Command, ...]], ...] = (
     ("Look at the library", (
         Command("ls", "ls_cmd", "list and search the library"),
         Command("series", "series_cmd", "what you have of each series, and what is missing"),
+        Command("missing", "missing_cmd", "the albums of your series you do not have yet, as a shopping list (--new: what appeared lately)"),
         Command("stats", "stats_cmd", "how much the library holds: albums read or only matched, files, formats, sizes"),
         Command("duplicates", "duplicates_cmd", "the same book in several files"),
     )),
@@ -43,7 +44,7 @@ GROUPS: tuple[tuple[str, tuple[Command, ...]], ...] = (
                 by_name=True),
         Command("repair", "write_cmd", "rebuild damaged archives (wrong page checksums) as clean CBZ files", by_name=True),
         Command("convert", "write_cmd", "convert the PDF files of the library to CBZ (next to the original)", by_name=True),
-        Command("undo", "undo_cmd", "put back the files a `move` run renamed"),
+        Command("undo", "undo_cmd", "take back a `write` / `move` / `convert` run"),
         Command("trash", "trash_cmd", "list, restore or empty the files that were replaced"),
     )),
     ("Files that moved", (
@@ -134,7 +135,8 @@ def alias_lines(aliases: list[str]) -> list[str]:
 
 
 def usage() -> str:
-    lines = ["usage: bdnex <command> [options]", ""]
+    lines = ["usage: bdnex [command] [options]", "",
+             "With no command, in a terminal, bdnex opens the library screen (an empty library asks for the folder to import first).", ""]
     for title, group in GROUPS:
         lines.append(f"{title}:")
         lines.extend(f"  {command.name:<11} {command.summary}" for command in group)

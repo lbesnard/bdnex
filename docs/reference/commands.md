@@ -393,28 +393,79 @@ Examples:
   bdnex series nains --missing -l  the missing albums of one series, with their address
 ```
 
+### `bdnex missing`
+
+The albums of your series you do not have yet, as a shopping list (--new: what appeared lately).
+
+```text
+usage: bdnex missing [-h] [--as {text,list,markdown,csv,json}] [--new [DAYS]]
+                     [--specials]
+                     [name ...]
+
+``bdnex missing``: the albums of your series that you do not have yet, as a list to
+take to the shop.
+
+positional arguments:
+  name                  words of the series name (case and accents ignored); none:
+                        every series
+
+options:
+  -h, --help            show this help message and exit
+  --as {text,list,markdown,csv,json}
+                        the shape of the list: `text` (grouped, with the addresses),
+                        `list` (one line each, to paste or print), `markdown` (a
+                        checklist), `csv`, `json`
+  --new [DAYS]          only the albums that appeared in the last DAYS days (default
+                        60): what a series got since you last looked
+  --specials            also the albums that have no volume number (hors-séries,
+                        specials)
+
+The albums of a series come from its page, read when one of its albums is fetched
+(`bdnex import --fetch`); a series whose page was never read is only counted at the
+end. `--new` needs that page to be read again later: a new album is noticed when its
+series page is fetched again (`bdnex import --fetch --force`).
+
+Examples:
+  bdnex missing                         the missing volumes of every series, with their address
+  bdnex missing --as list > wanted.txt  one line each, to print or paste
+  bdnex missing nains --as markdown     a checklist of one series
+  bdnex missing --new                   what appeared in your series in the last 60 days
+```
+
 ### `bdnex stats`
 
 How much the library holds: albums read or only matched, files, formats, sizes.
 
 ```text
-usage: bdnex stats [-h] [--json] [query ...]
+usage: bdnex stats [-h] [--json]
+                   [--by {publisher,decade,year,author,genre,series,language,rating}]
+                   [--top N] [--all]
+                   [query ...]
 
 How much the library holds: albums (read or only matched), files, formats, sizes.
 
 positional arguments:
-  query       only these albums and files, same terms as `bdnex ls`
+  query                 only these albums and files, same terms as `bdnex ls`
 
 options:
-  -h, --help  show this help message and exit
-  --json      the numbers as JSON
+  -h, --help            show this help message and exit
+  --json                the numbers as JSON
+  --by {publisher,decade,year,author,genre,series,language,rating}
+                        count the albums you own by publisher, decade, year, author,
+                        genre, series, language or rating, with a bar for each: the
+                        biggest groups first (a timeline in its own order)
+  --top N               with --by: how many groups to show (default 15)
+  --all                 with --by: count the albums the library lists too, not only
+                        the ones with a file
 
 Without a query the whole library; with one (the terms of `bdnex ls`) only the albums
 and files it matches. Read-only, no file is touched.
 
 Examples:
-  bdnex stats               how much the library holds
-  bdnex stats series:nains  the same for a query
+  bdnex stats                 how much the library holds
+  bdnex stats series:nains    the same for a query
+  bdnex stats --by publisher  the albums you own by publisher, a bar each
+  bdnex stats --by decade     a timeline of your albums
 ```
 
 ### `bdnex duplicates`
@@ -748,25 +799,28 @@ Examples:
 
 ### `bdnex undo`
 
-Put back the files a `move` run renamed.
+Take back a `write` / `move` / `convert` run.
 
 ```text
 usage: bdnex undo [-h] [-n] [batch]
 
-``bdnex undo``: put back the files a `move` run renamed.
+``bdnex undo``: take back a `write` / `move` run: files go back where they were, tags
+back as they were, a converted file comes out of the trash.
 
 positional arguments:
   batch          the run to take back: its name from the list, or `last`
 
 options:
   -h, --help     show this help message and exit
-  -n, --pretend  show what would be moved back; change nothing
+  -n, --pretend  show what would be taken back; change nothing
 
-Every `bdnex move` (and `import --move`) run remembers the files it renamed or moved.
-`bdnex undo` lists the runs; `bdnex undo last` or `bdnex undo <run>` moves its files
-back to where they were, in the library too. What cannot be taken back: tags written
-into a file (the file keeps them), a CBR or PDF that was converted (the original is in
-the trash: `bdnex trash`), copies, and files that were changed or moved again since.
+Every `bdnex write` / `move` run (and `import --move`) remembers what it changed.
+`bdnex undo` lists the runs; `bdnex undo last` or `bdnex undo <run>` takes one back:
+renamed files go back to where they were (in the library too), the tags a run wrote in
+a CBZ are replaced by the ones the file had, and a CBR or PDF it converted comes back
+from the trash. What cannot be taken back: tags written into a PDF, copies, a
+converted original that was deleted for good (or emptied from the trash), and files
+changed or moved again since (they are listed and left alone).
 
 Examples:
   bdnex undo          list the runs of `bdnex move` you can take back

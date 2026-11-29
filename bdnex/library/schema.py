@@ -301,4 +301,14 @@ MIGRATIONS = [
     ALTER TABLE files ADD COLUMN dpi INTEGER;
     CREATE INDEX idx_files_dpi ON files(dpi) WHERE dpi IS NOT NULL;
     """,
+    # --- version 19 ------------------------------------------------------
+    # `operations` also remembers what `write` and a conversion did, not only a move, so that `bdnex undo` takes back a whole run:
+    # `kind` (move | write | convert); `before` / `after`: the ComicInfo.xml a `write` replaced and the one it wrote (a file changed since
+    # is left alone); `trash_id`: the trash entry holding the original of a `convert`.
+    """
+    ALTER TABLE operations ADD COLUMN kind TEXT NOT NULL DEFAULT 'move';
+    ALTER TABLE operations ADD COLUMN before BLOB;
+    ALTER TABLE operations ADD COLUMN after BLOB;
+    ALTER TABLE operations ADD COLUMN trash_id INTEGER;
+    """,
 ]

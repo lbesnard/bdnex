@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import datetime
 import json
 import logging
 import os
@@ -402,6 +403,8 @@ class Library:
             row = self.conn.execute("SELECT extra, summary, url FROM series WHERE source = ? AND source_id = ?",
                                     (info.source, info.source_id)).fetchone()
             extra = {**json.loads(row["extra"]), **info.extra} if row else dict(info.extra)
+            if row and info.extra.get("albums") is not None:
+                self._date_new_albums(json.loads(row["extra"]).get("albums"), extra["albums"])
             if extra.get("renamed"):  # renamed by hand: the site's name does not come back with the next album of the series
                 info = dataclasses.replace(info, name=extra["renamed"])
             self.conn.execute(
@@ -415,6 +418,22 @@ class Library:
                  json.dumps(extra, ensure_ascii=False, default=str, sort_keys=True)))
         return self.conn.execute("SELECT id FROM series WHERE source = ? AND source_id = ?",
                                  (info.source, info.source_id)).fetchone()["id"]
+
+    @staticmethod
+    def _date_new_albums(before: Optional[list], now: list) -> None:
+        """Put today's date (``seen``) on the albums a series page lists now and did not before, and keep the date of the others:
+        `bdnex missing --new` is what was added since. The first list read has no dates: nothing in it is new."""
+        if not before or not all(isinstance(a, dict) and "source_id" in a for a in [*before, *now]):
+            return
+        known = {str(a["source_id"]): a.get("seen") for a in before}
+        today = datetime.date.today().isoformat()
+        for album in now:
+            key = str(album["source_id"])
+            if key in known:
+                if known[key]:
+                    album["seen"] = known[key]
+            else:
+                album["seen"] = today
 
     def series_overview(self, terms: Iterable[str] = ()) -> list[dict[str, Any]]:
         """Every series with what you have of it and, when its page was read, what is missing.
@@ -1434,12 +1453,25 @@ class Library:
             self.conn.execute("INSERT INTO operations(batch, old_path, new_path) VALUES (?, ?, ?)",
                               (batch, self._store(old_path), self._store(new_path)))
 
+    def record_change(self, batch: str, kind: str, old_path, new_path, before: Optional[bytes] = None,
+                      after: Optional[bytes] = None, trash_id: Optional[int] = None) -> None:
+        """Remember a ``write`` (the ComicInfo.xml it replaced and the one it wrote) or a ``convert`` (the trash entry of the original)."""
+        with self.conn:
+            self.conn.execute("INSERT INTO operations(batch, old_path, new_path, kind, before, after, trash_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                              (batch, self._store(old_path), self._store(new_path), kind, before, after, trash_id))
+
     def batches(self) -> list[dict[str, Any]]:
-        """The runs that moved files, newest first: ``batch``, ``at``, ``moves`` and ``undone`` counts."""
+        """The runs that changed files, newest first: ``batch``, ``at``, ``moves`` (every kind) and ``undone`` counts, and ``kinds`` (kind -> count)."""
         rows = self.conn.execute(
             "SELECT batch, MIN(at) AS at, COUNT(*) AS moves, SUM(undone) AS undone FROM operations "
             "GROUP BY batch ORDER BY MAX(id) DESC")
-        return [dict(row) for row in rows]
+        batches = [dict(row) for row in rows]
+        kinds: dict[str, dict[str, int]] = {}
+        for row in self.conn.execute("SELECT batch, kind, COUNT(*) AS n FROM operations WHERE undone = 0 GROUP BY batch, kind"):
+            kinds.setdefault(row["batch"], {})[row["kind"]] = row["n"]
+        for batch in batches:
+            batch["kinds"] = kinds.get(batch["batch"], {})
+        return batches
 
     def moves_of(self, batch: str, pending_only: bool = True) -> list[dict[str, Any]]:
         """The moves of one run, newest first (the order to take them back in), with absolute paths."""

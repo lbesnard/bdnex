@@ -287,15 +287,15 @@ class ReviewOrganise:
                             "To rebuild them all as clean CBZ files first, close this window and press H (Repair).\n", style="yellow")
             if mode == "repair" and not todo:
                 text.append("No damaged file to repair here.\n", style="green")
-            text.append("\nNothing was changed yet. 'Do it' does the above" + (" (`bdnex undo` can take a move back)." if mode == "move" else "."), style="dim")
+            text.append("\nNothing was changed yet. 'Do it' does the above" + (" (`bdnex undo`, or U, takes a run back)." if mode in ("move", "write") else "."), style="dim")
             label = "Do it" if scope == "view" else f"Do it on the whole collection ({len(todo)} files)"
             if mode == "repair" and not todo:
                 label = "No files to repair"
             screen.ready(text, bool(todo), "Do it anyway" if damaged and mode != "repair" and scope == "view" else label)
             return
         done = sum(counts.get(name, 0) for name in ("written", "moved", "copied", "repaired"))
-        if batch and counts.get("moved"):  # U / Actions, Undo takes this run back
-            self.undo_stack = [*getattr(self, "undo_stack", []), ("move", batch)]
+        if batch and (counts.get("moved") or counts.get("written")):  # U / Actions, Undo takes this run back (`bdnex undo`)
+            self.undo_stack = [*getattr(self, "undo_stack", []), ("run", batch)]
         text.append(f"{done} file(s) done" + (": " if counts else "."), style="bold green")
         text.append(", ".join(f"{n} {name}" for name, n in counts.items()) + "\n")
         failed = [r for r in results if r.outcome == "failed"]

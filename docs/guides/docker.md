@@ -41,6 +41,27 @@ docker compose exec bdnex bdnex init
 docker compose exec bdnex bdnex import --as-is /comics     # or any other command; see the guides
 ```
 
+## Using `bdnex` from your shell
+
+In the image `bdnex` is installed on the `PATH`: there is no `uv` in it, so the command is `bdnex ...`, not `uv run bdnex ...`. Make a
+shell alias that runs it in the running container (in `~/.bashrc` or `~/.zshrc`):
+
+```bash
+alias bdnex='docker compose -f ~/bdnex/compose.yaml exec bdnex bdnex'   # the path of your compose.yaml
+bdnex ls --help
+bdnex review                    # the screen works: `exec` gives the container a terminal
+```
+
+`docker compose exec` is the right form here: the service is called `bdnex`, but the container's own name is made by Compose
+(`<folder>-bdnex-1`), so `docker exec bdnex ...` finds nothing unless you set `container_name: bdnex` in `compose.yaml`. With it,
+`alias bdnex='docker exec -it bdnex bdnex'` works too (`-it` is needed for the review screen and for questions; a plain `docker exec`
+has no terminal). The same works over ssh.
+
+Two things to keep in mind: a path you give is a path **inside** the container (`bdnex import /comics`, not `~/Comics`: it is the
+folder you mapped to `/comics`), and the container must be running (`docker compose up -d`). A one-off command that needs no running
+container is `docker compose run --rm bdnex bdnex ...` (it starts a second container on the same volumes: do not run two at once on the
+same library).
+
 Edit `./config/bdnex.yaml` for the rest (`bdnex config --update` lists every option). New downloads: map their folder as
 a volume (the commented `INBOX_DIR` line) and add it to `import.sources` as `/inbox`. Your page fetcher
 (`fetch.endpoint`) goes in that file too, never in the image, and it must be reachable from the container. `compose.yaml` has a commented-out FlareSolverr service (optional, highly recommended: it gets the album pages past the site's checks); uncomment it and point `fetch.endpoint` at `http://flaresolverr:8191`.

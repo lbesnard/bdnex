@@ -34,6 +34,20 @@ layout (the Open Graph / description tags, the schema.org values such as genre, 
 values get a stable name (`genres`, `status`, `origin`, `language`, `rating`, `image`); nothing is invented when
 the page lacks it.
 
+To take the missing volumes to the shop, `bdnex missing` is the same list as a shopping list (one line each, a checklist, CSV),
+and `bdnex missing --new` shows only what a series got lately:
+
+```bash
+bdnex missing                       # the missing volumes of every series, with their address
+bdnex missing --as list > wanted.txt   # one line each: "Nains T04  Titre"; also --as markdown (a checklist), csv, json
+bdnex missing nains                 # one series (words of its name)
+bdnex missing --new                 # what appeared in the last 60 days (--new 14: two weeks); --specials adds the albums with no volume number
+```
+
+Only numbered volumes are listed (the hors-séries and intégrales are `--specials`). An album counts as new when a series page is read
+again and lists it while the first reading did not: `bdnex import --fetch --force` on one of the series' albums reads the page again.
+The albums a series page listed the first time are not "new", they are what was already there.
+
 A series whose page was not read yet only shows what you own, until `bdnex import --fetch` reads it. The list comes
 from the links of the page, which follow the same scheme in every layout, so it does not depend on how the page looks.
 

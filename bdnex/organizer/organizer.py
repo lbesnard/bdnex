@@ -354,6 +354,7 @@ class Organizer:
         if not self.pretend:
             self._stage("reading the archive" + (" (a PDF: page by page)" if fmt == "pdf" else ""))
         entries, existing, pages = self._read(path, fmt, recovered)
+        self._existing_xml = existing  # `bdnex undo` puts it back
         album = self.library.get_album(album_id)  # reload: a prompt may have completed it
         xml = self._resolve_xml(path, existing, comicinfo.album_to_fields(album, pages or 0), album_id)
         if isinstance(xml, FileResult):
@@ -565,8 +566,9 @@ class Organizer:
         self._stage("updating the library")
         self._update_library(path, dest)
         self._remember_copy(path, dest, mode)
+        trash_id = None
         if removed == "trash":
-            self._send_to_trash(path, old_row, f"converted to {os.path.basename(dest)}")
+            trash_id = self._send_to_trash(path, old_row, f"converted to {os.path.basename(dest)}")
             steps.append("original moved to the trash")
         if spare and not row.get("spare"):
             self.library.set_file_fields(dest, spare=1)
@@ -574,6 +576,7 @@ class Organizer:
             if not converted and not same_place:
                 self.library.record_move(self.batch, path, dest)  # a plain move can be taken back
             self._prune_empty_dirs(path)
+        self._remember_change(path, dest, mode, converted, xml, trash_id)
         outcome = {WRITE: WRITTEN, MOVE: MOVED, COPY: COPIED}[mode]
         return FileResult(path, outcome, dest, "; ".join(steps) + ("" if removed or same_place else " (original kept)"))
 
@@ -934,8 +937,23 @@ class Organizer:
             return str(trash.unique(Path(dest))), False
         return str(trash.unique(Path(self._versions_path(dest)))), True
 
-    def _send_to_trash(self, path: str, row: Optional[dict], reason: str) -> None:
-        trash.move_to_trash(self.library, self.settings, path, reason, row=row, forget=False)
+    def _send_to_trash(self, path: str, row: Optional[dict], reason: str) -> int:
+        return trash.move_to_trash(self.library, self.settings, path, reason, row=row, forget=False)
+
+    def _remember_change(self, path: str, dest: str, mode: str, converted: bool, xml: Optional[bytes], trash_id: Optional[int]) -> None:
+        """What `bdnex undo` needs to take this file's change back: the old tags of a CBZ written in place or moved, the trashed original
+        of a conversion. A copy has nothing to take back, a converted file whose original was deleted for good cannot be restored.
+        Recorded after the move, so that undo (newest first) puts the tags back before the file."""
+        if mode == COPY:
+            return
+        try:
+            if converted:
+                if trash_id is not None:
+                    self.library.record_change(self.batch, "convert", path, dest, trash_id=trash_id)
+            elif xml != getattr(self, "_existing_xml", xml):
+                self.library.record_change(self.batch, "write", dest, dest, before=self._existing_xml, after=xml)
+        except Exception as err:  # a journal that fails must never fail a good write
+            logger.warning(f"could not remember the change to {dest} for `bdnex undo`: {err}")
 
     def _delete_wanted(self, src: str, dest: str, mode: str, converted: bool) -> Optional[bool]:
         """Is the original of a converted file to be deleted (``write.delete_original``)? Asked **before** the new file is

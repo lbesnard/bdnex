@@ -1,0 +1,100 @@
+"""`bdnex` with no command: the screen, and what an empty library says."""
+
+import asyncio
+
+import pytest
+import yaml
+
+from bdnex.library import AlbumInfo, Library
+from bdnex.ui import home
+
+
+@pytest.fixture
+def settings(tmp_path, monkeypatch):
+    conf = tmp_path / "bdnex.yaml"
+    conf.write_text(yaml.safe_dump({"config_version": 2, "library": str(tmp_path / "lib.sqlite")}))
+    monkeypatch.setenv("BDNEX_CONFIG", str(conf))
+    from bdnex.config import load_config
+
+    return load_config().settings
+
+
+def test_no_library_or_no_file_is_empty_and_a_file_is_not(settings, make_cbz):
+    assert home.library_is_empty(settings)  # nothing on the disk yet
+    with Library(settings.library_path) as lib:
+        assert home.library_is_empty(settings)  # a library, no file
+        lib.add_file(make_cbz("a.cbz"), lib.add_album(AlbumInfo("b", "1", "T")))
+    assert not home.library_is_empty(settings)
+
+
+def test_an_empty_library_asks_for_a_folder_imports_it_and_opens_the_screen(settings, monkeypatch, tmp_path, make_cbz):
+    calls = []
+    monkeypatch.setattr(home, "ask_folder", lambda: str(tmp_path))
+
+    def fake_import(argv):
+        calls.append(("import", argv))
+        with Library(settings.library_path) as lib:
+            lib.add_file(make_cbz("a.cbz"), lib.add_album(AlbumInfo("b", "1", "T")))
+        return 0
+
+    from bdnex.ui import import_cmd, review_cmd
+
+    monkeypatch.setattr(import_cmd, "run", fake_import)
+    monkeypatch.setattr(review_cmd, "run", lambda argv, **kw: calls.append(("review", argv)) or 0)
+    assert home.run() == 0
+    assert calls == [("import", [str(tmp_path)]), ("review", [])]
+
+
+def test_quitting_the_welcome_changes_nothing(settings, monkeypatch):
+    from bdnex.ui import import_cmd
+
+    monkeypatch.setattr(home, "ask_folder", lambda: None)
+    monkeypatch.setattr(import_cmd, "run", lambda argv: pytest.fail("nothing to import"))
+    assert home.run() == 0
+
+
+def test_a_library_with_files_opens_the_screen_at_once(settings, monkeypatch, make_cbz):
+    with Library(settings.library_path) as lib:
+        lib.add_file(make_cbz("a.cbz"), lib.add_album(AlbumInfo("b", "1", "T")))
+    from bdnex.ui import review_cmd
+
+    monkeypatch.setattr(home, "ask_folder", lambda: pytest.fail("the library is not empty"))
+    monkeypatch.setattr(review_cmd, "run", lambda argv, **kw: 7)
+    assert home.run() == 7
+
+
+def test_the_welcome_widget_says_to_import_and_refuses_what_is_not_a_folder(tmp_path):
+    app = home.welcome_app()
+
+    async def script():
+        async with app.run_test() as pilot:
+            text = " ".join(str(label.render()) for label in app.query("Label"))
+            assert "library is empty" in text and "import" in text.lower()
+            app.query_one("#welcomefolder").value = str(tmp_path / "nowhere")
+            app.query_one("#go").press()
+            await pilot.pause()
+            assert "not a folder" in str(app.query_one("#welcomeproblem").render())
+            app.query_one("#welcomefolder").value = str(tmp_path)
+            app.query_one("#go").press()
+            await pilot.pause(0.3)
+            return app._return_value
+
+    assert asyncio.run(script()) == str(tmp_path)
+
+
+def test_bare_bdnex_opens_the_screen_in_a_terminal_and_prints_the_usage_otherwise(monkeypatch, capsys, settings):
+    import sys
+
+    import bdnex.ui as ui
+
+    seen = []
+    monkeypatch.setattr(home, "run", lambda: seen.append("screen") or 0)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False, raising=False)
+    with pytest.raises(SystemExit) as stop:
+        ui._main([])
+    assert stop.value.code == 0 and not seen and "usage: bdnex" in capsys.readouterr().out
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
+    with pytest.raises(SystemExit):
+        ui._main([])
+    assert seen == ["screen"]

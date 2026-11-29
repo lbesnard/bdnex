@@ -67,6 +67,12 @@ def _main(argv):
         if command.needs_config and not check_config():
             sys.exit(1)
         sys.exit(runner(command)(argv[1:]))
+    if not argv and sys.stdin.isatty() and sys.stdout.isatty():  # `bdnex` alone, in a terminal: the screen (`bdnex --help` is the usage)
+        if not check_config():
+            sys.exit(1)
+        from bdnex.ui import home
+
+        sys.exit(home.run())
     if not argv or argv[0] in ("-h", "--help"):
         print(USAGE)
         extra = alias_lines(_aliases())
