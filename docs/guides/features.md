@@ -1,0 +1,85 @@
+# Features by tool
+
+bdnex has three ways in. This table says what each one can do.
+
+- **CLI**: a command you type (the command is shown). Everything is here, and it is the one for scripts and whole libraries.
+- **TUI**: the review screen, `bdnex` alone in a terminal. Made for looking at your files and fixing them as you go.
+- **Web**: the page of `bdnex serve`. Reading is always on; changing needs `api.allow_changes` ([the web page](api.md)).
+
+✅ = available, ➖ = not available there (use the tool in the CLI column).
+
+## Import and match
+
+| Feature | TUI | CLI | Web |
+|---|---|---|---|
+| Download the album list (sitemaps) | ➖ | `init` | ✅ task |
+| Keep the whole catalogue (pages, covers) | ➖ | `init --mirror` | ➖ |
+| Import and match files, ask on doubt | ✅ (the welcome widget, on an empty library) | `import` | ✅ task, questions answered on the page |
+| Import without questions (strong matches only) | ➖ | `import --auto=all` | ✅ task (untick "ask me") |
+| Record files as they are, no matching | ➖ | `import --as-is` | ✅ task |
+| Rebuild the albums from stored pages, offline | ➖ | `import --reparse` | ✅ task |
+| Watch the import folders | ➖ | `import --sources` | ✅ `watch.enabled` |
+| Add files from outside the collection | ➖ | `import` (`import.outside`) | ✅ task |
+
+## Check the matches
+
+| Feature | TUI | CLI | Web |
+|---|---|---|---|
+| Go through the doubtful matches | ✅ | `review` (one file at a time) | ✅ Review view: keep or unlink |
+| Settle matches by rule | ➖ | `review --auto` | ➖ |
+| See the whole collection as a folder tree, coloured by what needs a look | ✅ | ➖ | ➖ |
+| Filters (colour, link, review, quality, genre, author...) and chosen columns | ✅ | `ls` terms | ✅ search with `ls` terms |
+| Compare the file's cover with the album's | ✅ | `check --matches`, `candidates --cover` | ✅ Review view |
+| Search another album, link by address, link a whole series | ✅ | ➖ | ➖ |
+| Link a file to Comic Vine | ✅ | ➖ | ➖ |
+| Candidates for a file | ✅ | `candidates` | ➖ |
+| Confirm, mark files | ✅ | `mark` | ➖ |
+| Duplicates side by side: keep one, both, or as a version | ✅ | `duplicates` (lists), the import asks | ✅ Health view (lists) |
+| Delete a file to the trash | ✅ | `trash` | ✅ Files view |
+
+## Look at the library
+
+| Feature | TUI | CLI | Web |
+|---|---|---|---|
+| Search and list albums and files | ✅ | `ls` | ✅ Albums and Files views |
+| Cover wall | ➖ | ➖ | ✅ |
+| A series and its volumes (owned, missing) | ✅ | `series` | ✅ Series view |
+| Shopping list of missing volumes | ➖ | `missing` | ➖ |
+| Statistics (formats, sizes, by genre, year...) | ➖ | `stats --by` | ✅ Overview |
+| Health report (damaged files, doubtful covers, albums to fetch) | ✅ | `check` | ✅ Health view |
+| Quality (low resolution files) | ✅ | `check --quality` | ➖ |
+
+## Change the library
+
+| Feature | TUI | CLI | Web |
+|---|---|---|---|
+| Edit the metadata of an album | ✅ | `edit` | ✅ |
+| Edit many albums at once | ✅ | `edit` with a query | ✅ "Edit these N albums" |
+| Series or one-shot, collection, category by hand | ✅ | `edit` | ✅ |
+| Read files again after another tool changed them | ➖ | `update` | ✅ task |
+| Fix what `check` finds | ✅ | `check --fix` | ✅ task |
+| Empty the library | ➖ | `reset` | ✅ task |
+| Configuration | ➖ | `config` | ✅ Settings view |
+
+## Change the files
+
+| Feature | TUI | CLI | Web |
+|---|---|---|---|
+| Write `ComicInfo.xml` | ✅ Actions (a view or a collection) | `write` | ✅ task |
+| Rename and organise into the collection tree | ✅ Actions | `move` | ✅ task |
+| Repair a damaged archive | ✅ | `repair` | ✅ task |
+| Convert PDF to CBZ | ➖ | `convert` | ✅ task |
+| Take back a write, a move or a conversion | ✅ | `undo` | ✅ task (moves) |
+| List, restore or empty the trash | ✅ (delete) | `trash` | ✅ Trash view |
+| Tell the library the collection moved | ➖ | `relocate` | ✅ task |
+
+## Other programs and setup
+
+| Feature | TUI | CLI | Web |
+|---|---|---|---|
+| Compare with and send metadata to Komga | ✅ Actions | `komga show`, `komga push` | ✅ task |
+| Serve the web page | ➖ | `serve` | (this is it) |
+| Short commands of your own | ➖ | `aliases` | ➖ |
+| Tab completion | ➖ | `completion` | ➖ |
+
+The how-to page [How do I…?](cookbook.md) uses the same three tags, **CLI**, **TUI** and **WEB**, on every title.

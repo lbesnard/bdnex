@@ -1,13 +1,14 @@
-"""``{how} cli tui``: a directive placed under a heading that tags the heading with the tools that do the job.
+"""``{how} cli tui web``: a directive placed under a heading that tags the heading with the tools that do the job.
 
 The tags are added to the heading's title after the page is read, so the heading's anchor (made from its text) does not change.
-``cli``: a command you type; ``tui``: the review screen (`bdnex review`); both: either one does it. The legend is on the page that uses it.
+``cli``: a command you type; ``tui``: the review screen (`bdnex`); ``web``: the web page (`bdnex serve`); several: any of them does it. The legend is on the page that uses it.
 """
 
 from docutils import nodes
 from docutils.parsers.rst import Directive
 
-LABELS = {"cli": ("CLI", "A command you type in the terminal"), "tui": ("TUI", "In the review screen (bdnex review)")}
+LABELS = {"cli": ("CLI", "A command you type in the terminal"), "tui": ("TUI", "In the review screen (bdnex)"),
+          "web": ("WEB", "On the web page (bdnex serve)")}
 
 
 class How(Directive):
@@ -20,7 +21,7 @@ class How(Directive):
         wanted = [word.lower() for word in " ".join(self.arguments).split()]
         for word in wanted:
             if word not in LABELS:
-                raise self.error(f"how: {word!r} is not cli or tui")
+                raise self.error(f"how: {word!r} is not cli, tui or web")
         node = how_tags()
         node["tools"] = wanted
         return [node]

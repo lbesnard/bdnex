@@ -1,4 +1,4 @@
-/* The CLI / TUI tags on the right of a heading (see docs/_ext/how.py). Colours work in the light and the dark theme. */
+/* The CLI / TUI / WEB tags on the right of a heading (see docs/_ext/how.py). Colours work in the light and the dark theme. */
 .how-tag {
   float: right;
   clear: none;
@@ -14,4 +14,5 @@
 }
 .how-cli { background: #3b6ea8; }
 .how-tui { background: #2e7d5b; }
+.how-web { background: #8a5a9e; }
 .toc-tree .how-tag, .sidebar-tree .how-tag { display: none; }  /* the side menus stay plain */

@@ -2,33 +2,8 @@
 
 ## Install
 
-The recommended way is [uv](https://docs.astral.sh/uv/):
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/lbesnard/bdnex/main/install.sh | sh
-```
-
-This installs the latest release wheel as an isolated tool, **with every optional part** (`bdnex[all]`: the web page and Comic Vine);
-run it again to upgrade. With uv alone, see *Installation* in the README: **use the `all` extra**, so that you do not pick `api`, `comicvine`...
-one by one (`uv tool install --force "bdnex[all] @ <the latest release address>"`, or
-`uv tool install "bdnex[all] @ git+https://github.com/lbesnard/bdnex.git"` for the `main` branch, then `uv tool upgrade bdnex`). `pipx` and `pip`
-work too. Python 3.11 to 3.13 is required.
-
-From a clone, for development:
-
-```bash
-git clone https://github.com/lbesnard/bdnex.git
-cd bdnex
-uv sync --extra dev --extra all
-uv run bdnex --help        # `uv run` uses the clone; a bdnex installed earlier may be older
-```
-
-**Requirement:** `.cbr` files need an `unrar` (or `unar` / `bsdtar`, or a `7z` that has the RAR codec) program on your system to be read.
-Without one, every CBR fails with `Failed the read enough data` in the log and gets no cover. On Debian or Ubuntu:
-`sudo apt install unrar` (non-free / multiverse), or `sudo apt install libarchive-tools` for `bsdtar` (the package is called `bsdtar` on the newest releases).
-bdnex tries `unrar`, `unar` and `bsdtar` before `7z`: many `7z` builds cannot extract RAR (`Unsupported Method`).
-
-The cover check needs OpenCV, which is installed with bdnex (`bdnex[cover]` still works, and does the same).
+Run the installer (`curl -fsSL https://raw.githubusercontent.com/lbesnard/bdnex/main/install.sh | sh`) or use
+[Docker](docker.md). Every way, with the programs `.cbr` files need, is on the [Install](install.md) page.
 
 ## First run
 

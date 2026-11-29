@@ -1,0 +1,69 @@
+# Install
+
+bdnex needs Python 3.11 to 3.13. There are two ways in: install it on your computer (this page), or run it in
+[Docker](docker.md) (the web page and every command, nothing else to install).
+
+## Stable release (recommended)
+
+[uv](https://docs.astral.sh/uv/) is the recommended installer:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lbesnard/bdnex/main/install.sh | sh
+```
+
+The script fetches the latest GitHub release wheel and installs it with `uv tool` (falling back to `pipx`, then `pip`),
+**with every optional part** (`bdnex[all]`: the web page, `bdnex serve`, and Comic Vine). With uv, use the `all` extra: you do not
+have to pick `api`, `comicvine`... one by one.
+
+Or with uv alone, always the **latest release** (no version to type):
+
+```bash
+uv tool install --force "bdnex[all] @ $(curl -fsSL https://api.github.com/repos/lbesnard/bdnex/releases/latest \
+  | grep -o 'https://[^"]*\.whl')"
+```
+
+The same line upgrades an installed bdnex to the newest release. A specific release, from the
+[Releases page](https://github.com/lbesnard/bdnex/releases):
+
+```bash
+uv tool install --force "bdnex[all] @ https://github.com/lbesnard/bdnex/releases/download/vX.Y.Z/bdnex-X.Y.Z-py3-none-any.whl"
+```
+
+## Latest from source (the `main` branch)
+
+```bash
+uv tool install "bdnex[all] @ git+https://github.com/lbesnard/bdnex.git"
+uv tool upgrade bdnex          # later: pulls the newest commit of the branch
+```
+
+From a clone, to work on bdnex itself:
+
+```bash
+git clone https://github.com/lbesnard/bdnex.git
+cd bdnex
+uv sync --extra dev --extra all
+uv run bdnex --help        # `uv run` uses the clone; a bdnex installed earlier may be older
+```
+
+## Programs bdnex needs on your system
+
+| For | You need | Without it |
+|---|---|---|
+| reading `.cbr` files (match, covers, `write`, `move`, `repair`) | `unrar`, or `unar`, or `bsdtar` (a `7z` only if it has the RAR codec: many builds do not) | every CBR fails with `Failed the read enough data` in the log |
+| the cover check (`cover.check`, `candidates --cover`) | OpenCV (installed with bdnex; a build without it, e.g. an unusual platform, degrades) | covers are still downloaded, but not compared |
+| fetching pages (the default fetcher) | a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) address in `fetch.endpoint`, or your own fetcher | no page can be fetched (see [Album pages](getting-started.md#album-pages)) |
+| *optional:* a sharp full-size cover in the review screen (`c`, then `z`) | [`chafa`](https://hpjansson.org/chafa/) (`sudo apt install chafa`, `brew install chafa`) | the picture is drawn with plain half blocks: coarser, but it works |
+| *optional:* the fuzzy album search `O` in the review screen | [`fzf`](https://github.com/junegunn/fzf) | the built-in search (`o`) is used |
+
+On Debian or Ubuntu: `sudo apt install unrar` (it needs the `non-free` / `multiverse` repository), or
+`sudo apt install libarchive-tools` for `bsdtar` (the package is called `bsdtar` on the newest releases).
+The Docker image already has `bsdtar` and OpenCV.
+
+## Before you upgrade
+
+bdnex is pre-1.0: the configuration file and the library database change, and some upgrades convert the database in place, after
+which an older bdnex refuses to open it. **Back up the library database before upgrading** (bdnex also keeps
+`bdnex.sqlite.bak-v<N>` when an upgrade changes it; `bdnex config --defaults` shows where it is), and keep a backup of your
+collection too.
+
+Next: [Getting started](getting-started.md).

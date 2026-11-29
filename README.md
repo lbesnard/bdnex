@@ -25,171 +25,64 @@ BDneX is a French comics tagger and library manager. **Documentation: <https://b
 > API and more). Much of the code is therefore AI-assisted; I review and test it, but it is young. Please keep
 > backups of your comics and report any problem you find.
 
-### Motivation
-Contrary to music tagging, there is no agreed standard vocabulary for comics
-tagging in general. However the ComicRack standard is used by most library
-managers such as [Komga](https://komga.org/)
+### What it does
+- **Matches** your comic files (`.cbz`, `.cbr`, `.pdf`) to Bédéthèque albums, offline, from the album list, and keeps everything in a searchable SQLite library.
+- **Writes** standard `ComicInfo.xml` tags (Komga and other readers understand them), converts CBR and PDF to CBZ losslessly, and renames your files into a tree built from your own templates.
+- **Lets you check** the matches: a review screen (`bdnex`) with your folders coloured by what they need, filters, the album beside each file, duplicates and bulk edits; or the same on a web page (`bdnex serve`).
+- **Searches** the library (`bdnex ls series:nains author:uderzo year:2010..2015`), lists the volumes you miss, and pushes metadata to Komga.
 
-A few teams are working on metadata for American comics, such as [comic tagger](https://github.com/comictagger/comictagger)
-This tool retrieves data from the ComicVine REST API [Comic Vine](https://comicvine.gamespot.com).
-However it is mostly for american comics, and only the most famous french ones
-are represented.
+![The review screen](docs/_static/screens/review-screen.png)
 
-BDneX comes here to hopefully fill the gap, with search capabilities of metadata,
-which then can be added to **CBZ** and **CBR** file format. 
+Three ways to use it, **CLI**, **TUI** (`bdnex`) and **web** (`bdnex serve`): [what each one can do](https://bdnex.readthedocs.io/en/latest/guides/features.html).
 
-Why doing this?
-On big libraries, it becomes easy then to find a book, based on its genre,
-community score, author, colorist, penciller!
+## Quick install
 
-Read List can then be generated and more easily shared accross the community as
-based on metadata and not an obscure filename.
-
-### Features
-- `bdnex init` downloads the Bédéthèque album list (sitemaps) once, with a progress bar
-- `bdnex import`: fuzzy-matches comic files (`.cbz`, `.cbr`, `.pdf`) against it (*match*), reads the
-  album pages (*fetch*) and records everything in a SQLite library (series, one-shots, authors,
-  genres, checksums). You confirm each match, or `--auto`; matching runs in the background on all cores
-- duplicate handling, resume, remembered skips, `--match` / `--fetch` to run one step, `--force` to redo
-- duplicates are shown side by side and you keep one, the other, or both: spare versions go to `_versions/`,
-  replaced files to a restorable trash (`bdnex trash`)
-- files imported from outside your library folder (a download folder) are moved or copied in, or left and placed later
-- a **web page** (`bdnex serve`): browse the library as a wall of covers, see which volumes of a series are missing,
-  review doubtful matches, and, if you allow it, run the same tasks as the command line without a terminal
-- `bdnex` (alone, in a terminal): the review screen. `bdnex review` asks about the doubtful matches one file at a time instead. On the left, your folders coloured by what they need (green confirmed, cyan auto matched, orange medium match, red doubtful or no album), the folders as `bdnex move` would organise them, and
-  filters (colour, link, review, kind, category, collection, genre, author, series...): click or tick any of them to see all its files in the table. Choose the table's columns (Link says how bdnex linked a file, Review what you decided),
-  see the album's metadata beside each file, confirm, unlink, search another album, compare duplicates, edit many files at once (series or one-shot, collection, volumes, hors-séries...); every decision is saved and the screen opens as you left it
-  ![The review screen](docs/_static/screens/review-screen.png)
-- `bdnex mirror`: keep the whole Bédéthèque catalogue (album pages, series pages, covers) in your library, through several endpoints at once
-- cover check: the file's cover against the album's, with SIFT (OpenCV, installed with bdnex)
-- `bdnex edit`, `import --reparse`, `reset`, `relocate`: fix, rebuild offline, start over, move your collection
-- `bdnex ls`: search the library (`series:nains author:uderzo year:2010..2015 ^genre:humour`)
-- `bdnex write` / `bdnex move`: write `ComicInfo.xml`, convert CBR and PDF to CBZ losslessly
-  (verified before anything is replaced), rename into a library tree from your own templates
-- validated YAML configuration, with a message when it is stale
-
-Inspired by the [beets](https://github.com/beetbox/beets) music manager.
-
-## Album pages: read this first
-
-Bédéthèque protects its album pages against scripted requests, and bdnex itself does not try to get around
-that protection. This decides what works out of the box:
-
-| | Needs the album pages? |
-|---|---|
-| `bdnex init`, matching files to albums, duplicates, `ls`, `edit` | **No**: it works offline from the album list (the sitemaps) |
-| authors, publisher, ISBN, summary, genres, the cover link, and so the `ComicInfo.xml` tags | **Yes** |
-
-Without a page an album is still linked from the list (series, volume, title) and shows as `[not fetched]`
-in `bdnex ls`. Renaming and moving files works too, from what is known; a path template that uses a field
-that comes from the page (`$authors` in the default one-shot template) asks for it or uses a placeholder
-(`paths.missing_field`). To get the complete metadata **you supply the pages**, in one of two ways:
-
-1. **Save them from your browser** (Ctrl+S, "Web page, HTML only") into `bedetheque.pages_dir`
-   (`~/.local/share/bdnex/pages` by default), under any name that ends with the album id
-   (`BD-Nains-Tome-1-Redwin-de-la-Forge-245127.html`, or just `245127.html`), then run `bdnex import --fetch`.
-2. **Use a fetcher**: a function that takes a URL and returns the page as bytes. The default,
-   `bdnex.fetchers:flaresolverr_fetch`, asks a FlareSolverr server whose address you give; or name your own:
-
-   ```yaml
-   fetch:
-     endpoint: "http://localhost:8191/v1"                     # the default fetcher: your FlareSolverr
-     # fetcher: "package.module:function"                     # or your own function: url -> page bytes
-   ```
-
-   bdnex checks when it reads the configuration that the function exists.
-
-   How that function obtains a page is up to you, and so is respecting the site's terms of use.
-
-Each page is stored in the library when it is read, so it is fetched once, and `bdnex import --reparse` can rebuild the
-albums from the stored pages later without any network. See the documentation, *Getting started* and
-*Configuration*.
-
-## Installation
-
-Requires Python 3.11 to 3.13. [uv](https://docs.astral.sh/uv/) is the recommended installer.
-
-**Programs bdnex needs on your system**
-
-| For | You need | Without it |
-|---|---|---|
-| reading `.cbr` files (match, covers, `write`, `move`, `repair`) | `unrar`, or `unar`, or `bsdtar` (a `7z` only if it has the RAR codec: many builds do not) | every CBR fails with `Failed the read enough data` in the log |
-| the cover check (`cover.check`, `candidates --cover`) | OpenCV (installed with bdnex; a build without it, e.g. an unusual platform, degrades) | covers are still downloaded, but not compared |
-| fetching pages (the default fetcher) | a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) address in `fetch.endpoint`, or your own fetcher | no page can be fetched (see [Album pages](#album-pages-read-this-first)) |
-| *optional:* a sharp full-size cover in `bdnex review` (`c`, then `z`) | [`chafa`](https://hpjansson.org/chafa/) (`sudo apt install chafa`, `brew install chafa`) | the picture is drawn with plain half blocks: coarser, but it works |
-| *optional:* the fuzzy album search `O` in `bdnex review` | [`fzf`](https://github.com/junegunn/fzf) | the built-in search (`o`) is used |
-
-On Debian or Ubuntu: `sudo apt install unrar` (it needs the `non-free` / `multiverse` repository), or `sudo apt install libarchive-tools` for `bsdtar` (the package is called `bsdtar` on the newest releases).
-
-### Stable release (recommended)
+Python 3.11 to 3.13. Recommended, with [uv](https://docs.astral.sh/uv/) (every optional part included):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/lbesnard/bdnex/main/install.sh | sh
 ```
 
-The script fetches the latest GitHub release wheel and installs it with `uv tool`
-(falling back to `pipx`, then `pip`), **with every optional part** (`bdnex[all]`: the web page, `bdnex serve`, and
-Comic Vine). **With uv, use the `all` extra**: you do not have to pick `api`, `comicvine`... one by one.
+`.cbr` files also need `unrar`, `unar` or `bsdtar` on your system. The other ways (a given release, the `main` branch, a clone) and the
+programs bdnex can use are in [Install](https://bdnex.readthedocs.io/en/latest/guides/install.html).
 
-Or with uv alone, always the **latest release** (no version to type):
+### Or with Docker
 
-```bash
-uv tool install --force "bdnex[all] @ $(curl -fsSL https://api.github.com/repos/lbesnard/bdnex/releases/latest \
-  | grep -o 'https://[^"]*\.whl')"
-```
-
-The same line upgrades an installed bdnex to the newest release. A specific release, from the
-[Releases page](https://github.com/lbesnard/bdnex/releases):
+The image runs the web page and every command. You need `compose.yaml` and `.env.example` from this repository, nothing else:
 
 ```bash
-uv tool install --force "bdnex[all] @ https://github.com/lbesnard/bdnex/releases/download/vX.Y.Z/bdnex-X.Y.Z-py3-none-any.whl"
+cp .env.example .env          # edit it: COMICS_DIR (your comics folder), BDNEX_PASSWORD, PUID / PGID (`id -u`, `id -g`)
+mkdir -p config data covers   # yourself: Docker would create them as root
+docker compose up -d          # then open http://localhost:8765/
+alias bdnex='docker compose -f ~/bdnex/compose.yaml exec bdnex bdnex'   # the path of your compose.yaml: now `bdnex` works from your shell
 ```
 
-### Latest from source (the `main` branch)
+In the container your comics are `/comics`: a path you give bdnex is a path inside the container. How the folders, the volumes and
+`bdnex.yaml` fit together: [Install with Docker](https://bdnex.readthedocs.io/en/latest/guides/docker.html).
 
-```bash
-uv tool install "bdnex[all] @ git+https://github.com/lbesnard/bdnex.git"
-uv tool upgrade bdnex          # later: pulls the newest commit of the branch
-```
-
-### Development
-
-```bash
-git clone https://github.com/lbesnard/bdnex.git
-cd bdnex
-uv sync --extra dev --extra all
-uv run pytest
-uv run bdnex --help
-```
-
-### Releasing
-
-Run the **Release** workflow from the GitHub Actions tab and pick `patch`, `minor`
-or `major`. It runs the tests, bumps the version in `pyproject.toml`, tags it, builds
-the wheel and publishes a GitHub release.
-
-
-## Documentation
-
-The documentation is at <https://bdnex.readthedocs.io/en/latest/> (how to get started, a "How do I...?" page for the common tasks, the configuration and query references).
-
-To build it locally: `uv sync --extra docs && uv run sphinx-build -b html docs docs/_build/html`, then open `docs/_build/html/index.html`.
-
-## License
-
-bdnex is free software under the **GNU Affero General Public License, version 3 or later** (see [LICENSE](LICENSE)). You may use, study, change
-and share it, and sell copies, on one condition: whoever distributes it, changed or not, or lets others use it over a network (a hosted
-`bdnex serve`), must give them the complete source, changes included, under the same license. It is the license of PyMuPDF, which bdnex
-builds on. Versions before the one that changed the license (up to 0.13.0) were released as MIT / CC0 and stay available under those terms.
-
-## Examples
+## First steps
 
 ```bash
 bdnex init                       # once: download the album list
-bdnex import ~/comics            # match, read the album pages, record; you confirm each match
-bdnex ls series:nains            # query
-bdnex write                      # write ComicInfo.xml into matched files
+bdnex import --match --auto=all ~/comics   # link what matches well, ask nothing
+bdnex                            # the review screen: look, fix, confirm
+bdnex ls series:nains            # search
+bdnex write                      # write ComicInfo.xml into the matched files
 bdnex move --copy                # copy into the library tree defined in the config
 ```
 
-Full documentation: <https://bdnex.readthedocs.io/en/latest/>
+Album pages (authors, summary, ISBN...) come from Bédéthèque, which blocks scripted requests: bdnex works offline from the album list
+and does not get around that protection. To complete the albums you save the pages from your browser or give bdnex a fetcher: see
+[Album pages](https://bdnex.readthedocs.io/en/latest/guides/getting-started.html#album-pages).
+
+## Documentation
+
+<https://bdnex.readthedocs.io/en/latest/>: the [workflow](https://bdnex.readthedocs.io/en/latest/guides/workflow.html), a
+["How do I…?"](https://bdnex.readthedocs.io/en/latest/guides/cookbook.html) page for the common tasks, the configuration and query
+references.
+
+## License
+
+bdnex is free software under the **GNU Affero General Public License, version 3 or later** (see [LICENSE](LICENSE)).
+
+Inspired by [beets](https://beets.io), the music library manager.
