@@ -42,7 +42,7 @@ def test_an_empty_library_asks_for_a_folder_imports_it_and_opens_the_screen(sett
     monkeypatch.setattr(import_cmd, "run", fake_import)
     monkeypatch.setattr(review_cmd, "run", lambda argv, **kw: calls.append(("review", argv)) or 0)
     assert home.run() == 0
-    assert calls == [("import", [str(tmp_path)]), ("review", [])]
+    assert calls == [("import", [str(tmp_path)]), ("review", ["--batch", "50"])]
 
 
 def test_quitting_the_welcome_changes_nothing(settings, monkeypatch):

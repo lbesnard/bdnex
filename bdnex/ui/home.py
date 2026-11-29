@@ -101,4 +101,4 @@ def run(argv: Optional[list[str]] = None) -> int:
             return code  # the import said why
     from bdnex.ui import review_cmd
 
-    return review_cmd.run([])
+    return review_cmd.run(["--batch", "50"])  # the screen (`bdnex review` alone asks one file at a time)

@@ -19,7 +19,7 @@ files are `unverified`.
 
 ## Settling the doubtful ones at once: `bdnex review --auto`
 
-`bdnex review --no-tui` asks about each flagged file (`bdnex review` alone opens the review screen, below). When there are thousands (an import flags every file whose cover does not
+`bdnex review` asks about each flagged file, one at a time, in the terminal (the review screen, below, is `bdnex` alone). When there are thousands (an import flags every file whose cover does not
 look like its album's, and a different edition or a PDF's first page often does not), `bdnex review --auto` weighs
 **every flagged file and every match applied under `match.strong_threshold`** (an older `import --auto=all` applied the
 ones in the middle unasked) and settles them by rule, asking nothing but one question before it changes anything.
@@ -51,21 +51,21 @@ Files you chose (`import --album`, `review`) and the ones read from their own ta
 bdnex review --auto -n                # the numbers and what would change (the covers of the candidates are requested)
 bdnex review --auto                   # settle them (asks once; -y to not ask)
 bdnex import --skipped --auto=all     # then decide the unlinked ones again: strict, and the covers of the best candidates vote
-bdnex review --no-tui                 # what is still flagged, one by one (no screen)
+bdnex review                          # what is still flagged, one by one (no screen)
 ```
 
 `-n` shows only the counts. `--json` prints the verdicts, with the evidence and the better album found, and changes
 nothing. A digital edition whose cover differs from the print album's is contradicted by its cover alone: with no better
 album it is unlinked, and `bdnex import --album` links it back. A shorter way to type it: an [alias](configuration.md#aliases-commands-with-a-name-that-says-what-they-do).
 
-## The review screen: `bdnex review`
+## The review screen: `bdnex`
 
-`bdnex review` in a terminal opens the review screen (`--no-tui` asks one file at a time instead; `--list` and `--auto` never open it). It works a batch at a time, with every decision saved as you make it. `--batch N` sets the size of a batch (50 by default):
+`bdnex` alone, in a terminal, opens the review screen (an empty library asks for the folder to import first). `bdnex review` is the older, one-file-at-a-time questions without a screen; `--list` and `--auto` need no terminal either. The screen works a batch at a time, with every decision saved as you make it. Its options go after `bdnex review`, and any of them (`--batch N`, the size of a batch, 50 by default; `--continue`; `--unmatched`; `--all`; `--again`; `--no-tree`) opens the screen instead of the questions:
 
 ```bash
-bdnex review                          # the next 50 doubtful files, in a table
+bdnex                                 # the next 50 doubtful files, in a table
 bdnex review --unmatched              # the same, with the files that have no album
-bdnex review series:batman            # only some files (same terms as `bdnex ls --files`)
+bdnex review --batch 50 series:batman # only some files (same terms as `bdnex ls --files`)
 bdnex review series:batman --all      # every Batman file, the doubtful ones first, then the rest
 bdnex review --again                  # the files you already checked too (the Review column says what you decided)
 bdnex review --batch 100 --no-tree    # 100 to a batch, the left panel hidden
@@ -179,7 +179,7 @@ covers still to come, bdnex says how many: `bdnex import --fetch` gets them.
 Each decision is **written at once** to the library (a `checked` mark, the flag, the link), so quitting, Ctrl-C or a lost SSH
 connection loses nothing. Files already checked are not shown again: **run the same command later to continue**. At the end
 of a batch it asks whether to check the next one. Textual is installed with bdnex; if it is missing,
-`bdnex review --no-tui` and `bdnex review --auto` work without it. Linking to another album
+`bdnex review` and `bdnex review --auto` work without it. Linking to another album
 reads that album's page (a request), so it takes a moment; a file whose chosen album already has another file is refused
 and says so.
 
@@ -202,7 +202,7 @@ has one (see [Duplicates, versions and the trash](versions.md)): a sharper file 
 bdnex check --matches               # how many look wrong, and why (changes nothing)
 bdnex check --matches --fix         # flag them for `bdnex review`
 bdnex candidates --low --limit 5    # the other albums they could be
-bdnex review --no-tui               # one by one, with the two covers side by side
+bdnex review                        # one by one, with the two covers side by side
 ```
 
 `bdnex candidates` always needs to be told which files: a query (`bdnex candidates series:nains`), `--low` (the files in

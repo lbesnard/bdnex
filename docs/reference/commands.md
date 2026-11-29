@@ -223,13 +223,14 @@ Examples:
 Go through the doubtful matches: one by one with both covers, or settled by rule with --auto.
 
 ```text
-usage: bdnex review [-h] [--list] [--json] [--auto] [--no-tui] [--batch N]
-                    [--continue] [--unmatched] [--no-tree] [--all] [--again]
-                    [--candidates N] [--no-cover] [-y] [-n] [-v] [--log-file PATH]
+usage: bdnex review [-h] [--list] [--json] [--auto] [--batch N] [--continue]
+                    [--unmatched] [--no-tree] [--all] [--again] [--candidates N]
+                    [--no-cover] [-y] [-n] [-v] [--log-file PATH]
                     [query ...]
 
-``bdnex review``: the review screen (folders, filters, the doubtful matches,
-duplicates, bulk edits); ``--no-tui`` asks one file at a time.
+``bdnex review``: the flagged matches, one file at a time in the terminal, both covers
+side by side. The screen (folders, filters, bulk edits) is `bdnex` alone, or `--batch
+N`.
 
 positional arguments:
   query            only these files, same terms as `bdnex ls --files` (e.g.
@@ -248,9 +249,6 @@ options:
                    the file's (see --candidates), else unlinked (`bdnex import
                    --skipped --auto=all` decides them again); the ones nothing
                    confirms or contradicts are left as they are
-  --no-tui         do not open the review screen: ask about the flagged files one at a
-                   time, in the terminal, with both covers side by side (the screen is
-                   the default in a terminal)
   --batch N        the size of a batch in the review screen (default 50): the next N
                    files to check: file, folder, album now, match score, cover score;
                    keep, unlink or pick another album from the album list. Every
@@ -293,17 +291,17 @@ another album, or leave it for later. `bdnex candidates` lists the other albums 
 could be.
 
 Examples:
-  bdnex review                        the review screen: folders and filters on the left, a table of files, the doubtful matches first
-  bdnex review --continue             the screen as you left it: the same folder or filters, page, sort, find boxes and ticks
-  bdnex review series:nains           only the files of one series
-  bdnex review --unmatched            the same, with the files that have no album too
-  bdnex review series:batman --all    look through every Batman file (the doubtful ones first), not only the doubtful
-  bdnex review --again                also the files you already checked, with what you decided then
-  bdnex review --batch 100 --no-tree  100 files to a batch, the left panel hidden
-  bdnex review --no-tui               no screen: the flagged matches one at a time, both covers side by side
-  bdnex review --list                 only list the flagged files and why; ask nothing
-  bdnex review --auto -n              preview the rule: how many are confirmed, switched, unlinked; changes nothing
-  bdnex review --auto                 settle the doubtful matches by rule (asks once before changing anything)
+  bdnex review                          the flagged matches one file at a time, both covers side by side (the screen is `bdnex` alone)
+  bdnex review --continue               the review screen as you left it: the same folder or filters, page, sort, find boxes and ticks
+  bdnex review series:nains             one at a time, only the files of one series
+  bdnex review --batch 50 series:nains  the review screen on the files of one series
+  bdnex review --unmatched              the same, with the files that have no album too
+  bdnex review series:batman --all      look through every Batman file (the doubtful ones first), not only the doubtful
+  bdnex review --again                  also the files you already checked, with what you decided then
+  bdnex review --batch 100 --no-tree    100 files to a batch, the left panel hidden
+  bdnex review --list                   only list the flagged files and why; ask nothing
+  bdnex review --auto -n                preview the rule: how many are confirmed, switched, unlinked; changes nothing
+  bdnex review --auto                   settle the doubtful matches by rule (asks once before changing anything)
 ```
 
 ## Look at the library

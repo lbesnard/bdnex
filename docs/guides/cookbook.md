@@ -6,7 +6,7 @@ Short answers to the things you will actually want to do, with the commands. Eve
 On the right of each title, a tag says **where** it is done:
 
 - **CLI**: with a command you type in the terminal (the only way for this one).
-- **TUI**: in the review screen, `bdnex review` (the way to do it while you look at your files; see [the workflow](workflow.md)).
+- **TUI**: in the review screen, `bdnex` (the way to do it while you look at your files; see [the workflow](workflow.md)).
 - **CLI** and **TUI** together: either does it. The command is for a script or a whole library at once, the screen for looking as you go.
 
 ## …get started? Where do the sitemaps come from?
@@ -276,7 +276,7 @@ linked files, never for a preview, and its failure never fails the import.
 ```{how} tui
 ```
 
-In `bdnex review`: click the folder, **`m`** to mark all its files, **`a`** and pick the series (or `e` to write it by hand), answer yes, **`k`** to
+In `bdnex` (the screen): click the folder, **`m`** to mark all its files, **`a`** and pick the series (or `e` to write it by hand), answer yes, **`k`** to
 confirm. The table of keys is in [Fixing a whole folder at once](workflow.md#fixing-a-whole-folder-at-once).
 
 ## …say which album a file is, when the match is wrong?

@@ -49,7 +49,7 @@ shell alias that runs it in the running container (in `~/.bashrc` or `~/.zshrc`)
 ```bash
 alias bdnex='docker compose -f ~/bdnex/compose.yaml exec bdnex bdnex'   # the path of your compose.yaml
 bdnex ls --help
-bdnex review                    # the screen works: `exec` gives the container a terminal
+bdnex                           # the screen works: `exec` gives the container a terminal
 ```
 
 `docker compose exec` is the right form here: the service is called `bdnex`, but the container's own name is made by Compose
