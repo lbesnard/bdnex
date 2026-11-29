@@ -1,6 +1,6 @@
 # The workflow: import, then review
 
-Two tools do most of the work. **`bdnex import`** links your files to Bédéthèque albums, in bulk. **`bdnex review`** is the screen where you
+Two tools do most of the work. **`bdnex import`** links your files to Bédéthèque albums, in bulk. **`bdnex`** (the review screen) is where you
 look at the result, fix what is wrong and organise the collection. Everything else (`write`, `move`, `check`...) is a step you run when you
 are happy with what you see.
 
@@ -32,8 +32,8 @@ It is safe to run again, and to stop with Ctrl-C.
 ## 3. Review: look, fix, confirm
 
 ```bash
-bdnex review               # the first time
-bdnex review --continue    # every time after: back where you were
+bdnex                      # the first time
+bdnex --continue           # every time after: back where you were
 ```
 
 `--continue` opens the screen as you left it: the folder or filters you were looking at (and the page), the sort, what you typed in the

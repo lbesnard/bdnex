@@ -30,7 +30,7 @@ COLUMN_TYPES = {
     "series": ("Series", 24), "title": ("Title", 28), "category": ("Category", 9), "collection": ("Collection", 16),
     "publisher": ("Publisher", 14), "year": ("Year", 5), "authors": ("Authors", 22), "genres": ("Genres", 18), "language": ("Lang", 5),
     "format": ("Format", 6), "size": ("Size", 8), "pages": ("Pages", 6), "reviewed": ("Reviewed", 9), "spare": ("Spare", 5),
-    "relation": ("Relation", 9), "dpi": ("DPI", 6),
+    "relation": ("Relation", 9), "dpi": ("DPI", 6), "rating": ("Rating", 6),
 }
 DEFAULT_VIEW = ("num", "file", "folder", "album", "page", "match", "cover", "link", "review", "dest", "kind", "vol", "series")
 COLUMNS = tuple(COLUMN_TYPES[key] for key in DEFAULT_VIEW)  # (title, width) of the default view: what the tests and the number keys know
@@ -227,6 +227,8 @@ class ColumnsMixin:
             text = album.get(key) or ""
         elif key == "year":
             text = str(album["year"]) if album.get("year") else ""
+        elif key == "rating":  # the site's own score, out of 5 (also `rating:4..` in a query)
+            text = f"{float(album['rating']):.1f}" if album.get("rating") is not None else ""
         elif key == "authors":
             credits = album.get("credits") or {}
             text = ", ".join(dict.fromkeys([*credits.get("Writer", []), *credits.get("Penciller", [])]))
@@ -325,7 +327,7 @@ class ColumnsMixin:
             return 1 if self.confirmed_how(row) else 0
         album, file = self.album_dict(row), self.file_dict(row)
         value = {"series": album.get("series"), "title": album.get("title"), "category": album.get("category"),
-                 "collection": album.get("collection"), "publisher": album.get("publisher"), "year": album.get("year"),
+                 "collection": album.get("collection"), "publisher": album.get("publisher"), "year": album.get("year"), "rating": album.get("rating"),
                  "language": album.get("language"), "format": file.get("format"), "size": file.get("size"), "dpi": file.get("dpi"), "pages": file.get("page_count"),
                  "reviewed": row.status or row.previous or None, "spare": 1 if (row.spare or file.get("spare")) else None,
                  "relation": album.get("relation"), "authors": ", ".join((album.get("credits") or {}).get("Writer", [])) or None,

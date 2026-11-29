@@ -43,6 +43,9 @@ See [Configuration](configuration.md).
 
 ## A first session
 
+`bdnex` alone, in a terminal, opens the library screen. With an empty library it asks for the folder of your comics instead, imports it
+(the same as `bdnex import <folder>`) and then opens the library. The commands below are the same steps by hand.
+
 ```bash
 bdnex init                   # 1. download the album list, once (about a minute, 70 MB)
 bdnex import -n ~/comics     # 2. preview: what would be matched (nothing is changed)

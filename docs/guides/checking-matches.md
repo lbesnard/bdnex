@@ -19,7 +19,7 @@ files are `unverified`.
 
 ## Settling the doubtful ones at once: `bdnex review --auto`
 
-`bdnex review --no-tui` asks about each flagged file (`bdnex review` alone opens the review screen, below). When there are thousands (an import flags every file whose cover does not
+`bdnex review` asks about each flagged file, one at a time, in the terminal (the review screen, below, is `bdnex` alone). When there are thousands (an import flags every file whose cover does not
 look like its album's, and a different edition or a PDF's first page often does not), `bdnex review --auto` weighs
 **every flagged file and every match applied under `match.strong_threshold`** (an older `import --auto=all` applied the
 ones in the middle unasked) and settles them by rule, asking nothing but one question before it changes anything.
@@ -51,24 +51,24 @@ Files you chose (`import --album`, `review`) and the ones read from their own ta
 bdnex review --auto -n                # the numbers and what would change (the covers of the candidates are requested)
 bdnex review --auto                   # settle them (asks once; -y to not ask)
 bdnex import --skipped --auto=all     # then decide the unlinked ones again: strict, and the covers of the best candidates vote
-bdnex review --no-tui                 # what is still flagged, one by one (no screen)
+bdnex review                          # what is still flagged, one by one (no screen)
 ```
 
 `-n` shows only the counts. `--json` prints the verdicts, with the evidence and the better album found, and changes
 nothing. A digital edition whose cover differs from the print album's is contradicted by its cover alone: with no better
 album it is unlinked, and `bdnex import --album` links it back. A shorter way to type it: an [alias](configuration.md#aliases-commands-with-a-name-that-says-what-they-do).
 
-## The review screen: `bdnex review`
+## The review screen: `bdnex`
 
-`bdnex review` in a terminal opens the review screen (`--no-tui` asks one file at a time instead; `--list` and `--auto` never open it). It works a batch at a time, with every decision saved as you make it. `--batch N` sets the size of a batch (50 by default):
+`bdnex` alone, in a terminal, opens the review screen (an empty library asks for the folder to import first). `bdnex review` is the one-file-at-a-time questions without a screen (so you know the command line is in charge); `--list` and `--auto` need no terminal either. The screen works a batch at a time, with every decision saved as you make it. Give `bdnex` its options and a query directly: `--batch N` (the size of a batch, 50 by default), `--continue`, `--unmatched`, `--all`, `--again`, `--no-tree`, and the terms of `bdnex ls --files` (`series:nains`):
 
 ```bash
-bdnex review                          # the next 50 doubtful files, in a table
-bdnex review --unmatched              # the same, with the files that have no album
-bdnex review series:batman            # only some files (same terms as `bdnex ls --files`)
-bdnex review series:batman --all      # every Batman file, the doubtful ones first, then the rest
-bdnex review --again                  # the files you already checked too (the Review column says what you decided)
-bdnex review --batch 100 --no-tree    # 100 to a batch, the left panel hidden
+bdnex                                 # the next 50 doubtful files, in a table
+bdnex --unmatched                      # the same, with the files that have no album
+bdnex series:batman                   # only some files (same terms as `bdnex ls --files`)
+bdnex series:batman --all             # every Batman file, the doubtful ones first, then the rest
+bdnex --again                          # the files you already checked too (the Review column says what you decided)
+bdnex --batch 100 --no-tree            # 100 to a batch, the left panel hidden
 ```
 
 The last column, **Would go to**, is where `bdnex move` would put the file, relative to your collection: the `paths` template of the album's kind
@@ -111,11 +111,11 @@ When you link a file to an album that **already has another file**, it is linked
 | `e` or `E`, the row **Version of the album** | one or many files are **another version of their album** (a dossier, a cahier, a black and white edition, sketches): choose the name in the dropdown (`duplicates.version_labels`) or "another name" and type it. Each file gets an album of its own, titled `Title (Dossier)`, linked to the first as its *version*, and its file goes to the spare versions folder (`duplicates.versions_dir`, at the top or `beside` the album: `duplicates.versions_place`). Same as `D` then `v`, for many files at once. | Leave it on the first choice to change nothing. |
 | `e` | **write the metadata by hand**, for a comic the site does not know. On one file: a form (series, volume, special, title, subfolder, collection, cycle, publisher, ISBN, year, month, day, language, format, pages, writers, artists, inkers, colorists, letterers, cover artists, genres, summary; the series and the volume are guessed from the folder and the file name), the **Save** button (or `Ctrl-S`, which some terminal multiplexers take) saves it as an album of your own (`source: manual`) and links the file to it; **Cancel**, `Esc`, or `x` when the cursor is not in a text field, closes it without saving; `e` again on that file edits it. With several files marked (`space`, `m`): one form for the series (name, collection, publisher, year, language, format, the credit roles, genres, summary) and a line per file with the volume read from its name, which you can change: one album per file, all of that series. A file that has an album of the site is not edited here (`u` unlinks it first, or `bdnex edit` changes the fields) | **With several files marked, `e` opens the same form as `E`**: it shows what they share, or `(several values)` where they differ, and never one file's name for all of them.
 | `?` | the help (or click **? Help** at the top right): page 1 is a guide (looking, search, linking, colours, words, config), page 2 lists every key; Tab or the arrows switch the page. A line of **tips** at the bottom shows one at a time (double-click a header, drag the bars to resize, ctrl-click...); `Ctrl+P` *Tips line* hides it |
-| `C` | **the columns** of the table: tick the fields to show (title, series, collection, authors, genres, format, size, **DPI**, reviewed...); **double-click a header** to change just that column's field (or hide it). A single click on a header still sorts. The columns, the size of the panes and the tab of the left panel are saved in the library, so the screen opens as you left it |
+| `C` | **the columns** of the table: tick the fields to show (title, series, collection, authors, genres, format, size, **DPI**, **rating** (the site's score out of 5), reviewed...); **double-click a header** to change just that column's field (or hide it). A single click on a header still sorts. The columns, the size of the panes and the tab of the left panel are saved in the library, so the screen opens as you left it |
 | a mouse drag on the thin bars between the panes | resize the left panel, the filters, the detail pane |
 | ctrl-click a row | mark it, like `space` |
 | `Delete` | send the file under the cursor (or the **marked** ones) to the **trash**, after a yes / no. Nothing is deleted for good: `U` (or **Actions, Undo**) puts the files of the last Delete back, and `bdnex trash --restore ID` brings back older ones. A file under a read-only `copy` source is refused. | The row stays on the screen, marked *trashed*. Undo works for this session only. |
-| `A` (or the **☰ Actions** chip at the top) | the **Actions panel**, a list that slides in from the left: **Undo** at the top (one entry: it takes back the last Delete or the last Move of this session, and says which), then **Write the tags into the files**, **Send the tags to Komga** (`bdnex komga push`: no file is changed; a preview first, and it needs `komga.url` and a login, see [Komga](komga.md)), **Move** and **Repair**, each for *this view* or *the whole collection*; **Check**: *measure the quality (dpi)* (`bdnex check --quality`) and *weigh the matches* (`bdnex check --matches`, changes nothing); **Library**: *read the changed files again* (`bdnex update`), *the trash* (a list: putting a file back is `bdnex trash --restore`), *undo the last move* (`bdnex undo last`); **Help**. The entries that change something show a preview first and then **Do it**; the rest of the screen waits, and the view is read again afterwards. | Esc or a click outside closes it. |
+| `A` (or the **☰ Actions** chip at the top) | the **Actions panel**, a list that slides in from the left: **Undo** at the top (one entry: it takes back the last Delete or the last Write / Move run of this session (`bdnex undo`: files, tags and conversions), and says which), then **Write the tags into the files**, **Send the tags to Komga** (`bdnex komga push`: no file is changed; a preview first, and it needs `komga.url` and a login, see [Komga](komga.md)), **Move** and **Repair**, each for *this view* or *the whole collection*; **Check**: *measure the quality (dpi)* (`bdnex check --quality`) and *weigh the matches* (`bdnex check --matches`, changes nothing); **Library**: *read the changed files again* (`bdnex update`), *the trash* (a list: putting a file back is `bdnex trash --restore`), *undo the last write or move* (`bdnex undo last`); **Help**. The entries that change something show a preview first and then **Do it**; the rest of the screen waits, and the view is read again afterwards. | Esc or a click outside closes it. |
 | `W` / `M` / `H` (or **☰ Actions**, which also offers the whole collection) | **write the tags** (`bdnex write`), **move the files** (`bdnex move`: the tags are written and the files go where your `paths` templates put them) or **repair the damaged files** (`bdnex repair`: each is rebuilt as a clean CBZ; a damaged CBZ keeps a copy in the trash) of **every file of the view** on the screen: the selection you opened (all its pages), or the batch. A window first says how many files would change, shows the first ones (`from` / `to` for a move), and **Do it** does it; nothing is asked per file (a name already taken gets a number, originals are kept), and a file under a read-only `copy` source is refused. A choice at the top of the window works on **the whole collection** instead (the button then says so). When the view is longer than the page on the screen, one question comes first: **yes** works on every page of the view, **no** only on the files shown (the same question comes before *Send the tags to Komga*). Write and Move say how many of the files are damaged and point to `H`. Afterwards the view, the tree and the counts are read again. | `Cancel` or Esc changes nothing; a preview opens the library read-only. |
 | `bdnex review --continue` | opens the screen **where you left it**: the folder or filters you were looking at (and the page), the sort, the find boxes, the ticks and the query. The screen saves them as you work, in the library. Options you type with it win over the saved ones. | The columns and the pane sizes are kept without `--continue`. |
 | `f` | **the left panel** on or off: the folders, the organised folders, and the filters (`--no-tree` starts with it off; the screen remembers how you left it, in the library). Enter or a click on any entry shows **all its files, everything below it** |
@@ -179,7 +179,7 @@ covers still to come, bdnex says how many: `bdnex import --fetch` gets them.
 Each decision is **written at once** to the library (a `checked` mark, the flag, the link), so quitting, Ctrl-C or a lost SSH
 connection loses nothing. Files already checked are not shown again: **run the same command later to continue**. At the end
 of a batch it asks whether to check the next one. Textual is installed with bdnex; if it is missing,
-`bdnex review --no-tui` and `bdnex review --auto` work without it. Linking to another album
+`bdnex review` and `bdnex review --auto` work without it. Linking to another album
 reads that album's page (a request), so it takes a moment; a file whose chosen album already has another file is refused
 and says so.
 
@@ -202,7 +202,7 @@ has one (see [Duplicates, versions and the trash](versions.md)): a sharper file 
 bdnex check --matches               # how many look wrong, and why (changes nothing)
 bdnex check --matches --fix         # flag them for `bdnex review`
 bdnex candidates --low --limit 5    # the other albums they could be
-bdnex review --no-tui               # one by one, with the two covers side by side
+bdnex review                        # one by one, with the two covers side by side
 ```
 
 `bdnex candidates` always needs to be told which files: a query (`bdnex candidates series:nains`), `--low` (the files in

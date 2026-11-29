@@ -12,14 +12,14 @@ from bdnex.ui import color
 STYLES = {
     # done
     "written": "green_bold", "moved": "green_bold", "copied": "green_bold", "repaired": "green_bold",
-    "done": "green_bold", "fixed": "green_bold", "back": "green_bold", "found": "green_bold", "updated": "green_bold",
+    "done": "green_bold", "fixed": "green_bold", "back": "green_bold", "tags back": "green_bold", "restored": "green_bold", "found": "green_bold", "updated": "green_bold",
     "tagged": "green",
     # put off, or odd
     "skipped": "yellow", "partial": "yellow", "problem": "yellow", "ambiguous": "yellow", "no stored page": "yellow",
     # failed
     "failed": "red_bold", "lost": "red_bold", "missing": "red_bold",
     # a preview, or a group to look at
-    "pretend": "cyan_bold", "would do": "cyan_bold", "would update": "cyan_bold", "would move back": "cyan_bold", "would read": "cyan_bold",
+    "pretend": "cyan_bold", "would do": "cyan_bold", "would update": "cyan_bold", "would move back": "cyan_bold", "would take back": "cyan_bold", "would read": "cyan_bold",
     "duplicate": "cyan", "group": "cyan",
     # nothing to do
     "unchanged": "dim", "already": "dim", "note": "dim",

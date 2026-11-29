@@ -223,13 +223,14 @@ Examples:
 Go through the doubtful matches: one by one with both covers, or settled by rule with --auto.
 
 ```text
-usage: bdnex review [-h] [--list] [--json] [--auto] [--no-tui] [--batch N]
-                    [--continue] [--unmatched] [--no-tree] [--all] [--again]
-                    [--candidates N] [--no-cover] [-y] [-n] [-v] [--log-file PATH]
+usage: bdnex review [-h] [--list] [--json] [--auto] [--batch N] [--continue]
+                    [--unmatched] [--no-tree] [--all] [--again] [--candidates N]
+                    [--no-cover] [-y] [-n] [-v] [--log-file PATH]
                     [query ...]
 
-``bdnex review``: the review screen (folders, filters, the doubtful matches,
-duplicates, bulk edits); ``--no-tui`` asks one file at a time.
+``bdnex review``: the flagged matches, one file at a time in the terminal, both covers
+side by side. The screen (folders, filters, bulk edits) is `bdnex` alone, or `--batch
+N`.
 
 positional arguments:
   query            only these files, same terms as `bdnex ls --files` (e.g.
@@ -248,9 +249,6 @@ options:
                    the file's (see --candidates), else unlinked (`bdnex import
                    --skipped --auto=all` decides them again); the ones nothing
                    confirms or contradicts are left as they are
-  --no-tui         do not open the review screen: ask about the flagged files one at a
-                   time, in the terminal, with both covers side by side (the screen is
-                   the default in a terminal)
   --batch N        the size of a batch in the review screen (default 50): the next N
                    files to check: file, folder, album now, match score, cover score;
                    keep, unlink or pick another album from the album list. Every
@@ -293,14 +291,14 @@ another album, or leave it for later. `bdnex candidates` lists the other albums 
 could be.
 
 Examples:
-  bdnex review                        the review screen: folders and filters on the left, a table of files, the doubtful matches first
-  bdnex review --continue             the screen as you left it: the same folder or filters, page, sort, find boxes and ticks
-  bdnex review series:nains           only the files of one series
-  bdnex review --unmatched            the same, with the files that have no album too
-  bdnex review series:batman --all    look through every Batman file (the doubtful ones first), not only the doubtful
+  bdnex review                        the flagged matches one file at a time, both covers side by side (the screen is `bdnex` alone)
+  bdnex review --continue             the review screen as you left it (the same as `bdnex --continue`): folder or filters, page, sort, find boxes, ticks
+  bdnex review series:nains           one at a time, only the files of one series
+  bdnex review --list series:nains    only list the flagged files of one series
+  bdnex review --unmatched            the review screen with the files that have no album too (also `bdnex --unmatched`)
+  bdnex review series:batman --all    the review screen on every Batman file, the doubtful ones first (also `bdnex series:batman --all`)
   bdnex review --again                also the files you already checked, with what you decided then
   bdnex review --batch 100 --no-tree  100 files to a batch, the left panel hidden
-  bdnex review --no-tui               no screen: the flagged matches one at a time, both covers side by side
   bdnex review --list                 only list the flagged files and why; ask nothing
   bdnex review --auto -n              preview the rule: how many are confirmed, switched, unlinked; changes nothing
   bdnex review --auto                 settle the doubtful matches by rule (asks once before changing anything)
@@ -393,28 +391,79 @@ Examples:
   bdnex series nains --missing -l  the missing albums of one series, with their address
 ```
 
+### `bdnex missing`
+
+The albums of your series you do not have yet, as a shopping list (--new: what appeared lately).
+
+```text
+usage: bdnex missing [-h] [--as {text,list,markdown,csv,json}] [--new [DAYS]]
+                     [--specials]
+                     [name ...]
+
+``bdnex missing``: the albums of your series that you do not have yet, as a list to
+take to the shop.
+
+positional arguments:
+  name                  words of the series name (case and accents ignored); none:
+                        every series
+
+options:
+  -h, --help            show this help message and exit
+  --as {text,list,markdown,csv,json}
+                        the shape of the list: `text` (grouped, with the addresses),
+                        `list` (one line each, to paste or print), `markdown` (a
+                        checklist), `csv`, `json`
+  --new [DAYS]          only the albums that appeared in the last DAYS days (default
+                        60): what a series got since you last looked
+  --specials            also the albums that have no volume number (hors-séries,
+                        specials)
+
+The albums of a series come from its page, read when one of its albums is fetched
+(`bdnex import --fetch`); a series whose page was never read is only counted at the
+end. `--new` needs that page to be read again later: a new album is noticed when its
+series page is fetched again (`bdnex import --fetch --force`).
+
+Examples:
+  bdnex missing                         the missing volumes of every series, with their address
+  bdnex missing --as list > wanted.txt  one line each, to print or paste
+  bdnex missing nains --as markdown     a checklist of one series
+  bdnex missing --new                   what appeared in your series in the last 60 days
+```
+
 ### `bdnex stats`
 
 How much the library holds: albums read or only matched, files, formats, sizes.
 
 ```text
-usage: bdnex stats [-h] [--json] [query ...]
+usage: bdnex stats [-h] [--json]
+                   [--by {publisher,decade,year,author,genre,series,language,rating}]
+                   [--top N] [--all]
+                   [query ...]
 
 How much the library holds: albums (read or only matched), files, formats, sizes.
 
 positional arguments:
-  query       only these albums and files, same terms as `bdnex ls`
+  query                 only these albums and files, same terms as `bdnex ls`
 
 options:
-  -h, --help  show this help message and exit
-  --json      the numbers as JSON
+  -h, --help            show this help message and exit
+  --json                the numbers as JSON
+  --by {publisher,decade,year,author,genre,series,language,rating}
+                        count the albums you own by publisher, decade, year, author,
+                        genre, series, language or rating, with a bar for each: the
+                        biggest groups first (a timeline in its own order)
+  --top N               with --by: how many groups to show (default 15)
+  --all                 with --by: count the albums the library lists too, not only
+                        the ones with a file
 
 Without a query the whole library; with one (the terms of `bdnex ls`) only the albums
 and files it matches. Read-only, no file is touched.
 
 Examples:
-  bdnex stats               how much the library holds
-  bdnex stats series:nains  the same for a query
+  bdnex stats                 how much the library holds
+  bdnex stats series:nains    the same for a query
+  bdnex stats --by publisher  the albums you own by publisher, a bar each
+  bdnex stats --by decade     a timeline of your albums
 ```
 
 ### `bdnex duplicates`
@@ -748,25 +797,28 @@ Examples:
 
 ### `bdnex undo`
 
-Put back the files a `move` run renamed.
+Take back a `write` / `move` / `convert` run.
 
 ```text
 usage: bdnex undo [-h] [-n] [batch]
 
-``bdnex undo``: put back the files a `move` run renamed.
+``bdnex undo``: take back a `write` / `move` run: files go back where they were, tags
+back as they were, a converted file comes out of the trash.
 
 positional arguments:
   batch          the run to take back: its name from the list, or `last`
 
 options:
   -h, --help     show this help message and exit
-  -n, --pretend  show what would be moved back; change nothing
+  -n, --pretend  show what would be taken back; change nothing
 
-Every `bdnex move` (and `import --move`) run remembers the files it renamed or moved.
-`bdnex undo` lists the runs; `bdnex undo last` or `bdnex undo <run>` moves its files
-back to where they were, in the library too. What cannot be taken back: tags written
-into a file (the file keeps them), a CBR or PDF that was converted (the original is in
-the trash: `bdnex trash`), copies, and files that were changed or moved again since.
+Every `bdnex write` / `move` run (and `import --move`) remembers what it changed.
+`bdnex undo` lists the runs; `bdnex undo last` or `bdnex undo <run>` takes one back:
+renamed files go back to where they were (in the library too), the tags a run wrote in
+a CBZ are replaced by the ones the file had, and a CBR or PDF it converted comes back
+from the trash. What cannot be taken back: tags written into a PDF, copies, a
+converted original that was deleted for good (or emptied from the trash), and files
+changed or moved again since (they are listed and left alone).
 
 Examples:
   bdnex undo          list the runs of `bdnex move` you can take back

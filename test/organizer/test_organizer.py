@@ -1038,7 +1038,7 @@ def test_several_files_are_worked_on_at_once_with_the_same_result_as_one_by_one(
         assert os.path.exists(result.dest) and not os.path.exists(row["path"])
         assert lib.get_file(result.dest) is not None and lib.get_file(row["path"]) is None  # the library followed
         assert "ComicInfo.xml" in zip_names(result.dest)
-    assert len(lib.batches()) == 1 and lib.batches()[0]["moves"] == 6  # one undoable run
+    assert len(lib.batches()) == 1 and lib.batches()[0]["kinds"] == {"move": 6, "write": 6}  # one undoable run: each file moved and tagged
 
 
 def test_files_with_the_same_destination_are_not_written_at_once(shared, make_cbz):

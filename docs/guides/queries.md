@@ -62,6 +62,19 @@ recent albums. Or and sort work in every command that takes a query (`review`, `
 
 `bdnex stats [QUERY]` counts what a query matches (the whole library without one): albums whose page was read and
 those only matched, files by format and size, damaged and flagged files, and the pages stored. `--json` for a script.
+`--by publisher` (or `decade`, `year`, `author`, `genre`, `series`, `language`, `rating`) counts the albums you own by that field, with a bar
+each:
+
+```text
+Albums by publisher  (412 counted)
+  Dargaud     96  ██████████████████████████████
+  Glénat      71  ██████████████████████▏
+  Delcourt    40  ████████████▌
+  … 12 more (`--top N` shows more)
+```
+
+A decade, a year or a rating reads in its own order, as a timeline. `--all` counts the albums the library lists but you have no file for too;
+a query narrows it (`bdnex stats --by genre author:hergé`).
 
 Write the pattern in quotes in your shell if it has `^`, `$`, `*` or spaces. Add `-l` or `--json -l` to see
 everything known about the results.

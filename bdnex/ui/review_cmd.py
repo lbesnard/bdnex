@@ -1,4 +1,4 @@
-"""``bdnex review``: the review screen (folders, filters, the doubtful matches, duplicates, bulk edits); ``--no-tui`` asks one file at a time."""
+"""``bdnex review``: the flagged matches, one file at a time in the terminal, both covers side by side. The screen (folders, filters, bulk edits) is `bdnex` alone, or `--batch N`."""
 
 from __future__ import annotations
 
@@ -184,9 +184,6 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
                              "flag; the ones something contradicts are switched to another album whose cover is clearly "
                              "the file's (see --candidates), else unlinked (`bdnex import --skipped --auto=all` decides "
                              "them again); the ones nothing confirms or contradicts are left as they are")
-    parser.add_argument("--no-tui", action="store_true",
-                        help="do not open the review screen: ask about the flagged files one at a time, in the terminal, with both covers "
-                             "side by side (the screen is the default in a terminal)")
     parser.add_argument("--batch", type=int, metavar="N",
                         help="the size of a batch in the review screen (default 50): the next N files to check: file, folder, album now, "
                              "match score, cover score; keep, unlink or pick another album from the album list. Every decision "
@@ -213,14 +210,7 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
     if settings is None:
         return 1
     asked = args.unmatched or args.all or args.again or args.no_tree
-    screen = args.batch is not None or args.resume or (not (args.list or args.auto or args.scan or args.no_tui or args.json) and prompter is None
-                                        and sys.stdin.isatty() and sys.stdout.isatty())  # in a terminal, `bdnex review` is the screen
-    if args.no_tui and (args.batch is not None or asked or args.resume):
-        print("--no-tui asks one file at a time: --batch, --continue, --unmatched, --all, --again and --no-tree are for the screen.", file=sys.stderr)
-        return 2
-    if asked and not screen:
-        print("--unmatched, --all, --again and --no-tree are for the review screen (it needs a terminal).", file=sys.stderr)
-        return 2
+    screen = args.batch is not None or args.resume or asked  # the screen is `bdnex` alone; these options ask for it from here
     if screen:  # (`--batch 0` is refused by the screen's own check: it used to be read as 'no batch' and start --auto)
         if args.batch is None:
             args.batch = 50

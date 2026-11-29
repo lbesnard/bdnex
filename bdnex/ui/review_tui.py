@@ -1022,7 +1022,7 @@ class CoverScreen(Pictures, Modal):
 class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, ReviewExtras, App):
     """The table of one batch, the detail of the row under the cursor, and the keys that decide."""
 
-    TITLE = "bdnex review"
+    TITLE = "bdnex"
     COMMANDS = App.COMMANDS | {FacetCommands}
     CSS = """
     #topbar { dock: top; height: 1; }
@@ -1207,7 +1207,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
 
         other = library_label(self.settings)
         if other:  # not the default library: the title says which one, two terminals on two libraries look alike
-            self.title = f"bdnex review · {other}"
+            self.title = f"bdnex · {other}"
         self.take_the_log()
         self.set_interval(0.15, self.tick_pending)
         self.query_one("#meta").display = bool(self.view_extra.get("meta", True))  # the album's metadata is shown unless `d` hid it

@@ -25,7 +25,7 @@ from bdnex.ui.review_modal import Modal
 
 # (group, ((id, label, tooltip), ...))
 ENTRIES = (
-    ("UNDO", (("undo", "Undo", "Takes back the last thing you did in this session: a Delete (the files come out of the trash) or a Move (the files go back where they were; a preview first). Key U."),)),
+    ("UNDO", (("undo", "Undo", "Takes back the last thing you did in this session: a Delete (the files come out of the trash) or a Write / Move run (`bdnex undo`: files go back where they were, tags go back as they were, a converted original comes back from the trash; a preview first). Key U."),)),
     ("WRITE the tags into the files", (("write:view", "This view", "`bdnex write` for the files of the view you are looking at (key W): the tags go into each file's ComicInfo.xml."),
                         ("write:all", "The whole collection", "`bdnex write` for every file of the library."))),
     ("SEND the tags to Komga", (("komga:view", "This view", "`bdnex komga push` for the files of the view: Komga's title, summary and credits. No file is changed. A preview first."),
@@ -52,7 +52,7 @@ TASKS = {
     "komga": ("Send the tags to Komga", "Sends the library's title, summary, credits and the rest to the Komga server named in `komga.url`, for the files "
               "Komga also holds (paired by file name and size). Only what differs is sent. No comic file is changed; a file whose match waits for a review is left out.",
               None, [], "komga_cmd", False),
-    "undo": ("Undo the last move", "Moves the files of the move run back to where they were (tags written into a file stay).", ["last", "-n"], ["last"], "undo_cmd", True),
+    "undo": ("Undo the last write or move", "Takes the run back, as `bdnex undo` does: files go back where they were, the tags a CBZ had before come back, a converted original comes out of the trash. Tags written into a PDF stay.", ["last", "-n"], ["last"], "undo_cmd", True),
     "trash": ("The trash", "The files that were replaced. `bdnex trash --restore ID` puts one back where it came from.", None, [], "trash_cmd", False),
 }
 
@@ -367,12 +367,12 @@ class ReviewActions:
         """What the Undo entry would take back: the last Delete or Move done in this session (else the last move run of the library)."""
         stack = getattr(self, "undo_stack", [])
         if not stack:
-            return "Undo the last move"
+            return "Undo the last write or move"
         kind, what = stack[-1]
-        return f"Undo: delete ({len(what)} file(s))" if kind == "delete" else "Undo: move (the last run)"
+        return f"Undo: delete ({len(what)} file(s))" if kind == "delete" else "Undo: the last write or move"
 
     def action_undo(self) -> None:
-        """One undo, as in any program: the last thing done in this session (a Delete or a Move), else the last move run of the library."""
+        """One undo, as in any program: the last thing done in this session (a Delete or a write / move run), else the last run of the library."""
         stack = getattr(self, "undo_stack", [])
         if isinstance(self.screen, (ActionsScreen, TaskScreen)) or getattr(self, "organising", False):
             return
@@ -380,7 +380,7 @@ class ReviewActions:
             self.push_screen(TaskScreen("undo"), self.task_closed)  # nothing done here: the last move run, if there is one
             return
         kind, what = stack.pop()
-        if kind == "move":
+        if kind == "run":
             self.push_screen(TaskScreen("undo", what), self.task_closed)
         else:
             self.undo_delete(what)

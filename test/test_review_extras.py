@@ -1601,6 +1601,24 @@ def test_the_dpi_column_and_the_quality_filter_tell_how_sharp_the_files_are(env)
 
 
 
+def test_the_rating_column_shows_the_sites_score(env):
+    db, root, paths = env
+    seen = {}
+    with Library(db, root=root) as lib:
+        with lib.conn:
+            lib.conn.execute("UPDATE albums SET rating = 4.25 WHERE id = (SELECT album_id FROM files WHERE path LIKE '%Tintin T1%')")
+
+    async def script(app, pilot, lib):
+        app.view = [*app.view, "rating"]
+        app.open_folder("Series/Tintin")
+        await settle(app, pilot)
+        seen["cells"] = sorted(app.cells(1, row)[-1].plain for row in app.rows)
+
+    drive(db, root, script)
+    assert "4.2" in "".join(seen["cells"]) or "4.3" in "".join(seen["cells"])  # (one decimal), the others have none: "-"
+    assert "-" in seen["cells"]
+
+
 async def organise_through(app, pilot, key):
     """Press the key of Write or Move, wait for the preview, press 'Do it', wait for the result: returns the window."""
     await pilot.press(key)
@@ -1900,7 +1918,7 @@ def test_the_title_names_a_library_that_is_not_the_default(env):
         seen["title"] = app.title
 
     drive(db, root, script)
-    assert seen["title"] == "bdnex review · lib.sqlite"  # the test's library is not the default one
+    assert seen["title"] == "bdnex · lib.sqlite"  # the test's library is not the default one
 
 
 def test_a_view_longer_than_its_page_asks_whether_to_do_every_page(env):
@@ -2074,8 +2092,8 @@ def test_one_undo_takes_back_the_last_delete_or_the_last_move(env):
         screen.query_one("#cancel").press()
 
     drive(db, root, script)
-    assert seen["stack"] == ["move"] and seen["label"].startswith("Undo: delete") and seen["deleted_back"]
-    assert seen["label2"] == "Undo: move (the last run)" and seen["window"] == "TaskScreen" and seen["moved_back"]
+    assert seen["stack"] == ["run"] and seen["label"].startswith("Undo: delete") and seen["deleted_back"]
+    assert seen["label2"] == "Undo: the last write or move" and seen["window"] == "TaskScreen" and seen["moved_back"]
 
 
 def test_the_two_find_boxes_have_a_frame_you_can_see_and_a_brighter_one_when_typing(env):

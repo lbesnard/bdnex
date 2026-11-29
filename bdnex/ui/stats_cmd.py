@@ -71,6 +71,67 @@ def summary(library: Library, query: list[str]) -> dict:
     }
 
 
+BREAKDOWNS = ("publisher", "decade", "year", "author", "genre", "series", "language", "rating")
+BLOCKS = " ▏▎▍▌▋▊▉█"  # eighths of a cell: a bar is exact to 1/8 of a character
+
+
+def _values(album: dict, by: str) -> list[str]:
+    """The groups an album falls in for ``by`` (an author or a genre can be several; none: ``unknown``)."""
+    value = album.get(by if by not in ("author", "decade") else {"author": "authors", "decade": "year"}[by])
+    if by == "genre":
+        value = album.get("genres")
+    if by == "decade":
+        value = f"{int(value) // 10 * 10}s" if value else None
+    elif by == "rating":
+        value = f"{int(float(value))} / 5" if value not in (None, "") else None
+    elif by == "year":
+        value = str(value) if value else None
+    if isinstance(value, str) and by in ("author", "genre"):
+        value = [v.strip() for v in value.split(";" if by == "author" else ",") if v.strip()]  # rows give "Bob; Zep" and "Aventure, Humour"
+    if isinstance(value, (list, tuple)):
+        return [str(v) for v in value if v] or ["unknown"]
+    return [str(value)] if value else ["unknown"]
+
+
+def breakdown(albums: list[dict], by: str, owned_only: bool = True) -> list[tuple[str, int]]:
+    """``(group, albums)`` by decreasing number: the albums you own (``owned_only``: with a file), counted once per group."""
+    counts: Counter = Counter()
+    for album in albums:
+        if owned_only and not album.get("files"):
+            continue
+        for value in set(_values(album, by)):
+            counts[value] += 1
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    if by in ("decade", "year", "rating"):  # a timeline or a scale reads in its own order
+        ordered.sort(key=lambda item: (item[0] == "unknown", item[0]))
+    return ordered
+
+
+def bar(value: int, biggest: int, width: int = 30) -> str:
+    """``████▌`` as long as ``value / biggest`` of ``width`` cells (at least a sliver for a value above 0)."""
+    if biggest <= 0 or value <= 0:
+        return ""
+    eighths = max(1, round(value / biggest * width * 8))
+    return BLOCKS[8] * (eighths // 8) + (BLOCKS[eighths % 8] if eighths % 8 else "")
+
+
+def print_breakdown(rows: list[tuple[str, int]], by: str, top: int, out, on: bool = False) -> None:
+    from bdnex.ui import color
+
+    if not rows:
+        print("No album to count.", file=out)
+        return
+    total = sum(n for _, n in rows)
+    shown = rows if by in ("decade", "year", "rating") else rows[:top]
+    biggest = max(n for _, n in shown)
+    width = max(len(name) for name, _ in shown)
+    print(f"{color.role('Albums by ' + by, 'title', on)}  ({total} counted)", file=out)
+    for name, n in shown:
+        print(f"  {name:<{width}}  {color.role(f'{n:>5}', 'count', on)}  {color.role(bar(n, biggest), 'good', on)}", file=out)
+    if len(shown) < len(rows):
+        print(f"  … {len(rows) - len(shown)} more (`--top N` shows more)", file=out)
+
+
 def field_list() -> list[dict]:
     """The fields a query can use, with their kind and help (``bdnex ls --fields``, and ``GET /api/fields``)."""
     return [{"name": name, "kind": kind_of(name), "help": FIELD_HELP.get(name, "")} for name in q.ALL_FIELDS]
@@ -95,6 +156,10 @@ def run(argv: list[str], out=sys.stdout) -> int:
                "Read-only, no file is touched.")
     parser.add_argument("query", nargs="*", help="only these albums and files, same terms as `bdnex ls`")
     parser.add_argument("--json", action="store_true", help="the numbers as JSON")
+    parser.add_argument("--by", choices=BREAKDOWNS, help="count the albums you own by publisher, decade, year, author, genre, series, language or "
+                                                       "rating, with a bar for each: the biggest groups first (a timeline in its own order)")
+    parser.add_argument("--top", type=int, default=15, metavar="N", help="with --by: how many groups to show (default 15)")
+    parser.add_argument("--all", action="store_true", help="with --by: count the albums the library lists too, not only the ones with a file")
     args = parser.parse_args(argv)
     settings = context.settings()
     if settings is None:
@@ -103,9 +168,20 @@ def run(argv: list[str], out=sys.stdout) -> int:
         return 1
     with Library.for_settings(settings, readonly=True) as library:
         try:
-            data = summary(library, args.query)
+            if args.by:
+                rows = breakdown(library.query(args.query), args.by, owned_only=not args.all)
+            else:
+                data = summary(library, args.query)
         except QueryError as err:
             return context.bad_query(err)
+    if args.by:
+        if args.json:
+            print(json.dumps([{args.by: name, "albums": n} for name, n in rows], ensure_ascii=False, indent=2), file=out)
+        else:
+            from bdnex.ui import color
+
+            print_breakdown(rows, args.by, args.top, out, color.enabled(out))
+        return 0
     if args.json:
         print(json.dumps(data, indent=2), file=out)
         return 0

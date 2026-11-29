@@ -1,4 +1,4 @@
-"""bdnex undo: the files a move run renamed go back."""
+"""bdnex undo: a run is taken back (files renamed, tags written, a conversion)."""
 
 import io
 import os
@@ -18,7 +18,7 @@ def undo(*argv):
 
 def test_nothing_to_list_before_any_move(env):
     code, text = undo()
-    assert code == 0 and "No run has moved files yet" in text
+    assert code == 0 and "No run has changed files yet" in text
 
 
 def test_a_move_is_listed_and_undo_puts_the_file_back(env):
@@ -27,24 +27,60 @@ def test_a_move_is_listed_and_undo_puts_the_file_back(env):
     dest = tmp / "comics" / "Series" / "Nains" / "Nains - T01 - Redwin de la Forge.cbz"
     assert dest.exists() and not os.path.exists(files["a"])
     code, text = undo()
-    assert "1 file(s) moved" in text
+    assert "1 moved, 1 tagged" in text
     code, text = undo("last", "-n")
-    assert "would move back" in text and dest.exists() and not os.path.exists(files["a"])  # a preview moves nothing
+    assert "would take back" in text and dest.exists() and not os.path.exists(files["a"])  # a preview moves nothing
     code, text = undo("last")
-    assert code == 0 and "1 file(s) moved back" in text
+    assert code == 0 and "2 change(s) taken back" in text
     assert os.path.exists(files["a"]) and not dest.exists()
     assert not (tmp / "comics" / "Series").exists()  # the folders the move had made are gone again
     with Library.for_settings(load_config().settings) as lib:
         assert lib.get_file(files["a"]) is not None and lib.get_file(str(dest)) is None
-    assert "1 taken back" in undo()[1] and "nothing left" in undo()[1]
-    assert "0 file(s) moved back" in undo("last")[1]  # nothing is moved twice
+    assert "2 taken back" in undo()[1] and "nothing left" in undo()[1]
+    assert "0 change(s) taken back" in undo("last")[1]  # nothing is moved twice
 
 
-def test_a_copy_and_an_in_place_write_leave_nothing_to_undo(env):
+def test_a_copy_leaves_nothing_to_undo(env):
     tmp, files = env
     run("move", "--force", "--copy", "volume:2")
+    assert "No run has changed files yet" in undo()[1]
+
+
+def tags_of(path):
+    import zipfile
+    with zipfile.ZipFile(path) as zf:
+        return zf.read("ComicInfo.xml") if "ComicInfo.xml" in zf.namelist() else None
+
+
+def test_an_in_place_write_is_taken_back_tags_and_all(env):
+    tmp, files = env
+    before = tags_of(files["a"])
     run("write", "--force")
-    assert "No run has moved files yet" in undo()[1]
+    written = tags_of(files["a"])
+    assert written != before
+    code, text = undo()
+    assert "2 tagged" in text
+    assert undo("last", "-n")[0] == 0 and tags_of(files["a"]) == written  # a preview changes nothing
+    code, text = undo("last")
+    assert code == 0 and "2 change(s) taken back" in text
+    assert tags_of(files["a"]) == before  # the file has its old tags (or none) again
+    with Library.for_settings(load_config().settings) as lib:
+        assert lib.get_file(files["a"]) is not None
+    assert "0 change(s) taken back" in undo("last")[1]
+
+
+def test_tags_changed_since_are_left_alone(env):
+    tmp, files = env
+    run("write", "--force")
+    import zipfile
+    with zipfile.ZipFile(files["a"]) as zf:
+        pages = {n: zf.read(n) for n in zf.namelist() if n != "ComicInfo.xml"}
+    with zipfile.ZipFile(files["a"], "w") as zf:
+        zf.writestr("ComicInfo.xml", b"<ComicInfo><Title>by hand</Title></ComicInfo>")
+        for name, data in pages.items():
+            zf.writestr(name, data)
+    code, text = undo("last")
+    assert code == 1 and "changed again since" in text and b"by hand" in tags_of(files["a"])
 
 
 def test_undo_skips_what_changed_since(env):
@@ -94,4 +130,42 @@ def test_when_the_library_cannot_follow_the_file_goes_back_where_it_was(env, mon
     assert code == 1 and "could not follow" in text
     assert dest.exists() and not os.path.exists(files["a"])  # disk and library agree: the file is where the library has it
     with Library.for_settings(load_config().settings) as lib:
-        assert lib.get_file(str(dest)) is not None and not [b for b in lib.batches() if b["undone"]]
+        assert lib.get_file(str(dest)) is not None
+        assert not lib.conn.execute("SELECT 1 FROM operations WHERE kind = 'move' AND undone = 1").fetchone()
+
+
+def test_a_conversion_is_taken_back_from_the_trash(env):
+    import yaml
+    from test_write_cmd import _add_pdf
+    tmp, files = env
+    pdf = _add_pdf(tmp)
+    conf = tmp / "bdnex.yaml"
+    settings = yaml.safe_load(conf.read_text())
+    conf.write_text(yaml.safe_dump({**settings, "write": {"pdf": "tag", "delete_original": "yes", "use_trash": True}}))
+    run("convert", "--force")
+    cbz = tmp / "three.cbz"
+    assert cbz.exists() and not os.path.exists(pdf)  # the original went to the trash
+    assert "1 converted" in undo()[1]
+    code, text = undo("last", "-n")
+    assert "would take back" in text and cbz.exists() and not os.path.exists(pdf)
+    code, text = undo("last")
+    assert code == 0 and os.path.exists(pdf) and not cbz.exists()
+    with Library.for_settings(load_config().settings) as lib:
+        assert lib.get_file(pdf) is not None and lib.get_file(str(cbz)) is None
+        assert not lib.conn.execute("SELECT 1 FROM trash").fetchall()  # nothing is left in the trash
+
+
+def test_a_converted_original_that_left_the_trash_cannot_come_back(env):
+    import yaml
+    from test_write_cmd import _add_pdf
+    tmp, files = env
+    pdf = _add_pdf(tmp)
+    conf = tmp / "bdnex.yaml"
+    settings = yaml.safe_load(conf.read_text())
+    conf.write_text(yaml.safe_dump({**settings, "write": {"pdf": "tag", "delete_original": "yes", "use_trash": True}}))
+    run("convert", "--force")
+    with Library.for_settings(load_config().settings) as lib:
+        entry = lib.get_trash(1)["trash_path"]  # as the undo reads it: the same place it looks in
+    os.remove(entry)
+    code, text = undo("last")
+    assert code == 1 and "no longer in the trash" in text and (tmp / "three.cbz").exists()
