@@ -32,7 +32,7 @@ def library_is_empty(settings) -> bool:
         return True
     from bdnex.library import Library
 
-    with Library.for_settings(settings, readonly=True) as library:
+    with Library.for_settings(settings) as library:  # for writing: an older library is upgraded here (read-only refuses a newer schema), as the screen would
         return library.stats()["files"] == 0
 
 
