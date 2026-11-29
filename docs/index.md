@@ -19,10 +19,19 @@ tasks; [Getting started](guides/getting-started.md) is the walk-through.
 
 ```{toctree}
 :maxdepth: 2
+:caption: Install
+
+guides/install
+guides/docker
+```
+
+```{toctree}
+:maxdepth: 2
 :caption: User guide
 
-guides/workflow
 guides/getting-started
+guides/workflow
+guides/features
 guides/safe-workflows
 guides/cookbook
 guides/importing
@@ -34,7 +43,6 @@ guides/maintaining
 guides/komga
 guides/comicvine
 guides/api
-guides/docker
 guides/configuration
 ```
 

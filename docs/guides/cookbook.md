@@ -5,13 +5,16 @@ Short answers to the things you will actually want to do, with the commands. Eve
 
 On the right of each title, a tag says **where** it is done:
 
-- **CLI**: with a command you type in the terminal (the only way for this one).
+- **CLI**: with a command you type in the terminal (the only way for some).
 - **TUI**: in the review screen, `bdnex` (the way to do it while you look at your files; see [the workflow](workflow.md)).
-- **CLI** and **TUI** together: either does it. The command is for a script or a whole library at once, the screen for looking as you go.
+- **WEB**: on the web page, `bdnex serve` (changes need `api.allow_changes`; see [the web page](api.md)).
+- Several tags: any of them does it. The command is for a script or a whole library at once, the screen for looking as you go.
+
+[Features by tool](features.md) lists everything in one table.
 
 ## …get started? Where do the sitemaps come from?
 
-```{how} cli
+```{how} cli web
 ```
 
 ```bash
@@ -28,7 +31,7 @@ bdnex offers to download the list on a terminal.
 
 ## …find my configuration file?
 
-```{how} cli
+```{how} cli web
 ```
 
 ```bash
@@ -71,7 +74,7 @@ bdnex uses `~/.config/bdnex/bdnex.yaml`, your first library. `bdnex serve` follo
 
 ## …import my comics, and check each match myself?
 
-```{how} cli
+```{how} cli web
 ```
 
 ```bash
@@ -291,7 +294,7 @@ bdnex import --album 245127 ~/comics/La\ Valise.cbz
 
 ## …see what is in my library?
 
-```{how} cli tui
+```{how} cli tui web
 ```
 
 ```bash
@@ -310,7 +313,7 @@ in [Querying](queries.md).
 
 ## …write the metadata into my files, without moving anything?
 
-```{how} cli tui
+```{how} cli tui web
 ```
 
 In the review screen, press **W** (or click **Write** under the table): it writes the tags of every file of the view on the screen (a folder, a
@@ -333,7 +336,7 @@ erased from the file. `--force` lets the database win without asking. See
 
 ## …rename and organise my files into a tree?
 
-```{how} cli tui
+```{how} cli tui web
 ```
 
 In the review screen, press **M** (or click **Move** under the table): it moves the files of the view on the screen to where your `paths`
@@ -351,7 +354,7 @@ handled by `paths.missing_field`. See [Path templates](writing.md#path-templates
 
 ## …fix a wrong or incomplete metadata?
 
-```{how} cli tui
+```{how} cli tui web
 ```
 
 ```bash
@@ -365,7 +368,7 @@ Your edits are kept when an album is re-imported or re-read. See
 
 ## …see which volumes of a series I am missing?
 
-```{how} cli
+```{how} cli web
 ```
 
 ```bash
@@ -393,7 +396,7 @@ said at the end. See [Maintaining](maintaining.md#series-what-you-have-and-what-
 
 ## …find the files that did not match?
 
-```{how} cli tui
+```{how} cli tui web
 ```
 
 ```bash
@@ -420,7 +423,7 @@ options, all in [Getting started](getting-started.md#album-pages) and
 
 ## …rebuild my albums from what is already stored, offline?
 
-```{how} cli
+```{how} cli web
 ```
 
 Every page ever read is stored as received. When bdnex learns to read more of a page:
@@ -435,7 +438,7 @@ Reparse never erases a value the library already has, and keeps your `bdnex edit
 
 ## …keep my PDFs as PDFs, and convert them later?
 
-```{how} cli
+```{how} cli web
 ```
 
 ```bash
@@ -451,7 +454,7 @@ copy of the PDF's own picture: see [Writing](writing.md#formats).
 
 ## …repair a damaged archive?
 
-```{how} cli tui
+```{how} cli tui web
 ```
 
 In the review screen: the **damaged** filter (group *Other*) lists them, and **H** (the **Repair** chip) rebuilds the damaged files of the
@@ -467,7 +470,7 @@ bdnex repair                 # rebuild archives with a wrong page checksum as a 
 
 ## …start again from scratch?
 
-```{how} cli
+```{how} cli web
 ```
 
 ```bash
@@ -481,7 +484,7 @@ files are untouched. See [Maintaining](maintaining.md#starting-from-scratch).
 
 ## …fill the library without touching my files?
 
-```{how} cli
+```{how} cli web
 ```
 
 ```bash
@@ -504,7 +507,7 @@ bdnex import --database-only ~/comics    # no network for the pages already fetc
 
 ## …add comics I just downloaded to my collection?
 
-```{how} cli
+```{how} cli web
 ```
 
 ```bash
@@ -560,7 +563,7 @@ See [Duplicates, versions and the trash](versions.md).
 
 ## …delete a file (a duplicate, a bad scan) from the review screen?
 
-```{how} tui
+```{how} tui web
 ```
 
 Put the cursor on the file (or mark several with space) and press **Delete**: after a yes / no it goes to the trash, never deleted for good.
@@ -572,13 +575,13 @@ Put the cursor on the file (or mark several with space) and press **Delete**: af
 ```{how} tui
 ```
 
-Install bdnex with the `all` extra (`uv tool install "bdnex[all] @ ..."`, see the README), put your key in `comicvine.api_key` (or `BDNEX_COMICVINE_API_KEY`), then
+Install bdnex with the `all` extra (`uv tool install "bdnex[all] @ ..."`, see [Install](install.md)), put your key in `comicvine.api_key` (or `BDNEX_COMICVINE_API_KEY`), then
 in the review screen press `i` and paste the address of the **issue** page for one file, or `a` and the address of the **volume** page for a whole
 folder (mark the files with `m`). No address at hand: in `o` or `a`, **F4** searches Comic Vine by name. See [Comic Vine](comicvine.md).
 
 ## …get back a file I replaced?
 
-```{how} cli
+```{how} cli web
 ```
 
 Nothing replaced is deleted: it waits in `.bdnex-trash` in your library folder. (The review screen's **Actions** panel lists the trash;
@@ -592,7 +595,7 @@ bdnex trash --empty             # delete for good (asks first; --older-than 30 f
 
 ## …check that each file got the right album, by its cover?
 
-```{how} cli tui
+```{how} cli tui web
 ```
 
 ```bash
@@ -605,7 +608,7 @@ album, so it is off unless you ask. See [Importing](importing.md#checking-covers
 
 ## …move my whole collection to another disk?
 
-```{how} cli
+```{how} cli web
 ```
 
 ```bash
@@ -619,7 +622,7 @@ Paths under `collection_path` are stored relative to it, so nothing in the datab
 
 ## …take back a move, or find files I moved by hand?
 
-```{how} cli tui
+```{how} cli tui web
 ```
 
 In the review screen: **U**, or **Actions, Undo** (a preview first). Finding files moved by hand is the command line.
@@ -635,7 +638,7 @@ bdnex relocate --find -n ~/comics   # files moved or renamed outside bdnex: foun
 
 ## …look at the doubtful covers and the duplicates?
 
-```{how} cli tui
+```{how} cli tui web
 ```
 
 ```bash
@@ -646,7 +649,7 @@ bdnex duplicates           # the same book in several files (add --covers to com
 
 ## …browse my library in a browser, or complete commands with Tab?
 
-```{how} cli
+```{how} cli web
 ```
 
 ```bash
@@ -657,7 +660,7 @@ eval "$(bdnex completion zsh)"        # in your shell startup file (bash and fis
 
 ## …get my PDFs' titles and summaries into Komga?
 
-```{how} cli
+```{how} cli web
 ```
 
 Komga does not read the tags inside a PDF. `bdnex komga show format:pdf` compares what Komga holds with the library,

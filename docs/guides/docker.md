@@ -1,4 +1,4 @@
-# Run bdnex in Docker
+# Install with Docker
 
 The image runs `bdnex serve`: the web page and the API, with a login. It is meant for one person (or a family) on a
 home network, or behind a reverse proxy such as Traefik. Every command of the command line is also in the
@@ -31,6 +31,39 @@ files. The first start writes a configuration and an empty library.
 Keep `/data` and `/config` in volumes: they are your library (the saved pages of `bedetheque.pages_dir` are in `/data/pages`, the trash is inside
 your comics folder). If one of the three folders is missing or not yours, the container says so at start and stops. The container runs as `PUID:PGID`, so the files it
 writes in your comics folder belong to you, not to root.
+
+## Host folders, volumes and the configuration file
+
+Inside the container bdnex only sees four folders. Each one is **your folder on the host, mounted at a fixed place**
+(`compose.yaml`, `volumes:`: `host-folder:/place-in-the-container`). The configuration file written on first start
+(`/config/bdnex.yaml`) already points at the places **inside** the container, so you never put a host path in it.
+
+```text
+ on your computer (.env)                 in the container              in /config/bdnex.yaml
+ COMICS_DIR=/media/bd/comics    ───►     /comics     ───────────────►  collection_path: /comics
+ CONFIG_DIR=./config            ───►     /config     (bdnex.yaml itself)
+ DATA_DIR=./data                ───►     /data       ───────────────►  library: /data/bdnex.sqlite
+ COVERS_DIR=./covers            ───►     /covers     ───────────────►  cover.dir: /covers
+```
+
+So to point bdnex at your comics, set **only `COMICS_DIR` in `.env`** (the host path) and leave `collection_path: /comics` alone.
+Changing `collection_path` to a host path would make bdnex look for a folder that does not exist in the container.
+
+The rule to remember: **every path you type to bdnex, on the command line or in the YAML file, is a path inside the container.**
+`docker compose exec bdnex bdnex import /comics/new` works; `~/Comics/new` does not exist there. The same holds for a
+second folder: to import new downloads from `/media/bd/inbox`, add a volume line in `compose.yaml`
+(`- "/media/bd/inbox:/inbox"`, there is a commented `INBOX_DIR` example) and name `/inbox` in `/config/bdnex.yaml`:
+
+```yaml
+import:
+  sources:
+    - path: /inbox
+      mode: move
+      name: downloads
+```
+
+After changing `compose.yaml` run `docker compose up -d` (it recreates the container); after changing `bdnex.yaml` restart it
+(`docker compose restart bdnex`). Files bdnex writes in `/comics` belong to `PUID:PGID`, so give them your own ids (`id -u`, `id -g`).
 
 ## The first time
 

@@ -12,7 +12,7 @@ address of a page, in the review screen, and the file is linked to what the page
 
 ## Set it up
 
-1. Install the extra: with uv the simplest is `all` (everything optional: this, and the web page), as the README says:
+1. Install the extra: with uv the simplest is `all` (everything optional: this, and the web page), as [Install](install.md) says:
    `uv tool install "bdnex[all] @ git+https://github.com/lbesnard/bdnex.git"`, or `uv sync --extra all` from a clone. `bdnex[comicvine]` alone
    works too, with pip. The install script and the Docker image have it.
 2. Get a key at [comicvine.gamespot.com/api](https://comicvine.gamespot.com/api/) and give it to bdnex, in `bdnex config --edit`:
