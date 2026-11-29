@@ -15,6 +15,17 @@ WELCOME = ("Your library is empty.\n\n"
            "then opens the library here.")
 
 
+SCREEN_OPTIONS = ("--continue", "--batch", "--unmatched", "--all", "--again", "--no-tree")
+
+
+def is_screen_request(argv: list[str]) -> bool:
+    """``bdnex --continue``, ``bdnex series:nains``, ``bdnex --unmatched``: no command, but what only the screen understands."""
+    if not argv:
+        return False
+    first = argv[0]
+    return first.split("=")[0] in SCREEN_OPTIONS or (not first.startswith("-") and ":" in first)
+
+
 def library_is_empty(settings) -> bool:
     """True when there is no library yet or it knows no file."""
     if not settings.library_path.exists():
@@ -101,4 +112,7 @@ def run(argv: Optional[list[str]] = None) -> int:
             return code  # the import said why
     from bdnex.ui import review_cmd
 
-    return review_cmd.run(["--batch", "50"])  # the screen (`bdnex review` alone asks one file at a time)
+    argv = list(argv or [])
+    if not any(word == "--batch" or word.startswith("--batch=") for word in argv):
+        argv = ["--batch", "50", *argv]
+    return review_cmd.run(argv)  # the screen (`bdnex review` alone asks one file at a time)

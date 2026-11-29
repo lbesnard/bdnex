@@ -60,15 +60,15 @@ album it is unlinked, and `bdnex import --album` links it back. A shorter way to
 
 ## The review screen: `bdnex`
 
-`bdnex` alone, in a terminal, opens the review screen (an empty library asks for the folder to import first). `bdnex review` is the older, one-file-at-a-time questions without a screen; `--list` and `--auto` need no terminal either. The screen works a batch at a time, with every decision saved as you make it. Its options go after `bdnex review`, and any of them (`--batch N`, the size of a batch, 50 by default; `--continue`; `--unmatched`; `--all`; `--again`; `--no-tree`) opens the screen instead of the questions:
+`bdnex` alone, in a terminal, opens the review screen (an empty library asks for the folder to import first). `bdnex review` is the one-file-at-a-time questions without a screen (so you know the command line is in charge); `--list` and `--auto` need no terminal either. The screen works a batch at a time, with every decision saved as you make it. Give `bdnex` its options and a query directly: `--batch N` (the size of a batch, 50 by default), `--continue`, `--unmatched`, `--all`, `--again`, `--no-tree`, and the terms of `bdnex ls --files` (`series:nains`):
 
 ```bash
 bdnex                                 # the next 50 doubtful files, in a table
-bdnex review --unmatched              # the same, with the files that have no album
-bdnex review --batch 50 series:batman # only some files (same terms as `bdnex ls --files`)
-bdnex review series:batman --all      # every Batman file, the doubtful ones first, then the rest
-bdnex review --again                  # the files you already checked too (the Review column says what you decided)
-bdnex review --batch 100 --no-tree    # 100 to a batch, the left panel hidden
+bdnex --unmatched                      # the same, with the files that have no album
+bdnex series:batman                   # only some files (same terms as `bdnex ls --files`)
+bdnex series:batman --all             # every Batman file, the doubtful ones first, then the rest
+bdnex --again                          # the files you already checked too (the Review column says what you decided)
+bdnex --batch 100 --no-tree            # 100 to a batch, the left panel hidden
 ```
 
 The last column, **Would go to**, is where `bdnex move` would put the file, relative to your collection: the `paths` template of the album's kind

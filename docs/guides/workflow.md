@@ -33,7 +33,7 @@ It is safe to run again, and to stop with Ctrl-C.
 
 ```bash
 bdnex                      # the first time
-bdnex review --continue    # every time after: back where you were (or just `bdnex`)
+bdnex --continue           # every time after: back where you were
 ```
 
 `--continue` opens the screen as you left it: the folder or filters you were looking at (and the page), the sort, what you typed in the

@@ -88,7 +88,7 @@ def test_bare_bdnex_opens_the_screen_in_a_terminal_and_prints_the_usage_otherwis
     import bdnex.ui as ui
 
     seen = []
-    monkeypatch.setattr(home, "run", lambda: seen.append("screen") or 0)
+    monkeypatch.setattr(home, "run", lambda argv=None: seen.append("screen") or 0)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False, raising=False)
     with pytest.raises(SystemExit) as stop:
         ui._main([])
@@ -98,3 +98,29 @@ def test_bare_bdnex_opens_the_screen_in_a_terminal_and_prints_the_usage_otherwis
     with pytest.raises(SystemExit):
         ui._main([])
     assert seen == ["screen"]
+
+
+def test_screen_options_and_a_query_open_the_screen_without_a_command(monkeypatch):
+    import bdnex.ui as ui
+
+    assert home.is_screen_request(["--continue"]) and home.is_screen_request(["series:nains"]) and home.is_screen_request(["--batch", "20"])
+    assert home.is_screen_request(["--unmatched", "series:x"]) and home.is_screen_request(["--batch=20"])
+    assert not home.is_screen_request([]) and not home.is_screen_request(["ls", "series:x"]) and not home.is_screen_request(["-f", "a.cbz"])
+    seen = []
+    monkeypatch.setattr(home, "run", lambda argv=None: seen.append(argv) or 0)
+    for argv in (["--continue"], ["series:nains"]):
+        with pytest.raises(SystemExit):
+            ui._main(argv)
+    assert seen == [["--continue"], ["series:nains"]]
+
+
+def test_the_screen_gets_fifty_files_a_batch_unless_told_otherwise(settings, monkeypatch, make_cbz):
+    with Library(settings.library_path) as lib:
+        lib.add_file(make_cbz("a.cbz"), lib.add_album(AlbumInfo("b", "1", "T")))
+    from bdnex.ui import review_cmd
+
+    seen = []
+    monkeypatch.setattr(review_cmd, "run", lambda argv, **kw: seen.append(argv) or 0)
+    home.run(["series:nains"])
+    home.run(["--batch", "20", "--continue"])
+    assert seen == [["--batch", "50", "series:nains"], ["--batch", "20", "--continue"]]
