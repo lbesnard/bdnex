@@ -98,7 +98,7 @@ them. A file you **skipped** is remembered and not asked about again, until you 
    medium ones too, as it did before), and the rest is skipped, then given to the cover vote (see below). Without a terminal to ask on, the import stops once and says so.
    Each question starts with a rule, so the files are told apart, and names the file as `folder/name` (the folder
    it sits in, in cyan, then the file in bold; not the whole path). The scores are coloured on a gradient: **80 to 100
-   green**, 60 yellow, 40 orange, **20 and below red**, so a doubtful match stands out at a glance. Colour is used on a
+   {green}`green`**, 60 {yellow}`yellow`, 40 {orange}`orange`, **20 and below {red}`red`**, so a doubtful match stands out at a glance. Colour is used on a
    terminal only: `NO_COLOR=1` turns it off, `FORCE_COLOR=1` forces it. The report at the end of the run uses the same
    colours for scores and outcomes.
    **Keys, as in beets.** Every line shows its key in brackets, highlighted: `[1]`..`[9]` pick a candidate,

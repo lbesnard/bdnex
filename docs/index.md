@@ -14,8 +14,8 @@ the version you use. See the [roadmap](roadmap.md) for what exists and what is p
 ```
 
 The usual way in: `bdnex init` once, `bdnex import --match --auto=all ~/comics` to link what matches well, then `bdnex`
-(a screen: look, fix, confirm), then `bdnex write` or `bdnex move`. [The workflow](guides/workflow.md) walks through it. [How do I…?](guides/cookbook.md) lists the common
-tasks; [Getting started](guides/getting-started.md) is the walk-through, and [Features by tool](guides/features.md) says what the command line, the review screen (`bdnex`) and the web page (`bdnex serve`) can each do. To install: [Install](guides/install.md) or [Docker](guides/docker.md).
+(a screen: look, fix, confirm), then `bdnex write` or `bdnex move`. [The workflow](guides/workflow.md) walks through it, and [How do I…?](guides/cookbook.md) lists the common
+tasks. [Features by tool](guides/features.md) says what the command line, the review screen (`bdnex`) and the web page (`bdnex serve`) can each do. To install: [Install](guides/install.md) or [Docker](guides/docker.md).
 
 ```{toctree}
 :maxdepth: 2
@@ -29,7 +29,6 @@ guides/docker
 :maxdepth: 2
 :caption: User guide
 
-guides/getting-started
 guides/workflow
 guides/features
 guides/safe-workflows

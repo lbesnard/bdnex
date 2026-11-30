@@ -57,7 +57,7 @@ line:
 A preview is quick because it does not read the pictures: it only looks at the CBZ's `ComicInfo.xml` and the
 library. For a PDF it cannot say how many pages would be drawn; the real run reports that.
 
-Paths are shown below the library folder; `from` (red) and `to` (green) only highlight the part that differs.
+Paths are shown below the library folder; `from` ({red}`red`) and `to` ({green}`green`) only highlight the part that differs.
 A file that already sits where it belongs says `stays where it is`, and `bdnex write -n` always does, because
 `write` never renames (a CBR or PDF would become a `.cbz` beside it). Files that need nothing come out as
 `unchanged`. Colour is off in a pipe or with `NO_COLOR`.

@@ -205,19 +205,6 @@ bdnex --unmatched                     # with the files that have no album
 page, `space` marks files and `a` gives them all the album of one series by volume number, a click on a header sorts. Stop with `q`
 and come back later: you continue with the files not checked yet. See [the table](checking-matches.md#the-review-screen-bdnex).
 
-## …keep the whole Bédéthèque catalogue in my library?
-
-```{how} cli
-```
-
-```bash
-bdnex init --mirror -n         # how many albums and covers are missing, and about how much room they take
-bdnex init --mirror --skip-list --limit 500  # fetch the next 500 (page, series page, cover), then stop
-bdnex init --mirror            # everything that is left; Ctrl-C stops, run it again to go on
-```
-
-See [Keeping the whole catalogue](importing.md#keeping-the-whole-catalogue-bdnex-init-mirror).
-
 ## …shorten a command I type often?
 
 ```{how} cli
@@ -361,19 +348,6 @@ bdnex write series:nains                      # then put the change into the fil
 Your edits are kept when an album is re-imported or re-read. See
 [Editing](maintaining.md#editing-an-album-or-a-series).
 
-## …see which volumes of a series I am missing?
-
-```{how} cli web
-```
-
-```bash
-bdnex series --missing           # "Nains  3 of 26 albums  ·  missing 23"
-bdnex series nains --long        # which ones, with their address
-```
-
-The list of a series' albums comes from its page, read the first time one of its albums is fetched
-(`bdnex import --fetch`). See [Maintaining](maintaining.md#series-what-you-have-and-what-is-missing).
-
 ## …make a shopping list of the volumes I am missing?
 
 ```{how} cli
@@ -408,7 +382,7 @@ Bédéthèque sitemaps (magazines, scans, foreign editions) will stay unmatched.
 ```
 
 Album pages are protected against scripts, and bdnex does not try to get around that. Three
-options, all in [Getting started](getting-started.md#album-pages) and
+options, all in [the workflow](workflow.md#album-pages-where-the-details-come-from) and
 [Configuration](configuration.md):
 
 1. save the page from your browser into `~/.local/share/bdnex/pages/`, then
@@ -462,20 +436,6 @@ bdnex repair                 # rebuild archives with a wrong page checksum as a 
 
 `bdnex import` reports such files; `bdnex write` and `move` repair them first, and ask what to do
 (`write.corrupted`) when a file cannot be repaired. See [Writing](writing.md#damaged-archives).
-
-## …start again from scratch?
-
-```{how} cli web
-```
-
-```bash
-bdnex reset -n         # what would be forgotten, and what is kept
-bdnex reset            # asks, backs the database up, then forgets the records (pages and covers stay)
-```
-
-This forgets your albums, files, edits and import history, and **keeps the downloaded sitemaps and
-album pages**. The next `bdnex import` needs no network for what was already fetched. Your comic
-files are untouched. See [Maintaining](maintaining.md#starting-from-scratch).
 
 ## …fill the library without touching my files?
 
@@ -573,47 +533,6 @@ Put the cursor on the file (or mark several with space) and press **Delete**: af
 Install bdnex with the `all` extra (`uv tool install "bdnex[all] @ ..."`, see [Install](install.md)), put your key in `comicvine.api_key` (or `BDNEX_COMICVINE_API_KEY`), then
 in the review screen press `i` and paste the address of the **issue** page for one file, or `a` and the address of the **volume** page for a whole
 folder (mark the files with `m`). No address at hand: in `o` or `a`, **F4** searches Comic Vine by name. See [Comic Vine](comicvine.md).
-
-## …get back a file I replaced?
-
-```{how} cli web
-```
-
-Nothing replaced is deleted: it waits in `.bdnex-trash` in your library folder. (The review screen's **Actions** panel lists the trash;
-putting a file back is the command below.)
-
-```bash
-bdnex trash                     # list
-bdnex trash --restore 3         # put it back and register it again
-bdnex trash --empty             # delete for good (asks first; --older-than 30 for old ones only)
-```
-
-## …check that each file got the right album, by its cover?
-
-```{how} cli tui web
-```
-
-```bash
-bdnex import --fetch --cover-check ~/comics
-bdnex ls --files cover:..40                # files whose cover looks little like their album's
-```
-
-Below `cover.match_percentage` (3) you are asked to keep or unlink the match. It costs one request per
-album, so it is off unless you ask. See [Importing](importing.md#checking-covers).
-
-## …move my whole collection to another disk?
-
-```{how} cli web
-```
-
-```bash
-mv ~/comics /mnt/nas/comics
-bdnex config --edit          # collection_path: /mnt/nas/comics
-bdnex ls --missing           # nothing listed: everything was found
-```
-
-Paths under `collection_path` are stored relative to it, so nothing in the database changes. See
-[Maintaining](maintaining.md#paths-and-moving-your-collection).
 
 ## …take back a move, or find files I moved by hand?
 

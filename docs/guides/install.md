@@ -51,13 +51,25 @@ uv run bdnex --help        # `uv run` uses the clone; a bdnex installed earlier 
 |---|---|---|
 | reading `.cbr` files (match, covers, `write`, `move`, `repair`) | `unrar`, or `unar`, or `bsdtar` (a `7z` only if it has the RAR codec: many builds do not) | every CBR fails with `Failed the read enough data` in the log |
 | the cover check (`cover.check`, `candidates --cover`) | OpenCV (installed with bdnex; a build without it, e.g. an unusual platform, degrades) | covers are still downloaded, but not compared |
-| fetching pages (the default fetcher) | a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) address in `fetch.endpoint`, or your own fetcher | no page can be fetched (see [Album pages](getting-started.md#album-pages)) |
+| fetching pages (the default fetcher) | a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) address in `fetch.endpoint`, or your own fetcher | no page can be fetched (see [Album pages](workflow.md#album-pages-where-the-details-come-from)) |
 | *optional:* a sharp full-size cover in the review screen (`c`, then `z`) | [`chafa`](https://hpjansson.org/chafa/) (`sudo apt install chafa`, `brew install chafa`) | the picture is drawn with plain half blocks: coarser, but it works |
 | *optional:* the fuzzy album search `O` in the review screen | [`fzf`](https://github.com/junegunn/fzf) | the built-in search (`o`) is used |
 
 On Debian or Ubuntu: `sudo apt install unrar` (it needs the `non-free` / `multiverse` repository), or
 `sudo apt install libarchive-tools` for `bsdtar` (the package is called `bsdtar` on the newest releases).
 The Docker image already has `bsdtar` and OpenCV.
+
+## Tab completion (optional)
+
+`bdnex completion bash|zsh|fish` prints a completion script for the commands, their options and file names.
+Load it from your shell's startup file:
+
+```bash
+eval "$(bdnex completion zsh)"        # ~/.zshrc  (use bash in ~/.bashrc)
+bdnex completion fish > ~/.config/fish/completions/bdnex.fish
+```
+
+The script is read from the program's own `--help`, so it follows the version you installed.
 
 ## Before you upgrade
 
@@ -66,4 +78,4 @@ which an older bdnex refuses to open it. **Back up the library database before u
 `bdnex.sqlite.bak-v<N>` when an upgrade changes it; `bdnex config --defaults` shows where it is), and keep a backup of your
 collection too.
 
-Next: [Getting started](getting-started.md).
+Next: [The workflow](workflow.md).

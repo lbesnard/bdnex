@@ -11,9 +11,11 @@ are happy with what you see.
 Not installed yet? See [Install](install.md) (or [Docker](docker.md)). The same path on the web page and in the terminal: [Features by tool](features.md).
 
 ```bash
-bdnex config --edit        # set `collection_path` to your comics folder
+bdnex config --edit        # the first time it creates ~/.config/bdnex/bdnex.yaml: set `collection_path` to your comics folder
 bdnex init                 # download the album list (about a minute, 70 MB)
 ```
+
+`bdnex config --path` prints where the file is and `bdnex config --defaults` lists every option ([Configuration](configuration.md)).
 
 `bdnex init` is the one thing every other step needs: file names are matched against that list, offline. (`bdnex import` offers to run it
 if you forgot, but it is easier to follow when you do it first.)
@@ -30,6 +32,30 @@ bdnex import --match --auto=all ~/comics        # link the files that match well
 `--match` links each file to an album using only the album list, so it takes seconds, not days. `--auto=all` applies only the **strong**
 matches that nothing contradicts; every other file is left for the review. Nothing is moved or written yet: your files are not changed.
 It is safe to run again, and to stop with Ctrl-C.
+
+```{important}
+Step 2 changes **nothing** on your disk: it only fills the library. `--auto=all` never applies a medium match, and never asks. A wrong match
+costs more than a missing one, so what is not sure waits for you in step 3.
+```
+
+### Album pages: where the details come from
+
+```{important}
+Matching works offline, from the album list. The **details** of an album (authors, publisher, ISBN, summary, genres, and so the
+`ComicInfo.xml` tags) come from its page, and **bedetheque.com blocks scripted page requests**. bdnex does not try to get around that.
+```
+
+Without the page, an album is still imported from the list (series, volume, title, series or one-shot) and shown as *matched*, with
+`[not fetched]` in `bdnex ls` (`bdnex ls complete:false` lists them). To complete them, either:
+
+- **save the album page from your browser** (Ctrl+S, "Web page, HTML only") into `~/.local/share/bdnex/pages/` (`bedetheque.pages_dir`)
+  under any name that ends with the album id (`BD-Nains-Tome-1-Redwin-de-la-Forge-245127.html`, or just `245127.html`), then run
+  `bdnex import --fetch`;
+- or **supply pages with your own function** (`fetch.fetcher`; the default asks a FlareSolverr server): see *Page fetching* in
+  [Configuration](configuration.md).
+
+Pages are stored in the library: each is read once, and `bdnex import --reparse` can rebuild the albums from them later, offline.
+`bdnex import ~/comics` (no `--auto`) asks about each match instead; [Importing](importing.md) explains the two steps (match, fetch) and every question.
 
 ### When you know the album: give its address
 
@@ -54,12 +80,12 @@ bdnex --continue           # every time after: back where you were
 find boxes, the ticks, and the query you started with. The columns and the size of the panes are always kept.
 
 The screen opens on the files that need a look first (doubtful matches, then files with no album). The left panel is the whole
-collection: **folders** (red where something is doubtful, green when you confirmed everything), the **organised** tree (where
+collection: **folders** ({red}`red` where something is doubtful, {green}`green` when you confirmed everything), the **organised** tree (where
 `bdnex move` would put the files) and **filters** (author, series, genre, link, review...).
 
 What you do there:
 
-- **Confirm** a match (`k`: the file turns green), **unlink** a wrong one (`u`), or pick the right album (`o`, a search in the whole album list).
+- **Confirm** a match (`k`: the file turns {green}`green`), **unlink** a wrong one (`u`), or pick the right album (`o`, a search in the whole album list).
 - **Edit** the metadata of one file, or of many at once (`e`, `E`): series, volume, collection, cycle, category, and *Version of the album*
   (dossier, cahier, black and white...). Restore puts a field back to what Bédéthèque says.
 - **Duplicates** (`D`): the files of one album side by side; trash one, make one the main file, keep one as a version.
@@ -69,7 +95,7 @@ What you do there:
 
 Most collections have a folder per series with many albums in it, so you rarely fix files one by one. The routine:
 
-1. Click a folder or subfolder in the left panel (red means something there is doubtful). Its files, subfolders included, fill the table.
+1. Click a folder or subfolder in the left panel ({red}`red` means something there is doubtful). Its files, subfolders included, fill the table.
 2. **`m`** marks every file on the screen (`space` one file, `Shift+↑ ↓` a run). With nothing marked, a key acts on the file under the cursor only.
 3. Press the key for what you know:
 
@@ -86,8 +112,8 @@ Most collections have a folder per series with many albums in it, so you rarely 
 
 4. **Check the table** the screen shows: every file next to the album it would get ("Nains: 12 of 12 files find their volume"). **Enter** on a
    file picks another album for it by hand, **x** leaves it out, **y** links. Nothing is linked before you do.
-   The question waits behind a red **N questions waiting · w** badge until you open it.
-5. **`k`** confirms the marked files (green). Next red folder.
+   The question waits behind a {red}`red` **N questions waiting · w** badge until you open it.
+5. **`k`** confirms the marked files ({green}`green`). Next {red}`red` folder.
 
 ```{important}
 **Tip: check a series' metadata before you write or move.** Select all of its albums with **`m`**, then press **`e`** (with several files marked it opens the one form
@@ -129,6 +155,12 @@ the tree (so `bdnex move` alone is enough when you want both). Both take a query
 library is right, `bdnex komga show` compares what Komga holds with what bdnex knows, field by field (it only reads), and
 `bdnex komga push` sends only what differs (`-n` first, to preview). It also works from the review screen's **Actions** panel and from
 the web page. See [Komga](komga.md).
+```
+
+```{important}
+**Preview, write, and take back.** `-n` shows what `write` and `move` would do and changes nothing. A real run can be taken back with
+`bdnex undo` (or **U** in the review screen): see [Taking a run back](writing.md#taking-a-run-back-bdnex-undo). Back up your library database
+before a big run ([Safe workflows](safe-workflows.md)).
 ```
 
 ## 5. Later: new albums from a folder

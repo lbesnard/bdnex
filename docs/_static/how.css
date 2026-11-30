@@ -16,3 +16,23 @@
 .how-tui { background: #2e7d5b; }
 .how-web { background: #8a5a9e; }
 .toc-tree .how-tag, .sidebar-tree .how-tag { display: none; }  /* the side menus stay plain */
+
+/* {green}`text`, {cyan}`text`...: the colours of the review screen, readable in the light and the dark theme */
+.lv { font-weight: 700; }
+.lv-green { color: #1a7f45; }
+.lv-cyan { color: #0b7c8c; }
+.lv-orange { color: #b85c00; }
+.lv-red { color: #c0262d; }
+.lv-yellow { color: #8a6d00; }
+body[data-theme="dark"] .lv-green { color: #5fd38d; }
+body[data-theme="dark"] .lv-cyan { color: #5cd0e0; }
+body[data-theme="dark"] .lv-orange { color: #ffa94d; }
+body[data-theme="dark"] .lv-red { color: #ff7b80; }
+body[data-theme="dark"] .lv-yellow { color: #f0d060; }
+@media (prefers-color-scheme: dark) {
+  body:not([data-theme="light"]) .lv-green { color: #5fd38d; }
+  body:not([data-theme="light"]) .lv-cyan { color: #5cd0e0; }
+  body:not([data-theme="light"]) .lv-orange { color: #ffa94d; }
+  body:not([data-theme="light"]) .lv-red { color: #ff7b80; }
+  body:not([data-theme="light"]) .lv-yellow { color: #f0d060; }
+}

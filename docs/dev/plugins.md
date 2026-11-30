@@ -141,7 +141,7 @@ After `pip install`, `source: mysource` works. A built-in source with the same n
 
 bedetheque.com answers scripted page requests with an anti-bot challenge. `http_fetch` raises
 `BlockedError` and caches nothing; bdnex does not try to bypass it. See *Album pages* in
-[Getting started](../guides/getting-started.md).
+[the workflow](../guides/workflow.md#album-pages-where-the-details-come-from).
 
 
 ## Optional: `warm()`
