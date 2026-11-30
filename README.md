@@ -43,7 +43,7 @@ Python 3.11 to 3.13. Recommended, with [uv](https://docs.astral.sh/uv/) (every o
 curl -fsSL https://raw.githubusercontent.com/lbesnard/bdnex/main/install.sh | sh
 ```
 
-`.cbr` files also need `unrar`, `unar` or `bsdtar` on your system. The other ways (a given release, the `main` branch, a clone) and the
+`.cbr` files also need `unar` or `unrar` on your system (`bsdtar` reads only some). The other ways (a given release, the `main` branch, a clone) and the
 programs bdnex can use are in [Install](https://bdnex.readthedocs.io/en/latest/guides/install.html).
 
 ### Or with Docker
