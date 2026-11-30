@@ -114,7 +114,7 @@ middleware) and keep the page's own as a second lock.
 
 ## What the page can do
 
-Browse, review, edit the metadata of an album (or of every album of a search), and run the tasks of the command line:
+Browse, check matches, edit the metadata of an album (or of every album of a search), change the settings, and run the tasks of the command line:
 `init`, `import` (the page asks you which album is right, which side wins a conflict...), `reparse`, `write`, `move`,
-`convert`, `repair`, `undo`, `relocate --find`, the trash and `reset`. See [the web page and API](api.md) and, for editing, [Maintaining](maintaining.md#editing-an-album-or-a-series).
-Still on the command line: `series`, `relocate` and `config` (edit `/config/bdnex.yaml` for settings).
+`convert`, `repair`, `undo`, `relocate`, the trash and `reset`. See [the web page](webapp.md) and [the API](api.md).
+Still on the command line (`docker compose exec bdnex bdnex ...`): `missing`, `stats --by`, `candidates`, `mark`, and the review screen `bdnex`.

@@ -604,4 +604,8 @@ downloaded again.
 | `This import has to ask you about a file, and there is no terminal` | run it in a terminal, or add `--auto` / `--auto=all` / `-n` |
 | `There is no album list yet` | run `bdnex init` |
 | a `.cbr` cannot be read (`Failed the read enough data` in the log) | install `unrar` (or `unar` / `bsdtar`); a `7z` without the RAR codec cannot read them |
+| album pages are never fetched, `fetch ... failed` | the address in `fetch.endpoint` is not reachable: from Docker it is `http://flaresolverr:8191/v1` (the service name), not `localhost`; see [Install](install.md) |
+| `schema v18, needs v19` (the library is newer than this bdnex) | run `bdnex` once with the **newer** version: it upgrades the library after keeping a copy; an older bdnex refuses a newer library |
+| in Docker, `No such file or directory` for a folder you know exists | a path you give is a path **inside the container**: `/comics/...`, not your host path ([Docker](docker.md#host-folders-volumes-and-the-configuration-file)) |
+| the web page says *read-only* and changes are refused | set `api.allow_changes: true` (see [The web page](webapp.md)) |
 | a wrong match was linked | `bdnex import --match --force path/to/file` asks again and relinks it; `bdnex edit` corrects an album's metadata |

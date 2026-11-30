@@ -165,6 +165,17 @@ the web page. See [Komga](komga.md).
 before a big run ([Safe workflows](safe-workflows.md)).
 ```
 
+### What do I still miss? What is in my library?
+
+```bash
+bdnex missing                 # the volumes of your series you do not have yet, as a shopping list (--as list|markdown|csv|json)
+bdnex missing --new           # only what appeared in your series in the last 60 days
+bdnex stats --by genre        # bars: how much the library holds, by genre, year, format, publisher...
+```
+
+`missing` reads the series pages (`bdnex import --fetch`), so a series whose page was not read is counted at the end, not listed. See
+[Maintaining](maintaining.md#series-what-you-have-and-what-is-missing); `stats` is in [Querying](queries.md).
+
 ## 5. Later: new albums from a folder
 
 Once the library is in order, new files arrive in a download folder or a NAS inbox. List that folder once as an import **source** in

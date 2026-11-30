@@ -14,17 +14,7 @@ bdnex serve --allow-changes   # the page may also run tasks and answer reviews
 
 ## The page
 
-| View | What it shows |
-|---|---|
-| **Overview** | counts, files by format, albums by decade, what needs attention (to review, damaged files, albums to fetch), your sources |
-| **Albums** | a wall of covers; search with the [`bdnex ls` terms](queries.md); click a cover for the album, its credits and its files |
-| **Series** | each series with a progress bar; open one to see every volume: filled when you have it, dashed when it is missing (it opens the album's page) |
-| **Review** | the matches whose cover looked different: the file's cover next to the album's, with *Keep the match* and *Unlink* |
-| **Health** | the report of [`bdnex check`](maintaining.md), and the duplicates |
-| **Tasks** | previews and runs of the command-line operations, with their output as they run |
-| **Files**, **Trash**, **Settings** | the files (searchable), the trash, and your configuration as the page sees it |
-
-Links can carry a filter: `#/albums?q=series:nains`, `#/series?name=nains`, `#/files?q=format:pdf`.
+What each view does is in [The web page](webapp.md).
 
 ## Tasks, and what "allow changes" means
 
@@ -46,8 +36,8 @@ a question waits: the tab title changes to "❓ bdnex: waiting for you", a banne
 and, if you press **Notify me** (browsers only allow notifications on HTTPS or localhost), a notification appears when the tab
 is in the background. The same questions can be answered from a phone. Two tasks can not run unasked: `reset` only starts when the page can ask
 you to confirm, and "Empty the trash" asks "Delete them for good?" (untick the box and it goes ahead, after the page's own
-"cannot be taken back" confirmation). `init` has no preview: it downloads the album list (about 70 MB). `bdnex edit` (the
-metadata editor), `series`, `relocate` and `config` stay on the command line for now. The list of earlier runs is kept next to the library
+"cannot be taken back" confirmation). `init` has no preview: it downloads the album list (about 70 MB). Editing is on the page too (Albums, then **Edit**; the Settings view
+edits the configuration); `missing`, `stats --by`, `candidates`, `mark` and `aliases` stay on the command line. The list of earlier runs is kept next to the library
 (`<library>.jobs.json`, the last 30 runs, 300 lines each), so it survives a restart; a task that was running when the server
 stopped is listed as "interrupted" (what it already did stays done: run it again to continue). With `watch.enabled` the server also runs an import of the sources by itself (see [Importing](importing.md#watching-the-sources-watchenabled)).
 The import task can also be told to touch no file

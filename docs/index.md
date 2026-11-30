@@ -31,6 +31,8 @@ guides/docker
 
 guides/workflow
 guides/features
+guides/concepts
+guides/webapp
 guides/safe-workflows
 guides/cookbook
 guides/importing
