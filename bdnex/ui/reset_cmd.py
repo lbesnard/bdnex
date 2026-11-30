@@ -12,16 +12,19 @@ from bdnex.ui import context
 from bdnex.ui.output import add_pretend
 
 LABELS = (("files", "files"), ("albums", "albums"), ("series", "series"), ("people", "people"),
-          ("genres", "genres"), ("publishers", "publishers"), ("import_log", "import log entries"))
+          ("genres", "genres"), ("publishers", "publishers"), ("import_log", "import log entries"),
+          ("trash", "trash records"), ("operations", "undo journal entries (moves, writes, conversions)"), ("roots", "import source folders"))
 
 
 def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
     parser = argparse.ArgumentParser(
         prog="bdnex reset", description=__doc__,
         epilog="Deletes the files, albums, series, credits, genres and publishers recorded in the "
-               "library, with your `bdnex edit` changes and the import history. Kept: the sitemaps "
+               "library, with your `bdnex edit` changes, the import history, the trash records, the undo journal "
+               "and the import source folders. Kept: the sitemaps "
                "and every album / series page and cover already fetched, so the next import needs "
-               "no network for them. Your comic files are not touched.")
+               "no network for them. Your comic files are not touched, and neither is the trash folder "
+               "(only its records are forgotten).")
     add_pretend(parser, "be deleted")
     parser.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     parser.add_argument("--no-backup", action="store_true",
@@ -41,6 +44,9 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
               + " (your collection's records in the library):", file=out)
         for key, label in LABELS:
             print(f"  {color.role(f'{counts[key]:>7}', 'bad', on) if counts[key] else f'{counts[key]:>7}'} {label}", file=out)
+        if counts["trash"]:
+            print(color.role(f"The {counts['trash']} file(s) in the trash folder ({settings.trash_path}) stay where they are: only their records are forgotten, "
+                             "so `bdnex trash --restore` can no longer find them (the backup copy keeps the records).", "hint", on), file=out)
         kept = ", ".join(f"{n} {kind}" for kind, (n, _) in sorted(cache.items())) or "nothing"
         size = human_size(sum(size for _, size in cache.values()))
         print(color.role(f"Kept, not touched: the downloaded pages and covers ({kept}; {size}) and your comic files.", "good", on),

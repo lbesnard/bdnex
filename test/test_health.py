@@ -239,3 +239,38 @@ def test_check_finds_the_flags_left_on_confirmed_files_and_fix_takes_them_off(en
         fix(lib, settings, findings)
         assert lib.get_file(path)["review"] is None
         assert "confirmed-flagged" not in keys(check(lib, settings))
+
+
+# ---------------------------------------------------------------- an undo journal that describes a collection that is not this one
+def journal(lib, old, new, kind="move"):
+    with lib.conn:
+        lib.conn.execute("INSERT INTO operations(batch, old_path, new_path, kind) VALUES ('20261113-175231', ?, ?, ?)", (old, new, kind))
+
+
+def test_check_finds_undo_journal_entries_whose_files_are_nowhere_and_fix_forgets_only_those(env, tmp_path):
+    db, settings, make_cbz = env
+    here = make_cbz("Here.cbz")
+    with Library(db) as lib:
+        lib.add_file(here, lib.add_album(AlbumInfo("b", "1", "Redwin")))
+        journal(lib, str(tmp_path / "OneShots/1984/1984.cbz"), str(tmp_path / "fr/OneShot/1984 (Nesti)/1984 (Nesti).cbz"))  # a test copy's move: neither path exists here
+        journal(lib, here + ".old", here)  # the file is at its new path: it can still be taken back
+        findings = check(lib, settings)
+        stale = next(f for f in findings if f.key == "undo-stale")
+        assert stale.fixable and len(stale.data) == 1 and "1984" in stale.items[0]
+        assert any("forgot 1 undo journal" in line for line in fix(lib, settings, findings))
+        assert lib.conn.execute("SELECT COUNT(*) FROM operations").fetchone()[0] == 1
+        assert "undo-stale" not in keys(check(lib, settings))
+
+
+def test_the_journal_is_kept_when_the_disk_seems_to_be_away(env, tmp_path):
+    db, settings, make_cbz = env
+    with Library(db) as lib:
+        for n in range(4):  # the library lists files that are all missing: the collection is not mounted, not "stale"
+            path = tmp_path / "away" / f"gone{n}.cbz"
+            with lib.conn:
+                lib.conn.execute("INSERT INTO files(path, md5, size, format) VALUES (?, 'm', 1, 'cbz')", (str(path),))
+        journal(lib, str(tmp_path / "a/old.cbz"), str(tmp_path / "b/new.cbz"))
+        findings = check(lib, settings)
+        assert any(f.key == "undo-stale" for f in findings)
+        assert any("kept the 1 undo journal" in line for line in fix(lib, settings, findings))
+        assert lib.conn.execute("SELECT COUNT(*) FROM operations").fetchone()[0] == 1

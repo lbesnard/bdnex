@@ -254,12 +254,12 @@ bdnex check --fix    # also settles what is safe
 `check` looks at the database itself (integrity, links between tables), at the files it points to (missing from disk;
 changed in size since they were recorded; without an album; waiting for [`bdnex review`](importing.md)), at albums
 with no file and series with no album, at cover files (an album pointing to one that is gone, files that belong to no
-album), at the [trash](versions.md#the-trash) (records whose file is gone) and at temporary files left by an interrupted
+album), at the [trash](versions.md#the-trash) (records whose file is gone), at the undo journal (entries whose files are at neither path) and at temporary files left by an interrupted
 write. Each finding says what to do about it. It exits with status 1 when it finds something, so it can run from a
 script.
 
 `--fix` only does what cannot lose anything, and marks it `[fixable]` in the report: remove empty series, **take the review flag off the files you confirmed** (an older version flagged a file again after you chose its album by hand, so it was green in the library and still listed in Review), **give an album its own address back** (a page read through another edition's address used to replace it, and a file linked from that address stayed on an empty record that looks unfetched: the file moves to the real album and the empty record goes) (the review screen looks for these when it opens and offers the same fix behind its red **questions waiting · w** mark), forget cover
-files that are gone (the next `bdnex import --fetch` downloads them), remove dead trash records, and delete the
+files that are gone (the next `bdnex import --fetch` downloads them), remove dead trash records, **forget undo journal entries whose files are nowhere** (what `bdnex undo` reads; kept when the collection seems not to be mounted), and delete the
 temporary files (bdnex's own `.bdnex-tmp` in your collection, and the `.part` and `.bdnex-tmp` files of the covers folder: a `.part`
 file of yours in the collection, a download that is still going on, is left alone). Files, albums and covers that exist are never
 touched. It also **refuses to forget records when most of them are gone** (half or more of at least ten), or when the collection
@@ -348,12 +348,16 @@ bdnex reset            # asks, copies the database aside, then empties the libra
 ```
 
 `reset` forgets your collection: the files, albums, series, credits, genres, publishers, your
-`bdnex edit` changes and the import history. It **keeps everything that was downloaded**: the
+`bdnex edit` changes, the import history, the trash records, the undo journal (what `bdnex undo` reads),
+the import source folders and the saved view of the review screen. It **keeps everything that was downloaded**: the
 Bédéthèque sitemaps and every album / series page and cover already fetched. Importing again
 therefore needs no network for them, and matching starts at once.
 
-Your comic files are not touched, and neither is the `ComicInfo.xml` inside them. The [trash](versions.md#the-trash)
-and its records are left alone too; `bdnex trash --empty` deletes them.
+Your comic files are not touched, and neither is the `ComicInfo.xml` inside them. The [trash](versions.md#the-trash) folder is not
+touched either, but its **records are forgotten**: `bdnex trash --restore` and `--empty` no longer know those files (the backup copy
+keeps the records), so delete the trash folder by hand when you are sure. A library that is reset to start again on another collection
+folder then holds nothing of the old one: records of a test copy would otherwise show up, in the Trash page for instance, as if they
+belonged to the collection you have now.
 
 Before deleting, `reset` copies the whole database next to it as
 `<library>.before-reset-<date>` (`--no-backup` skips this; the copy includes the downloaded data,

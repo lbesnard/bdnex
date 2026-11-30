@@ -571,9 +571,11 @@ options:
   --no-backup    do not copy the database to <library>.before-reset-<date> first
 
 Deletes the files, albums, series, credits, genres and publishers recorded in the
-library, with your `bdnex edit` changes and the import history. Kept: the sitemaps and
-every album / series page and cover already fetched, so the next import needs no
-network for them. Your comic files are not touched.
+library, with your `bdnex edit` changes, the import history, the trash records, the
+undo journal and the import source folders. Kept: the sitemaps and every album /
+series page and cover already fetched, so the next import needs no network for them.
+Your comic files are not touched, and neither is the trash folder (only its records
+are forgotten).
 
 Examples:
   bdnex reset -n  preview: what would be deleted (the albums, files and edits; sitemaps and pages are kept)
