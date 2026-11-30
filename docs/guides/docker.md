@@ -104,13 +104,53 @@ a volume (the commented `INBOX_DIR` line) and add it to `import.sources` as `/in
 CBR files are read with `bsdtar`, which the image has. The cover check works in the image: OpenCV is a normal
 dependency (about 100 MB of the image).
 
+## Using a library you already have on the host
+
+You can start the container on the library, covers and comics that the command line on the host already uses, and run
+both. The library stores the paths of your files **relative to `collection_path`**, so the same database works with
+`/comics` in the container and your own folder on the host.
+
+1. In `.env`, point the folders at the host's: `COMICS_DIR` (the host's `collection_path`), `DATA_DIR` (the folder that
+   holds `bdnex.sqlite`, by default `~/.local/share/bdnex`; write the full path) and `COVERS_DIR` (the host's `cover.dir`).
+2. Keep **two configuration files**. The host keeps its own, with host paths. The container's is the one in `CONFIG_DIR`
+   and has container paths:
+
+   ```yaml
+   collection_path: /comics
+   library: /data/bdnex.sqlite
+   cover:
+     dir: /covers
+   bedetheque:
+     pages_dir: /data/pages
+   ```
+
+   The library file must have the same name as the host's (`bdnex.sqlite`) or `library:` must name it.
+
+```{important}
+**Do not copy your host's `bdnex.yaml` into `CONFIG_DIR`.** `~` in the container is a temporary folder, so bdnex would open,
+and create, an empty library there: the page would show nothing while your real library sits in `/data`. `grep -n "~"
+config/bdnex.yaml` lists the host paths left in the file, and `docker compose exec bdnex bdnex ls -c` must print your album
+count.
+```
+
+Both at once is fine for reading and browsing. Do not run two commands that change the library (`import`, `write`, `move`)
+at the same time. Use the **same bdnex version** on both sides (`BDNEX_VERSION` in `.env`): a newer bdnex upgrades the
+shared database, and an older one then refuses it. A source folder (downloads) is stored once with its real host path:
+mount it in the container at the **same path**, or run its imports from the host.
+
 ## Behind Traefik, or any proxy
 
 The login (a form and a session cookie) travels as it is without HTTPS, so use HTTPS as soon as the page leaves your LAN. Set
-`api.behind_proxy: true` in `/config/bdnex.yaml` so that the limit on wrong guesses sees each client, not the proxy. Drop `ports:` and add the
+`api.behind_proxy: true` in `/config/bdnex.yaml` so that the limit on wrong guesses sees each client, not the proxy, and list the name
+you type in the browser in `api.allowed_hosts` (the name only: `bdnex.example.org`, one entry for each name you use). Drop `ports:` and add the
 labels shown in `compose.yaml` (router, entrypoint, TLS, port 8765). The proxy must pass `Host` and `Origin` unchanged: the
 page refuses a change that comes from another site. You can also let the proxy do the login (Traefik's `basicauth`
 middleware) and keep the page's own as a second lock.
+
+```{important}
+A page that answers **"this name is not one the server answers to"** reached bdnex, but its name is not in `api.allowed_hosts`.
+Write the name as the browser shows it, without `https://` or a trailing `/`, then `docker compose restart bdnex`.
+```
 
 ## What the page can do
 
