@@ -40,6 +40,27 @@ def test_reset_empties_the_collection_and_keeps_the_downloads(make_cbz):
     assert lib.schema_version == SCHEMA_VERSION and lib.conn.execute("SELECT value FROM meta").fetchone()[0] == "relative"
 
 
+def test_reset_forgets_every_record_of_the_collection_the_trash_the_undo_journal_and_the_source_folders(make_cbz, tmp_path):
+    # found on a real library: a reset kept 3 trash records and 213 undo journal entries of a test copy, and the Trash page showed them
+    # as files waiting in the current collection
+    lib = Library(":memory:", root=tmp_path)
+    album = filled(lib, make_cbz)
+    lib.add_trash(str(tmp_path / "old.pdf"), str(tmp_path / ".bdnex-trash" / "old.pdf"), "converted to old.cbz", album_id=album)
+    with lib.conn:
+        lib.conn.execute("INSERT INTO operations(batch, old_path, new_path) VALUES ('20261113-175231', 'a.cbz', 'fr/a.cbz')")
+        lib.conn.execute("INSERT INTO roots(alias, path) VALUES ('downloads', '/somewhere/downloads')")
+    lib.set_meta("review.view", '{"columns": []}')
+    lib.roots["downloads"] = "/somewhere/downloads"
+    counts = lib.reset(apply=False)
+    assert counts["trash"] == 1 and counts["operations"] == 1 and counts["roots"] == 1  # the preview says so too
+    lib.reset()
+    for table in ("trash", "operations", "roots", "origins", "staged_files"):
+        assert lib.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0, table
+    assert lib.roots == {} and lib.get_meta("review.view") is None
+    assert lib.conn.execute("SELECT value FROM meta WHERE key = 'paths'").fetchone()[0] == "relative"  # what the library is, not what it holds
+    assert lib.cache_get("b", "sitemap", "https://x/albums_1.xml") == b"<urlset/>"  # the downloads stay
+
+
 def test_the_library_is_usable_after_a_reset(make_cbz):
     lib = Library(":memory:")
     filled(lib, make_cbz)

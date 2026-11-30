@@ -1510,18 +1510,26 @@ class Library:
     def reset(self, apply: bool = True) -> dict[str, int]:
         """Forget everything about your collection, keep what was downloaded.
 
-        Deletes the files, albums, series, credits, genres, publishers (with your hand edits) and
-        the import log. The ``source_cache`` (sitemaps, album and series pages, covers) stays, so
-        importing again needs no network for what was already fetched. Files on disk are not
-        touched. Returns what is (or would be) deleted, by table.
+        Deletes the files, albums, series, credits, genres, publishers (with your hand edits), the import
+        log, **and everything else that describes your collection**: the trash records, the journal of
+        moves, writes and conversions (what ``bdnex undo`` reads), where files were copied from, the
+        import source folders and the saved view of the review screen. The ``source_cache`` (sitemaps,
+        album and series pages, covers), the letter index of series and the bdtheque.com pages stay, so
+        importing again needs no network for what was already fetched. Files on disk (the trash folder
+        included) are not touched. Returns what is (or would be) deleted, by table.
+
+        A table added later that holds records of your files must be listed here: records of a
+        collection that is gone (a test copy, say) would otherwise be shown as if they were this one's.
         """
-        tables = ("import_log", "file_attrs", "album_attrs", "files", "album_genres", "album_credits", "albums", "series", "genres",
-                  "people", "publishers")  # children first
+        tables = ("operations", "trash", "staged_files", "origins", "import_log", "file_attrs", "album_attrs", "files", "album_genres",
+                  "album_credits", "albums", "series", "genres", "people", "publishers", "roots")  # children first
         counts = {t: self.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
         if apply:
             with self.conn:
                 for table in tables:
                     self.conn.execute(f"DELETE FROM {table}")
+                self.conn.execute("DELETE FROM meta WHERE key LIKE 'review.%'")  # the saved view names this collection's folders
+            self.roots.clear()
             self.conn.execute("VACUUM")
         return counts
 

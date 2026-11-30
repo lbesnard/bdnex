@@ -151,6 +151,12 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
         found.append(Finding("trash-dead", f"{len(dead)} trash record(s) point to a file that is gone", dead[:SHOWN],
                              fixable=True))
 
+    stale = _stale_operations(library)
+    if stale:
+        found.append(Finding("undo-stale", f"{len(stale)} undo journal entr(ies) point at files that are not there, at either path", [f"#{i}  {old}  ->  {new}" for i, old, new in stale[:SHOWN]],
+                             "`bdnex undo` could not take them back (a library used with another collection folder, or files moved by hand); `--fix` forgets "
+                             "them, no file is touched", fixable=True, data=[i for i, _, _ in stale]))
+
     leftovers = _leftovers(settings, library)
     if leftovers:
         found.append(Finding("leftovers", f"{len(leftovers)} temporary file(s) left by an interrupted write", leftovers[:SHOWN],
@@ -193,6 +199,25 @@ def _leftovers(settings, library: Library) -> list[str]:
     return sorted(found)
 
 
+def _stale_operations(library: Library) -> list[tuple[int, str, str]]:
+    """``[(id, old path, new path)]`` of the undo journal entries (not undone yet) whose files are at neither path: nothing is left to take back."""
+    stale = []
+    for row in library.conn.execute("SELECT id, old_path, new_path FROM operations WHERE undone = 0 ORDER BY id"):
+        old, new = library._resolve(row["old_path"]), library._resolve(row["new_path"])
+        if not os.path.exists(old) and not os.path.exists(new):
+            stale.append((row["id"], row["old_path"], row["new_path"]))
+    return stale
+
+
+def _disk_is_there(library: Library) -> bool:
+    """The collection is mounted: its folder exists and most of the files the library lists are on it (a sample of them). Entries whose files
+    are all missing mean something only then; without it they say that the disk is away."""
+    if library.root and not Path(library.root).is_dir():
+        return False
+    sample = [row[0] for row in library.conn.execute("SELECT path FROM files ORDER BY RANDOM() LIMIT 200")]
+    return not sample or sum(os.path.exists(library._resolve(path)) for path in sample) >= len(sample) / 2
+
+
 def _mostly_gone(gone: int, total: int) -> bool:
     """Most of what is recorded is not there: that is a disk that is not mounted (or a mistyped folder), not a few files lost."""
     return total >= 10 and gone > total * MOST_GONE
@@ -220,6 +245,15 @@ def fix(library: Library, settings, findings: list[Finding]) -> list[str]:
                 for name in gone:
                     library.conn.execute("UPDATE albums SET cover_file = NULL WHERE cover_file = ?", (name,))
             done.append(f"forgot {len(gone)} cover file(s) that are gone (the next `import --fetch` downloads them)")
+    if "undo-stale" in keys:
+        ids = [finding.data for finding in findings if finding.key == "undo-stale"][0]
+        if not _disk_is_there(library):
+            done.append(f"kept the {len(ids)} undo journal entr(ies) whose files are not found: the collection folder is not there, or most of "
+                        "your files are not (a disk that is not mounted?). Nothing was forgotten")
+        else:
+            with library.conn:
+                library.conn.executemany("DELETE FROM operations WHERE id = ?", [(i,) for i in ids])
+            done.append(f"forgot {len(ids)} undo journal entr(ies) whose files are not there (no file was touched)")
     if "trash-dead" in keys:
         entries = library.trash_entries()
         dead = [e for e in entries if not Path(e["trash_path"]).exists()]
