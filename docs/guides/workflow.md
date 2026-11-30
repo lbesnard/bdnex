@@ -75,6 +75,17 @@ Most collections have a folder per series with many albums in it, so you rarely 
    The question waits behind a red **N questions waiting · w** badge until you open it.
 5. **`k`** confirms the marked files (green). Next red folder.
 
+```{important}
+**Tip: check a series' metadata before you write or move.** Select all of its albums with **`m`**, then press **`E`** (the one form
+for every marked file) and look at each row:
+
+- **Collection** (and cycle): Bédéthèque is not always consistent, so the same series can carry a collection that varies from album to
+  album, or one that does not fit your tree. If it is wrong, **Clear** it on that row, or set one value for the whole series.
+- **Series**: rename it when the site's name differs from the one you want your folders to have.
+- **Destination path**: the series name and the collection are part of the path `bdnex move` builds (`paths.series`). Check the
+  destination of the files (the **Organised** tab of the left panel shows where each file would go) before you write or move anything.
+```
+
 A file whose volume the series does not have is left as it is, and the question says how many. Files that already have a site album cannot be
 written by hand: unlink them (`u`) or use `E`. Comic Vine reads the volume with one request, then asks before it reads each issue.
 
