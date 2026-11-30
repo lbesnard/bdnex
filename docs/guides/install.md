@@ -57,15 +57,15 @@ scripted requests. Run it yourself (it is a small Docker container, `ghcr.io/fla
 
 | For | You need | Without it |
 |---|---|---|
-| reading `.cbr` files (match, covers, `write`, `move`, `repair`) | `unrar`, or `unar`, or `bsdtar` (a `7z` only if it has the RAR codec: many builds do not) | every CBR fails with `Failed the read enough data` in the log |
+| reading `.cbr` files (match, covers, `write`, `move`, `repair`) | `unrar` or `unar` (best), or `bsdtar` (it fails on many real RAR files); a `7z` only if it has the RAR codec: many builds do not) | every CBR fails with `Failed the read enough data` in the log |
 | the cover check (`cover.check`, `candidates --cover`) | OpenCV (installed with bdnex; a build without it, e.g. an unusual platform, degrades) | covers are still downloaded, but not compared |
 | fetching pages (the default fetcher) | a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) instance, its address in `fetch.endpoint` | no page can be fetched (see [Album pages](workflow.md#album-pages-where-the-details-come-from)) |
 | *optional:* a sharp full-size cover in the review screen (`c`, then `z`) | [`chafa`](https://hpjansson.org/chafa/) (`sudo apt install chafa`, `brew install chafa`) | the picture is drawn with plain half blocks: coarser, but it works |
 | *optional:* the fuzzy album search `O` in the review screen | [`fzf`](https://github.com/junegunn/fzf) | the built-in search (`o`) is used |
 
-On Debian or Ubuntu: `sudo apt install unrar` (it needs the `non-free` / `multiverse` repository), or
-`sudo apt install libarchive-tools` for `bsdtar` (the package is called `bsdtar` on the newest releases).
-The Docker image already has `bsdtar` and OpenCV.
+On Debian or Ubuntu: `sudo apt install unar` (free software, in the main repository), or `sudo apt install unrar` (it needs the
+`non-free` / `multiverse` repository). `libarchive-tools` gives `bsdtar`, which reads some RAR files and fails on others.
+The Docker image already has `unar`, `bsdtar` and OpenCV.
 
 ## Tab completion (optional)
 
