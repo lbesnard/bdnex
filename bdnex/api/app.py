@@ -606,6 +606,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             raise HTTPException(404, "no first page could be read from this file")
         return Response(small[0], media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
+    from bdnex.api import komga_api
+
+    komga_api.register(app, settings, guarded, library)
+
     @app.get("/api/review", dependencies=guarded, summary="Matches that wait for a look (a different cover, or what the album page says)")
     def review(lib: Library = Depends(library)):
         items = []

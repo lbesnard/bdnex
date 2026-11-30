@@ -3,6 +3,14 @@
 // (el, api, render, header, cover, label, canChange...). Everything from the server goes through textContent (the `el` helper).
 const STATUS_LEVEL = { done: "green", auto: "cyan", medium: "orange", problem: "red" };
 const LEVEL_HINT = { green: "confirmed", cyan: "auto matched", orange: "medium match", red: "doubtful or no album" };
+// a small book (not Komga's own logo): the button of the link to this file in Komga
+const bookIcon = () => {
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "16"); svg.setAttribute("height", "16"); svg.setAttribute("aria-hidden", "true");
+  svg.style.cssText = "vertical-align:-3px;margin-right:4px"; path.setAttribute("fill", "currentColor");
+  path.setAttribute("d", "M5 3h11a3 3 0 0 1 3 3v15H8a3 3 0 0 1-3-3V3zm2 2v13a1 1 0 0 0 1 1h9V6a1 1 0 0 0-1-1H7zm2 3h6v2H9V8z");
+  svg.append(path); return svg;
+};
 const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_HINT[level] || level });
 
 async function drawLibrary(params) {
@@ -177,6 +185,21 @@ async function drawLibrary(params) {
     if (!dialog.open) dialog.showModal();
   }
 
+  // ---------------------------------------------------------------- the same file in Komga
+  function komgaButton(item) {
+    const note = el("p", { class: "hint" });
+    const open = el("button", { type: "button", class: "komga", title: "Open this file in Komga (paired by file name and size)", onclick: async () => {
+      note.textContent = "Asking Komga…"; note.className = "hint";
+      try {
+        const got = await api(`/api/files/${item.file_id}/komga`);
+        if (got.state === "found" && safeUrl(got.url)) { note.textContent = ""; window.open(safeUrl(got.url), "_blank", "noopener"); return; }
+        note.className = "hint warn";
+        note.replaceChildren(...rich(got.message), ...(got.state === "not_configured" ? [" ", el("a", { href: "#/settings" }, "Open the settings")] : []));
+      } catch (e) { note.className = "hint err"; note.textContent = e.message; }
+    } }, bookIcon(), "Komga");
+    return el("div", {}, open, note);
+  }
+
   // ---------------------------------------------------------------- the file under the cursor
   function drawDetail() {
     const item = state.current;
@@ -203,7 +226,8 @@ async function drawLibrary(params) {
         el("div", { class: "row" },
           el("button", { class: "primary", disabled: !allowed, onclick: () => decide("keep") }, item.album_id ? "Confirm the match" : "Confirm: no album online"),
           item.album_id ? el("button", { disabled: !allowed, onclick: () => confirm("Unlink this file from its album? It stays on disk.") && decide("unlink") }, "Unlink") : null),
-        allowed ? null : el("p", { class: "hint" }, "Read-only server: `api.allow_changes` lets you decide here."))));
+        allowed ? null : el("p", { class: "hint" }, "Read-only server: `api.allow_changes` lets you decide here."),
+        komgaButton(item))));
   }
 
   // ---------------------------------------------------------------- the folders

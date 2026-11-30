@@ -152,6 +152,10 @@ fields are overwritten and locked, **even a field you locked in Komga yourself**
 can not tell your lock from its own). Use `-n` first. bdnex never follows a redirect from Komga (your key would go with it): if
 Komga answers with one, set `komga.url` to the address it redirects to. `komga.url` can not be changed from the settings page.
 
+## From the web page
+
+In the Library view, the **Komga** button of a file opens its book in Komga: the file is paired with a book by name and size, the same pairing `bdnex komga show` makes, and the page is `<komga.url>/book/<id>`. Without `komga.url` and `komga.api_key` the button says what to put, and links to the Settings page. bdnex does not read comics itself: reading stays in Komga.
+
 ## From the review screen
 
 ```{how} tui
