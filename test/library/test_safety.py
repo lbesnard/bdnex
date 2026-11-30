@@ -269,3 +269,21 @@ def test_a_regex_that_can_take_for_ever_is_refused_and_a_plain_one_is_not():
     started = time.monotonic()
     regexp(r"^(a|aa)+$", long_value)  # a value is cut at 2000 characters: it can not run for ever on a summary of pages
     assert time.monotonic() - started < 5
+
+
+def test_check_fix_forgets_every_trash_record_when_the_collection_is_there_and_none_of_them_is(tmp_path):
+    # found on a real library: 210 trash records of a test copy, all dead, were kept as if the disk were away
+    from bdnex.library import health
+
+    library, settings = _library_with_settings(tmp_path)
+    album = library.add_album(AlbumInfo("bedetheque", "1", "Album", language="fr"))
+    for n in range(5):  # the collection is mounted: the library's own files are on it
+        path = tmp_path / "comics" / f"{n}.cbz"
+        path.write_bytes(b"x")
+        library.add_file(str(path), album)
+    for n in range(12):
+        library.add_trash(f"OneShots/{n}.pdf", f".bdnex-trash/20261113/{n}.pdf", "converted to a cbz")
+    done = health.fix(library, settings, health.check(library, settings))
+    assert any("removed 12 dead trash record(s)" in line for line in done)
+    assert library.trash_entries() == []
+    library.close()

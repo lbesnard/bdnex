@@ -210,12 +210,13 @@ def _stale_operations(library: Library) -> list[tuple[int, str, str]]:
 
 
 def _disk_is_there(library: Library) -> bool:
-    """The collection is mounted: its folder exists and most of the files the library lists are on it (a sample of them). Entries whose files
-    are all missing mean something only then; without it they say that the disk is away."""
+    """The collection is mounted: its folder exists and most of the files the library lists are on it (a sample of them). Records whose files
+    are all missing mean something only then; without that evidence (a library that lists no file, files that are away too) they say that the
+    disk is away, and nothing is forgotten."""
     if library.root and not Path(library.root).is_dir():
         return False
     sample = [row[0] for row in library.conn.execute("SELECT path FROM files ORDER BY RANDOM() LIMIT 200")]
-    return not sample or sum(os.path.exists(library._resolve(path)) for path in sample) >= len(sample) / 2
+    return bool(sample) and sum(os.path.exists(library._resolve(path)) for path in sample) >= len(sample) / 2
 
 
 def _mostly_gone(gone: int, total: int) -> bool:
@@ -257,7 +258,8 @@ def fix(library: Library, settings, findings: list[Finding]) -> list[str]:
     if "trash-dead" in keys:
         entries = library.trash_entries()
         dead = [e for e in entries if not Path(e["trash_path"]).exists()]
-        if (library.root and not Path(library.root).is_dir()) or _mostly_gone(len(dead), len(entries)):
+        # all of them gone is no sign of an unmounted disk when the library's own files are there: records of a test copy are really dead
+        if (library.root and not Path(library.root).is_dir()) or (_mostly_gone(len(dead), len(entries)) and not _disk_is_there(library)):
             done.append(f"kept the {len(dead)} trash record(s) whose files are not found: {library.root} is not there, or almost nothing of "
                         "the trash is (a disk that is not mounted?). Nothing was removed, so `bdnex trash --restore` still has them")
         else:
