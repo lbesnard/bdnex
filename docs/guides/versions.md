@@ -68,7 +68,7 @@ With `duplicates.versions_place: beside` the spare versions sit inside the album
 reader then has to skip a `_versions` folder at every level (Komga has a setting for the folder names it ignores).
 
 A file that is another *edition* of the album (a dossier, a cahier, a black and white scan, sketches) is made a version in
-`bdnex review --batch`: mark one or many files, press `e`, and choose the name in **Version of the album** (the names are
+`bdnex`: mark one or many files, press `e`, and choose the name in **Version of the album** (the names are
 `duplicates.version_labels`; "another name" lets you type one). Each file gets an album of its own, titled `Title (Dossier)`,
 linked to the first as its *version*, and its file goes to the spare versions folder.
 

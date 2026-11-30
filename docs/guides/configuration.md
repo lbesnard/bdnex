@@ -122,7 +122,7 @@ cover:
   dir: ~/.local/share/bdnex/covers       # where the cover files are kept
   check: auto                            # compare each file's cover with its album's: auto (when OpenCV is installed) | true | false
   match_percentage: 3                    # similarity (0-100) below which a cover is not the album's: a right match scores about 50, another series about 0 (measured)
-  # `bdnex review`, c then z: how a page is drawn. One of:
+  # the review screen, c then z: how a page is drawn. One of:
   #   symbols  text drawn by chafa (any terminal, ssh, tmux; without chafa it falls back to blocks)
   #   blocks   text drawn by bdnex itself (nothing to install, the coarsest)
   #   kitty    a real picture (the sharpest, when your terminal shows it: kitty, Ghostty, WezTerm); needs chafa

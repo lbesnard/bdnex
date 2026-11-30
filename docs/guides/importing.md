@@ -327,6 +327,8 @@ A flagged file is **not written or moved** by that import (`--write`, `--move`, 
 
 ### Reviewing doubtful matches: `bdnex review`
 
+This is the one-file-at-a-time version in the terminal. For a whole collection use the review screen, `bdnex` ([the workflow](workflow.md#3-review-look-fix-confirm), [every key](checking-matches.md#the-review-screen-bdnex)).
+
 ```bash
 bdnex import --auto=all ~/comics     # match, read the pages, save and compare the covers: doubtful ones are flagged
 bdnex review                         # go through the flagged files, one by one

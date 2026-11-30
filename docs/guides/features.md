@@ -10,6 +10,8 @@ bdnex has three ways in. This table says what each one can do.
 
 ## Import and match
 
+Read more: [Importing](importing.md), [The workflow](workflow.md), [Install with Docker](docker.md) for the web page in a container.
+
 | Feature | TUI | CLI | Web |
 |---|---|---|---|
 | Download the album list (sitemaps) | ➖ | `init` | ✅ task |
@@ -22,6 +24,8 @@ bdnex has three ways in. This table says what each one can do.
 | Add files from outside the collection | ➖ | `import` (`import.outside`) | ✅ task |
 
 ## Check the matches
+
+Read more: [Checking the matches](checking-matches.md), [Duplicates, versions and the trash](versions.md), [Comic Vine](comicvine.md).
 
 | Feature | TUI | CLI | Web |
 |---|---|---|---|
@@ -39,6 +43,8 @@ bdnex has three ways in. This table says what each one can do.
 
 ## Look at the library
 
+Read more: [Querying the library](queries.md), [Maintaining](maintaining.md#series-what-you-have-and-what-is-missing).
+
 | Feature | TUI | CLI | Web |
 |---|---|---|---|
 | Search and list albums and files | ✅ | `ls` | ✅ Albums and Files views |
@@ -50,6 +56,8 @@ bdnex has three ways in. This table says what each one can do.
 | Quality (low resolution files) | ✅ | `check --quality` | ➖ |
 
 ## Change the library
+
+Read more: [Editing and maintaining](maintaining.md), [Configuration](configuration.md).
 
 | Feature | TUI | CLI | Web |
 |---|---|---|---|
@@ -63,6 +71,8 @@ bdnex has three ways in. This table says what each one can do.
 
 ## Change the files
 
+Read more: [Writing tags and organising files](writing.md), [Safe workflows](safe-workflows.md).
+
 | Feature | TUI | CLI | Web |
 |---|---|---|---|
 | Write `ComicInfo.xml` | ✅ Actions (a view or a collection) | `write` | ✅ task |
@@ -74,6 +84,8 @@ bdnex has three ways in. This table says what each one can do.
 | Tell the library the collection moved | ➖ | `relocate` | ✅ task |
 
 ## Other programs and setup
+
+Read more: [Komga](komga.md), [The web page and API](api.md), [Configuration](configuration.md).
 
 | Feature | TUI | CLI | Web |
 |---|---|---|---|

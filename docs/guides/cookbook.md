@@ -23,11 +23,8 @@ bdnex init                 # download the album list (the Bédéthèque sitemaps
 bdnex import ~/comics      # match your files and read their album pages
 ```
 
-bdnex matches file names against the Bédéthèque **sitemaps**: about 55 plain XML files, 70 MB once
-stored. `bdnex init` downloads them (about a minute) and keeps them in the library database, so
-matching never touches the network afterwards. Run `bdnex init` again whenever you want to pick up
-new albums: it re-downloads the list and tells you how many albums are new. If you import first,
-bdnex offers to download the list on a terminal.
+`bdnex init` downloads the Bédéthèque **sitemaps** (the album list, 70 MB, about a minute) into the library; matching then works offline.
+Run it again to pick up new albums. See [The album list](importing.md#the-album-list-bdnex-init).
 
 ## …find my configuration file?
 
@@ -200,8 +197,8 @@ The ones nothing confirms are left alone: no evidence is no reason to ask you. S
 ```
 
 ```bash
-bdnex review --batch 50               # a table of the next 50, folder by folder; each decision is saved at once
-bdnex review --batch 50 --unmatched   # with the files that have no album
+bdnex --batch 50                      # a table of the next 50, folder by folder; each decision is saved at once
+bdnex --unmatched                     # with the files that have no album
 ```
 
 `k` keeps, `u` unlinks, `o` searches another album (`O` for fzf), `c` shows the file's cover next to the album's, `p` copies or opens the album's
@@ -234,10 +231,8 @@ Then `bdnex settle-doubtful-matches -n` is `bdnex review --auto -n`, and `bdnex 
 ```{how} cli
 ```
 
-Running `bdnex import ~/comics` again is cheap (and plain `bdnex import` does the same on the library folder of
-your configuration, `collection_path`, to pick up the files you added to it): files already done are only counted ("83 already"),
-new files are matched, and albums whose pages were not read yet get them. A file you skipped is
-remembered and not asked about again.
+Running `bdnex import ~/comics` again is cheap: files already done are only counted, new files are matched, a skipped file is not asked again.
+Plain `bdnex import` does the same on `collection_path`. How a step is skipped or redone: [Importing](importing.md#two-steps).
 
 | I want to… | Command |
 |---|---|

@@ -8,6 +8,8 @@ are happy with what you see.
 
 ## 1. Set up, once
 
+Not installed yet? See [Install](install.md) (or [Docker](docker.md)). The same path on the web page and in the terminal: [Features by tool](features.md).
+
 ```bash
 bdnex config --edit        # set `collection_path` to your comics folder
 bdnex init                 # download the album list (about a minute, 70 MB)
@@ -131,21 +133,14 @@ the web page. See [Komga](komga.md).
 
 ## 5. Later: new albums from a folder
 
-Once the library is in order, new files arrive in a download folder or a NAS inbox. List that folder once as an import **source**
-(`bdnex config --edit`):
-
-```yaml
-import:
-  sources:
-    - {path: ~/Downloads/comics, mode: move}          # emptied as the files are placed
-    - {path: /mnt/nas/inbox, mode: copy, name: nas}   # read-only: the originals are never touched
-```
+Once the library is in order, new files arrive in a download folder or a NAS inbox. List that folder once as an import **source** in
+`bdnex config --edit` (`import.sources`, `mode: move` or the read-only `mode: copy`: see [Importing](importing.md#your-collection-and-where-new-files-come-from)).
 
 Then, each time something new arrives:
 
 ```bash
 bdnex import --sources --auto=all     # match the new files, tag them, put them in the collection; never asks
-bdnex review --continue               # in the screen: Filters, Added, "last day" (or "last 7 days") shows exactly what just came in
+bdnex --continue                      # in the screen: Filters, Added, "last day" (or "last 7 days") shows exactly what just came in
 ```
 
 `--auto=all` applies the strong matches and leaves the others for the review, as in step 2. Files already imported are skipped, so it is safe to
@@ -156,4 +151,4 @@ In the **Added** filter, confirm what is right (`k`), fix what is not (`o`, `e`)
 ## And after
 
 - Two versions of a book, a replaced file, a wrong match found later: [Versions](versions.md), [Checking matches](checking-matches.md).
-- Which tool does what: every entry of [How do I…?](cookbook.md) is tagged **CLI** (a command), **TUI** (the review screen) or both.
+- Which tool does what: [Features by tool](features.md), and every entry of [How do I…?](cookbook.md) is tagged **CLI** (a command), **TUI** (the review screen) or both.

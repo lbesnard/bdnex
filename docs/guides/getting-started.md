@@ -31,22 +31,10 @@ bdnex write -n               # 5. preview the tags that would be written
 bdnex write                  #    write ComicInfo.xml into the matched files
 ```
 
-**What import does.** It has two steps. *Match* compares every `.cbz` / `.cbr` / `.pdf` name with the
-album list from `bdnex init`. *Fetch* reads each matched album's page. For each file you see the best
-candidates, with the best one pre-selected:
-
-- press enter to accept it, choose another candidate, or skip the file;
-- the next files are matched in the background while you decide, so you never wait for matching;
-- every decision is saved at once: Ctrl-C loses nothing, and running the same command again only
-  looks at the files that are not done.
-
-After your last decision bdnex fetches the album pages (authors, publisher, ISBN, summary, genres)
-one by one, slowly on purpose, with a progress bar, and completes the albums. `--match` or `--fetch`
-alone runs just one of the two steps.
-
-Once you trust the matching, `bdnex import --auto ~/comics` applies the confident matches without
-asking and only stops at the doubtful ones. `bdnex import -W ~/comics` imports and writes the tags
-in one go. See [Importing](importing.md), and [How do I…?](cookbook.md) for the common tasks.
+**What import does.** *Match* compares every file name with the album list from `bdnex init`; *fetch* reads each matched album's page. For
+each file you see the best candidates (enter accepts the suggested one), and every decision is saved at once: Ctrl-C loses nothing and
+running the same command again only looks at what is not done. [Importing](importing.md) explains both steps and every question;
+[The workflow](workflow.md) is the same path with the review screen, for a big collection (`--auto=all`, then `bdnex`).
 
 ## Album pages
 
