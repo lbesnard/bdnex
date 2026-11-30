@@ -16,6 +16,9 @@ and politely, and can be interrupted and resumed. See [Importing](importing.md).
 
 ## Series: what you have, and what is missing
 
+```{how} cli web
+```
+
 A series page lists every album of the series. bdnex reads that list when it reads one of the series' albums
 (`bdnex import --fetch`; the series page was already fetched for its summary, so there is no extra request) and keeps
 it in the library, next to the albums you own:
@@ -53,6 +56,9 @@ from the links of the page, which follow the same scheme in every layout, so it 
 
 ## Files without an album
 
+```{how} cli tui web
+```
+
 ```bash
 bdnex ls --unmatched                 # skipped, failed, or registered without an album
 bdnex ls --unmatched rahan           # only paths containing "rahan" (case and accents ignored)
@@ -82,6 +88,9 @@ spelling with the editor (the credits of an album, or **Edit these albums** on a
 
 ## The Files page
 
+```{how} web
+```
+
 The Files page lists the files of a search (`format:pdf corrupted:true`...). With changes allowed, each row has an **Actions** menu:
 open its album, write its tags, move it into place, repair it, **rematch** it (choose its album again), mark it as a spare
 version, unlink it from its album, or move it to the trash (restorable from the Trash page). They are the commands of this
@@ -89,6 +98,9 @@ page's other sections on one file (`fileid:` in [queries](queries.md)). A file u
 never changed.
 
 ## Editing an album or a series
+
+```{how} cli tui web
+```
 
 ```bash
 bdnex edit series:nains              # opens every matching album in $EDITOR (YAML)
@@ -160,6 +172,9 @@ Use `bdnex write <query>` instead if you only want the tags updated and the name
 
 ## Paths, and moving your collection
 
+```{how} cli web
+```
+
 The library stores each file's path in one of three forms:
 
 | Where the file is | Stored as |
@@ -207,6 +222,9 @@ that form.
 
 ### Files moved or renamed by hand: `bdnex relocate --find`
 
+```{how} cli web
+```
+
 If you moved or renamed files outside bdnex (a file manager, another tool), they show in `bdnex ls --missing`.
 `relocate --find` looks for them by content:
 
@@ -224,6 +242,9 @@ and what is not found stays in `ls --missing`. Nothing on disk is touched.
 works for files in the tree, whatever `collection_path` is.
 
 ## Is the library healthy? `bdnex check`
+
+```{how} cli tui web
+```
 
 ```bash
 bdnex check          # a report; changes nothing
@@ -246,6 +267,9 @@ folder is not there: that is a disk that is not mounted, not lost files, and the
 when it is back; the report says it kept them.
 
 ## The same book twice: `bdnex duplicates`
+
+```{how} cli tui web
+```
 
 ```bash
 bdnex duplicates            # identical files, and albums with several (non-spare) files
@@ -272,6 +296,9 @@ made again. Delete the copies when you no longer need them.
 
 ## Reading the files again: `bdnex update`
 
+```{how} cli web
+```
+
 When another tool changed your files (a page added, a tag edited, a repair), the library still holds what it recorded:
 size, checksum, page count, whether the file is damaged, what its own `ComicInfo.xml` says. `bdnex update` reads them
 again. It is the opposite of `bdnex write`: `write` puts the library's metadata into the files, `update` records what the
@@ -288,6 +315,9 @@ The albums are never touched and no file is changed; a file that is gone is list
 library does not know (`bdnex import --as-is` records them).
 
 ## Your own marks: `bdnex mark`
+
+```{how} cli
+```
 
 A mark is a name and a text value that bdnex keeps with a file (or an album) and never changes by itself: a way to
 remember that you looked at something, or to set files aside. They are not written into the files.
@@ -306,6 +336,9 @@ deletes its marks; `bdnex reset` deletes them all. An assistant checking your ma
 looked at (see [Checking the matches](checking-matches.md)).
 
 ## Starting from scratch
+
+```{how} cli web
+```
 
 ```bash
 bdnex reset -n         # show what would be forgotten, and what is kept

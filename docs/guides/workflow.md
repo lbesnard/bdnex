@@ -22,6 +22,9 @@ if you forgot, but it is easier to follow when you do it first.)
 
 ## 2. Import: link everything, ask nothing
 
+```{how} cli web
+```
+
 For a collection that already has some order (folders by series, names with a volume number):
 
 ```bash
@@ -61,6 +64,9 @@ Pages are stored in the library: each is read once, and `bdnex import --reparse`
 
 ### When you know the album: give its address
 
+```{how} cli tui
+```
+
 Matching works from names. When you already know the page, you can say it yourself instead of searching:
 
 - **Bédéthèque**: for one file, `bdnex import --album https://www.bedetheque.com/BD-...-245127.html file.cbz` (the number at the end of the address,
@@ -72,6 +78,9 @@ Matching works from names. When you already know the page, you can say it yourse
   number (or give the address of an issue or a volume with **`i`**). It needs an API key: see [Comic Vine](comicvine.md).
 
 ## 3. Review: look, fix, confirm
+
+```{how} tui
+```
 
 ```bash
 bdnex                      # the first time
@@ -94,6 +103,9 @@ What you do there:
 - **Find** a folder or file (`F`) or a filter value (`S`) as you type. Press `?` for every key.
 
 ### Fixing a whole folder at once
+
+```{how} tui
+```
 
 Most collections have a folder per series with many albums in it, so you rarely fix files one by one. The routine:
 
@@ -136,6 +148,9 @@ it needs are downloaded in the background while you work. See [Checking matches]
 
 ## 4. Write and move, when you are happy
 
+```{how} cli tui web
+```
+
 In the review screen, **W** (write) and **M** (move) act on the files of the view you are looking at: a folder, a filter, what you ticked (every
 page of it), and **H** (repair) rebuilds the damaged ones. The **☰ Actions** panel has them too. A window says
 what would change, and **Do it** does it. At the top of the window a choice says **this view** or **the whole collection**. The **☰ Actions** chip at the top (key **A**) lists these and a few more (measure the quality, read changed files again, undo the last delete or move). To find the damaged
@@ -167,6 +182,9 @@ before a big run ([Safe workflows](safe-workflows.md)).
 
 ### What do I still miss? What is in my library?
 
+```{how} cli
+```
+
 ```bash
 bdnex missing                 # the volumes of your series you do not have yet, as a shopping list (--as list|markdown|csv|json)
 bdnex missing --new           # only what appeared in your series in the last 60 days
@@ -177,6 +195,9 @@ bdnex stats --by genre        # bars: how much the library holds, by genre, year
 [Maintaining](maintaining.md#series-what-you-have-and-what-is-missing); `stats` is in [Querying](queries.md).
 
 ## 5. Later: new albums from a folder
+
+```{how} cli web
+```
 
 Once the library is in order, new files arrive in a download folder or a NAS inbox. List that folder once as an import **source** in
 `bdnex config --edit` (`import.sources`, `mode: move` or the read-only `mode: copy`: see [Importing](importing.md#your-collection-and-where-new-files-come-from)).

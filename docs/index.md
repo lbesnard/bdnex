@@ -54,6 +54,8 @@ bdnex is free software under the GNU Affero General Public License, version 3 or
 :caption: Reference
 
 reference/commands
+reference/options
+reference/import
 changelog
 roadmap
 dev/plugins

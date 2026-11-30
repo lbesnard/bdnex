@@ -19,6 +19,9 @@ files are `unverified`.
 
 ## Settling the doubtful ones at once: `bdnex review --auto`
 
+```{how} cli
+```
+
 `bdnex review` asks about each flagged file, one at a time, in the terminal (the review screen, below, is `bdnex` alone). When there are thousands (an import flags every file whose cover does not
 look like its album's, and a different edition or a PDF's first page often does not), `bdnex review --auto` weighs
 **every flagged file and every match applied under `match.strong_threshold`** (an older `import --auto=all` applied the
@@ -59,6 +62,9 @@ nothing. A digital edition whose cover differs from the print album's is contrad
 album it is unlinked, and `bdnex import --album` links it back. A shorter way to type it: an [alias](configuration.md#aliases-commands-with-a-name-that-says-what-they-do).
 
 ## The review screen: `bdnex`
+
+```{how} tui
+```
 
 `bdnex` alone, in a terminal, opens the review screen (an empty library asks for the folder to import first). `bdnex review` is the one-file-at-a-time questions without a screen (so you know the command line is in charge); `--list` and `--auto` need no terminal either. The screen works a batch at a time, with every decision saved as you make it. Give `bdnex` its options and a query directly: `--batch N` (the size of a batch, 50 by default), `--continue`, `--unmatched`, `--all`, `--again`, `--no-tree`, and the terms of `bdnex ls --files` (`series:nains`):
 
@@ -185,6 +191,9 @@ and says so.
 
 ### Quality: how sharp a file is
 
+```{how} cli tui
+```
+
 The **DPI** column and the **Quality** filter say how sharp a file is: its resolution in dots per inch. A PDF knows how big its pictures are
 on the page (a real number); a CBZ or CBR only has pixels, so its number (shown with a `~`) is an estimate made as if a page were
 `quality.page_height_in` inches high (11.7). The tiers are *low* (under 120 dpi, red in the column), *fair* (120 to 180, orange), *good*
@@ -198,6 +207,9 @@ has one (see [Duplicates, versions and the trash](versions.md)): a sharper file 
 
 ## By hand
 
+```{how} cli
+```
+
 ```bash
 bdnex check --matches               # how many look wrong, and why (changes nothing)
 bdnex check --matches --fix         # flag them for `bdnex review`
@@ -210,6 +222,9 @@ doubt), or `--all` for every file of the library. With `--cover` each file can c
 line says how many it could be. Each file is printed as `[n/total]` as soon as it is done, so Ctrl-C loses nothing.
 
 ## With an assistant (Claude Code)
+
+```{how} cli
+```
 
 The repository ships a skill, `skills/using-bdnex` (see [Safe workflows](safe-workflows.md#working-with-claude-code)), that teaches the
 assistant the safety rules and these commands. Copy it to `~/.claude/skills/`, open Claude Code in your project and ask,

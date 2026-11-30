@@ -27,7 +27,7 @@ nothing: `-n`) and **Run for real**. Only one task runs at a time; you can watch
 **Questions on the page.** With "ask me my questions here" ticked (the default on the Tasks page), a real run asks
 what the terminal would ask: which album is right, which side wins a conflict, what to do with a duplicate or a name
 clash. The question appears at the top of the task, with the **same answers, keys and colours** as in the terminal
-(`D`, `S`, `A`... press the key, or tap the answer; see [the keys](importing.md#the-keys-of-every-question)). The task
+(`D`, `S`, `A`... press the key, or tap the answer; see [the keys](../reference/import.md#the-keys-of-every-question)). The task
 waits for you, can be cancelled while it waits, and goes on when you answer. Untick it and the run never asks: the
 database wins a tag conflict, a name clash gets a number, originals are kept, and an import applies `--auto=all`.
 The question comes with what the terminal draws beside it: the **first page of the file** being matched, or the two covers of

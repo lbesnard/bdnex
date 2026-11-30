@@ -43,6 +43,9 @@ on, so with big PDFs use fewer workers.
 
 ## Previewing: `-n`
 
+```{how} cli tui web
+```
+
 `bdnex write -n`, `move -n` and `repair -n` change nothing: no file is written, converted, moved or deleted, the
 library is opened read-only, no question is asked, and the report ends with `Preview only`. Each file gets its
 line:
@@ -66,6 +69,9 @@ A file that already sits where it belongs says `stays where it is`, and `bdnex w
 (`in_place`, `copy`, `move`) in the configuration.
 
 ## Taking a run back: `bdnex undo`
+
+```{how} cli tui web
+```
 
 Every `bdnex write` / `move` / `convert` run (and `import --move`) remembers what it changed, under a name made of its date and
 time: the files it renamed or moved, the tags it wrote into a CBZ (with the ones the file had before), and the CBR or PDF it
@@ -121,6 +127,9 @@ After every write the file's checksum is recomputed and stored in the database.
 - One failing file never stops the batch.
 
 ## Damaged archives
+
+```{how} cli tui web
+```
 
 `bdnex import` opens every archive. A file that cannot be opened at all is reported as `failed`. A
 file that opens but has a page failing its checksum is still **matched and recorded**, marked

@@ -6,6 +6,8 @@ bdnex has three ways in. This table says what each one can do.
 - **TUI**: the review screen, `bdnex` alone in a terminal. Made for looking at your files and fixing them as you go.
 - **Web**: the page of `bdnex serve`. Reading is always on; changing needs `api.allow_changes` ([the web page](api.md)).
 
+The same three tags, **CLI**, **TUI** and **WEB**, sit on the right of the section titles of the guides, so you can see at a glance where a step can be done.
+
 ✅ = available, ➖ = not available there (use the tool in the CLI column).
 
 ## Import and match

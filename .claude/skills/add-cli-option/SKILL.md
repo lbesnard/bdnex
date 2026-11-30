@@ -14,7 +14,7 @@ description: Add or change a bdnex command, flag, config option, query field or 
   (a test fails when it is stale). An example in `examples.py` that uses a removed flag fails `test/test_examples.py`.
 - **A web task** that runs the command: its row in `jobs.SPECS`, `test/api/test_jobs_match_the_cli.py`, `docs/guides/api.md`.
 - **Config option**: `bdnex/conf/bdnex.yaml` (default), the pydantic model in `bdnex/config.py`, and
-  `docs/guides/configuration.md` (the dotted name, e.g. `import.thumbnails`). Give the option a `# comment` in
+  `docs/reference/options.md` (the dotted name, e.g. `import.thumbnails`). Give the option a `# comment` in
   `bdnex/conf/bdnex.yaml`: that line is what `bdnex config --update` copies, commented out, into users' files
   (`test/test_config_template.py` checks the packaged file and the model list the same options). Bump `CONFIG_VERSION` only for removals.
 - **Query field / table / migration**: `bdnex/library/schema.py` (new migration, never edit an old one), `query.py`

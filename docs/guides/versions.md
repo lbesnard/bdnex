@@ -14,6 +14,9 @@ and lets you keep one, the other, or both.
 
 ## The question
 
+```{how} cli tui web
+```
+
 When a second file turns up for an album that already has one, during `bdnex import` or when `bdnex move`
 finds the destination name taken, you see both files:
 
@@ -52,6 +55,9 @@ You can decide in advance with `duplicates.action: skip | keep_both | replace` (
 
 ## Spare versions
 
+```{how} cli tui web
+```
+
 Each album has one **main** file, in your library tree where the path templates put it. Every other
 file for the same album is a **spare version**, kept in `duplicates.versions_dir` (`_versions` by
 default) inside your library folder, under the same sub-folders and name. A second spare version gets a
@@ -87,6 +93,9 @@ version back into `_versions` and a main file back in the tree. Tags are written
 - **Metadata is wrong, the match is right:** [`bdnex edit`](maintaining.md), then `bdnex move`.
 
 ## The trash
+
+```{how} cli tui web
+```
 
 Whatever is replaced goes to `trash.dir` (`.bdnex-trash` in your library folder), in a dated sub-folder,
 and the library keeps a record: where the file was, which album it belonged to, its checksum, size,

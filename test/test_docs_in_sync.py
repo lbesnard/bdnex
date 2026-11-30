@@ -52,9 +52,9 @@ def helps(capsys):
 def test_every_option_is_in_the_configuration_reference_and_none_is_invented():
     real = dotted(load_defaults())
     documented = set()
-    for block in re.findall(r"```yaml\n(.*?)```", read("docs/guides/configuration.md"), re.S):
+    for block in re.findall(r"```yaml\n(.*?)```", read("docs/guides/configuration.md") + read("docs/reference/options.md"), re.S):
         documented |= dotted(yaml.safe_load(block) or {})
-    assert sorted(real - documented) == [], "options missing from docs/guides/configuration.md"
+    assert sorted(real - documented) == [], "options missing from docs/guides/configuration.md or docs/reference/options.md"
     assert sorted(documented - real) == [], "options documented there that do not exist"
 
 
