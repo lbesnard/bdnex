@@ -196,3 +196,11 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .link-form { max-width: 760px; } .link-sec { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 10px; }
 .link-sec h3 { margin: 6px 0 2px; } .hits { max-height: 240px; overflow-y: auto; }
 .hit { display: flex; gap: 10px; align-items: center; padding: 3px 0; flex-wrap: wrap; } .hit-label { flex: 1; min-width: 200px; }
+/* the Library toolbar's Actions menu: a button that opens a list over the page */
+.actions { position: relative; display: inline-block; }
+.actions summary { list-style: none; padding: 7px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--text); cursor: pointer; }
+.actions summary::-webkit-details-marker { display: none; }
+.actions .menu { position: absolute; z-index: 20; top: 100%; right: 0; margin-top: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.18); min-width: 280px; }
+.actions .menu button { text-align: left; }
+.actions .menu a { padding: 5px 10px; font-size: 13px; }

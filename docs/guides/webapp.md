@@ -35,8 +35,29 @@ when the page is opened as an app or on a phone.
 
 - **One album's metadata**: Albums, click the cover, **Edit**. Only what you change is saved, and a later import keeps it ([Editing](maintaining.md#editing-an-album-or-a-series)).
 - **Many albums**: in Library, tick the files and press **Edit the N ticked…**; or type a search in Albums, then **Edit these N albums**.
+- **A folder, a filter or the files you ticked**: in Library, **Actions ▾**: write, move, repair, convert, send to Komga ([below](#doing-something-to-a-view-or-to-the-files-you-ticked)).
 - **One file**: Files, **Actions**: write its tags, move it into place, repair it, choose its album again (it asks the same question as an import), unlink it, mark it as a spare version, or move it to the trash.
 - **Doubtful matches**: **Review** shows the ones whose cover looked different, one card at a time. **Library** goes through the whole collection, folder by folder or by filter, and confirms or unlinks a file. The duplicate comparison and the rest are still in the [review screen](checking-matches.md#the-review-screen-bdnex) (`bdnex` in a terminal).
+
+## Doing something to a view or to the files you ticked
+
+In Library, the **Actions ▾** menu on the toolbar runs a task for the files you ticked, or for **everything in the view** (the folders and filters you picked) when none is ticked, as the review screen's Actions panel does:
+
+| Action | What it runs |
+|---|---|
+| Write the tags into the files | `bdnex write` |
+| Write the tags and move the files into place | `bdnex move` |
+| Repair the damaged files | `bdnex repair` |
+| Convert PDFs or CBRs to CBZ | `bdnex convert` |
+| Send the metadata to Komga / Compare with Komga | `bdnex komga push` / `komga show` |
+| Update the albums from their stored pages | `bdnex reparse` |
+| Read the changed files again | `bdnex update` |
+
+A window says how many files it is for. **Preview** first (nothing is written; the report is in the window), then **Run for real**, which asks once more. A question the task asks, such as a file that is already in place, is answered in the same window. The Tasks page, reached by **More tasks…**, runs the same tasks on a search or on the whole collection.
+
+```{important}
+A view of more than 2000 files is cut to its first 2000 (the window says so): narrow it by folder or filter and do the rest in another run.
+```
 
 ## Choosing the album of a file
 
