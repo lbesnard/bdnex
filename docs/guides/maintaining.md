@@ -254,7 +254,7 @@ bdnex check --fix    # also settles what is safe
 `check` looks at the database itself (integrity, links between tables), at the files it points to (missing from disk;
 changed in size since they were recorded; without an album; waiting for [`bdnex review`](importing.md)), at albums
 with no file and series with no album, at cover files (an album pointing to one that is gone, files that belong to no
-album), at the [trash](versions.md#the-trash) (records whose file is gone), at the undo journal (entries whose files are at neither path) and at temporary files left by an interrupted
+album), at comic files in your collection folder that the library has no row for (told apart by what the last import said: **skipped** or failed, a **duplicate** of an album you already have, or never seen), at the [trash](versions.md#the-trash) (records whose file is gone), at the undo journal (entries whose files are at neither path) and at temporary files left by an interrupted
 write. Each finding says what to do about it. It exits with status 1 when it finds something, so it can run from a
 script.
 

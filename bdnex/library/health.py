@@ -88,10 +88,7 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
     if unlinked:
         found.append(Finding("unmatched", f"{len(unlinked)} file(s) have no album", unlinked[:SHOWN],
                              "`bdnex import --select tagged:false` matches them"))
-    unimported = _unimported(settings, {r["path"] for r in rows})
-    if unimported:
-        found.append(Finding("unimported", f"{len(unimported)} comic file(s) in your collection folder are not in the library",
-                             unimported[:SHOWN], "`bdnex import --as-is` records them, `bdnex import` matches them"))
+    found.extend(_unimported_findings(library, _unimported(settings, {r["path"] for r in rows})))
     stale = [library._resolve(r[0]) for r in conn.execute(
         "SELECT f.path FROM files f WHERE f.review IS NOT NULL AND EXISTS (SELECT 1 FROM file_attrs x WHERE x.file_id = f.id "
         "AND x.key = 'checked' AND x.value != 'unlink')")]
@@ -162,6 +159,32 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
         found.append(Finding("leftovers", f"{len(leftovers)} temporary file(s) left by an interrupted write", leftovers[:SHOWN],
                              "safe to delete", fixable=True))
     return found
+
+
+def _unimported_findings(library: Library, unimported: list[str]) -> list[Finding]:
+    """Files on disk that the library has no row for, told apart by what the last import said about them: an import records only what it
+    matched, so `--auto=all` leaves out the files it was not sure of (**skipped**) and a second copy of an album it already has (**duplicate**)."""
+    if not unimported:
+        return []
+    last = library.last_imports()
+    groups: dict[str, list[str]] = {"duplicate": [], "skipped": [], "never": []}
+    for path in unimported:
+        outcome = (last.get(path) or {}).get("outcome")
+        groups["duplicate" if outcome == "duplicate" else "skipped" if outcome in ("skipped", "failed") else "never"].append(path)
+    out = []
+    if groups["duplicate"]:
+        out.append(Finding("unimported-duplicate", f"{len(groups['duplicate'])} comic file(s) are a second copy of an album the library already has: an import left them out",
+                           groups["duplicate"][:SHOWN],
+                           "an import without `--auto=all` asks what to do with a duplicate (keep both as a spare version, replace, skip); `bdnex duplicates` shows the "
+                           "pairs you have already; set `duplicates.action: keep_both` to keep every copy"))
+    if groups["skipped"]:
+        out.append(Finding("unimported-skipped", f"{len(groups['skipped'])} comic file(s) were skipped or failed at an import and are not in the library",
+                           groups["skipped"][:SHOWN],
+                           "`bdnex import --skipped` goes through them again and asks; `bdnex import --as-is` records them without an album"))
+    if groups["never"]:
+        out.append(Finding("unimported", f"{len(groups['never'])} comic file(s) in your collection folder are not in the library (no import has seen them)",
+                           groups["never"][:SHOWN], "`bdnex import --as-is` records them, `bdnex import` matches them"))
+    return out
 
 
 def _unimported(settings, known: set[str]) -> list[str]:

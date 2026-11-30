@@ -274,3 +274,22 @@ def test_the_journal_is_kept_when_the_disk_seems_to_be_away(env, tmp_path):
         assert any(f.key == "undo-stale" for f in findings)
         assert any("kept the 1 undo journal" in line for line in fix(lib, settings, findings))
         assert lib.conn.execute("SELECT COUNT(*) FROM operations").fetchone()[0] == 1
+
+
+def test_files_the_library_has_no_row_for_are_told_apart_by_what_the_last_import_said(env, tmp_path):
+    # found on a real library: 1 846 files "not in the library" that an import with --auto=all had skipped (about 1 480) or judged a duplicate (about 360)
+    db, settings, make_cbz = env
+    collection = tmp_path / "comics"
+    collection.mkdir()
+    settings.collection_path = str(collection)
+    names = {"dup.cbz": "duplicate", "skip.cbz": "skipped", "broke.cbz": "failed", "new.cbz": None}
+    with Library(db, root=collection) as lib:
+        for name, outcome in names.items():
+            path = make_cbz(name, directory=str(collection))
+            if outcome:
+                lib.log_import(path, outcome)
+        findings = {f.key: f for f in check(lib, settings)}
+        assert [os.path.basename(p) for p in findings["unimported-duplicate"].items] == ["dup.cbz"]
+        assert sorted(os.path.basename(p) for p in findings["unimported-skipped"].items) == ["broke.cbz", "skip.cbz"]
+        assert [os.path.basename(p) for p in findings["unimported"].items] == ["new.cbz"]
+        assert "import --skipped" in findings["unimported-skipped"].advice and "duplicates.action" in findings["unimported-duplicate"].advice
