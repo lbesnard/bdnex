@@ -18,6 +18,11 @@ a { color: var(--accent); }
 .side { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 14px; position: sticky; top: 0;
         height: 100vh; display: flex; flex-direction: column; gap: 18px; }
 .brand img { width: 100%; display: block; }
+.history { display: flex; gap: 6px; margin: 10px 0 8px; }
+.history button { flex: 1; padding: 4px 0; font-size: 16px; line-height: 1.2; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel); color: var(--text); cursor: pointer; }
+.history button:hover { background: var(--tile); }
+button.komga img { width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }
 #nav { display: flex; flex-direction: column; gap: 2px; }
 #nav a { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 9px; color: var(--text);
          text-decoration: none; font-weight: 500; }

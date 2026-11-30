@@ -651,4 +651,7 @@ async function route() {
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", route);
+// the browser's own history: the same as its back and forward buttons, for a page opened as an app or on a phone
+$("#go-back").addEventListener("click", () => history.back());
+$("#go-forward").addEventListener("click", () => history.forward());
 (async () => { try { app.overview = await api("/api/overview"); } catch (e) { /* the view shows it */ } drawNav(); drawMode(); route(); })();

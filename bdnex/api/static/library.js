@@ -3,14 +3,8 @@
 // (el, api, render, header, cover, label, canChange...). Everything from the server goes through textContent (the `el` helper).
 const STATUS_LEVEL = { done: "green", auto: "cyan", medium: "orange", problem: "red" };
 const LEVEL_HINT = { green: "confirmed", cyan: "auto matched", orange: "medium match", red: "doubtful or no album" };
-// a small book (not Komga's own logo): the button of the link to this file in Komga
-const bookIcon = () => {
-  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
-  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "16"); svg.setAttribute("height", "16"); svg.setAttribute("aria-hidden", "true");
-  svg.style.cssText = "vertical-align:-3px;margin-right:4px"; path.setAttribute("fill", "currentColor");
-  path.setAttribute("d", "M5 3h11a3 3 0 0 1 3 3v15H8a3 3 0 0 1-3-3V3zm2 2v13a1 1 0 0 0 1 1h9V6a1 1 0 0 0-1-1H7zm2 3h6v2H9V8z");
-  svg.append(path); return svg;
-};
+// Komga's own icon (MIT, gotson/komga; its licence is in static/komga-logo.LICENSE.txt): the button of the link to this file in Komga
+const bookIcon = () => el("img", { src: "/static/komga-logo.png", alt: "", width: "16", height: "16" });
 // `replaceChildren` does not skip null (the `el` helper does): children that may be absent go through here
 const fill = (node, ...kids) => node.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false));
 const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_HINT[level] || level });
