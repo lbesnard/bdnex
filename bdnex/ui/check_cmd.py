@@ -10,6 +10,7 @@ import time
 
 from bdnex import formatting
 from bdnex.library import Library
+from bdnex.library.query import QueryError
 from bdnex.library.health import check, fix
 from bdnex.ui import color, context, results
 from bdnex.ui.output import add_workers
@@ -145,7 +146,7 @@ def run(argv: list[str], out=sys.stdout) -> int:
                              "for those: check them by hand); with --fix, ask for each series whether to use it")
     parser.add_argument("--again", action="store_true", help="with --quality: measure the files that already have a number too (after changing `quality.page_height_in`)")
     add_workers(parser, "files measured", "write.workers", ", at most 4")
-    parser.add_argument("query", nargs="*", help="with --quality: only these files, same terms as `bdnex ls --files` (e.g. series:nains)")
+    parser.add_argument("query", nargs="*", help="with --quality or --matches: only these files, same terms as `bdnex ls --files` (e.g. series:nains)")
     args = parser.parse_args(argv)
     settings = context.settings()
     if settings is None:
@@ -154,13 +155,16 @@ def run(argv: list[str], out=sys.stdout) -> int:
         return _quality(args, settings, out)
     if args.inherit:
         return _inherit(args, settings, out)
-    if args.again or args.query:
-        print("--again and a query are for --quality.", file=sys.stderr)
+    if args.again or (args.query and not args.matches):
+        print("--again is for --quality, and a query narrows --quality or --matches.", file=sys.stderr)
         return 2
 
     on = color.enabled(out)
     with Library.for_settings(settings, readonly=not args.fix) as library:
-        findings = check(library, settings, matches=args.matches)
+        try:
+            findings = check(library, settings, matches=args.matches, terms=args.query)
+        except QueryError as err:
+            return context.bad_query(err)
         if not findings:
             print(color.paint("The library is consistent.", "green", on), file=out)
             return 0
