@@ -101,6 +101,14 @@ Whatever is replaced goes to `trash.dir` (`.bdnex-trash` in your library folder)
 and the library keeps a record: where the file was, which album it belonged to, its checksum, size,
 format and why it was trashed. Scans of your library folder never look inside hidden folders.
 
+```{important}
+The record keeps the path **inside the collection folder** that was set when the file was trashed, and the Trash page and `bdnex trash`
+show it under the collection folder you have **now**. A record made while another collection folder was set (a test copy, say), or
+whose trashed file was deleted by hand, therefore shows a path that never existed here. The page and `bdnex trash` check the trash
+folder and mark such a record **not found** (Restore is off for it); `bdnex check --fix` removes these records. No comic file is touched
+by that, and a file you still see in your collection is the one that was never trashed.
+```
+
 ```bash
 bdnex trash                        # list: id, date, size, original path, reason
 bdnex trash --restore 3            # put it back (beside the original name if that is taken) and register it
