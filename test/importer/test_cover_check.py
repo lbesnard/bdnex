@@ -153,3 +153,22 @@ def test_the_shipped_threshold_is_3_because_a_right_match_scores_about_50():
     from bdnex.config import load_config
 
     assert load_config().settings.cover.match_percentage == 3
+
+
+def test_an_album_you_pinned_is_not_flagged_for_review_when_its_cover_differs(tmp_path):
+    # `--album` (the review screen's `o`, `i`, `a`, the web page's link dialog): your choice, the score is kept and nothing is flagged
+    web = web_with_cover(1)
+    env = env_for(web, None)
+    env.session.pinned = env.source.candidate_for(ALBUM_URL)
+    path = cbz_with_cover(tmp_path, FILE, 7)  # another picture: the cover differs
+    env.session.run([path])
+    got = env.lib.get_file(path)
+    assert got["album_id"] is not None and got["cover_score"] is not None and got["cover_score"] < 40
+    assert got["review"] is None
+
+
+def test_the_same_low_cover_without_a_pinned_album_is_flagged(tmp_path):
+    env = env_for(web_with_cover(1), None)
+    path = cbz_with_cover(tmp_path, FILE, 7)
+    env.session.run([path])
+    assert env.lib.get_file(path)["review"]

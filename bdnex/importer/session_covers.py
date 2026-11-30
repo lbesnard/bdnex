@@ -183,6 +183,8 @@ class CoverPass:
         album, row = (self.library.get_album(result.album_id) if result.album_id else None), self.library.get_file(path)
         if not album or row is None or self.pretend or album["extra"].get("partial") or row.get("review"):
             return
+        if self.pinned is not None:  # `--album`: you chose this album; a doubt of ours is not a reason to send you back to it
+            return
         try:  # (a partial album has no page to weigh against; a flag already there says why)
             embedded = row.get("embedded") or None
             evidence = confirm.judge(path, album, embedded)
@@ -241,7 +243,7 @@ class CoverPass:
             result.outcome, result.album_id = SKIPPED, None
             result.note = f"cover differs ({score:.0f}% < {threshold:.0f}%): unlinked from {album_label(album)}"
         else:
-            if not decided and not self.pretend:
+            if not decided and not self.pretend and self.pinned is None:  # (a pinned album is your choice: the score is kept, no flag)
                 self.library.flag_review(path, f"the cover differs from the album's ({score:.0f}% < {threshold:.0f}%)")
             result.note = "; ".join(n for n in (result.note, f"the cover differs from the album's ({score:.0f}% < {threshold:.0f}%)"
                                                 + ("" if decided else ": `bdnex review` to look at it")) if n)
