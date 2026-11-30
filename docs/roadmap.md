@@ -31,7 +31,7 @@ What exists, and what is planned. bdnex is pre-1.0: see the [changelog](changelo
 
 | Area | Status |
 |---|---|
-| The review screen's tools on the web page: album search and linking a series (by address, Comic Vine), duplicates and versions, the Actions panel (the folder tree, filters, confirming, ticking and the bulk edit form are there) | planned |
+| The review screen's tools on the web page: duplicates and versions, the page preview, the Actions panel (the folder tree, filters, confirming, ticking, the bulk edit form, album search and linking by address, series and Comic Vine are there) | planned |
 | Keep every replaced `ComicInfo.xml`, with a restore command | planned |
 | `bdnex backup` (the database without the re-downloadable sitemaps) | planned |
 | A second built-in source (for example BnF) | planned |

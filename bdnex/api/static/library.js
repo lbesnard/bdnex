@@ -11,6 +11,8 @@ const bookIcon = () => {
   path.setAttribute("d", "M5 3h11a3 3 0 0 1 3 3v15H8a3 3 0 0 1-3-3V3zm2 2v13a1 1 0 0 0 1 1h9V6a1 1 0 0 0-1-1H7zm2 3h6v2H9V8z");
   svg.append(path); return svg;
 };
+// `replaceChildren` does not skip null (the `el` helper does): children that may be absent go through here
+const fill = (node, ...kids) => node.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false));
 const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_HINT[level] || level });
 
 async function drawLibrary(params) {
@@ -107,10 +109,12 @@ async function drawLibrary(params) {
   }
   function drawBar() {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
-    bar.replaceChildren(
+    fill(bar,
       el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, not only the ones shown" }, `Tick all ${state.count}`),
       n ? el("button", { onclick: () => { state.ticked.clear(); drawTable(); } }, "Clear ticks") : null,
       el("span", { class: "hint" }, n ? `${n} ticked` : "none ticked"),
+      el("button", { disabled: !target.length || !canChange(), title: "Choose the album of the ticked files (or of the file you are looking at): search, an address, a whole series by volume, Comic Vine",
+        onclick: () => linkDialog(target) }, n > 1 ? `Link the ${n} ticked…` : "Link to an album…"),
       el("button", { class: "primary", disabled: !target.length || !canChange(),
         title: canChange() ? "Set fields on the ticked files together (or on the file you are looking at, when none is ticked)" : "Read-only server: `api.allow_changes` lets you edit here",
         onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"));
@@ -185,6 +189,74 @@ async function drawLibrary(params) {
     if (!dialog.open) dialog.showModal();
   }
 
+  // ---------------------------------------------------------------- choose the album of the file(s): search, address, a series, Comic Vine
+  function linkDialog(ids) {
+    const dialog = $("#dialog"), many = ids.length > 1;
+    const out = el("div", { class: "link-form" });
+    const close = el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×");
+    const section = (title, ...kids) => el("div", { class: "link-sec" }, el("h3", {}, title), ...kids);
+    const problem = el("p", { class: "err" });
+    const plan = async (text, asSeries) => {
+      problem.textContent = ""; busy.textContent = "Reading… (a series page or Comic Vine can take seconds)";
+      try { showPlan(await api("/api/browse/link/plan", { method: "POST", body: { file_ids: ids, text, as_series: !!asSeries } })); }
+      catch (e) { problem.textContent = e.message; } finally { busy.textContent = ""; }
+    };
+    const busy = el("p", { class: "hint" });
+    const hitRow = (h, extra) => el("div", { class: "hit" }, el("span", { class: "hit-label" }, h.label, h.score != null ? el("small", { class: "hint" }, ` ${h.score}`) : null, extra ? el("small", { class: "hint" }, " " + extra) : null),
+      safeUrl(h.url) ? el("a", { href: safeUrl(h.url), target: "_blank", rel: "noopener", title: "open its page on the site" }, "page ↗") : null,
+      !many ? el("button", { type: "button", onclick: () => plan(h.url, false) }, "Use for this file") : null,
+      el("button", { type: "button", title: "Link the file(s) to the albums of this album's series, by the volume number in the file name", onclick: () => plan(h.url, true) }, many ? "Link by volume to its series" : "Its series, by volume"));
+    const search = (placeholder, path, render) => {
+      const list = el("div", { class: "hits" }), input = el("input", { type: "search", placeholder });
+      const go = async () => {
+        if (!input.value.trim()) return;
+        list.replaceChildren(el("p", { class: "hint" }, "Searching…"));
+        try { const got = await api(path, { params: { q: input.value.trim() } }); list.replaceChildren(...(got.items.length ? got.items.map(render) : [el("p", { class: "hint" }, "Nothing found.")])); }
+        catch (e) { list.replaceChildren(el("p", { class: "err" }, e.message)); }
+      };
+      return [el("form", { class: "row", onsubmit: e => { e.preventDefault(); go(); } }, input, el("button", { class: "primary", type: "submit" }, "Search")), list];
+    };
+    const likely = el("div", { class: "hits" }, el("p", { class: "hint" }, "Looking for the likely albums…"));
+    if (!many) api("/api/browse/candidates", { params: { file_id: ids[0] } }).then(got => likely.replaceChildren(...(got.items.length ? got.items.map(c =>
+      hitRow({ label: c.album, url: c.url, score: c.score }, [c.verdict, c.year, c.publisher].filter(Boolean).join(" · "))) : [el("p", { class: "hint" }, "No likely album.")])))
+      .catch(e => likely.replaceChildren(el("p", { class: "err" }, e.message)));
+    const address = el("input", { type: "text", placeholder: "an album or series address, an album number, a bdtheque.com or Comic Vine address" });
+    const draw = () => fill(out, close, el("h2", { style: "margin-top:0" }, many ? `${ids.length} files: choose their album` : "Choose the album of this file"),
+      !many ? section("Likely albums", el("p", { class: "hint" }, "What the matcher thinks, best first, with the score."), likely) : null,
+      section("Search the album list", el("p", { class: "hint" }, "Offline, over every album of Bédéthèque: words in any order, a typo is forgiven."), ...search("series, title…", "/api/albumlist/search", h => hitRow(h))),
+      section("An address or a number", el("p", { class: "hint" }, "Bédéthèque: an album's page or number, or a series page (the files get their volumes). bdtheque.com: a series page. Comic Vine: an issue, or a volume (needs `comicvine.api_key`)."),
+        el("form", { class: "row", onsubmit: e => { e.preventDefault(); if (address.value.trim()) plan(address.value.trim(), false); } }, address, el("button", { class: "primary", type: "submit" }, "Look it up"))),
+      section("Search Comic Vine", el("p", { class: "hint" }, "A volume is a series on Comic Vine; the files are paired with its issues by number."),
+        ...search("a series name, e.g. Batman", "/api/comicvine/volumes", v => hitRow({ label: v.label, url: v.url }, [v.year, v.publisher, v.issues != null ? v.issues + " issues" : null].filter(Boolean).join(" · ")))),
+      busy, problem);
+    function showPlan(p) {
+      const picks = p.rows.map(r => ({ row: r, on: el("input", { type: "checkbox", checked: !!r.target, disabled: !r.target && !p.choices.length }),
+        select: p.choices.length ? el("select", {}, [el("option", { value: "" }, "(left as it is)"), ...p.choices.map(c => el("option", { value: c.id }, c.label))]) : null }));
+      picks.forEach(x => { if (x.select) { x.select.value = x.row.target ? x.row.target.id : ""; x.select.addEventListener("change", () => { x.on.checked = !!x.select.value; }); } });
+      const chosen = x => x.select ? x.select.value : (x.row.target && x.row.target.id);
+      const apply = async () => {
+        const links = picks.filter(x => x.on.checked && chosen(x)).map(x => ({ file_id: x.row.file_id, target: String(chosen(x)) }));
+        if (!links.length) { problem.textContent = "Nothing is ticked."; return; }
+        problem.textContent = ""; go.disabled = true;
+        try {
+          const done = await api("/api/browse/link/apply", { method: "POST", body: { source: p.source, links, fetch: true } });
+          dialog.close(); state.ticked.clear(); await reloadAll(); refreshBadge();
+          status.className = "hint ok"; status.replaceChildren(`${done.linked} file(s) linked. `, done.messages.some(m => /:.*(refus|not|no )/i.test(m)) ? done.messages.join(" · ") + " " : "",
+            done.job ? el("a", { href: "#/tasks?job=" + done.job }, "The pages are being read: follow the task") : "");
+        } catch (e) { problem.textContent = e.message; go.disabled = false; }
+      };
+      const go = el("button", { class: "primary", type: "button", disabled: !canChange(), onclick: apply }, `Link ${picks.filter(x => x.on.checked).length} file(s)`);
+      picks.forEach(x => x.on.addEventListener("change", () => { go.textContent = `Link ${picks.filter(y => y.on.checked).length} file(s)`; }));
+      fill(out, close, el("h2", { style: "margin-top:0" }, p.title), p.note ? el("p", { class: "hint" }, p.note) : null,
+        el("p", { class: "hint" }, "Check each file's album; untick one to leave it as it is. Nothing is linked until you press the button."),
+        el("table", { class: "lib-table" }, el("tbody", {}, picks.map(x => el("tr", {}, el("td", {}, x.on), el("td", {}, x.row.name),
+          el("td", {}, x.select || (x.row.target ? x.row.target.label : el("span", { class: "hint" }, "no album found")), x.row.target && x.row.target.detail ? el("small", { class: "hint" }, " " + x.row.target.detail) : null))))),
+        problem, el("div", { class: "row" }, go, el("button", { type: "button", onclick: draw }, "Back")));
+    }
+    draw();
+    if (!dialog.open) { dialog.replaceChildren(out); dialog.showModal(); } else dialog.replaceChildren(out);
+  }
+
   // ---------------------------------------------------------------- the same file in Komga
   function komgaButton(item) {
     const note = el("p", { class: "hint" });
@@ -225,7 +297,8 @@ async function drawLibrary(params) {
           safeUrl(item.album_url) ? [" · ", el("a", { href: safeUrl(item.album_url), target: "_blank", rel: "noopener" }, "its page ↗")] : null) : null,
         el("div", { class: "row" },
           el("button", { class: "primary", disabled: !allowed, onclick: () => decide("keep") }, item.album_id ? "Confirm the match" : "Confirm: no album online"),
-          item.album_id ? el("button", { disabled: !allowed, onclick: () => confirm("Unlink this file from its album? It stays on disk.") && decide("unlink") }, "Unlink") : null),
+          item.album_id ? el("button", { disabled: !allowed, onclick: () => confirm("Unlink this file from its album? It stays on disk.") && decide("unlink") }, "Unlink") : null,
+          el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Another album…" : "Find its album…")),
         allowed ? null : el("p", { class: "hint" }, "Read-only server: `api.allow_changes` lets you decide here."),
         komgaButton(item))));
   }
