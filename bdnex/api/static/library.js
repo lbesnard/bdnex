@@ -71,7 +71,7 @@ async function drawLibrary(params) {
   const state = { folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
                   items: [], count: 0, current: null, ticked: new Set(), last: null,
                   view: ["details", "small", "large"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
-  const [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets")]);
+  let [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets")]);  // (`tree` is replaced when the counts are read again)
   if (mine !== drawToken) return;
 
   for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }  // show where a selected folder is
@@ -96,6 +96,7 @@ async function drawLibrary(params) {
   async function load(append) {
     const token = ++drawToken;
     const offset = append ? state.items.length : 0;
+    fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), " Loading the files…"); status.className = "hint";
     let data;
     try { data = await api("/api/browse/files?" + queryString(offset)); } catch (e) { status.textContent = e.message; status.className = "hint err"; return; }
     if (token !== drawToken) return;
@@ -110,8 +111,8 @@ async function drawLibrary(params) {
     drawTable(); drawChips(); drawDetail();
   }
   const reloadAll = async () => {  // after a decision: the counts of the tree and the page again
-    const fresh = await api("/api/browse/tree");
-    drawTree(fresh);
+    tree = await api("/api/browse/tree");  // kept: the next redraw (opening a folder, choosing another) must not bring the old colours back
+    drawTree(tree);
     const keep = state.current && state.current.file_id, shown = Math.max(100, state.items.length);
     const data = await api("/api/browse/files?" + (() => { const q = new URLSearchParams({ limit: String(Math.min(shown, 1000)), offset: "0" });
       state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); return q.toString(); })());
@@ -200,7 +201,7 @@ async function drawLibrary(params) {
           onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),
       el("details", { class: "acts actions" }, el("summary", { class: "btn" }, "Actions ▾"), el("div", { class: "menu" },
         ACTIONS.map(action => el("button", { type: "button", disabled: !state.count, title: action.help.replace(/`/g, ""),
-          onclick: ev => { ev.target.closest("details").open = false; applyAction(action); } }, action.label)))));
+          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, action.label)))));
   }
 
   // ---------------------------------------------------------------- one form for the ticked files (the review screen's E)
@@ -279,26 +280,46 @@ async function drawLibrary(params) {
     const close = el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×");
     const section = (title, ...kids) => el("div", { class: "link-sec" }, el("h3", {}, title), ...kids);
     const problem = el("p", { class: "err" });
-    const plan = async (text, asSeries) => {
-      problem.textContent = ""; busy.textContent = "Reading… (a series page or Comic Vine can take seconds)";
-      try { showPlan(await api("/api/browse/link/plan", { method: "POST", body: { file_ids: ids, text, as_series: !!asSeries } })); }
-      catch (e) { problem.textContent = e.message; } finally { busy.textContent = ""; }
+    // what is going on, at the top of the window where it is seen: a spinner, what is asked, the seconds so far. The buttons of the window wait.
+    const slot = el("div", { class: "work-slot" });
+    let ticking = 0;
+    const working = text => {
+      const secs = el("span", { class: "hint" }, "0 s"), began = Date.now();
+      clearInterval(ticking); ticking = setInterval(() => { secs.textContent = Math.round((Date.now() - began) / 1000) + " s"; }, 500);
+      fill(slot, el("div", { class: "work", role: "status" }, el("span", { class: "spin", "aria-hidden": "true" }), el("span", {}, text, " "), secs));
+      out.setAttribute("aria-busy", "true"); problem.textContent = "";
+      return () => { clearInterval(ticking); fill(slot); out.removeAttribute("aria-busy"); };
     };
-    const busy = el("p", { class: "hint" });
+    const askingAbout = text => /comicvine|comic vine/i.test(text) ? "Asking Comic Vine… (each issue read is one request)"
+      : /bdtheque\.com/i.test(text) ? "Reading the bdtheque.com page…"
+      : /serie[-s]/i.test(text) ? "Reading the series page and each of its albums on Bédéthèque… (a few seconds: pages come through your page fetcher)"
+      : "Reading the album on Bédéthèque… (a few seconds: the page comes through your page fetcher)";
+    const plan = async (text, asSeries) => {
+      const stop = working(askingAbout(text));
+      try { showPlan(await api("/api/browse/link/plan", { method: "POST", body: { file_ids: ids, text, as_series: !!asSeries } })); }
+      catch (e) { problem.textContent = e.message; } finally { stop(); }
+    };
     const hitRow = (h, extra) => el("div", { class: "hit" }, el("span", { class: "hit-label" }, h.label, h.score != null ? el("small", { class: "hint" }, ` ${h.score}`) : null, extra ? el("small", { class: "hint" }, " " + extra) : null),
       safeUrl(h.url) ? el("a", { href: safeUrl(h.url), target: "_blank", rel: "noopener", title: "open its page on the site" }, "page ↗") : null,
-      !many ? el("button", { type: "button", onclick: () => plan(h.url, false) }, "Use for this file") : null,
-      el("button", { type: "button", title: "Link the file(s) to the albums of this album's series, by the volume number in the file name", onclick: () => plan(h.url, true) }, many ? "Link by volume to its series" : "Its series, by volume"));
-    const search = (placeholder, path, render) => {
+      h.type === "series" ? null : (!many ? el("button", { type: "button", onclick: () => plan(h.url, false) }, "Use for this file") : null),
+      h.type === "series"
+        ? el("button", { type: "button", title: "Each file gets the album of this series with the volume number in its name", onclick: () => plan(h.url, false) }, many ? "Link by volume to this series" : "Link by volume")
+        : el("button", { type: "button", title: "Link the file(s) to the albums of this album's series, by the volume number in the file name", onclick: () => plan(h.url, true) }, many ? "Link by volume to its series" : "Its series, by volume"));
+    // `extra()`: more parameters for each search (the two tick boxes of the album list); `box` is where they are drawn
+    const search = (placeholder, path, render, extra, box) => {
       const list = el("div", { class: "hits" }), input = el("input", { type: "search", placeholder });
       const go = async () => {
         if (!input.value.trim()) return;
-        list.replaceChildren(el("p", { class: "hint" }, "Searching…"));
-        try { const got = await api(path, { params: { q: input.value.trim() } }); list.replaceChildren(...(got.items.length ? got.items.map(render) : [el("p", { class: "hint" }, "Nothing found.")])); }
-        catch (e) { list.replaceChildren(el("p", { class: "err" }, e.message)); }
+        list.replaceChildren();
+        const stop = working(path.includes("comicvine") ? "Searching Comic Vine…" : "Searching the album list… (the first search loads the whole list: a few seconds)");
+        try { const got = await api(path, { params: { q: input.value.trim(), ...(extra ? extra() : {}) } }); list.replaceChildren(...(got.items.length ? got.items.map(render) : [el("p", { class: "hint" }, "Nothing found.")])); }
+        catch (e) { list.replaceChildren(el("p", { class: "err" }, e.message)); } finally { stop(); }
       };
+      if (box) box.forEach(b => b.addEventListener("change", go));  // a tick box asks again
       return [el("form", { class: "row", onsubmit: e => { e.preventDefault(); go(); } }, input, el("button", { class: "primary", type: "submit" }, "Search")), list];
     };
+    // what the album list search looks in, as the screen's tick boxes: the series (a series gives each file its volume) and the albums (one book)
+    const showSeries = el("input", { type: "checkbox", checked: true }), showAlbums = el("input", { type: "checkbox", checked: true });
     const likely = el("div", { class: "hits" }, el("p", { class: "hint" }, "Looking for the likely albums…"));
     if (!many) api("/api/browse/candidates", { params: { file_id: ids[0] } }).then(got => likely.replaceChildren(...(got.items.length ? got.items.map(c =>
       hitRow({ label: c.album, url: c.url, score: c.score }, [c.verdict, c.year, c.publisher].filter(Boolean).join(" · "))) : [el("p", { class: "hint" }, "No likely album.")])))
@@ -306,12 +327,15 @@ async function drawLibrary(params) {
     const address = el("input", { type: "text", placeholder: "an album or series address, an album number, a bdtheque.com or Comic Vine address" });
     const draw = () => fill(out, close, el("h2", { style: "margin-top:0" }, many ? `${ids.length} files: choose their album` : "Choose the album of this file"),
       !many ? section("Likely albums", el("p", { class: "hint" }, "What the matcher thinks, best first, with the score."), likely) : null,
-      section("Search the album list", el("p", { class: "hint" }, "Offline, over every album of Bédéthèque: words in any order, a typo is forgiven."), ...search("series, title…", "/api/albumlist/search", h => hitRow(h))),
+      section("Search the album list", el("p", { class: "hint" }, "Offline, over every series and album of Bédéthèque: words in any order, a typo is forgiven. A series gives each file its volume; an album is just that one book."),
+        el("div", { class: "row" }, el("label", { class: "tick" }, showSeries, " Series"), el("label", { class: "tick" }, showAlbums, " Albums")),
+        ...search("series, title…", "/api/albumlist/search", h => hitRow(h, h.type === "series" ? "series" : ""),
+          () => ({ series: showSeries.checked, albums: showAlbums.checked }), [showSeries, showAlbums])),
       section("An address or a number", el("p", { class: "hint" }, "Bédéthèque: an album's page or number, or a series page (the files get their volumes). bdtheque.com: a series page. Comic Vine: an issue, or a volume (needs `comicvine.api_key`)."),
         el("form", { class: "row", onsubmit: e => { e.preventDefault(); if (address.value.trim()) plan(address.value.trim(), false); } }, address, el("button", { class: "primary", type: "submit" }, "Look it up"))),
       section("Search Comic Vine", el("p", { class: "hint" }, "A volume is a series on Comic Vine; the files are paired with its issues by number."),
         ...search("a series name, e.g. Batman", "/api/comicvine/volumes", v => hitRow({ label: v.label, url: v.url }, [v.year, v.publisher, v.issues != null ? v.issues + " issues" : null].filter(Boolean).join(" · ")))),
-      busy, problem);
+      problem);
     function showPlan(p) {
       const picks = p.rows.map(r => ({ row: r, on: el("input", { type: "checkbox", checked: !!r.target, disabled: !r.target && !p.choices.length }),
         select: p.choices.length ? el("select", {}, [el("option", { value: "" }, "(left as it is)"), ...p.choices.map(c => el("option", { value: c.id }, c.label))]) : null }));
@@ -321,12 +345,13 @@ async function drawLibrary(params) {
         const links = picks.filter(x => x.on.checked && chosen(x)).map(x => ({ file_id: x.row.file_id, target: String(chosen(x)) }));
         if (!links.length) { problem.textContent = "Nothing is ticked."; return; }
         problem.textContent = ""; go.disabled = true;
+        const stop = working(`Linking ${links.length} file(s)… (the album pages are read afterwards, by a task)`);
         try {
           const done = await api("/api/browse/link/apply", { method: "POST", body: { source: p.source, links, fetch: true } });
           dialog.close(); state.ticked.clear(); await reloadAll(); refreshBadge();
           status.className = "hint ok"; status.replaceChildren(`${done.linked} file(s) linked. `, done.messages.some(m => /:.*(refus|not|no )/i.test(m)) ? done.messages.join(" · ") + " " : "",
             done.job ? el("a", { href: "#/tasks?job=" + done.job }, "The pages are being read: follow the task") : "");
-        } catch (e) { problem.textContent = e.message; go.disabled = false; }
+        } catch (e) { problem.textContent = e.message; go.disabled = false; } finally { stop(); }
       };
       const go = el("button", { class: "primary", type: "button", disabled: !canChange(), onclick: apply }, `Link ${picks.filter(x => x.on.checked).length} file(s)`);
       picks.forEach(x => x.on.addEventListener("change", () => { go.textContent = `Link ${picks.filter(y => y.on.checked).length} file(s)`; }));
@@ -337,7 +362,7 @@ async function drawLibrary(params) {
         problem, el("div", { class: "row" }, go, el("button", { type: "button", onclick: draw }, "Back")));
     }
     draw();
-    if (!dialog.open) { dialog.replaceChildren(out); dialog.showModal(); } else dialog.replaceChildren(out);
+    if (!dialog.open) { dialog.replaceChildren(slot, out); dialog.showModal(); } else dialog.replaceChildren(slot, out);
   }
 
   // ---------------------------------------------------------------- the file under the cursor
@@ -380,11 +405,11 @@ async function drawLibrary(params) {
       const openable = n.children.length > 0, isOpen = state.open.has(n.path + "|" + n.group);
       const key = n.path + "|" + n.group;
       const line = el("div", { class: "node" + (!n.group && state.folders.has(n.path) ? " on" : ""), style: `padding-left:${depth * 14}px` },
-        openable ? el("button", { class: "twist", "aria-label": isOpen ? "collapse" : "expand", onclick: () => { isOpen ? state.open.delete(key) : state.open.add(key); drawTree(root); } }, isOpen ? "▾" : "▸")
+        openable ? el("button", { class: "twist", "aria-label": isOpen ? "collapse" : "expand", onclick: () => { isOpen ? state.open.delete(key) : state.open.add(key); drawTree(tree); } }, isOpen ? "▾" : "▸")
           : el("span", { class: "twist" }),
         dot(level),
         el("button", { class: "name", title: n.path || n.name, onclick: () => {
-          if (n.group) { isOpen ? state.open.delete(key) : state.open.add(key); drawTree(root); return; }
+          if (n.group) { isOpen ? state.open.delete(key) : state.open.add(key); drawTree(tree); return; }
           state.folders.has(n.path) ? state.folders.delete(n.path) : state.folders.add(n.path); changed(); } }, n.name),
         el("span", { class: "count" }, `${n.confirmed}/${n.total}`), n.issues ? el("span", { class: "count bad" }, `!${n.issues}`) : null);
       return [line, isOpen ? n.children.map(c => node(c, depth + 1)) : null];
@@ -429,6 +454,7 @@ async function drawLibrary(params) {
   // ---------------------------------------------------------------- find a file by a few letters (fzf style)
   const findBox = el("input", { type: "search", class: "lib-find", placeholder: "Find a file… (a few letters: gun t3)", "aria-label": "Find a file", autocomplete: "off" });
   const findList = el("div", { class: "lib-found", hidden: true });
+  const finding = el("span", { class: "spin find-spin", hidden: true, "aria-label": "searching" });
   let findTimer = 0, findSeq = 0;
   const openFound = item => {
     state.folders = new Set([item.folder]); state.facets.clear(); state.ticked.clear();
@@ -441,8 +467,10 @@ async function drawLibrary(params) {
     const text = findBox.value.trim(), mine = ++findSeq;
     if (!text) { findList.hidden = true; return; }
     let data;
-    try { data = await api("/api/browse/find", { params: { q: text, limit: 30 } }); } catch (e) { fill(findList, el("p", { class: "hint err" }, e.message)); findList.hidden = false; return; }
-    if (mine !== findSeq) return;  // a newer keystroke is already asking
+    finding.hidden = false;
+    try { data = await api("/api/browse/find", { params: { q: text, limit: 30 } }); } catch (e) { fill(findList, el("p", { class: "hint err" }, e.message)); findList.hidden = false; finding.hidden = true; return; }
+    if (mine !== findSeq) return;  // a newer keystroke is already asking (it keeps the spinner)
+    finding.hidden = true;
     fill(findList, data.items.length ? data.items.map(item => el("button", { type: "button", class: "found", title: item.folder || "(top folder)", onclick: () => openFound(item) },
         dot(item.level), el("span", { class: "fn" }, item.name), el("small", { class: "hint" }, item.album && item.album !== item.name ? item.album : ""), el("small", { class: "hint dir" }, item.folder)))
       : el("p", { class: "hint" }, "No file looks like that."),
@@ -466,7 +494,7 @@ async function drawLibrary(params) {
   drawTree(tree); drawFilters(found.groups);
   render(...header("Library", "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."),
     el("div", { class: "lib" },
-      el("div", { class: "panel lib-side" }, findBox, findList, tabs, treeBox, filterBox),
+      el("div", { class: "panel lib-side" }, el("div", { class: "find-wrap" }, findBox, finding), findList, tabs, treeBox, filterBox),
       el("div", { class: "lib-main" }, chips, status, bar, detail, table, more)));
   await load(false);
 }

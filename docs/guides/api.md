@@ -24,7 +24,7 @@ files as they are, **import** (match and read the pages of new files), `reparse`
 one of these commands run in the background, with the same code as the terminal. Each has a **Preview** (changes
 nothing: `-n`) and **Run for real**. Only one task runs at a time; you can watch its output and cancel it.
 
-**Questions on the page.** With "ask me my questions here" ticked (the default on the Tasks page), a real run asks
+**Questions on the page.** A real run started from the page (`"interactive": true`, which the page always sends) asks
 what the terminal would ask: which album is right, which side wins a conflict, what to do with a duplicate or a name
 clash. The question appears at the top of the task, with the **same answers, keys and colours** as in the terminal
 (`D`, `S`, `A`... press the key, or tap the answer; see [the keys](../reference/import.md#the-keys-of-every-question)). The task

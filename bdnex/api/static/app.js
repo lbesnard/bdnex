@@ -6,6 +6,7 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const [k, v] of Object.entries(attrs)) {
     if (v == null || v === false) continue;
     if (k === "class") node.className = v;
+    else if (k === "onclick" && tag === "button") node.addEventListener("click", ev => spinWhile(node, v(ev)));  // an async click shows a spinner on its button
     else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
     else node.setAttribute(k, v === true ? "" : v);
   }
@@ -13,7 +14,16 @@ const el = (tag, attrs = {}, ...kids) => {
   return node;
 };
 
-// an address from the site's pages or the metadata editor goes into an href only when it is a web address (never `javascript:`)
+// A spinner on a button while what its click started goes on (the handler returned a promise); nothing for a handler that finished at once.
+function spinWhile(node, result) {
+  if (!result || typeof result.then !== "function") return result;
+  node.classList.add("spinning"); node.setAttribute("aria-busy", "true");
+  const done = () => { node.classList.remove("spinning"); node.removeAttribute("aria-busy"); };
+  result.then(done, done);
+  return result;
+}
+
+// An address from the site's pages or the metadata editor goes into an href only when it is a web address (never `javascript:`)
 const safeUrl = u => (typeof u === "string" && /^https?:\/\//i.test(u)) ? u : null;
 
 let token = "";
@@ -22,7 +32,19 @@ const app = { overview: null };
 const view = $("#view");
 
 // ------------------------------------------------------------------ talking to the server
-async function api(path, { params = {}, method = "GET", body } = {}) {
+let pendingCalls = 0, activityTimer = 0;
+function activity(delta) {  // a spinner at the top of the page while the server is asked for something that takes more than a moment
+  pendingCalls += delta;
+  clearTimeout(activityTimer);
+  const box = $("#activity");
+  if (!box) return;
+  if (pendingCalls > 0) activityTimer = setTimeout(() => { box.hidden = false; }, 250); else box.hidden = true;
+}
+async function api(path, options = {}) {
+  activity(1);
+  try { return await apiCall(path, options); } finally { activity(-1); }
+}
+async function apiCall(path, { params = {}, method = "GET", body } = {}) {
   const url = new URL(path, location.origin);
   for (const [k, v] of Object.entries(params)) if (v !== "" && v !== false && v != null) url.searchParams.set(k, v);
   const headers = { "X-Bdnex-Page": "1" };  // the server then sends no Basic challenge: the page has its own login form
@@ -30,7 +52,7 @@ async function api(path, { params = {}, method = "GET", body } = {}) {
   if (method !== "GET") { headers["Content-Type"] = "application/json"; headers["X-Requested-With"] = "bdnex"; }
   const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
   if (res.status === 401 && res.headers.get("X-Bdnex-Login") === "password") { location.reload(); return new Promise(() => {}); }  // the login form
-  if (res.status === 401) { await askToken(); return api(path, { params, method, body }); }
+  if (res.status === 401) { await askToken(); return apiCall(path, { params, method, body }); }
   if (!res.ok) {
     let message = res.statusText;
     try { message = (await res.json()).detail || message; } catch (e) { /* not JSON */ }
@@ -250,48 +272,106 @@ const VIEWS = {
     const history = await api("/api/jobs");
     if (mine !== drawToken) return;
     app.overview = app.overview || await api("/api/overview");
-    const logBox = el("div", {});
-    const query = el("input", { type: "text", placeholder: "only these files (same terms as bdnex ls --files), e.g. series:nains" });
-    const folder = el("select", {}, el("option", { value: "" }, "your whole collection"),
-      el("option", { value: app.overview.collection || "" }, "collection folder"), ...(app.overview.sources || []).map(s => el("option", { value: s.path }, "source: " + s.name)));
-    const askHere = el("input", { type: "checkbox", checked: true });
+    const logBox = el("div", { class: "task-log" });
+    const pick = { ids: null };  // the files ticked below; null: nothing searched, so a task on files takes the whole collection
+    const watchers = [];         // what changes when the choice of files does (the scope lines, the buttons that need a file)
+    const scopeText = () => pick.ids === null ? "the whole collection" : pick.ids.size ? `the ${pick.ids.size} ticked file(s)` : "no file: tick some above";
+    const showScope = () => watchers.forEach(w => w());
+
+    // ---------------------------------------------------------------- 1. which files (optional)
+    const query = el("input", { type: "search", "aria-label": "search the files", placeholder: "a series, an author, a title…  or terms: series:nains  author:uderzo  format:pdf  tagged:false" });
+    const found = el("div", { class: "task-found" });
+    const summary = el("p", { class: "hint" });
+    const clear = () => { pick.ids = null; query.value = ""; found.replaceChildren(); summary.textContent = ""; showScope(); };
+    const listFiles = (data) => {
+      const items = data.items;
+      pick.ids = new Set(items.map(i => i.file_id));
+      const rowBoxes = [];
+      const all = el("input", { type: "checkbox", checked: true, "aria-label": "tick every file listed", onchange: () => {
+        rowBoxes.forEach(([box, id]) => { box.checked = all.checked; all.checked ? pick.ids.add(id) : pick.ids.delete(id); }); count(); } });
+      const count = () => { summary.textContent = `${data.count} file(s) match` + (data.count > items.length ? `; the first ${items.length} are listed: narrow the search for the rest` : "") + `. ${pick.ids.size} ticked.`; showScope(); };
+      const rows = items.map(i => {
+        const box = el("input", { type: "checkbox", checked: true, "aria-label": "tick " + i.path.split("/").pop(), onchange: () => {
+          box.checked ? pick.ids.add(i.file_id) : pick.ids.delete(i.file_id); all.checked = pick.ids.size === items.length; count(); } });
+        rowBoxes.push([box, i.file_id]);
+        return el("tr", {}, el("td", {}, box), el("td", {}, i.path.split("/").pop()), el("td", {}, i.id ? label(i) : el("span", { class: "hint" }, "no album")), el("td", { class: "hint" }, i.format || ""));
+      });
+      found.replaceChildren(items.length ? el("div", { class: "panel scroll task-files" }, el("table", { class: "lib-table" },
+        el("thead", {}, el("tr", {}, el("th", {}, all), el("th", {}, "File"), el("th", {}, "Album"), el("th", {}, ""))), el("tbody", {}, rows)))
+        : el("p", { class: "hint" }, "No file matches."));
+      if (!items.length) pick.ids = new Set();
+      count();
+    };
+    const search = async () => {
+      const text = query.value.trim();
+      if (!text) { clear(); return; }
+      found.replaceChildren(el("p", { class: "hint" }, el("span", { class: "spin small", "aria-hidden": "true" }), " Searching…"));
+      try { listFiles(await api("/api/files", { params: { q: text, limit: 1000 } })); }
+      catch (e) { found.replaceChildren(el("p", { class: "err" }, e.message)); }
+    };
+    const filesPanel = el("div", { class: "panel task-step" }, el("h2", {}, "1 · Which files?"),
+      el("p", { class: "hint" }, "Optional. Search the library, tick the files, then pick a task below. With no search, a task on files takes the whole collection."),
+      el("form", { class: "row", onsubmit: e => { e.preventDefault(); search(); } }, query, el("button", { class: "primary", type: "submit" }, "Find the files"), el("button", { type: "button", onclick: clear }, "Clear")),
+      summary, found);
+
+    // ---------------------------------------------------------------- 2. which task
     const choose = (...options) => el("select", {}, options.map(([value, text]) => el("option", { value }, text)));
-    const cards = available.items.map(j => {
+    const run = (command, options) => { startJob(command, options, logBox); logBox.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+    const card = j => {
       const has = name => j.fields.includes(name);
+      const onFiles = has("query");
+      const folder = el("select", {}, el("option", { value: "" }, "your whole collection"),
+        el("option", { value: app.overview.collection || "" }, "the collection folder"), ...(app.overview.sources || []).map(s => el("option", { value: s.path }, "source: " + s.name)));
       const steps = choose(["", "match and read the pages"], ["match", "match only"], ["fetch", "read the pages only"]);
       const files = choose(["", "files as configured"], ["database_only", "touch no file (database only)"], ["no_move", "leave files where they are"]);
       const auto = choose(["", "ask about every match"], ["strong", "ask only when unsure"], ["all", "never ask"]);
-      const skipped = el("label", { class: "tick" }, el("input", { type: "checkbox", id: "only-skipped" }), " only the files skipped earlier");
+      const skipped = el("label", { class: "tick" }, el("input", { type: "checkbox" }), " only the files skipped earlier");
       const formats = choose(["pdf", "PDF files"], ["cbr", "CBR files"], ["pdf,cbr", "PDF and CBR files"]);
       const days = el("input", { type: "number", min: 0, placeholder: "older than (days), or all" });
       const oldDir = el("input", { type: "text", placeholder: "the folder the files used to be in" }), newDir = el("input", { type: "text", placeholder: "the folder they are in now" });
-      const extras = el("div", { class: "row" }, has("import") ? [steps, files, auto, skipped] : null, has("formats") ? formats : null, has("older_than") ? days : null, has("relocate") ? [oldDir, newDir] : null);
-      const opts = () => ({ query: has("query") ? query.value.split(/\s+/).filter(Boolean) : [], paths: has("paths") && folder.value ? [folder.value] : [],
-                            copy_files: false, interactive: askHere.checked,
+      const komga = j.command.startsWith("komga");
+      const only = komga ? choose(["", "books and series"], ["books", "books only"], ["series", "series only"]) : null;
+      const withReview = j.command === "komga-push" ? el("label", { class: "tick" }, el("input", { type: "checkbox" }), " also the files whose match waits for a review") : null;
+      const where = has("paths") ? el("label", {}, "Where ", folder) : null;
+      const extras = [where, has("import") ? [steps, files, auto, skipped] : null, has("formats") ? formats : null, has("older_than") ? days : null,
+        has("relocate") ? [oldDir, newDir] : null, only ? el("label", {}, "Send ", only) : null, withReview];
+      const opts = () => ({ query: onFiles && pick.ids !== null ? ["fileid:" + [...pick.ids].join(",")] : [], paths: has("paths") && folder.value ? [folder.value] : [],
+                            copy_files: false, interactive: true,  // a question (a confirmation, a doubtful match) is asked on the page
                             ...(has("import") ? { steps: steps.value ? [steps.value] : [], files: files.value, auto: auto.value, skipped: skipped.querySelector("input").checked } : {}),
                             ...(has("formats") ? { formats: formats.value.split(",") } : {}),
                             ...(has("older_than") && days.value !== "" ? { older_than: Number(days.value) } : {}),
-                            ...(has("relocate") ? { old: oldDir.value, new: newDir.value } : {}) });
+                            ...(has("relocate") ? { old: oldDir.value, new: newDir.value } : {}),
+                            ...(only && only.value ? { only: only.value } : {}), ...(withReview ? { with_review: withReview.querySelector("input").checked } : {}) });
       const scary = j.asks || j.command === "trash-empty";
-      const real = el("button", { class: "danger", disabled: !available.allow_changes,
-        onclick: () => confirm(scary ? `“${j.label}” cannot be taken back. Go on?` : `Run “${j.label}” for real? It changes your files or your library.`) && startJob(j.command, { ...opts(), preview: false }, logBox) },
-        j.writes ? "Run for real" : "Run");
-      return el("div", { class: "panel job" }, el("h3", {}, j.label), extras.children.length ? extras : null,
-        el("div", { class: "row" },
-          j.preview ? el("button", { onclick: () => startJob(j.command, { ...opts(), preview: true }, logBox) }, j.writes ? "Preview" : "Run") : null,
-          j.writes ? real : null));
-    });
-    render(...header("Tasks", "The same operations as the command line. A preview changes nothing; run it first."),
+      const scope = onFiles ? el("p", { class: "hint" }, "On ", el("b", {}, scopeText())) : null;
+      const preview = j.preview ? el("button", { onclick: () => run(j.command, { ...opts(), preview: true }) }, j.writes ? "Preview" : "Run") : null;
+      const real = j.writes ? el("button", { class: "danger", disabled: !available.allow_changes,
+        onclick: () => confirm(scary ? `“${j.label}” cannot be taken back. Go on?` : `Run “${j.label}”${onFiles ? " on " + scopeText() : ""} for real? It changes your files or your library.`) && run(j.command, { ...opts(), preview: false }) }, "Run for real") : null;
+      if (onFiles) watchers.push(() => {
+        scope.replaceChildren("On ", el("b", {}, scopeText()));
+        const none = pick.ids !== null && pick.ids.size === 0;
+        if (preview) preview.disabled = none;
+        if (real) real.disabled = none || !available.allow_changes;
+      });
+      return el("div", { class: "panel job" }, el("h3", {}, j.label), scope, ...extras.flat().filter(Boolean).map(x => el("div", { class: "row" }, x)),
+        el("div", { class: "row" }, preview, real));
+    };
+    const fileJobs = available.items.filter(j => j.fields.includes("query")), rest = available.items.filter(j => !j.fields.includes("query"));
+    const tasksPanel = el("div", { class: "panel task-step" }, el("h2", {}, "2 · Which task?"),
       available.allow_changes ? null : el("p", { class: "hint warn" }, rich("Read-only server: previews and checks only. Set `api.allow_changes: true` to run for real.")),
-      el("div", { class: "row", style: "margin-bottom:12px" }, query, folder, el("label", { class: "tick" }, askHere, " ask me my questions here")),
-      logBox, el("div", { class: "jobs" }, cards),
+      el("h3", { class: "task-group" }, "On files"), el("p", { class: "hint" }, "They work on the files chosen above (or the whole collection)."),
+      el("div", { class: "jobs" }, fileJobs.map(card)),
+      el("h3", { class: "task-group" }, "On the library and the collection"), el("p", { class: "hint" }, "Reading new files, checks, the trash, moving the collection."),
+      el("div", { class: "jobs" }, rest.map(card)));
+    showScope();
+    render(...header("Tasks", "The operations of the command line. Choose the files, pick a task, preview it (a preview changes nothing), then run it for real."),
+      filesPanel, tasksPanel, el("h2", {}, "Output"), logBox,
       el("h2", {}, "Earlier runs"), el("div", { class: "panel" }, history.items.length ? history.items.map(j =>
         el("div", { class: "row" }, el("b", {}, `#${j.id}`), j.label, el("span", { class: "tag " + (j.status === "done" ? "ok" : j.status === "running" ? "warn" : "bad") }, j.status),
           el("button", { onclick: () => followJob(j.id, logBox) }, "Show"))) : el("span", { class: "hint" }, "Nothing has run yet.")));
     const running = history.items.find(j => j.status === "running");
     if (jobId) followJob(Number(jobId), logBox); else if (running) followJob(running.id, logBox);
   } },
-
   files: { name: "Files", icon: "▤", async draw(q = "", offset = 0) {
     const mine = ++drawToken;
     const data = await api("/api/files", { params: { q, limit: 100, offset } });
@@ -597,7 +677,7 @@ async function followJob(id, box) {
   if (polling) clearTimeout(polling);
   if (stopFollowKeys) stopFollowKeys();
   const me = ++following;
-  const status = el("span", { class: "tag warn" }, "running"), log = el("pre", { class: "log" }), cancel = el("button", { disabled: !canChange() }, "Cancel");
+  const status = el("span", { class: "tag warn" }, el("span", { class: "spin small", "aria-hidden": "true" }), " running"), log = el("pre", { class: "log" }), cancel = el("button", { disabled: !canChange() }, "Cancel");
   const asking = el("div", {});
   box.replaceChildren(el("div", { class: "row", style: "margin-top:14px" }, el("b", {}, `Job #${id}`), status, cancel), asking, log);
   let shown = 0, onkey = null;
