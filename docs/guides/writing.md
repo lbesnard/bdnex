@@ -256,7 +256,7 @@ paths:
 
 - `$field` or `${field}`; `$volume:02` zero-pads a number. A special such as *Hors-série* is used
   as `$volume` when there is no number.
-- Fields: `kind series title volume special language year publisher isbn genre authors writer penciller colorist collection cycle subseries category`.
+- Fields: the table in [Configuration](configuration.md#the-fields) (`kind series title volume special language year publisher isbn genre authors writer penciller colorist collection cycle subseries category`).
 - **Functions**, written `%name{argument,argument}`; arguments can hold `$fields` and other functions:
   `%upper{}` `%lower{}` `%title{}` `%capitalize{}`, `%left{text,n}` and `%right{text,n}` (the first or last `n`
   characters), `%asciify{text}` (no accents), `%first{text,count,skip,sep,join}` (some of the items of a list such as
