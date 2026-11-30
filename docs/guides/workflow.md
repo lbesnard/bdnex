@@ -42,7 +42,9 @@ costs more than a missing one, so what is not sure waits for you in step 3.
 
 ```{important}
 Matching works offline, from the album list. The **details** of an album (authors, publisher, ISBN, summary, genres, and so the
-`ComicInfo.xml` tags) come from its page, and **bedetheque.com blocks scripted page requests**. bdnex does not try to get around that.
+`ComicInfo.xml` tags) come from its page, and **bedetheque.com blocks scripted page requests**. To read the pages, bdnex needs a
+**[FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) instance** (or several: pages then come faster) whose address you put in
+`fetch.endpoint`. Without one, you save the pages yourself, as below.
 ```
 
 Without the page, an album is still imported from the list (series, volume, title, series or one-shot) and shown as *matched*, with
@@ -51,8 +53,8 @@ Without the page, an album is still imported from the list (series, volume, titl
 - **save the album page from your browser** (Ctrl+S, "Web page, HTML only") into `~/.local/share/bdnex/pages/` (`bedetheque.pages_dir`)
   under any name that ends with the album id (`BD-Nains-Tome-1-Redwin-de-la-Forge-245127.html`, or just `245127.html`), then run
   `bdnex import --fetch`;
-- or **supply pages with your own function** (`fetch.fetcher`; the default asks a FlareSolverr server): see *Page fetching* in
-  [Configuration](configuration.md).
+- or let bdnex **fetch them through a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) instance** (or several): give its
+  address in `fetch.endpoint`, see *Page fetching* in [Configuration](configuration.md).
 
 Pages are stored in the library: each is read once, and `bdnex import --reparse` can rebuild the albums from them later, offline.
 `bdnex import ~/comics` (no `--auto`) asks about each match instead; [Importing](importing.md) explains the two steps (match, fetch) and every question.

@@ -47,11 +47,19 @@ uv run bdnex --help        # `uv run` uses the clone; a bdnex installed earlier 
 
 ## Programs bdnex needs on your system
 
+```{important}
+To read the **album pages** (authors, publisher, ISBN, summary: everything but the title, series and volume), bdnex needs a
+**[FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) instance**, or several to go faster, because bedetheque.com blocks plain
+scripted requests. Run it yourself (it is a small Docker container, `ghcr.io/flaresolverr/flaresolverr`; the [Docker](docker.md) `compose.yaml` has a ready-to-uncomment service) and put its address in
+`fetch.endpoint` of `bdnex config --edit`. Matching your files needs none of this: it works offline from the album list.
+```
+
+
 | For | You need | Without it |
 |---|---|---|
 | reading `.cbr` files (match, covers, `write`, `move`, `repair`) | `unrar`, or `unar`, or `bsdtar` (a `7z` only if it has the RAR codec: many builds do not) | every CBR fails with `Failed the read enough data` in the log |
 | the cover check (`cover.check`, `candidates --cover`) | OpenCV (installed with bdnex; a build without it, e.g. an unusual platform, degrades) | covers are still downloaded, but not compared |
-| fetching pages (the default fetcher) | a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) address in `fetch.endpoint`, or your own fetcher | no page can be fetched (see [Album pages](workflow.md#album-pages-where-the-details-come-from)) |
+| fetching pages (the default fetcher) | a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) instance, its address in `fetch.endpoint` | no page can be fetched (see [Album pages](workflow.md#album-pages-where-the-details-come-from)) |
 | *optional:* a sharp full-size cover in the review screen (`c`, then `z`) | [`chafa`](https://hpjansson.org/chafa/) (`sudo apt install chafa`, `brew install chafa`) | the picture is drawn with plain half blocks: coarser, but it works |
 | *optional:* the fuzzy album search `O` in the review screen | [`fzf`](https://github.com/junegunn/fzf) | the built-in search (`o`) is used |
 

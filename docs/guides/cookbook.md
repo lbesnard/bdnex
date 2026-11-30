@@ -381,13 +381,13 @@ Bédéthèque sitemaps (magazines, scans, foreign editions) will stay unmatched.
 ```{how} cli
 ```
 
-Album pages are protected against scripts, and bdnex does not try to get around that. Three
+Album pages are protected against scripts. Three
 options, all in [the workflow](workflow.md#album-pages-where-the-details-come-from) and
 [Configuration](configuration.md):
 
 1. save the page from your browser into `~/.local/share/bdnex/pages/`, then
    `bdnex import --fetch`;
-2. point `fetch.fetcher` at your own function (`url -> bytes`) in the configuration;
+2. give the address of a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) instance (or several) in `fetch.endpoint`;
 3. do nothing: the album stays *matched* (series, volume, title) and is still usable.
 
 ## …rebuild my albums from what is already stored, offline?
