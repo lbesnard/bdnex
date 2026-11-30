@@ -37,9 +37,9 @@ Read more: [Checking the matches](checking-matches.md), [Duplicates, versions an
 | Filters (colour, link, review, quality, genre, author...) | ✅ | `ls` terms | ✅ Library view |
 | Choose the table's columns | ✅ | ➖ | ➖ |
 | Compare the file's cover with the album's | ✅ | `check --matches`, `candidates --cover` | ✅ Review view |
-| Search another album, link by address, link a whole series | ✅ | ➖ | ➖ |
-| Link a file to Comic Vine | ✅ | ➖ | ➖ |
-| Candidates for a file | ✅ | `candidates` | ➖ |
+| Search another album, link by address, link a whole series | ✅ | `import --album` (one file) | ✅ Library view |
+| Link a file to Comic Vine | ✅ | ➖ | ✅ Library view |
+| Candidates for a file | ✅ | `candidates` | ✅ Library view |
 | Confirm a match | ✅ | `mark`, `review` | ✅ Library view |
 | Mark (tick) several files | ✅ | `mark` | ✅ Library view (tick) |
 | Duplicates side by side: keep one, both, or as a version | ✅ | `duplicates` (lists), the import asks | ✅ Health view (lists) |

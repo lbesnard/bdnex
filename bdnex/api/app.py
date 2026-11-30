@@ -610,6 +610,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
 
     komga_api.register(app, settings, guarded, library)
 
+    from bdnex.api import link_api
+
+    link_api.register(app, settings, guarded, library, can_change, jobs, allow_changes)
+
     @app.get("/api/review", dependencies=guarded, summary="Matches that wait for a look (a different cover, or what the album page says)")
     def review(lib: Library = Depends(library)):
         items = []

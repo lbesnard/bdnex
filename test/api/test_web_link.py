@@ -1,0 +1,148 @@
+"""Choosing the album of a file on the page: the album list search, the plan and the link of an address, a series, Comic Vine."""
+
+import types
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from api.test_web_more import FILE, HEADERS, client, env, wait  # noqa: E402,F401
+from bdnex.api import link_api  # noqa: E402
+from bdnex.importer import comicvine  # noqa: E402
+from bdnex.library import Library  # noqa: E402
+from bdnex.library import review_batch as batch  # noqa: E402
+
+NAINS = "https://www.bedetheque.com/BD-Nains-Tome-1-Redwin-de-la-Forge-245127.html"
+
+
+@pytest.fixture(autouse=True)
+def fresh_list():
+    link_api._index.update(key=None, list=None)
+
+
+def file_id(settings, path):
+    with Library.for_settings(settings, readonly=True) as lib:
+        return lib.get_file(path)["id"]
+
+
+def test_the_album_list_is_searched_offline(env):
+    settings, path, _ = env
+    web = client(settings)
+    resp = web.get("/api/albumlist/search", params={"q": "nains redwin"})
+    assert resp.status_code == 200, resp.text
+    found = resp.json()
+    assert found["items"] and any(i["url"] == NAINS for i in found["items"])
+    top = found["items"][0]
+    assert top["label"] and top["id"] == top["url"]
+    assert web.get("/api/albumlist/search", params={"q": ""}).status_code == 422
+
+
+def test_the_likely_albums_of_a_file_come_with_their_evidence(env):
+    settings, path, _ = env
+    web = client(settings)
+    got = web.get("/api/browse/candidates", params={"file_id": file_id(settings, path)}).json()
+    assert got["items"] and "why_score" in got["items"][0] and "verdict" in got["items"][0]
+    assert web.get("/api/browse/candidates", params={"file_id": 9999}).status_code == 404
+
+
+def test_planning_an_address_shows_the_album_and_changes_nothing(env):
+    settings, path, album = env
+    web = client(settings, allow_changes=True)
+    fid = file_id(settings, path)
+    plan = web.post("/api/browse/link/plan", json={"file_ids": [fid], "text": NAINS}, headers=HEADERS)
+    assert plan.status_code == 200, plan.text
+    body = plan.json()
+    assert body["source"] == "bedetheque" and body["rows"][0]["target"]["id"] == NAINS and "Nains" in body["rows"][0]["target"]["label"]
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_file(path)["album_id"] == album  # still the old album
+
+
+def test_a_wrong_address_or_several_files_for_one_album_is_said(env):
+    settings, path, _ = env
+    web = client(settings, allow_changes=True)
+    fid = file_id(settings, path)
+    bad = web.post("/api/browse/link/plan", json={"file_ids": [fid], "text": "https://www.bedetheque.com/BD-Nope-Tome-1-9999999999.html"}, headers=HEADERS)
+    assert bad.status_code in (200, 409)  # an address the list does not have is accepted (the person is looking at the page)
+    two = web.post("/api/browse/link/plan", json={"file_ids": [fid, fid + 1], "text": NAINS}, headers=HEADERS)
+    assert two.status_code in (404, 409)
+
+
+def test_applying_links_the_file_at_once_and_a_task_reads_the_page(env):
+    settings, path, album = env
+    web = client(settings, allow_changes=True)
+    fid = file_id(settings, path)
+    done = web.post("/api/browse/link/apply", json={"source": "bedetheque", "links": [{"file_id": fid, "target": NAINS}], "fetch": False}, headers=HEADERS)
+    assert done.status_code == 200, done.text
+    assert done.json()["linked"] == 1 and done.json()["job"] is None
+    with Library.for_settings(settings, readonly=True) as lib:
+        linked = lib.get_album(lib.get_file(path)["album_id"])
+        assert linked["url"] == NAINS and linked["id"] != album
+        assert (lib.get_file(path)["review"] or None) is None  # the doubt went with the old link
+
+
+def test_a_series_page_links_each_file_by_its_volume(env, monkeypatch, make_cbz):
+    settings, path, _ = env
+    web = client(settings, allow_changes=True)
+    second = make_cbz("Nains - T02 - Ulrog.cbz", pages=2, directory=str(settings.collection_path))
+    with Library.for_settings(settings) as lib:
+        lib.add_file(second)
+    ids = [file_id(settings, path), file_id(settings, second)]
+    one = types.SimpleNamespace(volume=1, url=NAINS, source_id="245127")
+    two = types.SimpleNamespace(volume=2, url="https://www.bedetheque.com/BD-Nains-Tome-2-Ulrog-245128.html", source_id="245128")
+    monkeypatch.setattr(batch, "read_series_address", lambda s, address: ("47467", "Nains", [one, two]))
+    plan = web.post("/api/browse/link/plan", json={"file_ids": ids, "text": "https://www.bedetheque.com/serie-47467-BD-Nains.html"}, headers=HEADERS)
+    assert plan.status_code == 200, plan.text
+    rows = {r["name"]: r["target"] for r in plan.json()["rows"]}
+    assert rows[FILE]["id"] == NAINS and rows["Nains - T02 - Ulrog.cbz"]["id"] == two.url
+    assert "2 of 2" in plan.json()["note"]
+
+
+def test_files_that_find_no_volume_are_refused_in_words(env, monkeypatch):
+    settings, path, _ = env
+    web = client(settings, allow_changes=True)
+    other = types.SimpleNamespace(volume=9, url=NAINS, source_id="1")
+    monkeypatch.setattr(batch, "read_series_address", lambda s, address: ("1", "Autre série", [other]))
+    plan = web.post("/api/browse/link/plan", json={"file_ids": [file_id(settings, path)], "text": "https://www.bedetheque.com/serie-1-BD-Autre.html"}, headers=HEADERS)
+    assert plan.status_code == 409 and "Autre série" in plan.json()["detail"]
+
+
+def test_comicvine_without_a_key_says_what_to_put(env, monkeypatch):
+    settings, path, _ = env
+    monkeypatch.delenv("BDNEX_COMICVINE_API_KEY", raising=False)
+    web = client(settings, allow_changes=True)
+    got = web.get("/api/comicvine/volumes", params={"q": "batman"})
+    assert got.status_code == 409 and "comicvine.api_key" in got.json()["detail"]
+    plan = web.post("/api/browse/link/plan", json={"file_ids": [file_id(settings, path)], "text": "https://comicvine.gamespot.com/x/4050-1234/"}, headers=HEADERS)
+    assert plan.status_code == 409 and "comicvine.api_key" in plan.json()["detail"]
+
+
+def test_a_comicvine_volume_is_planned_with_its_issues_and_linked_one_by_one(env, monkeypatch):
+    settings, path, _ = env
+    web = client(settings, allow_changes=True)
+    issue = lambda n, i: types.SimpleNamespace(id=i, number=str(n), name=f"Issue {n}")  # noqa: E731
+    volume = types.SimpleNamespace(name="Batman", issues=[issue(1, 111), issue(2, 222)])
+    monkeypatch.setattr(comicvine, "read_volume", lambda s, text, paths: comicvine.VolumeAnswer("Batman", volume, {paths[0]: volume.issues[0]}, []))
+    fid = file_id(settings, path)
+    plan = web.post("/api/browse/link/plan", json={"file_ids": [fid], "text": "https://comicvine.gamespot.com/batman/4050-1234/"}, headers=HEADERS).json()
+    assert plan["source"] == "comicvine" and plan["rows"][0]["target"]["id"] == "111" and [c["id"] for c in plan["choices"]] == ["111", "222"]
+    assert "200 requests" in plan["note"]
+    from bdnex.library.models import AlbumInfo, SeriesInfo
+
+    monkeypatch.setattr(comicvine, "read_issue", lambda s, text: AlbumInfo("comicvine", "111", "Year One", series=SeriesInfo("comicvine", "1234", "Batman"), volume=1, language="en"))
+    monkeypatch.setattr(comicvine, "fetch_cover", lambda s, info: None)
+    done = web.post("/api/browse/link/apply", json={"source": "comicvine", "links": [{"file_id": fid, "target": "111"}]}, headers=HEADERS)
+    assert done.status_code == 200, done.text
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_album(lib.get_file(path)["album_id"])["source"] == "comicvine"
+
+
+def test_linking_needs_the_same_gates_as_every_change(env):
+    settings, path, _ = env
+    fid = file_id(settings, path)
+    body = {"source": "bedetheque", "links": [{"file_id": fid, "target": NAINS}]}
+    assert client(settings).post("/api/browse/link/apply", json=body, headers=HEADERS).status_code == 403  # changes are off
+    assert client(settings).post("/api/browse/link/plan", json={"file_ids": [fid], "text": NAINS}, headers=HEADERS).status_code == 403
+    web = client(settings, allow_changes=True)
+    assert web.post("/api/browse/link/apply", json=body).status_code == 403  # no header
+    assert web.post("/api/browse/link/apply", json={"source": "x", "links": []}, headers=HEADERS).status_code == 422
