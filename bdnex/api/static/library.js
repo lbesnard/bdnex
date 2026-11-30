@@ -69,7 +69,8 @@ const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_H
 async function drawLibrary(params) {
   const mine = ++drawToken;
   const state = { folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
-                  items: [], count: 0, current: null, ticked: new Set(), last: null };
+                  items: [], count: 0, current: null, ticked: new Set(), last: null,
+                  view: ["details", "small", "large"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
   const [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets")]);
   if (mine !== drawToken) return;
 
@@ -128,8 +129,23 @@ async function drawLibrary(params) {
     status.textContent = `${state.count} file(s)` + (parts.length ? "" : " in the whole library") + (state.count > state.items.length ? `, ${state.items.length} shown` : "");
   }
 
+  // small or large icons: the file's first page as a thumbnail (the browser loads the ones in sight only)
+  function drawGrid() {
+    const width = state.view === "small" ? 200 : 360;
+    const tiles = state.items.map((item, index) => el("div", { class: "tile" + (state.current === item ? " current" : ""), title: [item.name, item.album].filter(Boolean).join(" — "),
+        onclick: () => { state.current = item; remember(); drawTable(); drawDetail(); } },
+      el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
+        el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
+          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level)),
+      el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
+      state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
+    table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
+    drawBar();
+    more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
+  }
   function drawTable() {
     if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); return; }
+    if (state.view !== "details") { drawGrid(); return; }
     const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onclick: () => { state.current = item; remember(); drawTable(); drawDetail(); } },
       el("td", { onclick: e => e.stopPropagation() }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
         onclick: e => tick(index, e.target.checked, e.shiftKey) })),
@@ -175,14 +191,16 @@ async function drawLibrary(params) {
       n ? el("button", { onclick: () => { state.ticked.clear(); drawTable(); } }, "Clear ticks") : null,
       el("span", { class: "hint" }, n ? `${n} ticked` : "none ticked"),
       el("button", { disabled: !target.length || !canChange(), title: "Choose the album of the ticked files (or of the file you are looking at): search, an address, a whole series by volume, Comic Vine",
-        onclick: () => linkDialog(target) }, n > 1 ? `Link the ${n} ticked…` : "Link to an album…"),
+        onclick: () => linkDialog(target) }, n > 1 ? `Match the ${n} ticked with an album…` : "Match with an album…"),
       el("button", { class: "primary", disabled: !target.length || !canChange(),
         title: canChange() ? "Set fields on the ticked files together (or on the file you are looking at, when none is ticked)" : "Read-only server: `api.allow_changes` lets you edit here",
         onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"),
+      el("span", { class: "viewmode", role: "group", "aria-label": "how the files are shown" }, [["details", "☰", "Details"], ["small", "▦", "Small icons"], ["large", "▩", "Large icons"]].map(([id, icon, text]) =>
+        el("button", { type: "button", title: text, "aria-pressed": String(state.view === id), class: state.view === id ? "on" : "",
+          onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),
       el("details", { class: "acts actions" }, el("summary", { class: "btn" }, "Actions ▾"), el("div", { class: "menu" },
         ACTIONS.map(action => el("button", { type: "button", disabled: !state.count, title: action.help.replace(/`/g, ""),
-          onclick: ev => { ev.target.closest("details").open = false; applyAction(action); } }, action.label)),
-        el("a", { href: "#/tasks" }, "More tasks…"))));
+          onclick: ev => { ev.target.closest("details").open = false; applyAction(action); } }, action.label)))));
   }
 
   // ---------------------------------------------------------------- one form for the ticked files (the review screen's E)
@@ -331,6 +349,8 @@ async function drawLibrary(params) {
       catch (e) { detail.append(el("p", { class: "err" }, e.message)); }
     };
     const allowed = canChange();
+    const factBox = el("div", {});  // what the file says next to what the album says: it arrives a moment after the card
+    api(`/api/browse/file/${item.file_id}`).then(d => { if (state.current === item) fill(factBox, factsTable({ path: item.path, file: d.file, album: d.album || {} })); }).catch(() => {});
     detail.replaceChildren(el("div", { class: "panel lib-card" },
       el("div", { class: "pair" },
         el("figure", {}, cover(`/api/files/${item.file_id}/cover`, "file"), el("figcaption", {}, "the file")),
@@ -338,7 +358,7 @@ async function drawLibrary(params) {
       el("div", { class: "r-text" },
         el("h3", {}, dot(item.level), " ", item.album || "(no album)"),
         el("p", { class: "path" }, item.path),
-        item.facts ? el("p", { class: "hint" }, item.facts) : null,
+        factBox,
         item.why.length ? el("p", { class: "warn" }, item.why.join(" · ")) : null,
         el("p", { class: "hint" }, [item.link ? `link: ${item.link}` : null, item.score != null ? `import score ${item.score.toFixed(0)}` : null,
           item.cover != null ? `cover ${item.cover.toFixed(0)}` : null].filter(Boolean).join(" · ")),
@@ -348,7 +368,7 @@ async function drawLibrary(params) {
         el("div", { class: "row" },
           el("button", { class: "primary", disabled: !allowed, onclick: () => decide("keep") }, item.album_id ? "Confirm the match" : "Confirm: no album online"),
           item.album_id ? el("button", { disabled: !allowed, onclick: () => confirm("Unlink this file from its album? It stays on disk.") && decide("unlink") }, "Unlink") : null,
-          el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Another album…" : "Find its album…")),
+          el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Match with a different album…" : "Search for its album…")),
         allowed ? null : el("p", { class: "hint" }, "Read-only server: `api.allow_changes` lets you decide here."),
         komgaButton(item.file_id))));
   }
@@ -394,6 +414,7 @@ async function drawLibrary(params) {
   }
 
   function changed(keepFilters) {
+    state.ticked.clear();  // ticks belong to what you see: files ticked in another folder would be edited without being on screen
     remember();
     drawTree(tree);
     if (!keepFilters) drawFilters(found.groups);  // (a ticked box is already drawn)

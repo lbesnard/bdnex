@@ -63,6 +63,23 @@ def row_json(row) -> dict[str, Any]:
             "dest": row.dest, "spare": row.spare, "kind": row.album_kind, "volume": row.volume, "category": row.category}
 
 
+def details_of(file: dict[str, Any], album: Optional[dict[str, Any]], cover_exists: bool = False) -> dict[str, Any]:
+    """What the file says (its own tags, its pages, its size) and what the album says (the fields a wrong match shows in), for the pages
+    that put the two side by side (Review, Library). ``file`` and ``album`` are library records."""
+    from bdnex.ui.describe import credits_line
+
+    embedded = file.get("embedded") or {}
+    out: dict[str, Any] = {"file": {"size": file.get("size"), "pages": file.get("page_count"),
+                                    "says": {k: str(embedded[k])[:120] for k in ("Series", "Title", "Number", "Year", "Publisher", "Writer") if embedded.get(k)}},
+                           "album": None}
+    if album:
+        out["album"] = {"id": album.get("id"), "title": album.get("title"), "series": (album.get("series_record") or {}).get("name") or album.get("series"),
+                        "volume": album.get("volume"), "year": album.get("year"), "publisher": album.get("publisher"), "language": album.get("language"),
+                        "pages": album.get("pages"), "authors": credits_line(album), "summary": (album.get("summary") or "")[:400], "url": album.get("url"),
+                        "has_cover": cover_exists}
+    return out
+
+
 class Files(BaseModel):
     file_ids: list[int] = Field(min_length=1, max_length=MAX_TICKED)
 
@@ -128,6 +145,18 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         browse.fill_destinations(lib, settings, rows)
         return {"count": rows.total, "offset": offset, "limit": limit, "items": [row_json(row) for row in rows]}
 
+
+    @app.get("/api/browse/file/{file_id}", dependencies=guarded,
+             summary="What one file says (its tags, pages) next to what its album says: the details of the Library view's card")
+    def browse_file(file_id: int, lib: Library = Depends(library_dep)):
+        file = lib.file_by_id(file_id)
+        if file is None:
+            raise HTTPException(404, f"no file {file_id}")
+        album = lib.get_album(file["album_id"]) if file.get("album_id") is not None else None
+        if album:
+            record = lib.series_record(album["id"])
+            album["series"] = (record or {}).get("name")
+        return details_of(file, album)
 
     @app.get("/api/browse/ids", dependencies=guarded,
              summary="The ids of every file of a selection (to tick them all), at most 2000")

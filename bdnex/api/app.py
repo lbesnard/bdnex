@@ -23,6 +23,7 @@ from bdnex.api.history import History
 from bdnex.api.watch import Watcher
 from bdnex.api.jobs import SPECS, Busy, JobError, JobManager
 from bdnex.config import Settings, user_config_path
+from bdnex.api.browse_api import details_of
 from bdnex.library import Library, browse
 from bdnex.library.query import QueryError
 
@@ -602,7 +603,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                                                               "allow_changes": allow_changes}}
 
     @app.get("/api/files/{file_id}/cover", dependencies=guarded, summary="The first page of a file, as a small picture")
-    def file_cover(file_id: int, lib: Library = Depends(library)):
+    def file_cover(file_id: int, width: int = Query(320, ge=60, le=800), lib: Library = Depends(library)):
         from bdnex.importer import covers
         from bdnex.ui import thumbnail
 
@@ -610,10 +611,29 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         if row is None:
             raise HTTPException(404, f"no file {file_id}")
         image = covers.front_cover(row["path"], row["format"]) if Path(row["path"]).exists() else None
-        small = thumbnail.small_png(image, width=320) if image else None
+        small = thumbnail.small_png(image, width=width) if image else None
         if not small:
             raise HTTPException(404, "no first page could be read from this file")
         return Response(small[0], media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+    @app.get("/api/files/{file_id}/page/{number}", dependencies=guarded,
+             summary="One page of a file (1 is the first), as a picture at most `width` pixels wide: to read the credits of a doubtful match")
+    def file_page(file_id: int, number: int, width: int = Query(900, ge=100, le=1600), lib: Library = Depends(library)):
+        from bdnex.importer import covers
+        from bdnex.ui import thumbnail
+
+        row = lib.file_by_id(file_id)
+        if row is None:
+            raise HTTPException(404, f"no file {file_id}")
+        if number < 1:
+            raise HTTPException(400, "pages are numbered from 1")
+        image, count = covers.page_image(row["path"], row["format"], number - 1) if Path(row["path"]).exists() else (None, 0)
+        if number > count:  # (the reader clamps to the last page; a viewer asking past it is a mistake)
+            raise HTTPException(404, f"this file has {count} page(s)")
+        small = thumbnail.small_png(image, width=width) if image else None
+        if not small:
+            raise HTTPException(404, "this page could not be read from the file")
+        return Response(small[0], media_type="image/png", headers={"Cache-Control": "private, max-age=3600", "X-Page-Count": str(count)})
 
     from bdnex.api import komga_api
 
@@ -632,10 +652,13 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                 continue
             album = lib.get_album(row["id"]) if row["id"] is not None else None
             kept = album.get("cover_file") if album else None
+            if album:
+                album["series"] = row["series"]
+            shown = details_of(row, album, bool(kept and (settings.cover_path / kept).exists()))
             items.append({"file_id": row["file_id"], "path": row["path"], "format": row["format"], "reason": row["review"],
-                          "cover_score": row.get("cover_score"),
+                          "cover_score": row.get("cover_score"), "file": shown["file"],
                           "album": {"id": row["id"], "title": row["title"], "series": row["series"], "volume": row["volume"],
-                                    "has_cover": bool(kept and (settings.cover_path / kept).exists())}})
+                                    "has_cover": bool(kept and (settings.cover_path / kept).exists()), **(shown["album"] or {})}})
         return {"count": len(items), "items": items}
 
     @app.get("/api/review/batch", dependencies=guarded,

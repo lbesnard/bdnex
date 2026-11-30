@@ -109,12 +109,14 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | `/api/health` | version, schema, whether a token or a login is required |
 | `/api/overview` | the counts and state the front page shows, and whether changes are allowed |
 | `/api/series/{id}` | one series, volume by volume: owned or missing |
-| `/api/files/{id}/cover` | the first page of a file, as a small picture |
+| `/api/files/{id}/cover?width=` | the first page of a file, as a small picture (`width` 60 to 800, 320 by default; the icon views ask for the size they draw) |
+| `/api/files/{id}/page/{n}?width=` | page `n` (from 1) of a file, as a picture at most `width` pixels wide (100 to 1600); `X-Page-Count` says how many pages it has |
 | `/api/review` | the matches waiting for a look |
 | `/api/browse/tree` | the folders of the collection, nested, each with `total`, `confirmed`, `issues` (red), `medium` (orange) and a `status` (`done` green, `auto` cyan, `medium` orange, `problem` red); a folder with very many children comes in groups by first letter |
 | `/api/browse/facets?group=&q=` | the filters of the library browser: groups (Colour, Link, Review, Other, Added, Quality, Kind, Category, Collection, Genre, Author, Series, Publisher, Format, Language) with the number of files for each value; a long group lists its biggest values, `group` and `q` narrow one |
 | `/api/browse/files?folder=&facet=&limit=&offset=` | the files of a selection: `folder` (a stored folder, repeat it) and `facet=Group:value` (repeat it). Folders are alternatives, the values of one group are alternatives, groups go together. Each file has its album, `link`, `score`, the `level` colour (`green` `cyan` `orange` `red`), what you decided (`review`) and where a move would put it (`dest`) |
 | `/api/browse/find?q=&limit=` | find files by a few letters, as fzf does (`gun t3`): the best matches with their folder, album and colour |
+| `/api/browse/file/{id}` | what one file says (its tags, its pages) next to what its album says: the details of the Library view's card |
 | `/api/browse/ids?folder=&facet=` | the ids of every file of a selection (to tick them all), at most 2000 |
 | `/api/browse/bulk/form` | **POST** `{file_ids}`: what the edit form shows for these files: for each field the value they share (`null`: they differ), their kind, the number of each file, whether some albums come from the site (so a field can be put back) |
 | `/api/browse/bulk` | **Change.** **POST** `{file_ids, values, kind, volumes, specials, restore, mark}`: set what the form changed on every file, as the review screen's `E` (`values`: only the changed fields, an empty text clears; `kind` `series` or `oneshot`; `volumes` and `specials` by file id; `restore`: fields to put back to the site's value; `mark`: also confirm the files). Everything is checked first: one refused value writes nothing (400, with why) |
