@@ -86,29 +86,31 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
                              "`bdnex import --as-is --force <folder>` records them again"))
     unlinked = [r["path"] for r in rows if r["album_id"] is None]
     if unlinked:
-        found.append(Finding("unmatched", f"{len(unlinked)} file(s) have no album", unlinked[:SHOWN],
-                             "`bdnex import --select tagged:false` matches them"))
-    unimported = _unimported(settings, {r["path"] for r in rows})
-    if unimported:
-        found.append(Finding("unimported", f"{len(unimported)} comic file(s) in your collection folder are not in the library",
-                             unimported[:SHOWN], "`bdnex import --as-is` records them, `bdnex import` matches them"))
+        found.append(Finding("unmatched", f"{len(unlinked)} file(s) are in the library but linked to no album", unlinked[:SHOWN],
+                             "no match was found yet, or you unlinked them: `bdnex import --select tagged:false` matches them, `bdnex ls --unmatched` lists them"))
+    found.extend(_unimported_findings(library, _unimported(settings, {r["path"] for r in rows})))
     stale = [library._resolve(r[0]) for r in conn.execute(
         "SELECT f.path FROM files f WHERE f.review IS NOT NULL AND EXISTS (SELECT 1 FROM file_attrs x WHERE x.file_id = f.id "
         "AND x.key = 'checked' AND x.value != 'unlink')")]
     if stale:
-        found.append(Finding("confirmed-flagged", f"{len(stale)} file(s) you confirmed still carry a review flag", stale[:SHOWN],
-                             "an older version flagged them again after you chose their album; `bdnex check --fix` takes the flag off",
+        found.append(Finding("confirmed-flagged", f"{len(stale)} file(s) you already confirmed are still marked \"to review\"", stale[:SHOWN],
+                             "that mark is what lists a file in the Review page; an older version set it again after you chose their album, so it is stale: `bdnex check --fix` takes it off",
                              fixable=True, data=stale))
     stale_set = set(stale)
     waiting = [r["path"] for r in rows if r.get("review") and r["path"] not in stale_set]
     if waiting:
         found.append(Finding("review", f"{len(waiting)} match(es) wait for a review", waiting[:SHOWN], "`bdnex review`"))
 
-    empty = [f"{row['title']}" for row in conn.execute(
-        "SELECT title FROM albums WHERE id NOT IN (SELECT album_id FROM files WHERE album_id IS NOT NULL)")]
-    if empty:
-        found.append(Finding("albums-without-file", f"{len(empty)} album(s) have no file", empty[:SHOWN],
-                             "normal after `bdnex import --fetch` of albums you removed; harmless"))
+    empty_rows = conn.execute("SELECT id, title FROM albums WHERE id NOT IN (SELECT album_id FROM files WHERE album_id IS NOT NULL)").fetchall()
+    if empty_rows:
+        # leftovers of a file linked to another album, or unlinked: the record stays. Those that hold nothing of yours (no hand edit, no mark,
+        # no spare version hanging on them) can go: their pages stay cached, so a later import builds them again without the network
+        removable = [row["id"] for row in empty_rows if library.album_is_unused(row["id"])]
+        found.append(Finding("albums-without-file", f"{len(empty_rows)} album(s) are in the library but linked to no file", [row["title"] for row in empty_rows[:SHOWN]],
+                             "left behind when a file was linked to another album or unlinked (the album record stays); harmless. "
+                             f"`bdnex check --fix` forgets the {len(removable)} that hold nothing of yours (no hand edit, no mark); their pages stay cached"
+                             if removable else "harmless: they hold something of yours (a hand edit, a mark), so `--fix` keeps them",
+                             fixable=bool(removable), data=removable))
     series = [row["name"] for row in conn.execute(
         "SELECT name FROM series WHERE id NOT IN (SELECT series_id FROM albums WHERE series_id IS NOT NULL)")]
     if series:
@@ -133,11 +135,14 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
         found.append(Finding("cover-missing", f"{len(lost)} album(s) point to a cover file that is gone", lost[:SHOWN],
                              "`bdnex import --fetch` downloads them again", fixable=True))
     if covers_dir.is_dir():
+        # `<source>/<id>/cover.<ext>` is bdnex's own cache of a cover (also of an album that is not in the library: a candidate it compared, or a
+        # reset): reused when needed, no news. What is not that was not made by bdnex.
         orphans = sorted(str(p.relative_to(covers_dir)) for p in covers_dir.rglob("*")
-                         if p.is_file() and not p.name.endswith(TMP_SUFFIXES) and str(p.relative_to(covers_dir)) not in kept)
+                         if p.is_file() and not p.name.endswith(TMP_SUFFIXES) and str(p.relative_to(covers_dir)) not in kept
+                         and not _is_cached_cover(p.relative_to(covers_dir)))
         if orphans:
-            found.append(Finding("cover-orphans", f"{len(orphans)} cover file(s) belong to no album", orphans[:SHOWN],
-                                 "kept on purpose after `bdnex reset` (they are reused); delete them by hand if unwanted"))
+            found.append(Finding("cover-orphans", f"{len(orphans)} file(s) in the covers folder are not covers bdnex keeps", orphans[:SHOWN],
+                                 "bdnex did not make them (a cover is `<source>/<id>/cover.jpg`): delete them by hand if unwanted"))
 
     flat = [str(p.relative_to(covers_dir)) for p in covers_dir.glob("*/*")
             if p.is_file() and p.suffix.lower() in covers.IMAGE_EXTENSIONS] if covers_dir.is_dir() else []
@@ -148,8 +153,8 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
 
     dead = [f"#{e['id']} {e['path']}" for e in library.trash_entries() if not Path(e["trash_path"]).exists()]
     if dead:
-        found.append(Finding("trash-dead", f"{len(dead)} trash record(s) point to a file that is gone", dead[:SHOWN],
-                             fixable=True))
+        found.append(Finding("trash-dead", f"{len(dead)} trash record(s) say a file was trashed, but it is not in the trash folder", dead[:SHOWN],
+                             "usually records of another collection folder (a test copy): `bdnex check --fix` forgets the records, no file is touched", fixable=True))
 
     stale = _stale_operations(library)
     if stale:
@@ -162,6 +167,38 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
         found.append(Finding("leftovers", f"{len(leftovers)} temporary file(s) left by an interrupted write", leftovers[:SHOWN],
                              "safe to delete", fixable=True))
     return found
+
+
+def _is_cached_cover(relative: Path) -> bool:
+    """``<source>/<id>/cover.<picture extension>``: how bdnex stores a cover it downloaded."""
+    parts = relative.parts
+    return len(parts) == 3 and Path(parts[2]).stem == "cover" and relative.suffix.lower() in covers.IMAGE_EXTENSIONS
+
+
+def _unimported_findings(library: Library, unimported: list[str]) -> list[Finding]:
+    """Files on disk that the library has no row for, told apart by what the last import said about them: an import records only what it
+    matched, so `--auto=all` leaves out the files it was not sure of (**skipped**) and a second copy of an album it already has (**duplicate**)."""
+    if not unimported:
+        return []
+    last = library.last_imports()
+    groups: dict[str, list[str]] = {"duplicate": [], "skipped": [], "never": []}
+    for path in unimported:
+        outcome = (last.get(path) or {}).get("outcome")
+        groups["duplicate" if outcome == "duplicate" else "skipped" if outcome in ("skipped", "failed") else "never"].append(path)
+    out = []
+    if groups["duplicate"]:
+        out.append(Finding("unimported-duplicate", f"{len(groups['duplicate'])} comic file(s) are on your disk but not in the library: a second copy of an album already linked to another file",
+                           groups["duplicate"][:SHOWN],
+                           "an import without `--auto=all` asks what to do with a duplicate (keep both as a spare version, replace, skip); `bdnex duplicates` shows the "
+                           "pairs you have already; set `duplicates.action: keep_both` to keep every copy"))
+    if groups["skipped"]:
+        out.append(Finding("unimported-skipped", f"{len(groups['skipped'])} comic file(s) are on your disk but not in the library: an import skipped them (no match it was sure of) or failed on them",
+                           groups["skipped"][:SHOWN],
+                           "`bdnex import --skipped` goes through them again and asks; `bdnex import --as-is` records them without an album"))
+    if groups["never"]:
+        out.append(Finding("unimported", f"{len(groups['never'])} comic file(s) are on your disk but not in the library: no import has seen them",
+                           groups["never"][:SHOWN], "`bdnex import --as-is` records them, `bdnex import` matches them"))
+    return out
 
 
 def _unimported(settings, known: set[str]) -> list[str]:
@@ -255,6 +292,15 @@ def fix(library: Library, settings, findings: list[Finding]) -> list[str]:
             with library.conn:
                 library.conn.executemany("DELETE FROM operations WHERE id = ?", [(i,) for i in ids])
             done.append(f"forgot {len(ids)} undo journal entr(ies) whose files are not there (no file was touched)")
+    if "albums-without-file" in keys:
+        ids = [finding.data for finding in findings if finding.key == "albums-without-file"][0]
+        if not _disk_is_there(library):  # no file of the library is found: a library that lists none, or a disk that is away, makes every album look unlinked
+            done.append(f"kept the {len(ids)} album(s) no file is linked to: the files the library lists are not found on the disk (not mounted?), so this "
+                        "says nothing about the albums. Nothing was forgotten")
+        else:
+            gone = sum(1 for album_id in ids if library.delete_album_if_unused(album_id))
+            library.prune_orphan_series()
+            done.append(f"forgot {gone} album(s) no file is linked to (nothing of yours was in them; a later import builds them again from the cached pages)")
     if "trash-dead" in keys:
         entries = library.trash_entries()
         dead = [e for e in entries if not Path(e["trash_path"]).exists()]

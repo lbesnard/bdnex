@@ -1232,6 +1232,16 @@ class Library:
             self.conn.execute("DELETE FROM import_log WHERE id = (SELECT MAX(id) FROM import_log WHERE path = ?)",
                               (self._store(path),))
 
+    def album_is_unused(self, album_id: int) -> bool:
+        """No file is linked to the album and it holds nothing of yours (no hand edit, no mark) and no spare version hangs on it: it can be forgotten."""
+        if self.conn.execute("SELECT 1 FROM files WHERE album_id = ?", (album_id,)).fetchone():
+            return False
+        if self.conn.execute("SELECT 1 FROM album_attrs WHERE album_id = ?", (album_id,)).fetchone():
+            return False
+        if self.conn.execute("SELECT 1 FROM albums WHERE parent_id = ?", (album_id,)).fetchone():
+            return False
+        return not self._edits_of(album_id)
+
     def delete_album_if_unused(self, album_id: int) -> bool:
         """Delete an album no file is linked to, and that holds nothing of yours (a hand edit, a mark). Returns whether it was deleted."""
         with self.conn:
@@ -1239,6 +1249,8 @@ class Library:
                 return False
             if self._edits_of(album_id) or self.conn.execute("SELECT 1 FROM album_attrs WHERE album_id = ?", (album_id,)).fetchone():
                 return False  # the cascade would erase them for good
+            if self.conn.execute("SELECT 1 FROM albums WHERE parent_id = ?", (album_id,)).fetchone():
+                return False  # a spare version hangs on it
             return self.conn.execute("DELETE FROM albums WHERE id = ?", (album_id,)).rowcount > 0
 
     def last_import(self, path) -> Optional[dict[str, Any]]:

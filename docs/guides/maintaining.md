@@ -253,13 +253,12 @@ bdnex check --fix    # also settles what is safe
 
 `check` looks at the database itself (integrity, links between tables), at the files it points to (missing from disk;
 changed in size since they were recorded; without an album; waiting for [`bdnex review`](importing.md)), at albums
-with no file and series with no album, at cover files (an album pointing to one that is gone, files that belong to no
-album), at the [trash](versions.md#the-trash) (records whose file is gone), at the undo journal (entries whose files are at neither path) and at temporary files left by an interrupted
+with no file and series with no album, at cover files (an album pointing to one that is gone, files in the covers folder that bdnex did not make), at comic files in your collection folder that the library has no row for (told apart by what the last import said: **skipped** or failed, a **duplicate** of an album you already have, or never seen), at the [trash](versions.md#the-trash) (records whose file is gone), at the undo journal (entries whose files are at neither path) and at temporary files left by an interrupted
 write. Each finding says what to do about it. It exits with status 1 when it finds something, so it can run from a
 script.
 
 `--fix` only does what cannot lose anything, and marks it `[fixable]` in the report: remove empty series, **take the review flag off the files you confirmed** (an older version flagged a file again after you chose its album by hand, so it was green in the library and still listed in Review), **give an album its own address back** (a page read through another edition's address used to replace it, and a file linked from that address stayed on an empty record that looks unfetched: the file moves to the real album and the empty record goes) (the review screen looks for these when it opens and offers the same fix behind its red **questions waiting · w** mark), forget cover
-files that are gone (the next `bdnex import --fetch` downloads them), remove dead trash records, **forget undo journal entries whose files are nowhere** (what `bdnex undo` reads; kept when the collection seems not to be mounted), and delete the
+files that are gone (the next `bdnex import --fetch` downloads them), remove dead trash records, **forget the albums no file is linked to** that hold nothing of yours (left behind when a file was linked to another album or unlinked; their pages stay cached), **forget undo journal entries whose files are nowhere** (what `bdnex undo` reads; kept when the collection seems not to be mounted), and delete the
 temporary files (bdnex's own `.bdnex-tmp` in your collection, and the `.part` and `.bdnex-tmp` files of the covers folder: a `.part`
 file of yours in the collection, a download that is still going on, is left alone). Files, albums and covers that exist are never
 touched. It also **refuses to forget records when most of them are gone** (half or more of at least ten), or when the collection
