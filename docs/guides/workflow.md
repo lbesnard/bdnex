@@ -29,6 +29,18 @@ bdnex import --match --auto=all ~/comics        # link the files that match well
 matches that nothing contradicts; every other file is left for the review. Nothing is moved or written yet: your files are not changed.
 It is safe to run again, and to stop with Ctrl-C.
 
+### When you know the album: give its address
+
+Matching works from names. When you already know the page, you can say it yourself instead of searching:
+
+- **Bédéthèque**: for one file, `bdnex import --album https://www.bedetheque.com/BD-...-245127.html file.cbz` (the number at the end of the address,
+  `245127`, works too). Nothing is asked, and a file that was already imported is redone. In the review screen it is **`i`**
+  (an album's address or number) and, for a whole folder, **`a`** (the address of the series page).
+- **bdtheque.com**: the address of a *series* page, with `--album` or **`i`**.
+- **Comic Vine**: for American and English comics that Bédéthèque does not have. It cannot be matched by name, but it can be
+  **searched**: in the review screen, **`o`** (or **`a`**) then **`F4`**, type the name, and the issues are matched to the files by
+  number (or give the address of an issue or a volume with **`i`**). It needs an API key: see [Comic Vine](comicvine.md).
+
 ## 3. Review: look, fix, confirm
 
 ```bash
@@ -109,6 +121,13 @@ bdnex move            # write the tags AND rename the files into the tree of you
 `write` puts the metadata in the files and leaves them where they are. `move` does that too and then renames and moves them into
 the tree (so `bdnex move` alone is enough when you want both). Both take a query, so you can do a series, or what you just confirmed:
 `bdnex move series:tintin`.
+
+```{important}
+**Push the metadata to Komga.** Komga ignores the tags inside a PDF, and a reader only sees what you wrote in the files. Once the
+library is right, `bdnex komga show` compares what Komga holds with what bdnex knows, field by field (it only reads), and
+`bdnex komga push` sends only what differs (`-n` first, to preview). It also works from the review screen's **Actions** panel and from
+the web page. See [Komga](komga.md).
+```
 
 ## 5. Later: new albums from a folder
 
