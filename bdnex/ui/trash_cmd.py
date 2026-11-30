@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from bdnex import trash
@@ -52,6 +53,8 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
                 print(f"{color.role(number, 'hint', on)}  {color.role((entry['trashed'] or '')[:16], 'note', on)}  "
                       f"{human_size(entry['size'] or 0):>9}  {color.role(entry['path'], 'name', on)}", file=out)
                 print(f"      {color.role(entry['reason'] or '', 'note', on)}", file=out)
+                if not os.path.exists(entry["trash_path"]):  # a record made under another collection folder, or whose file was deleted by hand
+                    print(f"      {color.role('the trashed file is not there: ' + entry['trash_path'], 'bad', on)}", file=out)
             where = settings.trash_path
             total = sum(e["size"] or 0 for e in entries)
             print(f"\n{color.role(str(len(entries)), 'count', on)} file(s), {human_size(total)} in {where}" if entries

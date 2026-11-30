@@ -550,7 +550,9 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     @app.get("/api/trash", dependencies=guarded, summary="Files waiting in the trash")
     def trash(lib: Library = Depends(library)):
         rows = lib.trash_entries()
-        return {"count": len(rows), "items": rows}
+        for row in rows:  # a record made while another collection folder was set (or whose file was deleted by hand) points at nothing here
+            row["in_trash"] = Path(row["trash_path"]).exists()
+        return {"count": len(rows), "items": rows, "folder": str(settings.trash_path)}
 
     # ------------------------------------------------------------------ more to look at
     @app.get("/api/overview", dependencies=guarded, summary="Counts and the state of the library, for the front page")

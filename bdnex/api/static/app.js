@@ -324,10 +324,14 @@ const VIEWS = {
     if (mine !== drawToken) return;
     const restore = (t, place) => confirm(`Put ${t.path} back${place ? " and move it where its album belongs" : ""}?`) &&
       startJob("trash-restore", { id: t.id, place, preview: false, interactive: true });
-    render(...header("Trash", "Files that were replaced wait here. Empty them from the Tasks page."),
-      el("div", { class: "panel scroll" }, data.items.length ? el("table", {}, el("thead", {}, el("tr", {}, ["Was at", "Why", "Size", "Trashed", ""].map(h => el("th", {}, h)))),
+    const gone = data.items.filter(t => !t.in_trash).length;
+    render(...header("Trash", "Files that were replaced wait here, in " + data.folder + ". Empty them from the Tasks page."),
+      gone ? el("div", { class: "panel warn" }, `${gone} record(s) point at a file that is not in the trash folder: it was trashed while another collection folder was set, or deleted by hand. Nothing here is lost or changed for those: the record is the only thing left. `, el("code", {}, "bdnex check --fix"), " removes such records.") : null,
+      el("div", { class: "panel scroll" }, data.items.length ? el("table", {}, el("thead", {}, el("tr", {}, ["Was at", "Why", "Size", "Trashed", "The trashed file", ""].map(h => el("th", {}, h)))),
         el("tbody", {}, data.items.map(t => el("tr", {}, el("td", {}, t.path), el("td", {}, t.reason), el("td", {}, size(t.size)), el("td", {}, t.trashed),
-          el("td", {}, canChange() ? el("div", { class: "row" }, el("button", { onclick: () => restore(t, false) }, "Restore"), el("button", { onclick: () => restore(t, true) }, "Restore and place")) : ""))))) : "The trash is empty."));
+          el("td", { title: t.trash_path }, t.in_trash ? el("span", { class: "tag ok" }, "in the trash") : el("span", { class: "tag bad" }, "not found")),
+          el("td", {}, canChange() ? el("div", { class: "row" }, el("button", { disabled: !t.in_trash, title: t.in_trash ? "" : "the trashed file is not there", onclick: () => restore(t, false) }, "Restore"),
+            el("button", { disabled: !t.in_trash, onclick: () => restore(t, true) }, "Restore and place")) : ""))))) : "The trash is empty."));
   } },
 
   settings: { name: "Settings", icon: "⚙", async draw() {

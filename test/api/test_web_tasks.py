@@ -104,3 +104,30 @@ def test_reset_answered_no_changes_nothing(env):
     assert "Nothing changed" in "\n".join(wait(web, started["id"])["lines"])
     with Library.for_settings(settings, readonly=True) as lib:
         assert lib.stats()["albums"] == 1
+
+
+def test_the_trash_says_which_records_have_their_file_and_which_point_at_nothing(env, tmp_path):
+    # a record made while another collection folder was set (or whose file was deleted by hand) must not look like a file waiting here
+    settings, book, album = env
+    here = tmp_path / "comics" / ".bdnex-trash" / "here.cbz"
+    here.parent.mkdir(parents=True)
+    here.write_bytes(b"x" * 10)
+    with Library.for_settings(settings) as lib:
+        lib.add_trash(str(tmp_path / "comics" / "here.cbz"), str(here), "replaced", album_id=album)
+        lib.add_trash(str(tmp_path / "comics" / "gone.cbz"), str(tmp_path / "comics" / ".bdnex-trash" / "gone.cbz"), "converted to gone.cbz", album_id=album)
+    got = client(settings).get("/api/trash").json()
+    assert {e["reason"]: e["in_trash"] for e in got["items"]} == {"replaced": True, "converted to gone.cbz": False}
+    assert got["folder"].endswith(".bdnex-trash")
+
+
+def test_bdnex_trash_lists_a_record_whose_file_is_not_there_and_says_so(env, tmp_path, capsys):
+    from bdnex.ui import trash_cmd
+
+    settings, book, album = env
+    with Library.for_settings(settings) as lib:
+        lib.add_trash(str(tmp_path / "comics" / "gone.pdf"), str(tmp_path / "comics" / ".bdnex-trash" / "gone.pdf"), "converted to gone.cbz", album_id=album)
+    import io
+
+    out = io.StringIO()
+    assert trash_cmd.run([], out=out) == 0
+    assert "the trashed file is not there" in out.getvalue()
