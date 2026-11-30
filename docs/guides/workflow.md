@@ -76,8 +76,8 @@ Most collections have a folder per series with many albums in it, so you rarely 
 5. **`k`** confirms the marked files (green). Next red folder.
 
 ```{important}
-**Tip: check a series' metadata before you write or move.** Select all of its albums with **`m`**, then press **`E`** (the one form
-for every marked file) and look at each row:
+**Tip: check a series' metadata before you write or move.** Select all of its albums with **`m`**, then press **`e`** (with several files marked it opens the one form
+for all of them; `E` does the same) and look at each row:
 
 - **Collection** (and cycle): Bédéthèque is not always consistent, so the same series can carry a collection that varies from album to
   album, or one that does not fit your tree. If it is wrong, **Clear** it on that row, or set one value for the whole series.
