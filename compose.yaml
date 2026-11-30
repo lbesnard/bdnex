@@ -6,6 +6,7 @@
 #   alias bdnex='docker compose -f ~/bdnex/compose.yaml exec bdnex bdnex'
 services:
   bdnex:
+    container_name: bdnex
     image: ghcr.io/lbesnard/bdnex:${BDNEX_VERSION:-latest}   # BDNEX_VERSION=0.13.0 pins a release; `docker compose pull` updates
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"          # the owner of the files it writes: `id -u` and `id -g`
