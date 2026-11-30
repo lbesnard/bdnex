@@ -184,3 +184,12 @@ def test_the_review_list_and_count_leave_out_files_you_confirmed(shelf):
     paths = [item["path"] for item in web.get("/api/review").json()["items"]]
     assert b in paths and a not in paths  # (the shared fixture flags a file of its own as well)
     assert web.get("/api/overview").json()["review"] == len(paths)
+
+
+def test_find_files_by_a_few_letters(shelf):
+    settings, book, a, b = shelf
+    web = client(settings)
+    got = web.get("/api/browse/find", params={"q": "blue t2"}).json()
+    assert got["count"] >= 1 and got["items"][0]["name"] == "Blueberry - T02.cbz" and got["items"][0]["folder"] == "Series/Blueberry"
+    assert web.get("/api/browse/find", params={"q": "zzzz"}).json() == {"count": 0, "items": []}
+    assert web.get("/api/browse/find", params={"q": "x", "limit": 0}).status_code == 422

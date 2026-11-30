@@ -39,6 +39,10 @@ when the page is opened as an app or on a phone.
 - **One file**: Files, **Actions**: write its tags, move it into place, repair it, choose its album again (it asks the same question as an import), unlink it, mark it as a spare version, or move it to the trash.
 - **Doubtful matches**: **Review** shows the ones whose cover looked different, one card at a time. **Library** goes through the whole collection, folder by folder or by filter, and confirms or unlinks a file. The duplicate comparison and the rest are still in the [review screen](checking-matches.md#the-review-screen-bdnex) (`bdnex` in a terminal).
 
+## Finding a file by a few letters
+
+The box above the folders in Library works like `fzf`: type a few letters of a file's name, its series, its title or its folder, in order but not side by side, and the best matches show at once (`gun t3` finds `Gunnm - T03 - L'ange de la mort`). Each word must match; accents and case do not matter. **Enter** opens the first one, the arrow keys move through the others: the page goes to its folder and shows its card.
+
 ## Doing something to a view or to the files you ticked
 
 In Library, the **Actions ▾** menu on the toolbar runs a task for the files you ticked, or for **everything in the view** (the folders and filters you picked) when none is ticked, as the review screen's Actions panel does:
