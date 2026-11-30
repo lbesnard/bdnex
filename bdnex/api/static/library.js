@@ -5,6 +5,63 @@ const STATUS_LEVEL = { done: "green", auto: "cyan", medium: "orange", problem: "
 const LEVEL_HINT = { green: "confirmed", cyan: "auto matched", orange: "medium match", red: "doubtful or no album" };
 // Komga's own icon (MIT, gotson/komga; its licence is in static/komga-logo.LICENSE.txt): the button of the link to this file in Komga
 const bookIcon = () => el("img", { src: "/static/komga-logo.png", alt: "", width: "16", height: "16" });
+// the same file in Komga: a button that opens its book there, or says what to set (also used by the album dialog of the Albums view)
+function komgaButton(fileId) {
+  const note = el("p", { class: "hint" });
+  const open = el("button", { type: "button", class: "komga", title: "Open this file in Komga (paired by file name and size)", onclick: async () => {
+    note.textContent = "Asking Komga…"; note.className = "hint";
+    try {
+      const got = await api(`/api/files/${fileId}/komga`);
+      if (got.state === "found" && safeUrl(got.url)) { note.textContent = ""; window.open(safeUrl(got.url), "_blank", "noopener"); return; }
+      note.className = "hint warn";
+      note.replaceChildren(...rich(got.message), ...(got.state === "not_configured" ? [" ", el("a", { href: "#/settings" }, "Open the settings")] : []));
+    } catch (e) { note.className = "hint err"; note.textContent = e.message; }
+  } }, bookIcon(), "Komga");
+  return el("div", {}, open, note);
+}
+
+// What the toolbar's Actions menu offers for the ticked files (or the whole view): the tasks of the Tasks page that take "only these files" (`fileid:`
+// terms, which the review screen uses as well), like the review screen's Actions panel. A preview first for the ones that change something.
+const ACTIONS = [
+  { command: "write", label: "Write the tags into the files", help: "`bdnex write`: the album's values go into each file's ComicInfo.xml (a PDF keeps its own metadata)." },
+  { command: "move", label: "Write the tags and move the files into place", help: "`bdnex move`: as Write, then each file goes where the `paths` template puts it. `bdnex undo` takes a run back." },
+  { command: "repair", label: "Repair the damaged files", help: "`bdnex repair`: rebuilds the damaged archives among them (the original goes to the trash)." },
+  { command: "convert", label: "Convert PDFs or CBRs to CBZ", help: "`bdnex convert`: lossless; the original goes to the trash.", formats: true },
+  { command: "komga-push", label: "Send the metadata to Komga", help: "`bdnex komga push`: title, summary, credits and the rest, for the books Komga also holds (paired by file name and size). Only what differs is sent, and the fields sent are locked in Komga. No comic file is changed.", komga: true },
+  { command: "komga-show", label: "Compare with Komga", help: "`bdnex komga show`: what Komga holds next to what the library would send. Changes nothing.", komga: true },
+  { command: "reparse", label: "Update the albums from their stored pages", help: "`bdnex reparse`: reads the saved album pages again (no download)." },
+  { command: "update", label: "Read the changed files again", help: "`bdnex update`: files that another tool changed (size, checksum, pages, damage)." },
+];
+
+function actionDialog(action, ids, what, truncated) {
+  const dialog = $("#dialog"), out = el("div", {});
+  const formats = action.formats ? el("select", {}, [["pdf", "PDF files"], ["cbr", "CBR files"], ["pdf,cbr", "PDF and CBR files"]].map(([v, t]) => el("option", { value: v }, t))) : null;
+  const only = action.komga ? el("select", {}, [["", "books and series"], ["books", "books only"], ["series", "series only"]].map(([v, t]) => el("option", { value: v }, t))) : null;
+  const withReview = action.command === "komga-push" ? el("input", { type: "checkbox" }) : null;
+  const writes = !action.command.endsWith("show");
+  const run = preview => {
+    const options = { query: ["fileid:" + ids.join(",")], preview, interactive: true };
+    if (formats) options.formats = formats.value.split(",");
+    if (only && only.value) options.only = only.value;
+    if (withReview) options.with_review = withReview.checked;
+    startJob(action.command, options, out);
+    if (preview) { previewed = true; real.disabled = !canChange(); }
+  };
+  let previewed = false;
+  const real = el("button", { class: "danger", type: "button", disabled: true, title: canChange() ? "Run it for real: preview first" : "Read-only server: `api.allow_changes` lets you run for real",
+    onclick: () => { if (previewed && confirm(`${action.label}: ${ids.length} file(s), for real? It changes your files or your library.`)) run(false); } }, "Run for real");
+  dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+    el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, action.label),
+      el("p", {}, `For ${what}.`), el("p", { class: "hint" }, ...rich(action.help)),
+      truncated ? el("p", { class: "hint warn" }, `Only the first ${ids.length} files of this selection are used: narrow it to do the rest.`) : null,
+      action.komga ? el("p", { class: "hint" }, "Komga needs ", el("code", {}, "komga.url"), " and an API key: ", el("a", { href: "#/settings", onclick: () => dialog.close() }, "the settings"), ".") : null,
+      formats || only || withReview ? el("div", { class: "row" }, formats, only ? el("label", {}, "Send ", only) : null,
+        withReview ? el("label", { class: "tick" }, withReview, " also the files whose match waits for a review") : null) : null,
+      el("div", { class: "row", style: "margin-top:10px" },
+        el("button", { type: "button", onclick: () => run(true) }, writes ? "Preview" : "Run"), writes ? real : null), out));
+  if (!dialog.open) dialog.showModal();
+}
+
 // `replaceChildren` does not skip null (the `el` helper does): children that may be absent go through here
 const fill = (node, ...kids) => node.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false));
 const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_HINT[level] || level });
@@ -101,6 +158,12 @@ async function drawLibrary(params) {
     if (data.truncated) alert(`Only the first ${data.ids.length} of ${data.count} files are ticked: narrow the selection to edit the rest.`);
     drawTable();
   }
+  // the ticked files, or everything in the view (the folders and filters chosen), whatever the Tasks page could not know
+  async function applyAction(action) {
+    if (state.ticked.size) { actionDialog(action, [...state.ticked], `the ${state.ticked.size} ticked file(s)`, false); return; }
+    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
+    try { const data = await api("/api/browse/ids?" + q); actionDialog(action, data.ids, `the ${data.count} file(s) of this view`, data.truncated); } catch (e) { alert(e.message); }
+  }
   function drawBar() {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
     fill(bar,
@@ -111,7 +174,11 @@ async function drawLibrary(params) {
         onclick: () => linkDialog(target) }, n > 1 ? `Link the ${n} ticked…` : "Link to an album…"),
       el("button", { class: "primary", disabled: !target.length || !canChange(),
         title: canChange() ? "Set fields on the ticked files together (or on the file you are looking at, when none is ticked)" : "Read-only server: `api.allow_changes` lets you edit here",
-        onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"));
+        onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"),
+      el("details", { class: "acts actions" }, el("summary", { class: "btn" }, "Actions ▾"), el("div", { class: "menu" },
+        ACTIONS.map(action => el("button", { type: "button", disabled: !state.count, title: action.help.replace(/`/g, ""),
+          onclick: ev => { ev.target.closest("details").open = false; applyAction(action); } }, action.label)),
+        el("a", { href: "#/tasks" }, "More tasks…"))));
   }
 
   // ---------------------------------------------------------------- one form for the ticked files (the review screen's E)
@@ -251,21 +318,6 @@ async function drawLibrary(params) {
     if (!dialog.open) { dialog.replaceChildren(out); dialog.showModal(); } else dialog.replaceChildren(out);
   }
 
-  // ---------------------------------------------------------------- the same file in Komga
-  function komgaButton(item) {
-    const note = el("p", { class: "hint" });
-    const open = el("button", { type: "button", class: "komga", title: "Open this file in Komga (paired by file name and size)", onclick: async () => {
-      note.textContent = "Asking Komga…"; note.className = "hint";
-      try {
-        const got = await api(`/api/files/${item.file_id}/komga`);
-        if (got.state === "found" && safeUrl(got.url)) { note.textContent = ""; window.open(safeUrl(got.url), "_blank", "noopener"); return; }
-        note.className = "hint warn";
-        note.replaceChildren(...rich(got.message), ...(got.state === "not_configured" ? [" ", el("a", { href: "#/settings" }, "Open the settings")] : []));
-      } catch (e) { note.className = "hint err"; note.textContent = e.message; }
-    } }, bookIcon(), "Komga");
-    return el("div", {}, open, note);
-  }
-
   // ---------------------------------------------------------------- the file under the cursor
   function drawDetail() {
     const item = state.current;
@@ -294,7 +346,7 @@ async function drawLibrary(params) {
           item.album_id ? el("button", { disabled: !allowed, onclick: () => confirm("Unlink this file from its album? It stays on disk.") && decide("unlink") }, "Unlink") : null,
           el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Another album…" : "Find its album…")),
         allowed ? null : el("p", { class: "hint" }, "Read-only server: `api.allow_changes` lets you decide here."),
-        komgaButton(item))));
+        komgaButton(item.file_id))));
   }
 
   // ---------------------------------------------------------------- the folders

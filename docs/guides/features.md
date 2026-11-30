@@ -80,7 +80,7 @@ Read more: [Writing tags and organising files](writing.md), [Safe workflows](saf
 
 | Feature | TUI | CLI | Web |
 |---|---|---|---|
-| Write `ComicInfo.xml` | ✅ Actions (a view or a collection) | `write` | ✅ task |
+| Write `ComicInfo.xml` | ✅ Actions (a view or a collection) | `write` | ✅ Library Actions (ticked files or a view), task |
 | Rename and organise into the collection tree | ✅ Actions | `move` | ✅ task |
 | Repair a damaged archive | ✅ | `repair` | ✅ task |
 | Convert PDF to CBZ | ➖ | `convert` | ✅ task |
@@ -94,7 +94,7 @@ Read more: [Komga](komga.md), [The web page and API](api.md), [Configuration](co
 
 | Feature | TUI | CLI | Web |
 |---|---|---|---|
-| Compare with and send metadata to Komga | ✅ Actions | `komga show`, `komga push` | ✅ task |
+| Compare with and send metadata to Komga | ✅ Actions | `komga show`, `komga push` | ✅ Library Actions, task |
 | Serve the web page | ➖ | `serve` | (this is it) |
 | Short commands of your own | ➖ | `aliases` | ➖ |
 | Tab completion | ➖ | `completion` | ➖ |
