@@ -421,7 +421,7 @@ class JobManager:
         if preview and not spec.preview:
             raise JobError(f"{command!r} has no preview: run it for real")
         if not preview and spec.asks and not options.get("interactive"):
-            raise JobError(f"{command!r} asks you to confirm: tick \"ask me my questions here\" (it never runs unasked)")
+            raise JobError(f"{command!r} asks you to confirm: it must be run where it can ask you (the page does; it never runs unasked)")
         if spec.writes and not preview and not allow_changes:
             raise PermissionError("changes are disabled: set `api.allow_changes: true` in the configuration")
         function, argv = spec.build(options, self.settings)

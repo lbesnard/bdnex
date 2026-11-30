@@ -146,3 +146,22 @@ def test_linking_needs_the_same_gates_as_every_change(env):
     web = client(settings, allow_changes=True)
     assert web.post("/api/browse/link/apply", json=body).status_code == 403  # no header
     assert web.post("/api/browse/link/apply", json={"source": "x", "links": []}, headers=HEADERS).status_code == 422
+
+
+def test_the_album_list_search_has_the_screens_two_tick_boxes_series_and_albums(env):
+    settings, path, _ = env
+    with Library.for_settings(settings) as lib:  # the letter index (`bdnex init`) lists the series
+        lib.series_index_replace("bedetheque", [("2", "Nains", "nains", "https://www.bedetheque.com/serie-2-BD-Nains.html", "fr", "N")])
+    web = client(settings)
+
+    def kinds(**params):
+        got = web.get("/api/albumlist/search", params={"q": "nains", **params}).json()
+        return {(i["type"], i["url"]) for i in got["items"]}
+
+    named = web.get("/api/albumlist/search", params={"q": "nains", "series": "true", "albums": "false"}).json()["items"][0]
+    assert named["type"] == "series" and named["label"] == "Nains"  # the index's own name, not an album address read as an album
+    both = kinds(series="true")
+    assert ("series", "https://www.bedetheque.com/serie-2-BD-Nains.html") in both and ("album", NAINS) in both
+    assert {t for t, _ in kinds()} == {"album"}  # as before: albums only unless asked
+    assert {t for t, _ in kinds(series="true", albums="false")} == {"series"}
+    assert kinds(series="false", albums="false") == set()

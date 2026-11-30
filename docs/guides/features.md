@@ -19,7 +19,7 @@ Read more: [Importing](importing.md), [The workflow](workflow.md), [Install with
 | Download the album list (sitemaps) | ➖ | `init` | ✅ task |
 | Keep the whole catalogue (pages, covers) | ➖ | `init --mirror` | ➖ |
 | Import and match files, ask on doubt | ✅ (the welcome widget, on an empty library) | `import` | ✅ task, questions answered on the page |
-| Import without questions (strong matches only) | ➖ | `import --auto=all` | ✅ task (untick "ask me") |
+| Import without questions (strong matches only) | ➖ | `import --auto=all` | ✅ task (set "never ask") |
 | Record files as they are, no matching | ➖ | `import --as-is` | ✅ task |
 | Rebuild the albums from stored pages, offline | ➖ | `import --reparse` | ✅ task |
 | Watch the import folders | ➖ | `import --sources` | ✅ `watch.enabled` |

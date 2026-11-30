@@ -56,6 +56,7 @@ def album_list(settings):
             if not source.is_ready() or not hasattr(source, "catalogue"):
                 raise HTTPException(409, "The album list is not downloaded yet: run `bdnex init` first.")
             found = AlbumList(source)
+            found.load_series()  # (before the library closes)
         found.source = None  # (the library is closed: nothing may use the source again)
         _index.update(key=key, list=found)
         return found
@@ -70,8 +71,10 @@ def label_of(candidate) -> str:
                   "title": info.title})
 
 
-def hit_json(candidate, score: float = 0.0) -> dict[str, Any]:
-    return {"id": candidate.url, "label": label_of(candidate), "url": candidate.url, "volume": candidate.volume, "score": round(score)}
+def hit_json(candidate, score: float = 0.0, kind: str = "album") -> dict[str, Any]:
+    # a series is named by its index entry (`name` is its readable title); its address is a series page, which is not an album's to be read as one
+    label = candidate.name if kind == "series" else label_of(candidate)
+    return {"id": candidate.url, "label": label, "url": candidate.url, "volume": candidate.volume, "score": round(score), "type": kind}
 
 
 def source_of(settings, lib):
@@ -96,10 +99,16 @@ def row_of(file: dict[str, Any]) -> batch.Row:
 
 def register(app, settings, guarded, library_dep, can_change, jobs, allow_changes) -> None:
     @app.get("/api/albumlist/search", dependencies=guarded,
-             summary="Search the album list (offline, every word must be in the name; a typo or missing letters fall back to a fuzzy match), as the screen's `o`")
-    def albums_search(q: str = Query(..., min_length=1, max_length=200), limit: int = Query(20, ge=1, le=100)):
-        hits, total = album_list(settings).search(q, limit)
-        return {"count": total, "items": [hit_json(c, s) for c, s in hits]}
+             summary="Search the album list (offline, every word must be in the name; a typo or missing letters fall back to a fuzzy match), as the screen's `o`; `series` and `albums` are its two tick boxes")
+    def albums_search(q: str = Query(..., min_length=1, max_length=200), limit: int = Query(20, ge=1, le=100),
+                      series: bool = Query(False, description="also search the series (their address is a series page: the files get their volumes)"),
+                      albums: bool = Query(True, description="search the albums (with `series=true` and `albums=false`: the series only)")):
+        listing = album_list(settings)
+        found_albums, total = listing.search(q, limit) if albums else ([], 0)
+        found_series, more = listing.search_series(q, limit) if series else ([], 0)
+        # each kind is searched on its own, so a name with many series cannot push every album out of the best `limit` (as the screen does)
+        merged = sorted([(c, s, "series") for c, s in found_series] + [(c, s, "album") for c, s in found_albums], key=lambda hit: -hit[1])[:limit]
+        return {"count": total + more, "items": [hit_json(c, s, kind) for c, s, kind in merged]}
 
     @app.get("/api/browse/candidates", dependencies=guarded,
              summary="The albums one file could be, best first, with where each score comes from (the screen's `t`; what `bdnex candidates` lists)")

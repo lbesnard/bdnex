@@ -84,13 +84,18 @@ Nothing is linked yet: a table shows the album each file would get. Untick a fil
 
 The **Tasks** view starts the operations of the command line: download the album list (`init`), record files, import, update the albums
 from the stored pages (`reparse`), write, move, convert, repair, undo, relocate, find files you moved by hand, read changed files
-again (`update`), compare with and send to [Komga](komga.md), empty the trash and `reset`. Type a query to limit a task to some files
-(`series:nains`), pick a folder, and:
+again (`update`), compare with and send to [Komga](komga.md), empty the trash and `reset`. The page has three steps:
+
+- **Which files?** (optional): choose where to search (anything, the series, an author, the title, the publisher, the genre, the year, the file name, the folder, the format), type what to look for, and switch on filters if you want (no album, damaged, waiting for a review, album not fetched, spare versions, PDF, CBZ or CBR). You do not need to know the field names: the page shows the search it made, in the terms of `bdnex ls` (`series:"les nains" format:pdf`), which you can also type yourself. The files that match are listed with a tick box each (all ticked); untick the ones you do not want. With no search, a task on files takes the whole collection.
+- **Which task?** The tasks that work on files show the scope they will use ("On the 12 ticked files"); the others (import, checks, the trash, `relocate`, `reset`) ask for what they need, such as a folder. Each has a **Preview** and a **Run for real**.
+- **Output**: the report, and the questions the task asks. Below it, the earlier runs.
+
+The same tasks are in the **Actions ▾** menu of the Library, for the files you tick there. Then:
 
 1. **Preview** first: it changes nothing and shows what would happen.
 2. **Run for real** when the preview is right. Only one task runs at a time; you can watch it and cancel it.
 3. **Questions** (which album is right, which side wins a conflict, what to do with a duplicate) appear at the top of the task, with the
-   same keys and colours as the terminal. Tick or untick "ask me my questions here". A banner on every view, the tab title
+   same keys and colours as the terminal. A banner on every view, the tab title
    ("❓ bdnex: waiting for you") and, if you press **Notify me**, a notification tell you when one waits, even from a phone.
 
 Anything else (`missing`, `stats --by`, `review --auto`, `candidates`, `mark`, `init --mirror`, `aliases`) is the command line;
