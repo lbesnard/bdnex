@@ -6,14 +6,16 @@
 #   alias bdnex='docker compose -f ~/bdnex/compose.yaml exec bdnex bdnex'
 services:
   bdnex:
+    container_name: bdnex
     image: ghcr.io/lbesnard/bdnex:${BDNEX_VERSION:-latest}   # BDNEX_VERSION=0.13.0 pins a release; `docker compose pull` updates
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"          # the owner of the files it writes: `id -u` and `id -g`
     ports:
       - "${BDNEX_PORT:-8765}:8765"
     environment:
+      # Both come from .env (next to this file); you do not edit these two lines.
       BDNEX_USER: "${BDNEX_USER:-bdnex}"
-      BDNEX_PASSWORD: "${BDNEX_PASSWORD:?set BDNEX_PASSWORD in .env: the web page is not open without a login}"
+      BDNEX_PASSWORD: "${BDNEX_PASSWORD:?BDNEX_PASSWORD is empty: write a password after BDNEX_PASSWORD= in the .env file}"
     volumes:
       - "${COMICS_DIR:?set COMICS_DIR in .env: the folder with your comics}:/comics"
       - "${CONFIG_DIR:-./config}:/config"        # bdnex.yaml
