@@ -72,6 +72,13 @@ def level_sql(strong: float) -> str:
             f"WHEN {link_sql(strong)} = 'medium match' THEN 'orange' ELSE 'red' END)")
 
 
+def level_of(link: str, previous: str) -> str:
+    """The colour of a row of :func:`rows_for_many`, the same rule as :func:`level_sql`: green when you confirmed it (any earlier decision but an unlink), else by its link."""
+    if previous and previous != "unlink":
+        return "green"
+    return COLOUR_OF.get(link, "cyan")
+
+
 def file_levels(library, strong: float) -> list[tuple[int, str, str]]:
     """``[(file id, stored path, colour)]`` for every file: one query."""
     return [(r[0], r[1], r[2]) for r in library.conn.execute(f"SELECT f.id, f.path, {level_sql(strong)} {JOINS}")]
