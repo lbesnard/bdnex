@@ -749,6 +749,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         request.state.detail = {"q": body.q, "kind": kind, "set": dict(puts), "remove": removes, "matched": len(ids)}
         return {"matched": len(ids), "changed": 0 if body.preview else len(ids), "kind": kind}
 
+    from bdnex.api import browse_api
+
+    browse_api.register(app, settings, guarded, library, MAX_LIMIT)
+
     # ------------------------------------------------------------------------- jobs
     @app.get("/api/jobs/available", dependencies=guarded, summary="The jobs that can be started")
     def available():

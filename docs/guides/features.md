@@ -33,13 +33,15 @@ Read more: [Checking the matches](checking-matches.md), [Duplicates, versions an
 |---|---|---|---|
 | Go through the doubtful matches | ✅ | `review` (one file at a time) | ✅ Review view: keep or unlink |
 | Settle matches by rule | ➖ | `review --auto` | ➖ |
-| See the whole collection as a folder tree, coloured by what needs a look | ✅ | ➖ | ➖ |
-| Filters (colour, link, review, quality, genre, author...) and chosen columns | ✅ | `ls` terms | ✅ search with `ls` terms |
+| See the whole collection as a folder tree, coloured by what needs a look | ✅ | ➖ | ✅ Library view |
+| Filters (colour, link, review, quality, genre, author...) | ✅ | `ls` terms | ✅ Library view |
+| Choose the table's columns | ✅ | ➖ | ➖ |
 | Compare the file's cover with the album's | ✅ | `check --matches`, `candidates --cover` | ✅ Review view |
 | Search another album, link by address, link a whole series | ✅ | ➖ | ➖ |
 | Link a file to Comic Vine | ✅ | ➖ | ➖ |
 | Candidates for a file | ✅ | `candidates` | ➖ |
-| Confirm, mark files | ✅ | `mark` | ➖ |
+| Confirm a match | ✅ | `mark`, `review` | ✅ Library view |
+| Mark several files | ✅ | `mark` | ➖ |
 | Duplicates side by side: keep one, both, or as a version | ✅ | `duplicates` (lists), the import asks | ✅ Health view (lists) |
 | Delete a file to the trash | ✅ | `trash` | ✅ Files view |
 

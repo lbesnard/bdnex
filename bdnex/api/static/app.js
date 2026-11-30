@@ -128,6 +128,8 @@ const VIEWS = {
       el("p", { class: "hint" }, `${o.with_cover} of ${o.albums} albums have a saved cover.`));
   } },
 
+  library: { name: "Library", icon: "▥", async draw(params) { await drawLibrary(params || new URLSearchParams()); } },
+
   albums: { name: "Albums", icon: "▦", async draw(q = "", offset = 0, previous = []) {
     const mine = ++drawToken;
     const data = await api("/api/albums", { params: { q, limit: 60, offset } });
@@ -643,6 +645,7 @@ async function route() {
     else if (id === "series") await entry.draw(params.get("name") || "", params.get("missing") === "1");
     else if (id === "files" || id === "people") await entry.draw(params.get("q") || "");
     else if (id === "tasks") await entry.draw(params.get("job"));
+    else if (id === "library") await entry.draw(params);
     else await entry.draw();
   } catch (e) { failure(e); }
   window.scrollTo(0, 0);
