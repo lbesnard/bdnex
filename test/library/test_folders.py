@@ -82,6 +82,14 @@ def test_marking_a_folder_reviewed_keeps_flagged_matches_and_touches_nothing_els
     assert fo.mark_reviewed(lib, "Series/Tintin") == 0  # again: nothing left to mark
 
 
+def test_marking_a_folder_again_clears_a_flag_that_came_back_on_a_file_you_confirmed(lib):
+    a = album(lib, 1, "Tintin")
+    done = put(lib, "Series/Tintin/1.cbz", a, True)
+    lib.flag_review(lib._resolve("Series/Tintin/1.cbz"), "the cover differs")  # flagged after the confirmation
+    assert fo.mark_reviewed(lib, "Series/Tintin") == 0 and lib.get_file(lib._resolve("Series/Tintin/1.cbz"))["review"] is None
+    assert lib.attrs_of("file", done)[CHECKED] == "keep"
+
+
 def test_not_recursive_leaves_the_subfolders_alone(lib):
     put(lib, "Series/Tintin/1.cbz")
     put(lib, "Series/Tintin/Bonus/1.cbz")

@@ -174,6 +174,8 @@ def mark_reviewed(library, folder: str, recursive: bool = True) -> int:
     done = {row["file_id"] for row in library.conn.execute("SELECT file_id FROM file_attrs WHERE key = ? AND value != 'unlink'", (CHECKED,))}
     for file_id, stored, album_id in stored_files(library, folder, recursive):
         if file_id in done:
+            if album_id is not None:  # confirmed earlier, flagged since (a link by hand once re-weighed it): the flag has no use any more
+                settle(library, {"path": library._resolve(stored)}, "keep")
             continue
         if album_id is not None:
             settle(library, {"path": library._resolve(stored)}, "keep")
