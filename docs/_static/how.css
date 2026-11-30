@@ -36,3 +36,8 @@ body[data-theme="dark"] .lv-yellow { color: #f0d060; }
   body:not([data-theme="light"]) .lv-red { color: #ff7b80; }
   body:not([data-theme="light"]) .lv-yellow { color: #f0d060; }
 }
+
+/* the GitHub link under the logo (docs/_templates/sidebar/github.html) */
+.sidebar-github { display: flex; justify-content: center; padding: 0 1rem 0.5rem; }
+.sidebar-github a { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--color-sidebar-link-text); text-decoration: none; font-size: 0.9rem; }
+.sidebar-github a:hover { color: var(--color-link); }
