@@ -233,13 +233,19 @@ def update(library: Library, album_id: int, values: dict[str, str]) -> None:
                                "collection": new.collection, "cycle": new.cycle, "category": new.category,
                                "summary": new.summary, "genres": new.genres,
                                "credits": {role: new.credits.get(role, []) for role in CREDIT_ROLES}}
-    if album.get("kind") == "series" and new.series is not None and new.series.name != album.get("series"):
-        changes["series"] = new.series.name
+    series_kind = album.get("kind") == "series"
+    if series_kind and new.series is not None and new.series.name != album.get("series"):
+        changes["series"] = new.series.name  # (a rename: every album of the series)
     for key in SITE_KEYS:  # the form shows the value in use: the same text is no change, an emptied field is "none" when the site has a value
         changed, value = to_store(album, key, changes.pop(key))
         if changed:
             changes[key] = value
     library.edit_album(album_id, changes)
+    # the form's series decides what the album is: emptied, it is a one-shot (only this album leaves its series); filled on a one-shot, a series album
+    if series_kind and new.series is None:
+        library.make_oneshot(album_id)
+    elif not series_kind and new.series is not None:
+        library.assign_series(album_id, new.series.name)
 
 
 def create_series(library: Library, files: list[tuple[str, Optional[int]]], values: dict[str, str]) -> list[int]:

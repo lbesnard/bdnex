@@ -99,3 +99,26 @@ def test_a_name_with_a_comma_is_not_split_when_the_form_is_saved_again(make_cbz)
         form = manual.form_of(lib, album_id)
         manual.update(lib, album_id, form)
         assert sorted(lib.get_album(album_id)["credits"]["Writer"]) == ["Berberian", "Dupuy, Philippe"]
+
+
+def test_clearing_the_series_name_makes_the_album_a_one_shot_and_it_stays_one(make_cbz):
+    lib = Library(":memory:")
+    path, other = make_cbz("Fell 02.cbz"), make_cbz("Fell 03.cbz")
+    one = manual.create(lib, path, {"series": "Fell", "volume": "2", "title": "Feral City"})
+    two = manual.create(lib, other, {"series": "Fell", "volume": "3", "title": "Suite"})
+    assert lib.get_album(one)["kind"] == "series"
+    manual.update(lib, one, {**manual.form_of(lib, one), "series": ""})
+    got = lib.get_album(one)
+    assert got["kind"] == "oneshot" and got["series"] is None and manual.form_of(lib, one)["series"] == ""  # `e` again: still empty
+    assert lib.get_album(two)["series"] == "Fell"  # only this album leaves: the other volume keeps its series
+    manual.update(lib, one, manual.form_of(lib, one))  # saved again as it is: still a one-shot
+    assert lib.get_album(one)["kind"] == "oneshot"
+
+
+def test_typing_a_series_name_on_a_one_shot_makes_it_a_series_album(make_cbz):
+    lib = Library(":memory:")
+    album = manual.create(lib, make_cbz("Doc.cbz"), {"title": "Les coulisses"})
+    assert lib.get_album(album)["kind"] == "oneshot"
+    manual.update(lib, album, {**manual.form_of(lib, album), "series": "Amazonie"})
+    got = lib.get_album(album)
+    assert got["kind"] == "series" and got["series"] == "Amazonie" and manual.form_of(lib, album)["series"] == "Amazonie"
