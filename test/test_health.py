@@ -195,3 +195,47 @@ def test_the_block_search_for_similar_covers_finds_the_groups_of_comparing_every
             used.update(r["path"] for r in near)
             expected.append([r["path"] for r in near])
     assert [[r["path"] for r in g] for g in similar_covers(hashed)] == expected and expected
+
+
+# ---------------------------------------------------------------- a file you confirmed does not wait for a review
+def confirmed_and_flagged(env):
+    db, settings, make_cbz = env
+    path = make_cbz("Nains - T01.cbz")
+    with Library(db) as lib:
+        album = lib.add_album(AlbumInfo("b", "1", "Redwin"))
+        lib.add_file(path, album)
+        file_id = lib.get_file(path)["id"]
+        lib.flag_review(path, "the cover differs from the album's (1% < 3%)")
+        with lib.conn:  # what an older version left: the confirmation, then the flag (set_attr would have cleared it)
+            lib.conn.execute("INSERT INTO file_attrs(file_id, key, value) VALUES (?, 'checked', 'other:7')", (file_id,))
+            lib.conn.execute("UPDATE files SET review = 'the cover differs' WHERE id = ?", (file_id,))
+    return path
+
+
+def test_confirming_a_file_takes_its_flag_off_and_it_is_not_flagged_again(env):
+    db, settings, make_cbz = env
+    path = make_cbz("Nains - T01.cbz")
+    with Library(db) as lib:
+        lib.add_file(path, lib.add_album(AlbumInfo("b", "1", "Redwin")))
+        file_id = lib.get_file(path)["id"]
+        lib.flag_review(path, "doubtful")
+        lib.set_attr("file", file_id, "checked", "unlink")  # an unlink is not a confirmation
+        assert lib.get_file(path)["review"] == "doubtful"
+        lib.set_attr("file", file_id, "checked", "other:3")
+        assert lib.get_file(path)["review"] is None
+        lib.flag_review(path, "doubtful again")  # confirmed: nothing flags it
+        assert lib.get_file(path)["review"] is None
+        lib.remove_attr("file", file_id, "checked")
+        lib.flag_review(path, "now it may be")
+        assert lib.get_file(path)["review"] == "now it may be"
+
+
+def test_check_finds_the_flags_left_on_confirmed_files_and_fix_takes_them_off(env):
+    db, settings, make_cbz = env
+    path = confirmed_and_flagged(env)
+    with Library(db) as lib:
+        findings = check(lib, settings)
+        assert "confirmed-flagged" in keys(findings) and "review" not in keys(findings)  # not "waiting for a review"
+        fix(lib, settings, findings)
+        assert lib.get_file(path)["review"] is None
+        assert "confirmed-flagged" not in keys(check(lib, settings))

@@ -939,6 +939,8 @@ class Library:
             self.conn.execute(
                 f"INSERT INTO {table}({column}, key, value) VALUES (?, ?, ?) "
                 f"ON CONFLICT({column}, key) DO UPDATE SET value = excluded.value", (target_id, name, value))
+            if kind == "file" and name == "checked" and value != "unlink":  # you looked at it: it no longer waits for a review
+                self.conn.execute("UPDATE files SET review = NULL WHERE id = ?", (target_id,))
 
     def remove_attr(self, kind: str, target_id: int, name: str) -> bool:
         table, column = self._attr_table(kind)
@@ -1025,8 +1027,9 @@ class Library:
 
     def flag_review(self, path, reason: str) -> None:
         """Mark a file for `bdnex review`, with the reason."""
-        with self.conn:
-            self.conn.execute("UPDATE files SET review = ? WHERE path = ?", (reason, self._store(path)))
+        with self.conn:  # a file you confirmed is not flagged again (an unlink is not a confirmation)
+            self.conn.execute("UPDATE files SET review = ? WHERE path = ? AND NOT EXISTS (SELECT 1 FROM file_attrs x WHERE x.file_id = files.id "
+                              "AND x.key = 'checked' AND x.value != 'unlink')", (reason, self._store(path)))
 
     def clear_review(self, path) -> None:
         with self.conn:

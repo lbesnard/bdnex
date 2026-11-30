@@ -171,3 +171,16 @@ def test_changing_needs_the_same_gates_as_every_change(shelf):
     web = client(settings, allow_changes=True)
     assert web.post("/api/browse/bulk", json=body).status_code == 403  # no header
     assert web.post("/api/browse/bulk", json=body, headers={"X-Requested-With": "bdnex", "Origin": "http://evil.example"}).status_code == 403
+
+
+def test_the_review_list_and_count_leave_out_files_you_confirmed(shelf):
+    settings, book, a, b = shelf
+    with Library.for_settings(settings) as lib:
+        lib.flag_review(b, "the cover differs from the album's (0% < 3%)")
+        lib.flag_review(a, "an older flag")
+        with lib.conn:  # a confirmation older versions left beside a flag
+            lib.conn.execute("UPDATE files SET review = 'an older flag' WHERE path = ?", (lib._store(a),))
+    web = client(settings)
+    paths = [item["path"] for item in web.get("/api/review").json()["items"]]
+    assert b in paths and a not in paths  # (the shared fixture flags a file of its own as well)
+    assert web.get("/api/overview").json()["review"] == len(paths)

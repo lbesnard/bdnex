@@ -23,7 +23,7 @@ from bdnex.api.history import History
 from bdnex.api.watch import Watcher
 from bdnex.api.jobs import SPECS, Busy, JobError, JobManager
 from bdnex.config import Settings, user_config_path
-from bdnex.library import Library
+from bdnex.library import Library, browse
 from bdnex.library.query import QueryError
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -560,7 +560,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             "formats": {r[0]: r[1] for r in lib.conn.execute("SELECT format, COUNT(*) FROM files GROUP BY format ORDER BY 2 DESC")},
             "decades": {str(r[0]) + "s": r[1] for r in lib.conn.execute(
                 "SELECT (year / 10) * 10 AS decade, COUNT(*) FROM albums WHERE year IS NOT NULL GROUP BY decade ORDER BY decade")},
-            "review": count("SELECT COUNT(*) FROM files WHERE review IS NOT NULL"),
+            "review": count(f"SELECT COUNT(*) FROM files f WHERE f.review IS NOT NULL AND NOT {browse.CONFIRMED_SQL}"),
             "partial": count("SELECT COUNT(*) FROM albums WHERE COALESCE(json_extract(extra, '$.partial'), 0) = 1"),
             "with_cover": count("SELECT COUNT(*) FROM albums WHERE cover_file IS NOT NULL"),
             "collection": settings.collection_path,
@@ -626,7 +626,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     @app.get("/api/review", dependencies=guarded, summary="Matches that wait for a look (a different cover, or what the album page says)")
     def review(lib: Library = Depends(library)):
         items = []
+        confirmed = browse.checked_ids(lib)  # (a flag an older version left on a file you confirmed is not a match waiting for you)
         for row in lib.query(["review:true"], files=True):
+            if row["file_id"] in confirmed:
+                continue
             album = lib.get_album(row["id"]) if row["id"] is not None else None
             kept = album.get("cover_file") if album else None
             items.append({"file_id": row["file_id"], "path": row["path"], "format": row["format"], "reason": row["review"],
