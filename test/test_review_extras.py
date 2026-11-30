@@ -667,9 +667,9 @@ def test_a_doubtful_file_you_link_is_no_longer_doubtful_after_the_fetch(env):
         lib.log_import(paths["t2"], "tagged", 97.0)  # what the fetch's import recorded
         batch.refresh_link(lib, row, 90.0)
         assert row.link == "auto matched" and row.score == 97.0
-        lib.flag_review(paths["t2"], "doubt again")  # the page may find something against it: it is said, not hidden
+        lib.flag_review(paths["t2"], "doubt again")  # the page may find something against it, but you chose this album: no flag, no Review entry
         batch.refresh_link(lib, row, 90.0)
-        assert row.link == "doubtful"
+        assert row.link == "auto matched" and lib.get_file(paths["t2"])["review"] is None
 
 
 def test_narrow_the_view_adds_a_click_to_what_is_on_the_screen(env):

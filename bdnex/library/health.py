@@ -92,7 +92,15 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
     if unimported:
         found.append(Finding("unimported", f"{len(unimported)} comic file(s) in your collection folder are not in the library",
                              unimported[:SHOWN], "`bdnex import --as-is` records them, `bdnex import` matches them"))
-    waiting = [r["path"] for r in rows if r.get("review")]
+    stale = [library._resolve(r[0]) for r in conn.execute(
+        "SELECT f.path FROM files f WHERE f.review IS NOT NULL AND EXISTS (SELECT 1 FROM file_attrs x WHERE x.file_id = f.id "
+        "AND x.key = 'checked' AND x.value != 'unlink')")]
+    if stale:
+        found.append(Finding("confirmed-flagged", f"{len(stale)} file(s) you confirmed still carry a review flag", stale[:SHOWN],
+                             "an older version flagged them again after you chose their album; `bdnex check --fix` takes the flag off",
+                             fixable=True, data=stale))
+    stale_set = set(stale)
+    waiting = [r["path"] for r in rows if r.get("review") and r["path"] not in stale_set]
     if waiting:
         found.append(Finding("review", f"{len(waiting)} match(es) wait for a review", waiting[:SHOWN], "`bdnex review`"))
 
@@ -222,6 +230,11 @@ def fix(library: Library, settings, findings: list[Finding]) -> list[str]:
             for entry in dead:
                 library.delete_trash(entry["id"])
             done.append(f"removed {len(dead)} dead trash record(s)")
+    if "confirmed-flagged" in keys:
+        paths = [finding.data for finding in findings if finding.key == "confirmed-flagged"][0]
+        for path in paths:
+            library.clear_review(path)
+        done.append(f"took the review flag off {len(paths)} file(s) you had confirmed")
     if "matches" in keys:
         flagged = [finding.data for finding in findings if finding.key == "matches"][0]
         for path, reason in flagged:
