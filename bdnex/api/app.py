@@ -33,6 +33,15 @@ MAX_BODY = 1_000_000  # bytes of a request body: the page sends a few lines of J
 LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1"}  # what `Host` says when the server is reached on this machine
 
 
+def bare_name(text: str) -> str:
+    """The host name in a `Host` header or in `api.allowed_hosts`: lower case, without a scheme, a path or a port. A pasted address
+    (`https://bdnex.example.org/`) is a mistake people make, and it should work rather than lock them out."""
+    name = text.strip().lower().split("://", 1)[-1].split("/", 1)[0]
+    if name.startswith("["):
+        return name[1:name.index("]")] if "]" in name else name
+    return name.rsplit(":", 1)[0] if name.count(":") == 1 else name
+
+
 class JobRequest(BaseModel):
     command: str
     preview: bool = True        # a preview changes nothing: the real run has to be asked for
@@ -145,7 +154,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         return request.client.host if request.client else "?"
 
     loopback_server = settings.api.host in ("127.0.0.1", "localhost", "::1")
-    host_names = {name.lower() for name in settings.api.allowed_hosts} | (LOOPBACK_NAMES if loopback_server else set())
+    host_names = {bare_name(name) for name in settings.api.allowed_hosts} | (LOOPBACK_NAMES if loopback_server else set())
 
     def host_ok(request: Request) -> bool:
         """DNS rebinding: a page of another site whose name points at this machine sends `Host: its-name` and passes every same-origin
@@ -153,9 +162,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         answers to any name unless `api.allowed_hosts` lists them."""
         if not host_names:
             return True
-        host = request.headers.get("host", "").strip().lower()
-        name = host[1:host.index("]")] if host.startswith("[") and "]" in host else host.rsplit(":", 1)[0] if host.count(":") == 1 else host
-        return name in host_names
+        return bare_name(request.headers.get("host", "")) in host_names
 
     def secure(request: Request) -> bool:
         scheme = request.headers.get("x-forwarded-proto", "") if settings.api.behind_proxy else ""
@@ -292,7 +299,9 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     async def protect(request: Request, call_next):
         """Small bodies only, and headers that keep the page from being framed, sniffed or fed from elsewhere."""
         if not host_ok(request):
-            return Response("this name is not one the server answers to (`api.allowed_hosts`)", status_code=400)
+            seen = bare_name(request.headers.get("host", ""))[:100]
+            return Response(f"this name is not one the server answers to: `{seen}`. Add it to `api.allowed_hosts` (the name only, "
+                            "without https:// or a path)", status_code=400, media_type="text/plain")
         length = request.headers.get("content-length") or "0"
         if not length.isdigit():
             return Response("a bad Content-Length", status_code=400)

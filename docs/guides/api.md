@@ -79,8 +79,8 @@ your proxy appended (the first ones are whatever the client chose to send); othe
 one bad guesser would lock everybody out. Do not set it when the server is reachable directly: a visitor could then choose
 its own address. The server also answers only to the **names it expects** in the `Host` header (a page of another site whose
 name points at your machine, "DNS rebinding", would otherwise pass the same-site check): while it listens on `127.0.0.1` those
-are `localhost`, `127.0.0.1` and `::1`; add the names you use with `api.allowed_hosts` (a list, for example your reverse
-proxy's name); a server that listens on other addresses answers to any name unless `api.allowed_hosts` lists them. The
+are `localhost`, `127.0.0.1` and `::1`; add the names you use with `api.allowed_hosts` (a list of names such as `bdnex.example.org`, your reverse
+proxy's name; a pasted `https://…/` address is reduced to its name); a server that listens on other addresses answers to any name unless `api.allowed_hosts` lists them. The
 schema and the interactive docs (`/openapi.json`, `/docs`, `/redoc`) need the same login as the rest. A body without a
 `Content-Length` (chunked) is refused. Every answer carries `X-Frame-Options: DENY`, `nosniff` and a content security
 policy (the page loads nothing from elsewhere), and a request body over 1 MB is refused.
