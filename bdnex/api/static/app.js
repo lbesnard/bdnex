@@ -189,7 +189,7 @@ const VIEWS = {
     if (data.items.length === 1) $(".s-head", view).click();  // a search that finds one series opens it
   } },
 
-  review: { name: "Review", icon: "✓", async draw() {
+  review: { name: "Review", icon: "✓", async draw() {  // (factsTable and compareDialog are below)
     const mine = ++drawToken;
     const data = await api("/api/review");
     if (mine !== drawToken) return;
@@ -203,15 +203,21 @@ const VIEWS = {
         try { await api(`/api/review/${item.file_id}`, { method: "POST", body: { action } }); card.remove(); refreshBadge(); }
         catch (e) { card.append(el("p", { class: "err" }, e.message)); }
       };
+      const open = () => compareDialog(item);  // a click on either picture: both, large, with the file's pages to read
+      const zoom = figure => { figure.classList.add("zoomable"); figure.title = "Click to compare closely"; figure.addEventListener("click", open); return figure; };
       card.append(
         el("div", { class: "pair" },
-          el("figure", {}, cover(`/api/files/${item.file_id}/cover`, "file"), el("figcaption", {}, "the file")),
-          el("figure", {}, cover(item.album.has_cover ? `/api/albums/${item.album.id}/cover` : null, "?"), el("figcaption", {}, item.album.has_cover ? "the album on the site" : "cover not downloaded yet"))),
+          zoom(el("figure", {}, cover(`/api/files/${item.file_id}/cover`, "file"), el("figcaption", {}, "the file"))),
+          zoom(el("figure", {}, cover(item.album.has_cover ? `/api/albums/${item.album.id}/cover` : null, "?"), el("figcaption", {}, item.album.has_cover ? "the album on the site" : "cover not downloaded yet")))),
         el("div", { class: "r-text" }, el("h3", {}, label(item.album)), el("p", { class: "warn" }, item.reason),
+          factsTable(item),
           el("p", { class: "path" }, item.path),
           el("div", { class: "row" },
             el("button", { class: "primary", disabled: !canChange(), onclick: () => answer("keep") }, "Keep the match"),
-            el("button", { disabled: !canChange(), onclick: () => confirm("Unlink this file from the album? It stays on disk.") && answer("unlink") }, "Unlink"))));
+            el("button", { disabled: !canChange(), onclick: () => confirm("Unlink this file from the album? It stays on disk.") && answer("unlink") }, "Unlink"),
+            el("button", { onclick: open }, "Compare closely…"),
+            item.album.id ? el("button", { onclick: () => albumDialog(item.album.id) }, "The album's details") : null,
+            safeUrl(item.album.url) ? el("a", { class: "btn", href: safeUrl(item.album.url), target: "_blank", rel: "noopener noreferrer" }, "The album's page ↗") : null)));
       list.append(card);
     }
     render(...out, list);
@@ -484,6 +490,47 @@ async function seriesVolumes(id) {
     return el(safeUrl(v.url) ? "a" : "span", { class: "vol missing", title: tip, href: safeUrl(v.url), target: safeUrl(v.url) ? "_blank" : null, rel: safeUrl(v.url) ? "noopener" : null }, text);
   });
   return el("div", {}, el("div", { class: "vols" }, tiles), el("p", { class: "legend" }, s.list_known ? "Filled: you have it. Dashed: missing (opens its page)." : "The list of volumes is unknown: run `bdnex import --fetch`."));
+}
+
+
+// What the file says next to what the album says: the fields a wrong match shows in, a different value marked. The file's side is its own tags
+// (ComicInfo) and its name; the album's is the stored record.
+function factsTable(item) {
+  const a = item.album, f = item.file || {}, says = f.says || {};
+  const plain = v => String(v ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  const base = item.path.split("/").pop().replace(/\.[^.]+$/, "");
+  // (the file's name stands in for a missing Title tag, but is not compared: "Nains - T01" is never the album's title)
+  const rows = [["Series", says.Series, a.series], ["Title", says.Title || base, a.title, !says.Title], ["Volume", says.Number, a.volume], ["Year", says.Year, a.year],
+    ["Publisher", says.Publisher, a.publisher], ["Authors", says.Writer, a.authors], ["Pages", f.pages, a.pages, true]]
+    .filter(([, mine, theirs]) => mine != null && mine !== "" || theirs != null && theirs !== "");
+  const differ = (mine, theirs, skip) => !skip && mine != null && mine !== "" && theirs != null && theirs !== "" && plain(mine) !== plain(theirs) && !plain(theirs).includes(plain(mine)) && !plain(mine).includes(plain(theirs));
+  return el("div", { class: "facts" },
+    el("table", {}, el("thead", {}, el("tr", {}, el("th", {}), el("th", {}, "The file says"), el("th", {}, "The album says"))),
+      el("tbody", {}, rows.map(([name, mine, theirs, skip]) => el("tr", { class: differ(mine, theirs, skip) ? "differs" : null },
+        el("th", {}, name), el("td", {}, mine ?? "·"), el("td", {}, theirs ?? "·"))))),
+    a.summary ? el("p", { class: "hint summary" }, a.summary, a.summary.length >= 400 ? "…" : "") : null);
+}
+
+// Both pictures large, side by side, and the file's pages to read the credits on: the review screen's `c`, then `z`
+function compareDialog(item) {
+  const dialog = $("#dialog"), total = (item.file && item.file.pages) || 1;
+  let page = 1;
+  const mine = el("img", { class: "big", alt: "a page of the file" }), count = el("span", { class: "hint" });
+  const show = () => { picture(mine, `/api/files/${item.file_id}/page/${page}?width=1000`); count.textContent = `page ${page} of ${total}`; };
+  const step = by => () => { page = Math.min(total, Math.max(1, page + by)); show(); };
+  const theirs = item.album.has_cover ? el("img", { class: "big", alt: "the album's cover" }) : null;
+  if (theirs) picture(theirs, `/api/albums/${item.album.id}/cover`);
+  dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+    el("div", { style: "padding:18px", tabindex: "-1", id: "cmp-box", onkeydown: e => { if (e.key === "ArrowLeft") step(-1)(); else if (e.key === "ArrowRight") step(1)(); } },
+      el("h2", { style: "margin-top:0" }, label(item.album)), el("p", { class: "warn" }, item.reason),
+      el("div", { class: "cmp" },
+        el("div", {}, mine, el("div", { class: "row" }, el("button", { type: "button", onclick: step(-1) }, "◀"), count, el("button", { type: "button", onclick: step(1) }, "▶"),
+          el("small", { class: "hint" }, "the file"))),
+        el("div", {}, theirs || el("p", { class: "hint" }, "The album's cover is not downloaded yet."), el("small", { class: "hint" }, "the album on the site"))),
+      factsTable(item)));
+  show();
+  if (!dialog.open) dialog.showModal();
+  $("#cmp-box").focus();
 }
 
 // A job's question: the same answers, keys and colours as in the terminal (the server sends them).

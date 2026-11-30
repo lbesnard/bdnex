@@ -79,6 +79,8 @@ command runs, never while an import is fetching).
 - `bdnex --help` groups the commands by task.
 
 ### Added
+- Web page, Library: the file's card shows what the file says next to what its album says (title, series, volume, year, publisher, authors, pages, summary), and the toolbar has three views: details, small icons and large icons (thumbnails of the first page; the choice is remembered). `GET /api/browse/file/{id}`, and `?width=` on `/api/files/{id}/cover`.
+- Web page, Review: each match shows what the file says next to what the album says (series, title, volume, year, publisher, authors, pages; a different value in red) and the album's summary; a click on either cover opens both large, with the file's pages to step through (◀ ▶ or the arrow keys); buttons for the album's details and its page on the site. `GET /api/files/{id}/page/{n}`.
 - Web page, Library view: a find box above the folders that works like `fzf` (`gun t3` finds `Gunnm - T03 - …`): fuzzy over a file's name, series, title and folder, best first; Enter opens its folder and card. `GET /api/browse/find`.
 - Web page, Library view: an **Actions ▾** menu on the toolbar runs write, move, repair, convert, send to / compare with Komga, reparse and update on the files you ticked or on the whole view (folders and filters), with a preview first, as the review screen's Actions panel does. The album window has a Komga button for each of its files.
 - Web page: back and forward buttons under the logo, and Komga's own icon on the Komga button of a file.

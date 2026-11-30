@@ -212,3 +212,32 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .lib-found button.found:hover, .lib-found button.found:focus { background: var(--tile); outline: none; }
 .lib-found .fn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-found small { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Review: what the file says next to what the album says, and the large comparison */
+.pair figure.zoomable { cursor: zoom-in; }
+.facts table { border-collapse: collapse; font-size: 13px; margin: 6px 0; }
+.facts th, .facts td { text-align: left; padding: 2px 12px 2px 0; vertical-align: top; }
+.facts thead th { color: var(--muted); font-weight: 500; font-size: 12px; }
+.facts tbody th { color: var(--muted); font-weight: 500; }
+.facts tr.differs td { color: var(--red); font-weight: 600; }
+.facts .summary { max-width: 60ch; }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 10px 0; }
+.cmp img.big { width: 100%; border-radius: 8px; background: var(--tile); }
+@media (max-width: 760px) { .cmp { grid-template-columns: 1fr; } }
+/* Library: how the files are shown (details, small icons, large icons) */
+.viewmode { display: inline-flex; margin-left: auto; }
+.viewmode button { border-radius: 0; padding: 6px 10px; }
+.viewmode button:first-child { border-radius: 9px 0 0 9px; } .viewmode button:last-child { border-radius: 0 9px 9px 0; }
+.viewmode button + button { margin-left: -1px; }
+.viewmode button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.lib-grid { display: grid; gap: 12px; padding: 12px; }
+.lib-grid.small { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+.lib-grid.large { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.lib-grid .tile { cursor: pointer; border-radius: 10px; padding: 4px; }
+.lib-grid .tile:hover { background: var(--tile); }
+.lib-grid .tile.current { outline: 2px solid var(--accent); }
+.lib-grid .thumb { position: relative; }
+.lib-grid .thumb .cover { border-radius: 8px; }
+.lib-grid .tk { position: absolute; top: 6px; left: 6px; }
+.lib-grid .lv-dot { position: absolute; top: 6px; right: 6px; box-shadow: 0 0 0 2px var(--panel); }
+.lib-grid .cap { font-size: 12.5px; margin-top: 4px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.lib-grid .cap2 { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

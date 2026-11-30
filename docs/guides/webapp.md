@@ -24,7 +24,7 @@ when the page is opened as an app or on a phone.
 | **Albums** | a wall of covers. Search with the terms of [`bdnex ls`](queries.md) (`series:nains year:2010..2015 ^genre:humour`). Click a cover: the album, its credits (each name is a link to the albums of that person), its files, **Edit** and *Write the tags into its files*. With a search typed, **Edit these N albums** changes them all at once |
 | **Series** | each series with a progress bar. Open one: every volume, filled when you have it, dashed when you miss it (it opens the album's page on the site) |
 | **People** | every credited name, each a link to their albums |
-| **Review** | the matches whose cover looked different from the album's: the file's cover beside the album's, then **Keep the match** or **Unlink** |
+| **Review** | the matches that wait for a look: the file's cover beside the album's (click either to compare them large and read the file's pages), a table of what the file says next to what the album says (a different value in red), the album's details and page, then **Keep the match** or **Unlink**. A file you already confirmed is not listed |
 | **Health** | the report of [`bdnex check`](maintaining.md#is-the-library-healthy-bdnex-check) and the duplicates |
 | **Tasks** | the operations of the command line, previews and real runs, and the list of earlier runs |
 | **Files** | every file (search `format:cbz corrupted:true tagged:false`), with an **Actions** menu per file |
@@ -38,6 +38,10 @@ when the page is opened as an app or on a phone.
 - **A folder, a filter or the files you ticked**: in Library, **Actions ▾**: write, move, repair, convert, send to Komga ([below](#doing-something-to-a-view-or-to-the-files-you-ticked)).
 - **One file**: Files, **Actions**: write its tags, move it into place, repair it, choose its album again (it asks the same question as an import), unlink it, mark it as a spare version, or move it to the trash.
 - **Doubtful matches**: **Review** shows the ones whose cover looked different, one card at a time. **Library** goes through the whole collection, folder by folder or by filter, and confirms or unlinks a file. The duplicate comparison and the rest are still in the [review screen](checking-matches.md#the-review-screen-bdnex) (`bdnex` in a terminal).
+
+## Three ways to look at the files
+
+The three buttons at the right of the Library toolbar choose how the files of a selection are shown, and the page remembers the choice: **details** (the table), **small icons** and **large icons** (the first page of each file, with its colour and a tick box; a click opens its card). The card shows the file's tags next to the album's values (a different value in red), the album's summary, and the buttons to confirm, unlink or choose another album.
 
 ## Finding a file by a few letters
 
@@ -57,7 +61,7 @@ In Library, the **Actions ▾** menu on the toolbar runs a task for the files yo
 | Update the albums from their stored pages | `bdnex reparse` |
 | Read the changed files again | `bdnex update` |
 
-A window says how many files it is for. **Preview** first (nothing is written; the report is in the window), then **Run for real**, which asks once more. A question the task asks, such as a file that is already in place, is answered in the same window. The Tasks page, reached by **More tasks…**, runs the same tasks on a search or on the whole collection.
+A window says how many files it is for. **Preview** first (nothing is written; the report is in the window), then **Run for real**, which asks once more. A question the task asks, such as a file that is already in place, is answered in the same window. The Tasks page runs the same tasks on a search or on the whole collection; it is a separate page, so a view you have open here is not carried over to it, which is why the menu is here.
 
 ```{important}
 A view of more than 2000 files is cut to its first 2000 (the window says so): narrow it by folder or filter and do the rest in another run.
@@ -65,7 +69,7 @@ A view of more than 2000 files is cut to its first 2000 (the window says so): na
 
 ## Choosing the album of a file
 
-In Library, **Another album…** (or **Find its album…** for a file with none) on a file's card, or **Link the N ticked…** on the toolbar for several files, opens one window like the review screen's `o`, `i`, `a` and `t`:
+In Library, **Match with a different album…** (or **Search for its album…** for a file with none) on a file's card, or **Match the N ticked with an album…** on the toolbar for several files, opens one window like the review screen's `o`, `i`, `a` and `t`:
 
 - **Likely albums** (one file): what the matcher thinks, best first, with its score and verdict (confirmed, contradicted...).
 - **Search the album list**: offline, over every album of Bédéthèque, words in any order. For a hit, **Use for this file**, or **Its series, by volume**: the ticked files get the albums of that series by the volume number in their names.
