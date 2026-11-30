@@ -19,7 +19,7 @@ can bookmark one.
 | View | What you do there |
 |---|---|
 | **Overview** | the numbers (albums, series, files, to review, damaged files, albums to fetch: click a tile to see them), files by format, albums by decade, your import sources |
-| **Library** | your whole collection as the review screen shows it: the **folders** coloured by what they need ({green}`green` confirmed, {cyan}`cyan` auto matched, {orange}`orange` medium match, {red}`red` doubtful or no album, with `confirmed/total` and `!n` doubtful) and the **filters** (colour, link, review, quality, kind, category, collection, genre, author, series, publisher, format, language). Tick folders or filters to list their files; click a file for its cover beside the album's, why it is flagged and where a move would put it, then **Confirm the match** or **Unlink**. The address keeps the selection (`#/library?folder=Series/Nains&facet=Colour:red`), so you can bookmark it |
+| **Library** | your whole collection as the review screen shows it: the **folders** coloured by what they need ({green}`green` confirmed, {cyan}`cyan` auto matched, {orange}`orange` medium match, {red}`red` doubtful or no album, with `confirmed/total` and `!n` doubtful) and the **filters** (colour, link, review, quality, kind, category, collection, genre, author, series, publisher, format, language). Tick folders or filters to list their files; click a file for its cover beside the album's, why it is flagged and where a move would put it, then **Confirm the match** or **Unlink**. **Tick** files (a box on each row, shift-click for a run, **Tick all** for everything the selection holds) and press **Edit the N ticked…**: one form for all of them, as the review screen's `E`. What they share is shown grey, where they differ orange; type a value to set it on all (`-` or **Clear** empties it, **Restore** puts it back to what the site says), choose the kind (series or one-shot), and give each file its volume (or `HS 1`, `INT` for a book with no number). Everything is checked first: one refused value writes nothing. The address keeps the selection (`#/library?folder=Series/Nains&facet=Colour:red`), so you can bookmark it |
 | **Albums** | a wall of covers. Search with the terms of [`bdnex ls`](queries.md) (`series:nains year:2010..2015 ^genre:humour`). Click a cover: the album, its credits (each name is a link to the albums of that person), its files, **Edit** and *Write the tags into its files*. With a search typed, **Edit these N albums** changes them all at once |
 | **Series** | each series with a progress bar. Open one: every volume, filled when you have it, dashed when you miss it (it opens the album's page on the site) |
 | **People** | every credited name, each a link to their albums |
@@ -33,9 +33,9 @@ can bookmark one.
 ## Fixing things
 
 - **One album's metadata**: Albums, click the cover, **Edit**. Only what you change is saved, and a later import keeps it ([Editing](maintaining.md#editing-an-album-or-a-series)).
-- **Many albums**: type a search in Albums, then **Edit these N albums**.
+- **Many albums**: in Library, tick the files and press **Edit the N ticked…**; or type a search in Albums, then **Edit these N albums**.
 - **One file**: Files, **Actions**: write its tags, move it into place, repair it, choose its album again (it asks the same question as an import), unlink it, mark it as a spare version, or move it to the trash.
-- **Doubtful matches**: **Review** shows the ones whose cover looked different, one card at a time. **Library** goes through the whole collection, folder by folder or by filter, and confirms or unlinks a file. Marking several files, bulk edits, linking another album or a whole series are still in the [review screen](checking-matches.md#the-review-screen-bdnex) (`bdnex` in a terminal).
+- **Doubtful matches**: **Review** shows the ones whose cover looked different, one card at a time. **Library** goes through the whole collection, folder by folder or by filter, and confirms or unlinks a file. Linking another album or a whole series, and Comic Vine, are still in the [review screen](checking-matches.md#the-review-screen-bdnex) (`bdnex` in a terminal).
 
 ## Tasks
 
@@ -56,5 +56,5 @@ touch) are in [the API guide](api.md#tasks-and-what-allow-changes-means).
 
 ## What is not on the page
 
-The review screen's choice of columns, the *Organised* tree (where a move would put everything), marking several files, bulk edits, album
-search and linking a whole series, and the duplicate comparison (the page lists duplicates, the screen keeps one, both, or a version). They are in `bdnex`.
+The review screen's choice of columns, the *Organised* tree (where a move would put everything), album
+search and linking (by address, a whole series, Comic Vine), the "version of the album" choice in the form, and the duplicate comparison (the page lists duplicates, the screen keeps one, both, or a version). They are in `bdnex`.

@@ -181,3 +181,10 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .lib-detail:not(:empty) { margin-bottom: 14px; } .lib-card { display: flex; gap: 16px; flex-wrap: wrap; }
 .lib-main { min-width: 0; }
 .lib-card .pair { max-width: 300px; flex: none; }
+.lib-bar { margin: 8px 0; }
+.bulk-form { max-width: 760px; } .bulk-row { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+.bulk-row label { width: 130px; flex: none; color: var(--muted); } .bulk-row input, .bulk-row textarea, .bulk-row select { flex: 1; }
+.bulk-row .several::placeholder { color: var(--warn); font-weight: 600; } .bulk-row .emptied::placeholder { color: var(--bad); font-weight: 600; }
+.bulk-row .restoring::placeholder { color: var(--ok); font-weight: 600; }
+.bulk-files { max-height: 220px; overflow-y: auto; margin: 8px 0; }
+#dialog { max-height: 92vh; overflow-y: auto; }

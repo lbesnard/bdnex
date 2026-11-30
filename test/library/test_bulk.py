@@ -153,3 +153,13 @@ def test_a_restored_field_forgets_your_edit_so_the_site_value_is_in_use_again(li
     edits = album["extra"].get("edits", {})
     assert album["publisher"] == "Casterman" and "publisher" not in edits and "collection" not in edits and "credits" not in edits
     assert album["collection"] is None and manual.form_of(lib, target.album_id)["collection"] == ""  # (the stored page of a test album has none)
+
+
+def test_a_number_typed_in_the_form_is_set_as_a_number(lib, make_cbz):
+    """The form gives text: `1965` must be the year 1965 (it used to be refused as "not a whole number")."""
+    targets = [make(lib, make_cbz, n) for n in (1, 2)]
+    out = bulk.apply(lib, targets, {"year": "1965", "pages": "48", "month": "6"})
+    assert out.ok and out.changed == 2
+    got = [lib.get_album(t.album_id) for t in targets]
+    assert {(a["year"], a["pages"], a["month"]) for a in got} == {(1965, 48, 6)}
+    assert not bulk.apply(lib, targets, {"month": "13"}).ok  # still checked: out of range

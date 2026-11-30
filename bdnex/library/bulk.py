@@ -56,6 +56,8 @@ def _same(values: set) -> Optional[str]:
 
 def _doc(values: dict[str, str]) -> dict[str, Any]:
     """The fields of the form as ``edit_cmd.doc_changes`` reads them (credits as ``{role: [names]}``, genres as a list)."""
+    from bdnex.ui.edit_cmd import INT_FIELDS  # (not at the top: the command imports the library)
+
     doc: dict[str, Any] = {}
     credits: dict[str, list[str]] = {}
     for key, value in values.items():
@@ -65,6 +67,8 @@ def _doc(values: dict[str, str]) -> dict[str, Any]:
             credits[manual.CREDIT_KEYS[key]] = manual._names(value)
         elif key == "genres":
             doc["genres"] = manual._names(value)
+        elif key in INT_FIELDS and value.strip().isascii() and value.strip().isdigit():
+            doc[key] = int(value)  # the check wants a number; text that is not one stays text, and is refused in words
         else:
             doc[key] = value.strip() or None
     if credits:

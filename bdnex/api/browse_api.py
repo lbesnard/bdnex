@@ -8,10 +8,12 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
-from bdnex.library import Library, browse, folders
+from bdnex.library import Library, browse, bulk, folders, manual
 
+MAX_TICKED = 2000  # files one form may change (a bulk edit is checked first, then written in one go)
 LONG = 200  # a filter group with more values than this (authors, series) lists its biggest ones; `q` narrows it
 
 
@@ -61,7 +63,35 @@ def row_json(row) -> dict[str, Any]:
             "dest": row.dest, "spare": row.spare, "kind": row.album_kind, "volume": row.volume, "category": row.category}
 
 
-def register(app, settings, guarded, library_dep, max_limit: int) -> None:
+class Files(BaseModel):
+    file_ids: list[int] = Field(min_length=1, max_length=MAX_TICKED)
+
+
+class BulkChange(Files):
+    values: dict[str, str] = {}            # only the fields that changed; an empty text clears a field
+    kind: Optional[str] = None             # series | oneshot | None (as they are)
+    volumes: dict[int, Optional[int]] = {}  # file id -> volume
+    specials: dict[int, Optional[str]] = {}  # file id -> HS 1, INT...: a tome with no number
+    restore: list[str] = []                # fields to put back to what the site says
+    mark: bool = True                      # also confirm the files (they were looked at, and set by hand)
+
+
+def form_fields() -> list[tuple[str, str, str]]:
+    """The fields the form offers for many files: what they share, and the few that differ file to file (as the review screen's form)."""
+    return [f for f in manual.FIELDS if f[0] in (*manual.SHARED, "category", "subseries", "cycle", "alternate_number")]
+
+
+def targets_of(lib: Library, file_ids: list[int]) -> list[bulk.Target]:
+    targets = []
+    for file_id in dict.fromkeys(file_ids):
+        file = lib.file_by_id(file_id)
+        if file is None:
+            raise HTTPException(404, f"no file {file_id}")
+        targets.append(bulk.Target(lib._resolve(file["path"]), file.get("album_id"), file_id))
+    return targets
+
+
+def register(app, settings, guarded, library_dep, max_limit: int, can_change=None, jobs=None) -> None:
     strong = browse.strong_of(settings)
 
     @app.get("/api/browse/tree", dependencies=guarded,
@@ -89,3 +119,51 @@ def register(app, settings, guarded, library_dep, max_limit: int) -> None:
             raise HTTPException(400, str(err)) from err
         browse.fill_destinations(lib, settings, rows)
         return {"count": rows.total, "offset": offset, "limit": limit, "items": [row_json(row) for row in rows]}
+
+
+    @app.get("/api/browse/ids", dependencies=guarded,
+             summary="The ids of every file of a selection (to tick them all), at most 2000")
+    def browse_ids(folder: list[str] = Query([]), facet: list[str] = Query([]), lib: Library = Depends(library_dep)):
+        selections = [("folder", value) for value in folder] + parse_facets(facet)
+        try:
+            rows = browse.rows_for_many(lib, settings, selections, None, MAX_TICKED, 0)
+        except ValueError as err:
+            raise HTTPException(400, str(err)) from err
+        return {"count": rows.total, "ids": [row.file_id for row in rows], "truncated": rows.total > len(rows)}
+
+    @app.post("/api/browse/bulk/form", dependencies=guarded,
+              summary="What the edit form for these files shows: the value they share for each field (null: they differ), their kind and numbers")
+    def bulk_form(body: Files, lib: Library = Depends(library_dep)):
+        targets = targets_of(lib, body.file_ids)
+        shared = bulk.shared(lib, [t.album_id for t in targets])
+        files = []
+        for t in targets:
+            album = lib.get_album(t.album_id) if t.album_id is not None else None
+            number = "" if not album else (str(album["volume"]) if album.get("volume") is not None else (album.get("alternate_number") or ""))
+            files.append({"file_id": t.file_id, "name": t.path.rsplit("/", 1)[-1], "number": number, "kind": album["kind"] if album else None})
+        folders_of = {t.path.rsplit("/", 2)[-2] for t in targets if "/" in t.path}
+        return {"fields": [{"key": k, "label": label, "hint": hint, "shared": shared.get(k)} for k, label, hint in form_fields()],
+                "kind": shared.get("kind"), "files": files, "series_hint": folders_of.pop() if len(folders_of) == 1 else "",
+                "restorable": any(manual.is_site_album(lib, t.album_id) for t in targets)}
+
+    @app.post("/api/browse/bulk", dependencies=guarded,
+              summary="**Change:** set what the form changed on every ticked file, as the review screen's `E` (everything is checked first: one refusal writes nothing)")
+    def bulk_apply(body: BulkChange, request: Request):
+        can_change(request)
+        if jobs.busy():
+            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
+        with Library.for_settings(settings) as lib:
+            targets = targets_of(lib, body.file_ids)
+            by_path = {t.path: t.file_id for t in targets}
+            path_of = {file_id: path for path, file_id in by_path.items()}
+            try:
+                out = bulk.apply(lib, targets, body.values, body.kind or None,
+                                 {path_of[i]: v for i, v in body.volumes.items() if i in path_of},
+                                 mark=body.mark, specials={path_of[i]: v for i, v in body.specials.items() if i in path_of},
+                                 restore=body.restore or None, site_of=lambda album_id: manual.site_form(settings, lib, album_id))
+            except (ValueError, KeyError) as err:
+                raise HTTPException(400, str(err)) from err
+            if not out.ok:
+                raise HTTPException(400, "nothing written: " + "; ".join(out.problems[:5]))
+            request.state.detail = {"files": len(targets), "fields": sorted(body.values), "kind": body.kind, "changed": out.changed}
+            return {"changed": out.changed, "created": out.created, "marked": out.marked}

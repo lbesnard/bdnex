@@ -41,7 +41,7 @@ Read more: [Checking the matches](checking-matches.md), [Duplicates, versions an
 | Link a file to Comic Vine | ✅ | ➖ | ➖ |
 | Candidates for a file | ✅ | `candidates` | ➖ |
 | Confirm a match | ✅ | `mark`, `review` | ✅ Library view |
-| Mark several files | ✅ | `mark` | ➖ |
+| Mark (tick) several files | ✅ | `mark` | ✅ Library view (tick) |
 | Duplicates side by side: keep one, both, or as a version | ✅ | `duplicates` (lists), the import asks | ✅ Health view (lists) |
 | Delete a file to the trash | ✅ | `trash` | ✅ Files view |
 
@@ -67,7 +67,7 @@ Read more: [Editing and maintaining](maintaining.md), [Configuration](configurat
 |---|---|---|---|
 | Edit the metadata of an album | ✅ | `edit` | ✅ |
 | New volume takes the collection you set by hand on its series (asked) | ✅ filters *to inherit*, *values differ* | import asks; `check --inherit` | ➖ |
-| Edit many albums at once | ✅ | `edit` with a query | ✅ "Edit these N albums" |
+| Edit many albums at once | ✅ | `edit` with a query | ✅ tick files in Library, or "Edit these N albums" |
 | Series or one-shot, collection, category by hand | ✅ | `edit` | ✅ |
 | Read files again after another tool changed them | ➖ | `update` | ✅ task |
 | Fix what `check` finds | ✅ | `check --fix` | ✅ task |

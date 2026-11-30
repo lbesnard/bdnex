@@ -751,7 +751,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
 
     from bdnex.api import browse_api
 
-    browse_api.register(app, settings, guarded, library, MAX_LIMIT)
+    browse_api.register(app, settings, guarded, library, MAX_LIMIT, can_change, jobs)
 
     # ------------------------------------------------------------------------- jobs
     @app.get("/api/jobs/available", dependencies=guarded, summary="The jobs that can be started")
