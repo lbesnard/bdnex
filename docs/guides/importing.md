@@ -46,6 +46,15 @@ done are only counted, new files are matched, and albums whose pages were not fe
 them. A file you **skipped** is remembered and not asked about again, until you pass `--force` or
 `bdnex init` has downloaded new albums.
 
+```{important}
+**Every file of your collection that an import looks at ends up in the library.** A match that is applied links the file to its album. A file
+that is not sure enough (skipped), a second copy of an album that already has a file (a duplicate) and a file that failed are **recorded with
+no album**: only what the disk says (name, size, format), nothing is read. They show red in the Library and the review screen, in
+`bdnex ls --unmatched` and in the web page, so what is left for you is where you look; `bdnex import --skipped` asks about them again.
+Files that arrived under a source folder (not the collection) are not recorded this way. Imports made before this was so left such files out
+of the library: `bdnex check` lists them (skipped, duplicate or never seen) and `bdnex import --as-is` records them.
+```
+
 ## What happens, per file
 
 1. **Done already?** A file linked to a complete album is reported `already` and left alone
@@ -512,7 +521,7 @@ becomes a spare version (see `bdnex duplicates`). Only the library changes, so i
 `bdnex import --database-only ~/comics` matches, reads the album pages and records everything in the library, and
 **changes no comic file**: nothing is moved, copied, tagged, converted or deleted, whatever `import.mode`,
 `import.outside`, `import.sources` or `duplicates.action` say. A file that is a duplicate of one already recorded
-is skipped (reported as a duplicate), never replaced. What bdnex does write is its own: the library, and the cover
+is skipped (reported as a duplicate, and recorded with no album, never replaced). What bdnex does write is its own: the library, and the cover
 folder (`cover.dir`). It can not be combined with `-W`, `--move` or `--copy`. The difference with `--as-is`: that one
 records files without matching or network; `--database-only` does the whole match and fetch.
 

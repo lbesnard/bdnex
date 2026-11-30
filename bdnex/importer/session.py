@@ -227,6 +227,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                 result = ImportResult(path, FAILED, note=str(err))
                 if not self.pretend:
                     self.library.log_import(path, FAILED)
+                    self.library.record_unmatched(path)
                     result.journal = Journal(logged=True)
             folder = os.path.dirname(path)
             if kind == "match" and self._asked and folder not in skipped_folders:
@@ -722,6 +723,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
     def _log(self, path, outcome, score=None, album_id=None):
         if not self.pretend:
             self.library.log_import(path, outcome, score, album_id)
+            if outcome in (SKIPPED, DUPLICATE, FAILED):
+                self.library.record_unmatched(path)  # not linked, but not lost: it waits in the library for you
             if self._journal is not None:
                 self._journal.logged = True
 
