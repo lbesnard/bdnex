@@ -93,3 +93,81 @@ def test_deciding_a_file_changes_its_colour_and_the_tree(shelf):
     after = web.get("/api/browse/files", params={"folder": ""}).json()
     assert {i["name"]: i["level"] for i in after["items"]}["one.cbz"] == "green"
     assert web.get("/api/browse/tree").json()["confirmed"] == 2
+
+
+# ---------------------------------------------------------------- ticking files and editing them together
+
+
+def ids_of(web, **params):
+    return web.get("/api/browse/ids", params=params).json()
+
+
+def test_a_whole_selection_can_be_ticked(shelf):
+    settings, book, a, b = shelf
+    web = client(settings)
+    got = ids_of(web, folder="Series/Blueberry")
+    assert got["count"] == 2 and len(got["ids"]) == 2 and not got["truncated"]
+    assert ids_of(web, facet="Publisher:Dargaud")["count"] == 2
+
+
+def test_the_form_shows_what_the_files_share(shelf):
+    settings, book, a, b = shelf
+    web = client(settings)
+    ids = ids_of(web, folder="Series/Blueberry")["ids"]
+    form = web.post("/api/browse/bulk/form", json={"file_ids": ids}).json()
+    fields = {f["key"]: f for f in form["fields"]}
+    assert fields["series"]["shared"] == "Blueberry" and fields["publisher"]["shared"] == "Dargaud"
+    assert fields["year"]["shared"] == ""  # none has one
+    assert form["kind"] == "series" and form["series_hint"] == "Blueberry"
+    assert sorted(f["number"] for f in form["files"]) == ["1", "2"]
+    assert web.post("/api/browse/bulk/form", json={"file_ids": [999999]}).status_code == 404
+    assert web.post("/api/browse/bulk/form", json={"file_ids": []}).status_code == 422
+
+
+def test_saving_the_form_sets_the_fields_on_every_ticked_file_and_confirms_them(shelf):
+    settings, book, a, b = shelf
+    web = client(settings, allow_changes=True)
+    headers = {"X-Requested-With": "bdnex"}
+    ids = ids_of(web, folder="Series/Blueberry")["ids"]
+    got = web.post("/api/browse/bulk", json={"file_ids": ids, "values": {"collection": "Blueberry intégrale", "year": "1965"}}, headers=headers)
+    assert got.status_code == 200, got.json()
+    assert got.json()["changed"] == 2
+    with Library.for_settings(settings) as lib:
+        albums = [lib.get_album(lib.file_by_id(i)["album_id"]) for i in ids]
+    assert {a["collection"] for a in albums} == {"Blueberry intégrale"} and {a["year"] for a in albums} == {1965}
+    after = web.get("/api/browse/files", params={"folder": "Series/Blueberry"}).json()["items"]
+    assert {i["level"] for i in after} == {"green"}  # confirmed as well
+
+
+def test_one_refused_value_writes_nothing_and_says_why(shelf):
+    settings, book, a, b = shelf
+    web = client(settings, allow_changes=True)
+    headers = {"X-Requested-With": "bdnex"}
+    ids = ids_of(web, folder="Series/Blueberry")["ids"]
+    got = web.post("/api/browse/bulk", json={"file_ids": ids, "values": {"collection": "X", "year": "not a year"}}, headers=headers)
+    assert got.status_code == 400 and "nothing written" in got.json()["detail"]
+    with Library.for_settings(settings) as lib:
+        assert lib.get_album(lib.file_by_id(ids[0])["album_id"])["collection"] is None
+
+
+def test_the_volume_of_each_file_and_the_kind_can_be_set(shelf):
+    settings, book, a, b = shelf
+    web = client(settings, allow_changes=True)
+    headers = {"X-Requested-With": "bdnex"}
+    ids = ids_of(web, folder="Series/Blueberry")["ids"]
+    first, second = sorted(ids)
+    got = web.post("/api/browse/bulk", json={"file_ids": ids, "volumes": {str(first): 7}, "specials": {str(second): "HS 1"},
+                                            "mark": False}, headers=headers)
+    assert got.status_code == 200
+    with Library.for_settings(settings) as lib:
+        one, two = lib.get_album(lib.file_by_id(first)["album_id"]), lib.get_album(lib.file_by_id(second)["album_id"])
+    assert one["volume"] == 7 and two["alternate_number"] == "HS 1"
+
+
+def test_changing_needs_the_same_gates_as_every_change(shelf):
+    settings, *_ = shelf
+    body = {"file_ids": [1], "values": {"year": "2000"}}
+    assert client(settings).post("/api/browse/bulk", json=body, headers={"X-Requested-With": "bdnex"}).status_code == 403  # changes are off
+    web = client(settings, allow_changes=True)
+    assert web.post("/api/browse/bulk", json=body).status_code == 403  # no header
+    assert web.post("/api/browse/bulk", json=body, headers={"X-Requested-With": "bdnex", "Origin": "http://evil.example"}).status_code == 403

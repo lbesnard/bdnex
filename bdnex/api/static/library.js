@@ -8,7 +8,7 @@ const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_H
 async function drawLibrary(params) {
   const mine = ++drawToken;
   const state = { folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
-                  items: [], count: 0, current: null };
+                  items: [], count: 0, current: null, ticked: new Set(), last: null };
   const [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets")]);
   if (mine !== drawToken) return;
 
@@ -16,7 +16,7 @@ async function drawLibrary(params) {
   let wanted = Number(params.get("file")) || null;  // a link to one file
   const treeBox = el("div", { class: "lib-tree", hidden: state.tab !== "folders" }), filterBox = el("div", { class: "lib-filters", hidden: state.tab !== "filters" });
   const chips = el("div", { class: "row lib-chips" }), table = el("div", { class: "panel scroll" }), more = el("div", { class: "more" });
-  const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" });
+  const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
 
   const remember = () => {  // the selection is in the address, so a view can be bookmarked; no redraw
     const q = new URLSearchParams();
@@ -65,14 +65,116 @@ async function drawLibrary(params) {
 
   function drawTable() {
     if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); return; }
-    const rows = state.items.map(item => el("tr", { class: state.current === item ? "current" : "", onclick: () => { state.current = item; remember(); drawTable(); drawDetail(); } },
+    const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onclick: () => { state.current = item; remember(); drawTable(); drawDetail(); } },
+      el("td", { onclick: e => e.stopPropagation() }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
+        onclick: e => tick(index, e.target.checked, e.shiftKey) })),
       el("td", {}, dot(item.level)), el("td", {}, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
       el("td", {}, item.album || el("span", { class: "hint" }, "no album")),
       el("td", {}, item.link || ""), el("td", {}, item.score != null ? item.score.toFixed(0) : ""), el("td", {}, item.review ? item.review.replace(/^checked=/, "") : ""),
       el("td", { class: "dest" }, item.dest || "")));
-    table.replaceChildren(el("table", { class: "lib-table" }, el("thead", {}, el("tr", {}, ["", "File", "Album", "Link", "Score", "Review", "Would go to"].map(h => el("th", {}, h)))),
+    table.replaceChildren(el("table", { class: "lib-table" }, el("thead", {}, el("tr", {}, el("th", {}, el("input", { type: "checkbox", "aria-label": "tick the files shown", checked: state.items.length && state.items.every(i => state.ticked.has(i.file_id)),
+        onclick: e => { state.items.forEach(i => e.target.checked ? state.ticked.add(i.file_id) : state.ticked.delete(i.file_id)); drawTable(); drawBar(); } })),
+      ...["", "File", "Album", "Link", "Score", "Review", "Would go to"].map(h => el("th", {}, h)))),
       el("tbody", {}, rows)));
+    drawBar();
     more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
+  }
+
+  // ---------------------------------------------------------------- ticking files
+  function tick(index, on, shift) {
+    const item = state.items[index];
+    if (shift && state.last != null && state.items[state.last]) {  // shift-click: everything from the last tick to this one
+      const [a, b] = [state.last, index].sort((x, y) => x - y);
+      for (let i = a; i <= b; i++) on ? state.ticked.add(state.items[i].file_id) : state.ticked.delete(state.items[i].file_id);
+    } else on ? state.ticked.add(item.file_id) : state.ticked.delete(item.file_id);
+    state.last = index;
+    drawTable();
+  }
+  async function tickAll() {
+    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
+    const data = await api("/api/browse/ids?" + q);
+    data.ids.forEach(id => state.ticked.add(id));
+    if (data.truncated) alert(`Only the first ${data.ids.length} of ${data.count} files are ticked: narrow the selection to edit the rest.`);
+    drawTable();
+  }
+  function drawBar() {
+    const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
+    bar.replaceChildren(
+      el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, not only the ones shown" }, `Tick all ${state.count}`),
+      n ? el("button", { onclick: () => { state.ticked.clear(); drawTable(); } }, "Clear ticks") : null,
+      el("span", { class: "hint" }, n ? `${n} ticked` : "none ticked"),
+      el("button", { class: "primary", disabled: !target.length || !canChange(),
+        title: canChange() ? "Set fields on the ticked files together (or on the file you are looking at, when none is ticked)" : "Read-only server: `api.allow_changes` lets you edit here",
+        onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"));
+  }
+
+  // ---------------------------------------------------------------- one form for the ticked files (the review screen's E)
+  async function bulkDialog(ids) {
+    const dialog = $("#dialog");
+    let form;
+    try { form = await api("/api/browse/bulk/form", { method: "POST", body: { file_ids: ids } }); } catch (e) { alert(e.message); return; }
+    const cleared = new Set(), restored = new Set(), inputs = {}, buttons = {};
+    const problem = el("p", { class: "err" });
+    const holder = f => f.shared === null ? "(several values)" : (f.shared || (f.key === "series" && form.series_hint) || f.hint);
+    const kindBox = el("select", { id: "bulk-kind" }, [...(form.kind ? [] : [el("option", { value: "" }, form.kind === null ? "(several values)" : "(no album yet)")]),
+      el("option", { value: "series" }, "series"), el("option", { value: "oneshot" }, "one-shot")]);
+    kindBox.value = form.kind || "";
+    kindBox.addEventListener("change", () => {  // "series" asks for its name: fill the box with what they share, or the folder's name
+      const box = inputs.series;
+      if (kindBox.value === "series" && box && !box.value.trim()) box.value = (form.fields.find(f => f.key === "series") || {}).shared || form.series_hint || "";
+    });
+    const rows = form.fields.map(f => {
+      const input = f.key === "summary" ? el("textarea", { rows: 2 }) : el("input", { type: "text" });
+      input.placeholder = holder(f); inputs[f.key] = input;
+      if (f.shared === null) input.classList.add("several");
+      input.addEventListener("input", () => { if (input.value) { cleared.delete(f.key); restored.delete(f.key); input.classList.remove("emptied", "restoring"); } });
+      const clear = f.shared === "" ? null : el("button", { type: "button", title: "Empty this field on every file", onclick: () => {
+        if (cleared.has(f.key)) { cleared.delete(f.key); input.classList.remove("emptied"); input.placeholder = holder(f); clear.textContent = "Clear"; return; }
+        cleared.add(f.key); restored.delete(f.key); input.value = ""; input.classList.add("emptied"); input.classList.remove("restoring"); input.placeholder = "(will be cleared on every file)"; clear.textContent = "Keep"; } }, "Clear");
+      const back = form.restorable && !["series", "volume"].includes(f.key) ? el("button", { type: "button", title: "Put it back to what the site says, each album its own", onclick: () => {
+        if (restored.has(f.key)) { restored.delete(f.key); input.classList.remove("restoring"); input.placeholder = holder(f); back.textContent = "Restore"; return; }
+        restored.add(f.key); cleared.delete(f.key); input.value = ""; input.classList.add("restoring"); input.classList.remove("emptied"); input.placeholder = "(will go back to the site's value)"; back.textContent = "Keep"; } }, "Restore") : null;
+      return el("div", { class: "bulk-row" }, el("label", {}, f.label), input, clear, back);
+    });
+    const numbers = form.files.map(f => el("input", { type: "text", value: f.number, size: 6, "aria-label": "volume of " + f.name }));
+    const fill = list => numbers.forEach((box, i) => { box.value = list[i]; });
+    const mark = el("input", { type: "checkbox", checked: true });
+    const save = async () => {
+      const values = {};
+      for (const f of form.fields) {
+        const typed = inputs[f.key].value.trim();
+        if (typed) values[f.key] = typed === "-" ? "" : typed; else if (cleared.has(f.key)) values[f.key] = "";
+      }
+      const volumes = {}, specials = {};
+      form.files.forEach((f, i) => {
+        const text = numbers[i].value.trim();
+        if (text === f.number) return;
+        if (/^[0-9]+$/.test(text)) { volumes[f.file_id] = Number(text); specials[f.file_id] = null; } else { volumes[f.file_id] = null; specials[f.file_id] = text || null; }
+      });
+      const kind = kindBox.value && kindBox.value !== (form.kind || "") ? kindBox.value : null;
+      if (kind === "series" && !(values.series || "").trim()) { problem.textContent = "Type the name of the series, or choose another kind."; inputs.series.focus(); return; }
+      problem.textContent = "";
+      try {
+        const done = await api("/api/browse/bulk", { method: "POST", body: { file_ids: ids, values, kind, volumes, specials,
+          restore: [...restored].filter(k => !(k in values)), mark: mark.checked } });
+        dialog.close(); state.ticked.clear();
+        await reloadAll(); refreshBadge();
+        status.className = "hint ok"; status.textContent = `${done.changed} album(s) changed, ${done.created} written by hand, ${done.marked} file(s) confirmed.`;
+      } catch (e) { problem.textContent = e.message; }
+    };
+    dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+      el("div", { class: "bulk-form" },
+        el("h2", { style: "margin-top:0" }, `${ids.length} file(s): set what they share, the kind, a volume each`),
+        el("p", { class: "hint" }, "A field you leave as it is stays as it is on every file; one you type is set on all of them (`-` or Clear empties it). Grey: what they all have; orange: they differ. Everything is checked first: one refused value writes nothing."),
+        el("div", { class: "bulk-row" }, el("label", {}, "Kind"), kindBox), ...rows,
+        el("h3", {}, "Volume of each file"),
+        el("p", { class: "hint" }, "Its number in the series (5), or a word for a book with no number (HS 1 = hors-série, INT = intégrale)."),
+        el("div", { class: "row" }, el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => String(i + 1))) }, "Number them 1, 2, 3…"),
+          el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => "HS " + (i + 1))) }, "Hors-série HS 1, HS 2…")),
+        el("div", { class: "bulk-files" }, form.files.map((f, i) => el("div", { class: "row" }, numbers[i], el("span", {}, f.name, el("small", { class: "hint" }, ` [${f.kind || "no album"}]`))))),
+        el("label", { class: "tick" }, mark, " also confirm these files (they were looked at, and set by hand)"),
+        problem, el("div", { class: "row" }, el("button", { class: "primary", type: "button", onclick: save }, "Save"), el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));
+    if (!dialog.open) dialog.showModal();
   }
 
   // ---------------------------------------------------------------- the file under the cursor
@@ -160,6 +262,6 @@ async function drawLibrary(params) {
   render(...header("Library", "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."),
     el("div", { class: "lib" },
       el("div", { class: "panel lib-side" }, tabs, treeBox, filterBox),
-      el("div", { class: "lib-main" }, chips, status, detail, table, more)));
+      el("div", { class: "lib-main" }, chips, status, bar, detail, table, more)));
   await load(false);
 }
