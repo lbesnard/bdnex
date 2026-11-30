@@ -68,6 +68,81 @@ rest keeps working. Review it with `bdnex config --defaults`, then set
 
 Every option with its default and what it does is in [Configuration options](../reference/options.md); `bdnex config --defaults` prints the same. How the file is checked and the `yes` / `no` rule are there too.
 
+## Where the files go: the destination (`paths`)
+
+`bdnex move` puts every file under your **collection** (`collection_path`), in a path built from a **template**, one for series
+albums and one for one-shots. The extension (`.cbz`) is added for you, and every value is made safe for file names, so a title can
+never create a folder.
+
+### The default structure
+
+```yaml
+paths:
+  series:  'Series/$series/$series - T$volume:02 - $title'
+  oneshot: 'OneShot/$language/$title - $authors/$title - $authors'
+```
+
+```text
+<collection_path>/
+├── Series/
+│   └── Nains/
+│       ├── Nains - T01 - Redwin de la Forge.cbz
+│       └── Nains - T02 - Bézu.cbz
+└── OneShot/
+    └── <language, as the site writes it>/
+        └── <title> - <authors>/
+            └── <title> - <authors>.cbz
+```
+
+A word starting with `$` is a **field**, filled from the album; `/` separates the folders; `$volume:02` pads a number to two digits
+(`T01`). An album that is a spare *version* of another goes to `_versions/` with the same path ([Versions](versions.md)).
+
+### The fields
+
+| Field | What it is |
+|---|---|
+| `$kind` | `series` or `oneshot` |
+| `$series` | the series name (the site adds the year to some: `paths.series_year: strip` drops it) |
+| `$title` | the album's title |
+| `$volume` | the tome number; `$volume:02` zero-pads it. When the tome has no number, its *special* (`HS 1`, `INT`) |
+| `$special` | what the site calls the tome when it is not a number (`INT` intégrale, `HS` hors-série), else empty |
+| `$language`, `$year`, `$publisher`, `$isbn` | as the album page says |
+| `$genre` | the **first** genre of the album |
+| `$authors` | writer and penciller, together, separated by commas |
+| `$writer`, `$penciller`, `$colorist` | each role alone |
+| `$collection`, `$cycle` | the site's own *Collection* and *Cycle*, or yours (`bdnex edit`, the `e` key of the review screen, or a `paths.collections` rule) |
+| `$category` | **yours**: BD, Manga, Comics... (empty until you set it) |
+| `$subseries` | **yours**: a subfolder inside the series, for an album the site does not list |
+
+A field can be empty (a one-shot has no series, an album page was not read). `paths.missing_field` says what happens then: `ask`
+(the default: you are asked, and the answer is saved), `placeholder` (`Unknown`) or `skip` (the file is left alone).
+
+### Build another structure
+
+Change the two templates, then **preview**: `bdnex move -n` lists every file's new place, and the **Organised** tab of the review
+screen shows the whole tree before anything moves.
+
+```yaml
+paths:
+  series: 'Series/$publisher/$series/$series - T$volume:02 - $title'                  # a level per publisher
+  # series: '$category/$series/$series - T$volume:02 - $title'                        # Manga, Comics... once you set $category by hand
+  # series: 'Series/%upper{%left{%asciify{$series},1}}/$series/$series - T$volume:02 - $title'   # a folder per first letter: N/Nains/...
+  # series: 'Series/$series/$series - %if{$special,$special,T$volume:02} - $title'    # keep INT and HS in the name
+```
+
+- **Functions**, written `%name{arguments}` (`%upper{}`, `%left{text,n}`, `%asciify{}`, `%first{}`, `%if{test,then,else}`,
+  `%ifdef{field,then,else}`...), can hold fields and other functions. `%ifdef{collection,$collection}` is a folder level that
+  **disappears** when the field is empty, which is how you add an optional level (collection, cycle, category) without empty folders.
+- **Other places for some albums**: a rule per collection, author or publisher, below.
+- **Rename a value in paths only** (`paths.rewrite`) or clean characters (`paths.replace`): see [Writing](writing.md#path-templates).
+- The full list of functions, `$collection` / `$cycle` rules, `$subseries` and `$category`: [Writing, path templates](writing.md#path-templates).
+
+```{important}
+Changing a template does not move anything by itself. The next `bdnex move` **renames the files already in place** to match it, so
+always run `bdnex move -n` first, and remember `bdnex undo` takes a move back ([Writing](writing.md#taking-a-run-back-bdnex-undo)). Check the
+destination of a series before you write or move it: its series name and collection are part of the path.
+```
+
 ## Other templates for some albums: `paths.rules`
 
 `paths.series` and `paths.oneshot` are the defaults. To place some albums elsewhere (a collection, an author),
