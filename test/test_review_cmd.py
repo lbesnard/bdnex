@@ -168,3 +168,16 @@ def test_no_tui_is_gone(flagged):
 def test_the_screen_options_need_a_terminal(matched, capsys):
     assert review_cmd.run(["--unmatched"], out=io.StringIO()) == 2  # pytest has no terminal: no screen
     assert "is a screen" in capsys.readouterr().err
+
+
+def test_check_matches_can_be_narrowed_by_a_query(matched):
+    db, good, bad = matched
+    out = io.StringIO()
+    assert check_cmd.run(["--matches", "filename:Nains"], out=out) == 0  # the good one only: nothing wrong
+    assert bad not in out.getvalue()
+    assert check_cmd.run(["--matches", "filename:Even"], out=io.StringIO()) == 1
+
+
+def test_a_query_without_matches_or_quality_is_refused(matched, capsys):
+    assert check_cmd.run(["series:nains"], out=io.StringIO()) == 2
+    assert "narrows" in capsys.readouterr().err
