@@ -50,7 +50,21 @@ def visit_nothing(self, node):
     raise nodes.SkipNode
 
 
+COLOURS = ("green", "cyan", "orange", "red", "yellow")
+
+
+def colour_role(colour):
+    """``{green}`text```: the word in the colour the screen uses (a file is green when you confirmed it...)."""
+
+    def role(name, rawtext, text, lineno, inliner, options=None, content=None):
+        return [nodes.inline(text, text, classes=["lv", f"lv-{colour}"])], []
+
+    return role
+
+
 def setup(app):
+    for colour in COLOURS:
+        app.add_role(colour, colour_role(colour))
     app.add_directive("how", How)
     app.add_node(how_tags, html=(visit_nothing, None), latex=(visit_nothing, None), text=(visit_nothing, None))
     app.connect("doctree-read", attach)

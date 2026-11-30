@@ -1,0 +1,59 @@
+# The web page
+
+`bdnex serve` (or the [Docker image](docker.md), which runs it) opens your library in a browser: a wall of covers, the series you
+miss volumes of, the matches to check, and the same operations as the command line, with their output as they run. This page is
+for the person using it. The JSON API behind it, for scripts, is in [the API guide](api.md).
+
+```{important}
+The page is **read-only** until you allow changes: `api.allow_changes: true` in the configuration, or `bdnex serve --allow-changes`
+(in Docker, set it in `/config/bdnex.yaml`). A badge at the bottom of the left menu says which mode you are in. When changes are
+allowed, **log in**: the page can then change your files, so never open it to a network without a password
+([Docker](docker.md#behind-traefik-or-any-proxy)).
+```
+
+## The views
+
+The left menu lists them. A link can carry a search (`#/albums?q=series:nains`, `#/series?name=nains`, `#/files?q=format:pdf`), so you
+can bookmark one.
+
+| View | What you do there |
+|---|---|
+| **Overview** | the numbers (albums, series, files, to review, damaged files, albums to fetch: click a tile to see them), files by format, albums by decade, your import sources |
+| **Albums** | a wall of covers. Search with the terms of [`bdnex ls`](queries.md) (`series:nains year:2010..2015 ^genre:humour`). Click a cover: the album, its credits (each name is a link to the albums of that person), its files, **Edit** and *Write the tags into its files*. With a search typed, **Edit these N albums** changes them all at once |
+| **Series** | each series with a progress bar. Open one: every volume, filled when you have it, dashed when you miss it (it opens the album's page on the site) |
+| **People** | every credited name, each a link to their albums |
+| **Review** | the matches whose cover looked different from the album's: the file's cover beside the album's, then **Keep the match** or **Unlink** |
+| **Health** | the report of [`bdnex check`](maintaining.md#is-the-library-healthy-bdnex-check) and the duplicates |
+| **Tasks** | the operations of the command line, previews and real runs, and the list of earlier runs |
+| **Files** | every file (search `format:cbz corrupted:true tagged:false`), with an **Actions** menu per file |
+| **Trash** | the files that were replaced; **Restore**, or **Restore and place** (back where its album belongs) |
+| **Settings** | your configuration, checked as a whole before it is saved |
+
+## Fixing things
+
+- **One album's metadata**: Albums, click the cover, **Edit**. Only what you change is saved, and a later import keeps it ([Editing](maintaining.md#editing-an-album-or-a-series)).
+- **Many albums**: type a search in Albums, then **Edit these N albums**.
+- **One file**: Files, **Actions**: write its tags, move it into place, repair it, choose its album again (it asks the same question as an import), unlink it, mark it as a spare version, or move it to the trash.
+- **Doubtful matches**: Review, one card at a time. For the whole collection, folder by folder, with filters, marks and bulk edits, use the [review screen](checking-matches.md#the-review-screen-bdnex) (`bdnex` in a terminal): the page does not have it yet.
+
+## Tasks
+
+The **Tasks** view starts the operations of the command line: download the album list (`init`), record files, import, update the albums
+from the stored pages (`reparse`), write, move, convert, repair, undo, relocate, find files you moved by hand, read changed files
+again (`update`), compare with and send to [Komga](komga.md), empty the trash and `reset`. Type a query to limit a task to some files
+(`series:nains`), pick a folder, and:
+
+1. **Preview** first: it changes nothing and shows what would happen.
+2. **Run for real** when the preview is right. Only one task runs at a time; you can watch it and cancel it.
+3. **Questions** (which album is right, which side wins a conflict, what to do with a duplicate) appear at the top of the task, with the
+   same keys and colours as the terminal. Tick or untick "ask me my questions here". A banner on every view, the tab title
+   ("❓ bdnex: waiting for you") and, if you press **Notify me**, a notification tell you when one waits, even from a phone.
+
+Anything else (`missing`, `stats --by`, `review --auto`, `candidates`, `mark`, `init --mirror`, `aliases`) is the command line;
+[Features by tool](features.md) lists it all. Details of the tasks and of the safety rules (login, token, which folders a task may
+touch) are in [the API guide](api.md#tasks-and-what-allow-changes-means).
+
+## What is not on the page
+
+The review screen's folder tree, filters, columns, bulk marks, album search and linking a whole series, and the duplicate comparison
+(the page lists duplicates, the screen keeps one, both, or a version). They are in `bdnex`.

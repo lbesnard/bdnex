@@ -23,6 +23,9 @@ bdnex ls --files tagged:false         # registered files not yet matched to an a
 
 ## Searching the whole album list: `--sitemap`
 
+```{how} cli tui
+```
+
 `bdnex ls` looks in your library. With **`--sitemap`** the words are searched in the whole album list instead (the sitemap: every album of the
 site, whether you own it or not), the way `fzf` searches it in the review screen: every word has to be in the album's name (case and accents do not
 matter); when few names have every word, the letters you typed are looked for in order, spaces ignored, and a number at the end is the volume
@@ -98,6 +101,9 @@ A word before a colon that is not a field name (as in `Tintin: Le Lotus`) is sea
   Without `--files`, a file field selects the albums that have a matching file.
 
 ## Output
+
+```{how} cli
+```
 
 | Option | Effect |
 |---|---|

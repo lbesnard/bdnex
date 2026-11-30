@@ -14,17 +14,7 @@ bdnex serve --allow-changes   # the page may also run tasks and answer reviews
 
 ## The page
 
-| View | What it shows |
-|---|---|
-| **Overview** | counts, files by format, albums by decade, what needs attention (to review, damaged files, albums to fetch), your sources |
-| **Albums** | a wall of covers; search with the [`bdnex ls` terms](queries.md); click a cover for the album, its credits and its files |
-| **Series** | each series with a progress bar; open one to see every volume: filled when you have it, dashed when it is missing (it opens the album's page) |
-| **Review** | the matches whose cover looked different: the file's cover next to the album's, with *Keep the match* and *Unlink* |
-| **Health** | the report of [`bdnex check`](maintaining.md), and the duplicates |
-| **Tasks** | previews and runs of the command-line operations, with their output as they run |
-| **Files**, **Trash**, **Settings** | the files (searchable), the trash, and your configuration as the page sees it |
-
-Links can carry a filter: `#/albums?q=series:nains`, `#/series?name=nains`, `#/files?q=format:pdf`.
+What each view does is in [The web page](webapp.md).
 
 ## Tasks, and what "allow changes" means
 
@@ -37,7 +27,7 @@ nothing: `-n`) and **Run for real**. Only one task runs at a time; you can watch
 **Questions on the page.** With "ask me my questions here" ticked (the default on the Tasks page), a real run asks
 what the terminal would ask: which album is right, which side wins a conflict, what to do with a duplicate or a name
 clash. The question appears at the top of the task, with the **same answers, keys and colours** as in the terminal
-(`D`, `S`, `A`... press the key, or tap the answer; see [the keys](importing.md#the-keys-of-every-question)). The task
+(`D`, `S`, `A`... press the key, or tap the answer; see [the keys](../reference/import.md#the-keys-of-every-question)). The task
 waits for you, can be cancelled while it waits, and goes on when you answer. Untick it and the run never asks: the
 database wins a tag conflict, a name clash gets a number, originals are kept, and an import applies `--auto=all`.
 The question comes with what the terminal draws beside it: the **first page of the file** being matched, or the two covers of
@@ -46,8 +36,8 @@ a question waits: the tab title changes to "❓ bdnex: waiting for you", a banne
 and, if you press **Notify me** (browsers only allow notifications on HTTPS or localhost), a notification appears when the tab
 is in the background. The same questions can be answered from a phone. Two tasks can not run unasked: `reset` only starts when the page can ask
 you to confirm, and "Empty the trash" asks "Delete them for good?" (untick the box and it goes ahead, after the page's own
-"cannot be taken back" confirmation). `init` has no preview: it downloads the album list (about 70 MB). `bdnex edit` (the
-metadata editor), `series`, `relocate` and `config` stay on the command line for now. The list of earlier runs is kept next to the library
+"cannot be taken back" confirmation). `init` has no preview: it downloads the album list (about 70 MB). Editing is on the page too (Albums, then **Edit**; the Settings view
+edits the configuration); `missing`, `stats --by`, `candidates`, `mark` and `aliases` stay on the command line. The list of earlier runs is kept next to the library
 (`<library>.jobs.json`, the last 30 runs, 300 lines each), so it survives a restart; a task that was running when the server
 stopped is listed as "interrupted" (what it already did stays done: run it again to continue). With `watch.enabled` the server also runs an import of the sources by itself (see [Importing](importing.md#watching-the-sources-watchenabled)).
 The import task can also be told to touch no file
@@ -121,7 +111,7 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | `/api/series/{id}` | one series, volume by volume: owned or missing |
 | `/api/files/{id}/cover` | the first page of a file, as a small picture |
 | `/api/review` | the matches waiting for a look |
-| `/api/review/batch` | the next files to check, as `bdnex review --batch` shows them: `size`, `q` (the `ls --files` query), `unmatched`, `all`, `again`; each item has `kind` (`wrong`, `unconfirmed`, `unmatched`, `ok`), `why`, `facts`, `cover`, `previous`; `total` is how many there are in all |
+| `/api/review/batch` | the next files to check, as `bdnex` shows them: `size`, `q` (the `ls --files` query), `unmatched`, `all`, `again`; each item has `kind` (`wrong`, `unconfirmed`, `unmatched`, `ok`), `why`, `facts`, `cover`, `previous`; `total` is how many there are in all |
 | `POST /api/review/{file_id}/decide` | **change:** `{"action": "keep"}`, `"unlink"` or `"leave"` for any file of a batch (flagged or not); the file is marked `checked`, so the next batch leaves it out |
 | `POST /api/review/{file_id}` | **change:** `{"action": "keep"}` or `{"action": "unlink"}`; `{"action": "album", "album": "245127"}` uses that album (its number or page address; the `apply-album` task, answered with `job`); `{"action": "rematch", "interactive": true}` starts the `rematch` task, which asks which album. Neither task ever moves a file |
 | `/api/candidates?q=&low=&per_file=&limit=&offset=&cover=` | the albums each file could be, with where each score comes from, what for and against each candidate says, and (`cover=true`, needs OpenCV) how much its cover looks like the file's: what `bdnex candidates --json` prints, a window of `limit` files at a time (`cover` makes a request per candidate whose cover is not saved: keep `limit` small) |

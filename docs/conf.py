@@ -25,3 +25,7 @@ html_theme = "furo"
 html_static_path = ["_static"]
 html_logo = "_static/bdnex-logo.png"  # transparent: works in the light and the dark theme
 myst_heading_anchors = 3
+templates_path = ["_templates"]
+# furo's default sidebar, with a link to the repository under the logo
+html_sidebars = {"**": ["sidebar/scroll-start.html", "sidebar/brand.html", "sidebar/github.html", "sidebar/search.html",
+                        "sidebar/navigation.html", "sidebar/ethical-ads.html", "sidebar/scroll-end.html"]}

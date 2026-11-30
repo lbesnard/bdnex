@@ -19,6 +19,9 @@ A user name and password (`komga.username`, `komga.password`) work too. The acco
 
 ## Look first: `bdnex komga show`
 
+```{how} cli web
+```
+
 `show` only reads. For each file of your library it prints the Komga book it was paired with and a table, one row
 per field, with the two sides apart: what **Komga** holds now, what **bdnex** (the library) would send, and what `push`
 would do with it:
@@ -46,6 +49,9 @@ The terms are those of [`bdnex ls`](queries.md), so anything you can search (`fo
 `genre:`, `series:`...) filters the files. A file Komga does not have is listed as not in Komga.
 
 ## Then send: `bdnex komga push`
+
+```{how} cli tui web
+```
 
 ```bash
 bdnex komga push -n                          # what would change, field by field; sends nothing
@@ -148,7 +154,10 @@ Komga answers with one, set `komga.url` to the address it redirects to. `komga.u
 
 ## From the review screen
 
-In `bdnex review`, the **☰ Actions** panel (key `A`) has **Send the tags to Komga**: *this view* (the folder, filter or ticks you are looking at) or *the whole
+```{how} tui
+```
+
+In the review screen (`bdnex`), the **☰ Actions** panel (key `A`) has **Send the tags to Komga**: *this view* (the folder, filter or ticks you are looking at) or *the whole
 collection*. It is `bdnex komga push`, so the same rules hold: a preview first, then **Do it**; only what differs is sent; files whose match waits
 for a review are left out. It needs `komga.url` and a login in the configuration; without them the window says so.
 

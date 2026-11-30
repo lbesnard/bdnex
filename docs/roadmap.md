@@ -1,30 +1,40 @@
 # Roadmap
 
+What exists, and what is planned. bdnex is pre-1.0: see the [changelog](changelog.md) for what changed.
+
+## Available
+
 | Area | Status |
 |---|---|
-| Packaging with uv, wheel releases | available |
-| Library database (files, albums, series, credits, stored pages) | available |
-| `bdnex init`: download / refresh the album list, with a progress bar | available |
-| `bdnex import`: `--match` / `--fetch` steps, review or `--auto`, background matching, duplicates, resume, remembered skips | available |
-| Matching with folder names, series + volume, tolerant of authors / years in file names | available |
-| `bdnex ls`: queries, `--unmatched`, `--missing` | available |
-| `bdnex write` / `move`: tags, rename, convert CBR/PDF, repair damaged archives | available |
-| `bdnex reparse`: rebuild albums from the stored pages, offline | available |
-| `bdnex edit`: change metadata by hand, kept across re-imports | available |
-| Paths relative to `collection_path`; `bdnex relocate` | available |
-| `bdnex reset`: empty the library, keep sitemaps and fetched pages | available |
-| Duplicates: side-by-side comparison, spare versions in `_versions/`, `bdnex trash` | available |
-| Files from outside the library folder: `import.outside`, staged files | available |
-| Cover check with SIFT (`bdnex[cover]`), cover hash for duplicates | available |
-| Bédéthèque source plugin, pluggable page fetchers | available |
-| Plugin system for other metadata sources | available |
+| Packaging with uv, wheel releases, a Docker image (GitHub Container Registry) | available |
+| Library database (files, albums, series, credits, stored pages); upgrades keep a copy | available |
+| `bdnex init`: the album list, with a progress bar; `--mirror` keeps the whole catalogue | available |
+| `bdnex import`: `--match` / `--fetch` steps, `--auto`, background matching, resume, remembered skips, `--as-is`, `--reparse`, `--album` | available |
+| Matching with folder names, series + volume, authors and years in file names; folders as series | available |
+| Pages through [FlareSolverr](guides/workflow.md#album-pages-where-the-details-come-from) (one or several endpoints) or pages you saved | available |
+| The review screen, `bdnex`: folder tree and colours, filters, columns, album search, linking a series, bulk edit | available |
+| `bdnex review`: one file at a time, or settled by rule (`--auto`) | available |
+| `bdnex check`, `candidates`, cover check with SIFT, `mark` | available |
+| `bdnex ls`, `series`, `missing` (shopping list), `stats --by` | available |
+| `bdnex write` / `move` / `convert` / `repair`: tags, rename, CBR and PDF to CBZ, damaged archives | available |
+| `bdnex undo` for moves, writes and conversions | available |
+| `bdnex edit`: metadata by hand, kept across re-imports | available |
+| Paths relative to `collection_path`; `bdnex relocate`, `relocate --find` | available |
+| Duplicates: side by side, spare versions in `_versions/`, the restorable trash | available |
+| Files from outside the collection: sources, `import.outside`, staged files | available |
+| Komga: `komga show` and `push` | available |
+| Comic Vine as a third place to take an album from | available |
+| The web page and JSON API (`bdnex serve`), with tasks, questions and a login | available |
+| Source plugins for other sites | available |
+
+## Planned
+
+| Area | Status |
+|---|---|
+| The review screen's tools on the web page (folder tree, filters, linking a series, bulk marks) | planned |
 | Keep every replaced `ComicInfo.xml`, with a restore command | planned |
-| `bdnex backup` (database copy without the re-downloadable sitemaps) | planned |
-| Folders as series: obvious ones assumed, the others asked, files mapped by volume | available |
-| Every album of a series, kept with the series; `bdnex series` shows what is missing | available |
-| Series genres, status and other series-page details | available, read without knowing the layout; to be checked against a real current series page |
+| `bdnex backup` (the database without the re-downloadable sitemaps) | planned |
+| A second built-in source (for example BnF) | planned |
 | Cover similarity as part of the match score (today it is a check after the fetch) | undecided |
-| Swap the main file and a spare version | planned |
-| A second source (e.g. BnF) | planned |
 
 See [Library database](dev/library.md) for what is stored.

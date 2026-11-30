@@ -49,7 +49,10 @@ Inside the container bdnex only sees four folders. Each one is **your folder on 
 So to point bdnex at your comics, set **only `COMICS_DIR` in `.env`** (the host path) and leave `collection_path: /comics` alone.
 Changing `collection_path` to a host path would make bdnex look for a folder that does not exist in the container.
 
-The rule to remember: **every path you type to bdnex, on the command line or in the YAML file, is a path inside the container.**
+```{important}
+**Every path you type to bdnex, on the command line or in the YAML file, is a path inside the container.**
+```
+
 `docker compose exec bdnex bdnex import /comics/new` works; `~/Comics/new` does not exist there. The same holds for a
 second folder: to import new downloads from `/media/bd/inbox`, add a volume line in `compose.yaml`
 (`- "/media/bd/inbox:/inbox"`, there is a commented `INBOX_DIR` example) and name `/inbox` in `/config/bdnex.yaml`:
@@ -111,7 +114,7 @@ middleware) and keep the page's own as a second lock.
 
 ## What the page can do
 
-Browse, review, edit the metadata of an album (or of every album of a search), and run the tasks of the command line:
+Browse, check matches, edit the metadata of an album (or of every album of a search), change the settings, and run the tasks of the command line:
 `init`, `import` (the page asks you which album is right, which side wins a conflict...), `reparse`, `write`, `move`,
-`convert`, `repair`, `undo`, `relocate --find`, the trash and `reset`. See [the web page and API](api.md) and, for editing, [Maintaining](maintaining.md#editing-an-album-or-a-series).
-Still on the command line: `series`, `relocate` and `config` (edit `/config/bdnex.yaml` for settings).
+`convert`, `repair`, `undo`, `relocate`, the trash and `reset`. See [the web page](webapp.md) and [the API](api.md).
+Still on the command line (`docker compose exec bdnex bdnex ...`): `missing`, `stats --by`, `candidates`, `mark`, and the review screen `bdnex`.

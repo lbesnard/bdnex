@@ -13,9 +13,9 @@ change often, **with breaking changes at any time**. Back up your library databa
 the version you use. See the [roadmap](roadmap.md) for what exists and what is planned.
 ```
 
-The usual way in: `bdnex init` once, `bdnex import --match --auto=all ~/comics` to link what matches well, then `bdnex review`
-(a screen: look, fix, confirm), then `bdnex write` or `bdnex move`. [The workflow](guides/workflow.md) walks through it. [How do I…?](guides/cookbook.md) lists the common
-tasks; [Getting started](guides/getting-started.md) is the walk-through.
+The usual way in: `bdnex init` once, `bdnex import --match --auto=all ~/comics` to link what matches well, then `bdnex`
+(a screen: look, fix, confirm), then `bdnex write` or `bdnex move`. [The workflow](guides/workflow.md) walks through it, and [How do I…?](guides/cookbook.md) lists the common
+tasks. [Features by tool](guides/features.md) says what the command line, the review screen (`bdnex`) and the web page (`bdnex serve`) can each do. To install: [Install](guides/install.md) or [Docker](guides/docker.md).
 
 ```{toctree}
 :maxdepth: 2
@@ -29,9 +29,10 @@ guides/docker
 :maxdepth: 2
 :caption: User guide
 
-guides/getting-started
 guides/workflow
 guides/features
+guides/concepts
+guides/webapp
 guides/safe-workflows
 guides/cookbook
 guides/importing
@@ -53,6 +54,8 @@ bdnex is free software under the GNU Affero General Public License, version 3 or
 :caption: Reference
 
 reference/commands
+reference/options
+reference/import
 changelog
 roadmap
 dev/plugins

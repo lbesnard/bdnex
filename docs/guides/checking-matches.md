@@ -19,6 +19,9 @@ files are `unverified`.
 
 ## Settling the doubtful ones at once: `bdnex review --auto`
 
+```{how} cli
+```
+
 `bdnex review` asks about each flagged file, one at a time, in the terminal (the review screen, below, is `bdnex` alone). When there are thousands (an import flags every file whose cover does not
 look like its album's, and a different edition or a PDF's first page often does not), `bdnex review --auto` weighs
 **every flagged file and every match applied under `match.strong_threshold`** (an older `import --auto=all` applied the
@@ -60,6 +63,9 @@ album it is unlinked, and `bdnex import --album` links it back. A shorter way to
 
 ## The review screen: `bdnex`
 
+```{how} tui
+```
+
 `bdnex` alone, in a terminal, opens the review screen (an empty library asks for the folder to import first). `bdnex review` is the one-file-at-a-time questions without a screen (so you know the command line is in charge); `--list` and `--auto` need no terminal either. The screen works a batch at a time, with every decision saved as you make it. Give `bdnex` its options and a query directly: `--batch N` (the size of a batch, 50 by default), `--continue`, `--unmatched`, `--all`, `--again`, `--no-tree`, and the terms of `bdnex ls --files` (`series:nains`):
 
 ```bash
@@ -98,7 +104,7 @@ When you link a file to an album that **already has another file**, it is linked
 | Key | Does |
 |---|---|
 | a click on a **column header**, or `1`–`8` | sort by that column (`1` is `#`, the order of the batch; `2` File, `3` Folder, `4` Album now, `5` Page, `6` Match, `7` Cover, `8` State); the same column again reverses it, and the title says `by cover ▼`. Rows without a value (no album, no score) stay last. The cursor stays on the same file |
-| `k` | **confirm** the file: its match is right (the flag goes, the file is marked `checked=keep`, it turns **green**). Press it again to **unconfirm**. With files marked (`space`), all of them. On a file with no album it confirms *no album online* |
+| `k` | **confirm** the file: its match is right (the flag goes, the file is marked `checked=keep`, it turns {green}`green`). Press it again to **unconfirm**. With files marked (`space`), all of them. On a file with no album it confirms *no album online* |
 | `u` | **unlink** the file (remembered as skipped, so `bdnex import --skipped --auto=all` decides it again). An unlink is **not** a confirmation: the file stays red (no album) until you link it (`o`, `i`, `a`) or say `l` |
 | `t` | **this file's candidates**: the few albums the matcher thinks it could be (the list `bdnex candidates` prints), best first, each with its score, year, publisher and what the evidence says, and below it where the highlighted score comes from. Quick, because it is not a search of the whole list: Enter links the highlighted one, Ctrl-O opens its page, `o` goes on to the big search, Esc goes back. Use it when two editions of a book score alike |
 | `o` | **another album**: a search box in the screen over the whole album list of Bédéthèque (the sitemaps), starting from the file's name. It filters as you type like `fzf`: words in any order, accents ignored, and a fuzzy match when a letter is missing. Enter picks, Ctrl-O opens the page, Ctrl-U clears, Esc goes back. **F4** (or the button) searches **Comic Vine** by name instead: see [Comic Vine](comicvine.md) |
@@ -117,7 +123,7 @@ When you link a file to an album that **already has another file**, it is linked
 | `Delete` | send the file under the cursor (or the **marked** ones) to the **trash**, after a yes / no. Nothing is deleted for good: `U` (or **Actions, Undo**) puts the files of the last Delete back, and `bdnex trash --restore ID` brings back older ones. A file under a read-only `copy` source is refused. | The row stays on the screen, marked *trashed*. Undo works for this session only. |
 | `A` (or the **☰ Actions** chip at the top) | the **Actions panel**, a list that slides in from the left: **Undo** at the top (one entry: it takes back the last Delete or the last Write / Move run of this session (`bdnex undo`: files, tags and conversions), and says which), then **Write the tags into the files**, **Send the tags to Komga** (`bdnex komga push`: no file is changed; a preview first, and it needs `komga.url` and a login, see [Komga](komga.md)), **Move** and **Repair**, each for *this view* or *the whole collection*; **Check**: *measure the quality (dpi)* (`bdnex check --quality`) and *weigh the matches* (`bdnex check --matches`, changes nothing); **Library**: *read the changed files again* (`bdnex update`), *the trash* (a list: putting a file back is `bdnex trash --restore`), *undo the last write or move* (`bdnex undo last`); **Help**. The entries that change something show a preview first and then **Do it**; the rest of the screen waits, and the view is read again afterwards. | Esc or a click outside closes it. |
 | `W` / `M` / `H` (or **☰ Actions**, which also offers the whole collection) | **write the tags** (`bdnex write`), **move the files** (`bdnex move`: the tags are written and the files go where your `paths` templates put them) or **repair the damaged files** (`bdnex repair`: each is rebuilt as a clean CBZ; a damaged CBZ keeps a copy in the trash) of **every file of the view** on the screen: the selection you opened (all its pages), or the batch. A window first says how many files would change, shows the first ones (`from` / `to` for a move), and **Do it** does it; nothing is asked per file (a name already taken gets a number, originals are kept), and a file under a read-only `copy` source is refused. A choice at the top of the window works on **the whole collection** instead (the button then says so). When the view is longer than the page on the screen, one question comes first: **yes** works on every page of the view, **no** only on the files shown (the same question comes before *Send the tags to Komga*). Write and Move say how many of the files are damaged and point to `H`. Afterwards the view, the tree and the counts are read again. | `Cancel` or Esc changes nothing; a preview opens the library read-only. |
-| `bdnex review --continue` | opens the screen **where you left it**: the folder or filters you were looking at (and the page), the sort, the find boxes, the ticks and the query. The screen saves them as you work, in the library. Options you type with it win over the saved ones. | The columns and the pane sizes are kept without `--continue`. |
+| `bdnex --continue` | opens the screen **where you left it**: the folder or filters you were looking at (and the page), the sort, the find boxes, the ticks and the query. The screen saves them as you work, in the library. Options you type with it win over the saved ones. | The columns and the pane sizes are kept without `--continue`. |
 | `f` | **the left panel** on or off: the folders, the organised folders, and the filters (`--no-tree` starts with it off; the screen remembers how you left it, in the library). Enter or a click on any entry shows **all its files, everything below it** |
 | `F` | **find a folder or a file**: the box above the trees. Type part of a name (words in any order): only the folders with that name, or holding a file with that name, stay in the tree, as you type. Enter goes on to the tree; clear the box to see everything again |
 | `S` | **find a filter**: the box above the filters (authors, series, genres, collections...). Type part of a name, as you type only the values that match stay (the group's name counts: `author herg`). Enter goes on to the list; clear the box to see everything again |
@@ -143,18 +149,18 @@ When you link a file to an album that **already has another file**, it is linked
 
 Three views of the same library, all one click from the table on the right. Counts follow your decisions a moment after you make them, and the second tree follows your edits.
 
-- **Folders**: the folders as they are on disk. Every **file** has one of four colours, and a folder takes the colour of its worst file that you have not confirmed (green when all are confirmed); a parent counts everything below it. The shape says it too, so colour is never the only sign:
+- **Folders**: the folders as they are on disk. Every **file** has one of four colours, and a folder takes the colour of its worst file that you have not confirmed ({green}`green` when all are confirmed); a parent counts everything below it. The shape says it too, so colour is never the only sign:
 
   | | colour | meaning |
   |---|---|---|
-  | `●` | **green** | **confirmed**: you decided (kept the match, linked it, or said there is no album online) |
-  | `○` | **cyan** | **auto matched** (a strong match: the import's score is at least `match.strong_threshold`, nothing against it) or **manual** (you chose the album: written by hand, or given by its address or number with `--album`, so the import recorded no score), not confirmed yet |
-  | `◐` | **orange** | **medium match**: applied with a lower score, not confirmed yet |
-  | `✖` | **red** | **doubtful** (flagged: something is against the match) or **no album**, not confirmed: look here first (`!3`: how many) |
+  | `●` | {green}`green` | **confirmed**: you decided (kept the match, linked it, or said there is no album online) |
+  | `○` | {cyan}`cyan` | **auto matched** (a strong match: the import's score is at least `match.strong_threshold`, nothing against it) or **manual** (you chose the album: written by hand, or given by its address or number with `--album`, so the import recorded no score), not confirmed yet |
+  | `◐` | {orange}`orange` | **medium match**: applied with a lower score, not confirmed yet |
+  | `✖` | {red}`red` | **doubtful** (flagged: something is against the match) or **no album**, not confirmed: look here first (`!3`: how many) |
 
-  The number is `confirmed/total`. A file you **confirmed** is green whatever else is true of it, so a file with no album online turns green once you press `l`. An unlink does not confirm. Each entry has a box: **space, ctrl-click ticks it, shift-click ticks everything from the last one ticked to this one**; `Show ticked` (or `T`) shows the files of everything ticked, `Clear ticks` unticks all. Folders are alternatives; so are the values of one filter; different kinds go together (these folders **and** this genre **and** not confirmed). A letter shows, or ticks, all the folders under it. In the table, shift-click (or shift with the arrows) marks a list of rows. *Shift-click is often taken by the terminal for selecting text: then use shift with the arrows, or ctrl-click.*
+  The number is `confirmed/total`. A file you **confirmed** is {green}`green` whatever else is true of it, so a file with no album online turns {green}`green` once you press `l`. An unlink does not confirm. Each entry has a box: **space, ctrl-click ticks it, shift-click ticks everything from the last one ticked to this one**; `Show ticked` (or `T`) shows the files of everything ticked, `Clear ticks` unticks all. Folders are alternatives; so are the values of one filter; different kinds go together (these folders **and** this genre **and** not confirmed). A letter shows, or ticks, all the folders under it. In the table, shift-click (or shift with the arrows) marks a list of rows. *Shift-click is often taken by the terminal for selecting text: then use shift with the arrows, or ctrl-click.*
 - **Organised**: the folders `bdnex move` would build from your `paths` templates, with the same colours: the tree you will have, so a series filed under three names or a missing `$category` shows before any file moves. It is worked out in the background a couple of seconds after the screen opens (about 0.1 ms per file) and follows an edit: change a series, a collection or a category and the files of that album move in the tree.
-- **Filters**: a tree of questions with the number of files for each answer. **Colour** (green, cyan, orange, red: the same four colours), **Link** (auto matched, medium match, doubtful, no album, manual), **Review** (confirmed, not confirmed, **no album online**: confirmed with no album, nothing exists online for it), **Other** (several files for one album, a version or child of another album, damaged: to repair with `H`), **Quality** (how sharp the file is, in dpi: low, fair, good, high, or not measured: see [Quality](#quality-how-sharp-a-file-is)), **Added** (the files put in the library in the last day, the last 7 days, the last 30 days: after an import from a folder, this is what to look at first). Then *Kind* (series or one-shot), *Category*, *Collection*, *Genre*, *Author*, *Series*, *Publisher*, *Format*, *Language*. A long list (authors, series) is grouped by first letter. Album titles are not a filter: that is what `/` and `o` are for.
+- **Filters**: a tree of questions with the number of files for each answer. **Colour** ({green}`green`, {cyan}`cyan`, {orange}`orange`, {red}`red`: the same four colours), **Link** (auto matched, medium match, doubtful, no album, manual), **Review** (confirmed, not confirmed, **no album online**: confirmed with no album, nothing exists online for it), **Other** (several files for one album, a version or child of another album, damaged: to repair with `H`), **Quality** (how sharp the file is, in dpi: low, fair, good, high, or not measured: see [Quality](#quality-how-sharp-a-file-is)), **Added** (the files put in the library in the last day, the last 7 days, the last 30 days: after an import from a folder, this is what to look at first). Then *Kind* (series or one-shot), *Category*, *Collection*, *Genre*, *Author*, *Series*, *Publisher*, *Format*, *Language*. A long list (authors, series) is grouped by first letter. Album titles are not a filter: that is what `/` and `o` are for.
 
 The table shows a selection **one page at a time** (50 files, or the `--batch` size), in path order, and the title says `1-50 of 1847 · page 1/37`: **`n` and `b` turn the pages** (so do the arrows `◀` `▶` under the table, with the click) (past the last page, `n` goes on to the next batch). A click on a header sorts the page on the screen. Opening any page takes about a tenth of a second, because it is one indexed query (schema v17 adds the indexes), not a weighing of every file. The columns *Kind* (series or one-shot) and *Vol* are at the right of the table.
 
@@ -185,6 +191,9 @@ and says so.
 
 ### Quality: how sharp a file is
 
+```{how} cli tui
+```
+
 The **DPI** column and the **Quality** filter say how sharp a file is: its resolution in dots per inch. A PDF knows how big its pictures are
 on the page (a real number); a CBZ or CBR only has pixels, so its number (shown with a `~`) is an estimate made as if a page were
 `quality.page_height_in` inches high (11.7). The tiers are *low* (under 120 dpi, red in the column), *fair* (120 to 180, orange), *good*
@@ -197,6 +206,9 @@ picture to measure and stays *not measured*. The same number is in the question 
 has one (see [Duplicates, versions and the trash](versions.md)): a sharper file is suggested.
 
 ## By hand
+
+```{how} cli
+```
 
 ```bash
 bdnex check --matches               # how many look wrong, and why (changes nothing)
@@ -211,7 +223,10 @@ line says how many it could be. Each file is printed as `[n/total]` as soon as i
 
 ## With an assistant (Claude Code)
 
-The repository ships a skill, `skills/using-bdnex` (see [Getting started](getting-started.md)), that teaches the
+```{how} cli
+```
+
+The repository ships a skill, `skills/using-bdnex` (see [Safe workflows](safe-workflows.md#working-with-claude-code)), that teaches the
 assistant the safety rules and these commands. Copy it to `~/.claude/skills/`, open Claude Code in your project and ask,
 for instance:
 

@@ -43,6 +43,9 @@ on, so with big PDFs use fewer workers.
 
 ## Previewing: `-n`
 
+```{how} cli tui web
+```
+
 `bdnex write -n`, `move -n` and `repair -n` change nothing: no file is written, converted, moved or deleted, the
 library is opened read-only, no question is asked, and the report ends with `Preview only`. Each file gets its
 line:
@@ -57,7 +60,7 @@ line:
 A preview is quick because it does not read the pictures: it only looks at the CBZ's `ComicInfo.xml` and the
 library. For a PDF it cannot say how many pages would be drawn; the real run reports that.
 
-Paths are shown below the library folder; `from` (red) and `to` (green) only highlight the part that differs.
+Paths are shown below the library folder; `from` ({red}`red`) and `to` ({green}`green`) only highlight the part that differs.
 A file that already sits where it belongs says `stays where it is`, and `bdnex write -n` always does, because
 `write` never renames (a CBR or PDF would become a `.cbz` beside it). Files that need nothing come out as
 `unchanged`. Colour is off in a pipe or with `NO_COLOR`.
@@ -66,6 +69,9 @@ A file that already sits where it belongs says `stays where it is`, and `bdnex w
 (`in_place`, `copy`, `move`) in the configuration.
 
 ## Taking a run back: `bdnex undo`
+
+```{how} cli tui web
+```
 
 Every `bdnex write` / `move` / `convert` run (and `import --move`) remembers what it changed, under a name made of its date and
 time: the files it renamed or moved, the tags it wrote into a CBZ (with the ones the file had before), and the CBR or PDF it
@@ -121,6 +127,9 @@ After every write the file's checksum is recomputed and stored in the database.
 - One failing file never stops the batch.
 
 ## Damaged archives
+
+```{how} cli tui web
+```
 
 `bdnex import` opens every archive. A file that cannot be opened at all is reported as `failed`. A
 file that opens but has a page failing its checksum is still **matched and recorded**, marked
@@ -257,7 +266,7 @@ paths:
   field never asks for it when it is empty (`paths.missing_field`). Example: `Series/$series/%if{$year,($year) }$title`.
   `$special` is what the site calls the tome when it is no number: `INT` (an intégrale), `HS`, `16B6`; empty otherwise (`bdnex edit` changes it:
   `alternate_number`). To put it in the name: `Series/$series/$series - %if{$special,$special,T$volume:02} - $title`.
-  **Hors-série**: in `bdnex review`, the form for the marked files (`E`) has a **Hors-série HS 1, HS 2...** button that numbers the files `HS 1`, `HS 2`...: no volume, a special that counts up (one file: `V`, then `HS 2`). With the template above they are named `Series - HS 1 - Title`, next to the numbered tomes.
+  **Hors-série**: in the review screen (`bdnex`), the form for the marked files (`E`) has a **Hors-série HS 1, HS 2...** button that numbers the files `HS 1`, `HS 2`...: no volume, a special that counts up (one file: `V`, then `HS 2`). With the template above they are named `Series - HS 1 - Title`, next to the numbered tomes.
   A function can not contain a `/` (a folder separator), and a typo in a function name is refused when the configuration is read.
 - The site names some series with the year of their first album, to tell them from another series of the same name (`Batman: Dark Victory (1999)`): `$series` has it too. `paths.series_year: strip` leaves a trailing `(year)` out of `$series` in paths (two series told apart only by their year then share a folder).
 - **`$collection` and `$cycle`**: some editions carry the site's own "Collection" and "Cycle" (its edition table, e.g. *Les mondes d'Aldébaran*,
@@ -279,17 +288,17 @@ paths:
   renders to nothing and its folder level drops out on its own, independently of the other. A bare `$collection` or `$cycle` would be asked
   about instead, like any empty field.
 
-  Either can also be set **by hand** (`e` in `bdnex review --batch`, or `bdnex edit --set collection=... --set cycle=...`), for the odd
+  Either can also be set **by hand** (`e` in `bdnex`, or `bdnex edit --set collection=... --set cycle=...`), for the odd
   edition the site gives neither, or gives the wrong one. A hand-set value always wins: over a `paths.collections` rule for `$collection`
   (which `$cycle` has none of — it is only ever the site's value or a hand-set one), and over the site's own value for both.
 - **`$subseries`**: a hand-set subfolder inside the series, for an album the site does not list at all (a documentary, an extra) that
   should still sit next to the series it belongs to, instead of in the main series folder (or being treated as a spare version of
-  another album it has nothing to do with). It has no rule: set it on the album by hand, with `e` in `bdnex review --batch` or
+  another album it has nothing to do with). It has no rule: set it on the album by hand, with `e` in `bdnex` or
   `bdnex edit --set subseries=... id:ID`. Typically paired with `%ifdef`: `Series/$series/%ifdef{subseries,$subseries}/$title`.
 - **`$category`**: a hand-set kind of publication (BD, Manga, Comics...), apart from `kind` (series or one-shot): it lets Manga and Comics have
-  their own top folders, `$category/$series/$series - T$volume:02 - $title`. Set it by hand (the bulk form of `bdnex review --batch`, or
+  their own top folders, `$category/$series/$series - T$volume:02 - $title`. Set it by hand (the bulk form of `bdnex`, or
   `bdnex edit --set category=Manga series:naruto`); it is empty until you do, so pair it with `%ifdef` while you are still sorting.
-- **An album that is a `version` of another** (a black and white scan, an older edition the site does not list: `bdnex review --batch`, key `D`)
+- **An album that is a `version` of another** (a black and white scan, an older edition the site does not list: `bdnex`, key `D`)
   is always placed in the spare versions folder (`duplicates.versions_dir`), with the path of its own album.
 - **`paths.rewrite`** (beets' `rewrite`) changes the value of a field *in the paths only* (the library keeps what it has): `'series .*Hors Série.*': Hors Série`.
   The first rule of a field whose regex is found in its value wins; the collection is worked out before the rewrites.

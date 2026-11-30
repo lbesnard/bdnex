@@ -5,7 +5,7 @@ description: Operate bdnex, the library manager for French comics (Bédéthèque
 
 bdnex keeps a SQLite library of comic files and the Bédéthèque albums they match. **The documentation is the source of
 truth: <https://bdnex.readthedocs.io/en/latest/>.** Read the page for the job before running anything that writes:
-*Safe workflows* (what touches files, previews, backups), *Getting started*, *Importing*, *Writing* (tags, move,
+*Safe workflows* (what touches files, previews, backups), *Workflow* (the usual path, and where album pages come from), *Importing*, *Writing* (tags, move,
 convert, repair), *Maintaining*, *Komga*, *Queries*, *Configuration*, and the cookbook (`How do I...?`, and
 `Something does not work`). `bdnex <command> --help` is exact for flags. From a clone, run `uv run bdnex ...`.
 

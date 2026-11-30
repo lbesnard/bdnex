@@ -23,11 +23,8 @@ bdnex init                 # download the album list (the Bédéthèque sitemaps
 bdnex import ~/comics      # match your files and read their album pages
 ```
 
-bdnex matches file names against the Bédéthèque **sitemaps**: about 55 plain XML files, 70 MB once
-stored. `bdnex init` downloads them (about a minute) and keeps them in the library database, so
-matching never touches the network afterwards. Run `bdnex init` again whenever you want to pick up
-new albums: it re-downloads the list and tells you how many albums are new. If you import first,
-bdnex offers to download the list on a terminal.
+`bdnex init` downloads the Bédéthèque **sitemaps** (the album list, 70 MB, about a minute) into the library; matching then works offline.
+Run it again to pick up new albums. See [The album list](importing.md#the-album-list-bdnex-init).
 
 ## …find my configuration file?
 
@@ -200,26 +197,13 @@ The ones nothing confirms are left alone: no evidence is no reason to ask you. S
 ```
 
 ```bash
-bdnex review --batch 50               # a table of the next 50, folder by folder; each decision is saved at once
-bdnex review --batch 50 --unmatched   # with the files that have no album
+bdnex --batch 50                      # a table of the next 50, folder by folder; each decision is saved at once
+bdnex --unmatched                     # with the files that have no album
 ```
 
 `k` keeps, `u` unlinks, `o` searches another album (`O` for fzf), `c` shows the file's cover next to the album's, `p` copies or opens the album's
 page, `space` marks files and `a` gives them all the album of one series by volume number, a click on a header sorts. Stop with `q`
 and come back later: you continue with the files not checked yet. See [the table](checking-matches.md#the-review-screen-bdnex).
-
-## …keep the whole Bédéthèque catalogue in my library?
-
-```{how} cli
-```
-
-```bash
-bdnex init --mirror -n         # how many albums and covers are missing, and about how much room they take
-bdnex init --mirror --skip-list --limit 500  # fetch the next 500 (page, series page, cover), then stop
-bdnex init --mirror            # everything that is left; Ctrl-C stops, run it again to go on
-```
-
-See [Keeping the whole catalogue](importing.md#keeping-the-whole-catalogue-bdnex-init-mirror).
 
 ## …shorten a command I type often?
 
@@ -234,10 +218,8 @@ Then `bdnex settle-doubtful-matches -n` is `bdnex review --auto -n`, and `bdnex 
 ```{how} cli
 ```
 
-Running `bdnex import ~/comics` again is cheap (and plain `bdnex import` does the same on the library folder of
-your configuration, `collection_path`, to pick up the files you added to it): files already done are only counted ("83 already"),
-new files are matched, and albums whose pages were not read yet get them. A file you skipped is
-remembered and not asked about again.
+Running `bdnex import ~/comics` again is cheap: files already done are only counted, new files are matched, a skipped file is not asked again.
+Plain `bdnex import` does the same on `collection_path`. How a step is skipped or redone: [Importing](importing.md#two-steps).
 
 | I want to… | Command |
 |---|---|
@@ -366,19 +348,6 @@ bdnex write series:nains                      # then put the change into the fil
 Your edits are kept when an album is re-imported or re-read. See
 [Editing](maintaining.md#editing-an-album-or-a-series).
 
-## …see which volumes of a series I am missing?
-
-```{how} cli web
-```
-
-```bash
-bdnex series --missing           # "Nains  3 of 26 albums  ·  missing 23"
-bdnex series nains --long        # which ones, with their address
-```
-
-The list of a series' albums comes from its page, read the first time one of its albums is fetched
-(`bdnex import --fetch`). See [Maintaining](maintaining.md#series-what-you-have-and-what-is-missing).
-
 ## …make a shopping list of the volumes I am missing?
 
 ```{how} cli
@@ -412,13 +381,13 @@ Bédéthèque sitemaps (magazines, scans, foreign editions) will stay unmatched.
 ```{how} cli
 ```
 
-Album pages are protected against scripts, and bdnex does not try to get around that. Three
-options, all in [Getting started](getting-started.md#album-pages) and
+Album pages are protected against scripts. Three
+options, all in [the workflow](workflow.md#album-pages-where-the-details-come-from) and
 [Configuration](configuration.md):
 
 1. save the page from your browser into `~/.local/share/bdnex/pages/`, then
    `bdnex import --fetch`;
-2. point `fetch.fetcher` at your own function (`url -> bytes`) in the configuration;
+2. give the address of a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) instance (or several) in `fetch.endpoint`;
 3. do nothing: the album stays *matched* (series, volume, title) and is still usable.
 
 ## …rebuild my albums from what is already stored, offline?
@@ -467,20 +436,6 @@ bdnex repair                 # rebuild archives with a wrong page checksum as a 
 
 `bdnex import` reports such files; `bdnex write` and `move` repair them first, and ask what to do
 (`write.corrupted`) when a file cannot be repaired. See [Writing](writing.md#damaged-archives).
-
-## …start again from scratch?
-
-```{how} cli web
-```
-
-```bash
-bdnex reset -n         # what would be forgotten, and what is kept
-bdnex reset            # asks, backs the database up, then forgets the records (pages and covers stay)
-```
-
-This forgets your albums, files, edits and import history, and **keeps the downloaded sitemaps and
-album pages**. The next `bdnex import` needs no network for what was already fetched. Your comic
-files are untouched. See [Maintaining](maintaining.md#starting-from-scratch).
 
 ## …fill the library without touching my files?
 
@@ -579,47 +534,6 @@ Install bdnex with the `all` extra (`uv tool install "bdnex[all] @ ..."`, see [I
 in the review screen press `i` and paste the address of the **issue** page for one file, or `a` and the address of the **volume** page for a whole
 folder (mark the files with `m`). No address at hand: in `o` or `a`, **F4** searches Comic Vine by name. See [Comic Vine](comicvine.md).
 
-## …get back a file I replaced?
-
-```{how} cli web
-```
-
-Nothing replaced is deleted: it waits in `.bdnex-trash` in your library folder. (The review screen's **Actions** panel lists the trash;
-putting a file back is the command below.)
-
-```bash
-bdnex trash                     # list
-bdnex trash --restore 3         # put it back and register it again
-bdnex trash --empty             # delete for good (asks first; --older-than 30 for old ones only)
-```
-
-## …check that each file got the right album, by its cover?
-
-```{how} cli tui web
-```
-
-```bash
-bdnex import --fetch --cover-check ~/comics
-bdnex ls --files cover:..40                # files whose cover looks little like their album's
-```
-
-Below `cover.match_percentage` (3) you are asked to keep or unlink the match. It costs one request per
-album, so it is off unless you ask. See [Importing](importing.md#checking-covers).
-
-## …move my whole collection to another disk?
-
-```{how} cli web
-```
-
-```bash
-mv ~/comics /mnt/nas/comics
-bdnex config --edit          # collection_path: /mnt/nas/comics
-bdnex ls --missing           # nothing listed: everything was found
-```
-
-Paths under `collection_path` are stored relative to it, so nothing in the database changes. See
-[Maintaining](maintaining.md#paths-and-moving-your-collection).
-
 ## …take back a move, or find files I moved by hand?
 
 ```{how} cli tui web
@@ -690,4 +604,8 @@ downloaded again.
 | `This import has to ask you about a file, and there is no terminal` | run it in a terminal, or add `--auto` / `--auto=all` / `-n` |
 | `There is no album list yet` | run `bdnex init` |
 | a `.cbr` cannot be read (`Failed the read enough data` in the log) | install `unrar` (or `unar` / `bsdtar`); a `7z` without the RAR codec cannot read them |
+| album pages are never fetched, `fetch ... failed` | the address in `fetch.endpoint` is not reachable: from Docker it is `http://flaresolverr:8191/v1` (the service name), not `localhost`; see [Install](install.md) |
+| `schema v18, needs v19` (the library is newer than this bdnex) | run `bdnex` once with the **newer** version: it upgrades the library after keeping a copy; an older bdnex refuses a newer library |
+| in Docker, `No such file or directory` for a folder you know exists | a path you give is a path **inside the container**: `/comics/...`, not your host path ([Docker](docker.md#host-folders-volumes-and-the-configuration-file)) |
+| the web page says *read-only* and changes are refused | set `api.allow_changes: true` (see [The web page](webapp.md)) |
 | a wrong match was linked | `bdnex import --match --force path/to/file` asks again and relinks it; `bdnex edit` corrects an album's metadata |

@@ -72,8 +72,8 @@ bdnex move --copy                # copy into the library tree defined in the con
 ```
 
 Album pages (authors, summary, ISBN...) come from Bédéthèque, which blocks scripted requests: bdnex works offline from the album list
-and does not get around that protection. To complete the albums you save the pages from your browser or give bdnex a fetcher: see
-[Album pages](https://bdnex.readthedocs.io/en/latest/guides/getting-started.html#album-pages).
+and does not get around that protection. To complete the albums you need a [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) instance (its address goes in `fetch.endpoint`), or save the pages from your browser: see
+[Album pages](https://bdnex.readthedocs.io/en/latest/guides/workflow.html#album-pages-where-the-details-come-from).
 
 ## Documentation
 

@@ -147,7 +147,7 @@ About 1900 tests; the whole suite takes ~6 minutes, so run the tests of what you
   through `detail()`, a decision for the user's eye through `_attention`, and a skip carries its reason in `result.note`. Every step of a slow
   command is said as it happens. Long commands show phases with `banner()`.
 - **Config**: a new option needs the default (with a `# comment`) in `bdnex/conf/bdnex.yaml`, the pydantic model in `config.py` and
-  `docs/guides/configuration.md`; renamed keys go in `RENAMED_KEYS` / `MOVED_KEYS`; bump `CONFIG_VERSION` only for removals.
+  `docs/guides/configuration.md` or `docs/reference/options.md`; renamed keys go in `RENAMED_KEYS` / `MOVED_KEYS`; bump `CONFIG_VERSION` only for removals.
 - Terminal pictures (kitty, iTerm2, tmux) cannot be verified without the user's terminal: say so honestly.
 
 ## Checks before a PR
