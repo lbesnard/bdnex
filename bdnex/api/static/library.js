@@ -100,6 +100,10 @@ async function drawLibrary(params) {
     if (token !== drawToken) return;
     state.items = append ? [...state.items, ...data.items] : data.items;
     state.count = data.count;
+    // a link to one file (or a find result) that is not on the first page: read on until it is there
+    while (!append && wanted && !state.items.some(i => i.file_id === wanted) && state.items.length < state.count) {
+      try { const more = await api("/api/browse/files?" + queryString(state.items.length)); if (token !== drawToken || !more.items.length) break; state.items = [...state.items, ...more.items]; } catch (e) { break; }
+    }
     if (!append) state.current = state.items.find(i => i.file_id === wanted) || null;
     if (!append) wanted = null;
     drawTable(); drawChips(); drawDetail();
@@ -401,10 +405,47 @@ async function drawLibrary(params) {
   const tabButtons = () => [tab("folders", "Folders"), tab("filters", "Filters")];
   const tabs = el("div", { class: "row lib-tabs" }, tabButtons());
 
+  // ---------------------------------------------------------------- find a file by a few letters (fzf style)
+  const findBox = el("input", { type: "search", class: "lib-find", placeholder: "Find a file… (a few letters: gun t3)", "aria-label": "Find a file", autocomplete: "off" });
+  const findList = el("div", { class: "lib-found", hidden: true });
+  let findTimer = 0, findSeq = 0;
+  const openFound = item => {
+    state.folders = new Set([item.folder]); state.facets.clear(); state.ticked.clear();
+    state.tab = "folders"; treeBox.hidden = false; filterBox.hidden = true; tabs.replaceChildren(...tabButtons());
+    const parts = item.folder.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|");
+    wanted = item.file_id; findList.hidden = true; findBox.value = "";
+    changed();
+  };
+  const runFind = async () => {
+    const text = findBox.value.trim(), mine = ++findSeq;
+    if (!text) { findList.hidden = true; return; }
+    let data;
+    try { data = await api("/api/browse/find", { params: { q: text, limit: 30 } }); } catch (e) { fill(findList, el("p", { class: "hint err" }, e.message)); findList.hidden = false; return; }
+    if (mine !== findSeq) return;  // a newer keystroke is already asking
+    fill(findList, data.items.length ? data.items.map(item => el("button", { type: "button", class: "found", title: item.folder || "(top folder)", onclick: () => openFound(item) },
+        dot(item.level), el("span", { class: "fn" }, item.name), el("small", { class: "hint" }, item.album && item.album !== item.name ? item.album : ""), el("small", { class: "hint dir" }, item.folder)))
+      : el("p", { class: "hint" }, "No file looks like that."),
+      data.count > data.items.length ? el("p", { class: "hint" }, `${data.count - data.items.length} more: type more letters`) : null);
+    findList.hidden = false;
+  };
+  findBox.addEventListener("input", () => { clearTimeout(findTimer); findTimer = setTimeout(runFind, 120); });
+  findBox.addEventListener("keydown", e => {
+    const buttons = [...findList.querySelectorAll("button.found")];
+    if (e.key === "Enter" && buttons.length) { e.preventDefault(); buttons[0].click(); }
+    else if (e.key === "ArrowDown" && buttons.length) { e.preventDefault(); buttons[0].focus(); }
+    else if (e.key === "Escape") { findBox.value = ""; findList.hidden = true; }
+  });
+  findList.addEventListener("keydown", e => {
+    const buttons = [...findList.querySelectorAll("button.found")], at = buttons.indexOf(document.activeElement);
+    if (e.key === "ArrowDown" && at < buttons.length - 1) { e.preventDefault(); buttons[at + 1].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); (at > 0 ? buttons[at - 1] : findBox).focus(); }
+    else if (e.key === "Escape") { findBox.focus(); findList.hidden = true; }
+  });
+
   drawTree(tree); drawFilters(found.groups);
   render(...header("Library", "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."),
     el("div", { class: "lib" },
-      el("div", { class: "panel lib-side" }, tabs, treeBox, filterBox),
+      el("div", { class: "panel lib-side" }, findBox, findList, tabs, treeBox, filterBox),
       el("div", { class: "lib-main" }, chips, status, bar, detail, table, more)));
   await load(false);
 }

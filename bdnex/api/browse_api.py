@@ -99,6 +99,14 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
     def browse_tree(lib: Library = Depends(library_dep)):
         return tree(lib, strong)
 
+    @app.get("/api/browse/find", dependencies=guarded,
+             summary="Find files by a few letters, as fzf does (`gun t3`): the best 30, with their folder, album and colour")
+    def browse_find(q: str = "", limit: int = Query(30, ge=1, le=100), lib: Library = Depends(library_dep)):
+        from bdnex.library import find
+
+        total, items = find.find_files(lib, settings, q[:200], limit)
+        return {"count": total, "items": items}
+
     @app.get("/api/browse/facets", dependencies=guarded,
              summary="The filters of the library browser: groups of values with the number of files for each")
     def browse_facets(group: str = Query("", description="one group only, all its values"), q: str = Query("", description="with `group`: values containing this text"),

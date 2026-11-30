@@ -79,6 +79,7 @@ command runs, never while an import is fetching).
 - `bdnex --help` groups the commands by task.
 
 ### Added
+- Web page, Library view: a find box above the folders that works like `fzf` (`gun t3` finds `Gunnm - T03 - …`): fuzzy over a file's name, series, title and folder, best first; Enter opens its folder and card. `GET /api/browse/find`.
 - Web page, Library view: an **Actions ▾** menu on the toolbar runs write, move, repair, convert, send to / compare with Komga, reparse and update on the files you ticked or on the whole view (folders and filters), with a preview first, as the review screen's Actions panel does. The album window has a Komga button for each of its files.
 - Web page: back and forward buttons under the logo, and Komga's own icon on the Komga button of a file.
 - **Web page, Library view: choose the album of a file.** One window like the review screen's `o`, `i`, `a` and `t`: the likely albums with their evidence, a search of the whole album list (offline), an album or series address or number (a series page links each file by its volume), a bdtheque.com page, Comic Vine by name or by issue or volume address. A table shows the album each file would get before anything is linked; the pages of new Bédéthèque albums are then read by a task. New routes `/api/albumlist/search`, `/api/browse/candidates`, `/api/comicvine/volumes`, `/api/browse/link/plan` and `/api/browse/link/apply`.

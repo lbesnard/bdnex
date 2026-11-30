@@ -204,3 +204,11 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
   border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.18); min-width: 280px; }
 .actions .menu button { text-align: left; }
 .actions .menu a { padding: 5px 10px; font-size: 13px; }
+/* Library: find a file by a few letters */
+.lib-find { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+.lib-found { max-height: 340px; overflow: auto; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+.lib-found button.found { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line);
+  border-radius: 0; padding: 6px 8px; background: transparent; }
+.lib-found button.found:hover, .lib-found button.found:focus { background: var(--tile); outline: none; }
+.lib-found .fn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-found small { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

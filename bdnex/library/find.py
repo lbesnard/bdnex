@@ -1,0 +1,71 @@
+"""Find a file by a few letters, as fzf does: ``gun t3`` finds ``Gunnm - T03 - L'ange de la mort``.
+
+Every word of the query must appear, its letters in order but not side by side, in the file's name, its series, its title or its folder. A
+hit scores higher when its letters are together, start a word, or come early; the best come first. The whole library is weighed in memory
+for each keystroke (a few tens of milliseconds for 20 000 files): no index to keep.
+"""
+
+from __future__ import annotations
+
+import posixpath
+from typing import Optional
+
+from bdnex.library import browse
+from bdnex.library.query import fold
+
+FIRST_STARTS = 6  # the places in the text a word may start from (the first letter of a word is usually the one that matters)
+
+
+def score(word: str, text: str) -> Optional[int]:
+    """How well ``word`` (already folded) matches ``text`` (folded): ``None`` when its letters are not all there in order."""
+    if not word:
+        return 0
+    best: Optional[int] = None
+    start, tried = text.find(word[0]), 0
+    while start != -1 and tried < FIRST_STARTS:
+        points, position, last, ok = 0, start, -2, True
+        for letter in word:
+            found = text.find(letter, position)
+            if found == -1:
+                ok = False
+                break
+            gap = found - last - 1
+            points += 16
+            if found == last + 1:
+                points += 16  # side by side with the letter before
+            if found == 0 or not text[found - 1].isalnum():
+                points += 12  # the first letter of a word
+            points -= min(gap * 3, 12) if last >= 0 else 0  # each skipped letter costs a little
+            last, position = found, found + 1
+        if ok:
+            points -= start // 4  # early is better
+            best = points if best is None or points > best else best
+        start, tried = text.find(word[0], start + 1), tried + 1
+    return best
+
+
+def find_files(library, settings, text: str, limit: int = 30) -> tuple[int, list[dict]]:
+    """``(how many files match, the best ``limit`` of them)``: ``{file_id, name, folder, album, level}`` each."""
+    words = [fold(w) for w in text.split() if w.strip()]
+    if not words:
+        return 0, []
+    strong = browse.strong_of(settings)
+    sql = (f"SELECT f.id, f.path, a.title, s.name, a.volume, {browse.level_sql(strong)} {browse.JOINS}")
+    scored = []
+    for file_id, stored, title, series, volume, level in library.conn.execute(sql):
+        name = posixpath.basename(stored)
+        folder = posixpath.dirname(stored)
+        album = " - ".join(str(p) for p in (series, f"T{int(volume):02d}" if isinstance(volume, (int, float)) and volume == int(volume) else None,
+                                              title if title != series else None) if p)
+        haystack = fold(f"{name} {album} {folder}")
+        total = 0
+        for word in words:
+            got = score(word, haystack)
+            if got is None:
+                break
+            total += got
+        else:
+            scored.append((-total, len(name), file_id, name, folder, album, level))
+    scored.sort()
+    return len(scored), [{"file_id": fid, "name": name, "folder": folder, "album": album, "level": level}
+                         for _, _, fid, name, folder, album, level in scored[:limit]]

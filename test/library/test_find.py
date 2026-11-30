@@ -1,0 +1,62 @@
+"""Find a file by a few letters, as fzf does."""
+
+import types
+
+import pytest
+
+from bdnex.library import AlbumInfo, Library, SeriesInfo
+from bdnex.library import find
+
+
+def put(lib, path, album_id=None):
+    with lib.conn:
+        return lib.conn.execute("INSERT INTO files(path, album_id, md5, size, format) VALUES (?, ?, 'm', 1, 'cbz')", (path, album_id)).lastrowid
+
+
+@pytest.fixture
+def lib(tmp_path):
+    lib = Library(":memory:", root=tmp_path)
+    series = SeriesInfo("b", "g", "Gunnm")
+    for n, title in ((1, "Gunnm"), (3, "L'ange de la mort")):
+        album = lib.add_album(AlbumInfo("b", str(n), title, series=series, volume=n))
+        put(lib, f"Series/Gunnm/Gunnm - T0{n} - {title}.cbz", album)
+    other = lib.add_album(AlbumInfo("b", "9", "Les nains", series=SeriesInfo("b", "n", "Nains"), volume=3))
+    put(lib, "Series/Nains/Nains - T03.cbz", other)
+    put(lib, "Series/Étrange/Un été étrange.cbz")
+    yield lib
+    lib.close()
+
+
+SETTINGS = types.SimpleNamespace(match=types.SimpleNamespace(strong_threshold=90))
+
+
+def found(lib, text):
+    return [item["name"] for item in find.find_files(lib, SETTINGS, text)[1]]
+
+
+def test_a_few_letters_in_order_find_the_file(lib):
+    assert found(lib, "gun t3")[0] == "Gunnm - T03 - L'ange de la mort.cbz"  # the series and the volume, nothing else typed in full
+    assert found(lib, "gnm")[:2] == ["Gunnm - T01 - Gunnm.cbz", "Gunnm - T03 - L'ange de la mort.cbz"]
+
+
+def test_every_word_must_be_there_and_letters_must_be_in_order(lib):
+    assert found(lib, "gunnm nains") == []
+    assert found(lib, "gunnmq") == []  # a letter that is nowhere
+    assert found(lib, "") == []
+
+
+def test_accents_and_case_do_not_matter_and_the_folder_and_the_album_count(lib):
+    assert found(lib, "ETRANGE") == ["Un été étrange.cbz"]
+    assert found(lib, "ange mort") == ["Gunnm - T03 - L'ange de la mort.cbz"]  # the album's title, which the name has too
+    assert found(lib, "nains") == ["Nains - T03.cbz"]  # the folder and the series name
+
+
+def test_letters_together_and_at_the_start_of_words_rank_first():
+    assert find.score("ang", "l'ange") > find.score("ang", "a n g i")  # side by side beats scattered
+    assert find.score("gt", "gunnm t03") > find.score("gt", "agxxxxxtt")  # word starts beat the middle of a word
+    assert find.score("xyz", "gunnm") is None
+
+
+def test_the_result_carries_the_folder_the_album_and_the_colour(lib):
+    count, items = find.find_files(lib, SETTINGS, "nains")
+    assert count == 1 and items[0]["folder"] == "Series/Nains" and items[0]["album"] == "Nains - T03 - Les nains" and items[0]["level"] in ("red", "cyan", "orange", "green")
