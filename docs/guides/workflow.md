@@ -33,7 +33,8 @@ bdnex import --match --auto=all ~/comics        # link the files that match well
 ```
 
 `--match` links each file to an album using only the album list, so it takes seconds, not days. `--auto=all` applies only the **strong**
-matches that nothing contradicts; every other file is left for the review. Nothing is moved or written yet: your files are not changed.
+matches that nothing contradicts; every other file is **recorded in the library with no album** and left for the review (it shows red). Nothing is moved
+or written yet: your files are not changed.
 It is safe to run again, and to stop with Ctrl-C.
 
 ```{important}

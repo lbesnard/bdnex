@@ -987,6 +987,18 @@ class Library:
         info, md5 = analyse_file(path)
         return self.add_analysed(info, md5, album_id)
 
+    def record_unmatched(self, path) -> bool:
+        """A file an import looked at and did not link (skipped, a duplicate, failed) still belongs in the library, with no album, so that it shows
+        where you look to finish the job (the Library, ``ls --unmatched``, the review screen) and ``check`` does not call it unknown. Only a file of
+        the collection that is not recorded yet, and only what the disk entry says (nothing is read). Returns whether a row was added."""
+        absolute = os.path.abspath(os.path.expanduser(str(path)))
+        if not (self.root and absolute.startswith(self.root + os.sep) and os.path.isfile(absolute)):
+            return False  # a source's file stays the source's, and a file that is gone has nothing to record
+        if self.get_file(absolute) is not None:
+            return False
+        self.add_unread_file(absolute)
+        return True
+
     def add_unread_file(self, path, album_id: Optional[int] = None) -> int:
         """Register a file without reading it (no hash, no page count): what is known from the disk entry, so that a link can be written
         at once. The ``md5`` is a placeholder that matches nothing; the import that follows (``add_analysed``) fills in the rest."""
