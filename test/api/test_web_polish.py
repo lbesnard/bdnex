@@ -26,7 +26,10 @@ def test_the_tasks_page_is_which_files_then_which_task_then_the_output_and_never
     for step in ("1 · Which files?", "2 · Which task?", '"Output"', "Earlier runs"):
         assert step in app
     assert "ask me my questions" not in app and "interactive: true" in app
-    assert '"fileid:" + [...pick.ids].join(",")' in app  # a task on files takes the ticked ones (or the whole collection when nothing was searched)
+    assert '"fileid:" + [...pick.ids].join(",")' in app
+    for field in ("series", "author", "title", "publisher", "genre", "year", "filename", "path", "format"):  # the search says where to look: nobody has to know these
+        assert f'["{field}", ' in app
+    assert "const toQuery" in app and "tagged:false" in app and "corrupted:true" in app  # a task on files takes the ticked ones (or the whole collection when nothing was searched)
 
 
 def test_the_album_search_has_series_and_albums_boxes_and_a_status_strip():

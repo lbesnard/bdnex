@@ -268,3 +268,8 @@ button.spinning::before { content: ""; display: inline-block; width: 11px; heigh
 .task-files tbody tr:hover { background: var(--tile); }
 .job .row label { display: flex; align-items: center; gap: 6px; }
 .task-log:empty { display: none; }
+/* the Tasks page search: what to look in, and filters to switch on */
+.task-search { align-items: center; flex-wrap: wrap; }
+.task-search input[type=search] { flex: 1; min-width: 200px; }
+.task-chips { flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }

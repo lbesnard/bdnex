@@ -279,10 +279,38 @@ const VIEWS = {
     const showScope = () => watchers.forEach(w => w());
 
     // ---------------------------------------------------------------- 1. which files (optional)
-    const query = el("input", { type: "search", "aria-label": "search the files", placeholder: "a series, an author, a title…  or terms: series:nains  author:uderzo  format:pdf  tagged:false" });
+    // what to look in (so nobody has to know the field names of `bdnex ls`) and a few filters to switch on; the query they make is shown
+    const FIELDS = [["", "anything", "Nains, Uderzo, 1984…"], ["series", "the series", "Les Nains"], ["author", "an author", "Uderzo"], ["title", "the title", "Le trésor de…"],
+      ["publisher", "the publisher", "Dargaud"], ["genre", "the genre", "Western"], ["year", "the year", "1990  or  1990..1999"], ["filename", "the file name", "Blueberry"],
+      ["path", "the folder", "OneShot"], ["format", "the format", "pdf, cbz or cbr"]];
+    const CHIPS = [["tagged:false", "no album", null], ["corrupted:true", "damaged", null], ["review:true", "waiting for a review", null], ["partial:true", "album not fetched", null],
+      ["spare:true", "spare versions", null], ["format:pdf", "PDF", "format"], ["format:cbz", "CBZ", "format"], ["format:cbr", "CBR", "format"]];
+    const field = el("select", { "aria-label": "what to search in" }, FIELDS.map(([value, text]) => el("option", { value }, text)));
+    const query = el("input", { type: "search", "aria-label": "search the files", placeholder: FIELDS[0][2] });
+    field.addEventListener("change", () => { query.placeholder = FIELDS.find(f => f[0] === field.value)[2]; query.focus(); });
+    const chosen = new Map();  // the filter terms switched on, with their buttons
+    const chips = el("div", { class: "row task-chips" }, el("span", { class: "hint" }, "Only the files that are:"), CHIPS.map(([term, text, group]) => {
+      const button = el("button", { type: "button", class: "chip", "aria-pressed": "false", onclick: () => {
+        const on = !chosen.has(term);
+        if (on && group) CHIPS.filter(c => c[2] === group && chosen.has(c[0])).forEach(c => { chosen.get(c[0]).setAttribute("aria-pressed", "false"); chosen.delete(c[0]); });
+        on ? chosen.set(term, button) : chosen.delete(term);
+        button.setAttribute("aria-pressed", String(on));
+      } }, text);
+      return button;
+    }));
+    // the terms of `bdnex ls`: the filters, then what was typed (in the chosen field, or as it is when it already has a `field:value`)
+    const termsOf = () => {
+      const out = [...chosen.keys()], text = query.value.trim();
+      if (text && /\S+:\S/.test(text)) out.push(...text.split(/\s+/));
+      else if (text && field.value) out.push(`${field.value}:${text}`);
+      else if (text) out.push(...text.split(/\s+/));
+      return out;
+    };
+    const toQuery = terms => terms.map(t => /[\s"'\\]/.test(t) ? `"${t.replace(/(["\\])/g, "\\$1")}"` : t).join(" ");
     const found = el("div", { class: "task-found" });
     const summary = el("p", { class: "hint" });
-    const clear = () => { pick.ids = null; query.value = ""; found.replaceChildren(); summary.textContent = ""; showScope(); };
+    const clear = () => { pick.ids = null; query.value = ""; field.value = ""; chosen.forEach(b => b.setAttribute("aria-pressed", "false")); chosen.clear();
+      found.replaceChildren(); summary.textContent = ""; showScope(); };
     const listFiles = (data) => {
       const items = data.items;
       pick.ids = new Set(items.map(i => i.file_id));
@@ -303,16 +331,17 @@ const VIEWS = {
       count();
     };
     const search = async () => {
-      const text = query.value.trim();
-      if (!text) { clear(); return; }
-      found.replaceChildren(el("p", { class: "hint" }, el("span", { class: "spin small", "aria-hidden": "true" }), " Searching…"));
-      try { listFiles(await api("/api/files", { params: { q: text, limit: 1000 } })); }
+      const terms = termsOf();
+      if (!terms.length) { clear(); return; }
+      found.replaceChildren(el("p", { class: "hint" }, el("span", { class: "spin small", "aria-hidden": "true" }), " Searching for ", el("code", {}, toQuery(terms)), "…"));
+      try { const data = await api("/api/files", { params: { q: toQuery(terms), limit: 1000 } }); listFiles(data); summary.prepend("Searched for " + toQuery(terms) + ". "); }
       catch (e) { found.replaceChildren(el("p", { class: "err" }, e.message)); }
     };
     const filesPanel = el("div", { class: "panel task-step" }, el("h2", {}, "1 · Which files?"),
-      el("p", { class: "hint" }, "Optional. Search the library, tick the files, then pick a task below. With no search, a task on files takes the whole collection."),
-      el("form", { class: "row", onsubmit: e => { e.preventDefault(); search(); } }, query, el("button", { class: "primary", type: "submit" }, "Find the files"), el("button", { type: "button", onclick: clear }, "Clear")),
-      summary, found);
+      el("p", { class: "hint" }, "Optional. Say what to look for and where, tick the files, then pick a task below. With no search, a task on files takes the whole collection."),
+      el("form", { class: "row task-search", onsubmit: e => { e.preventDefault(); search(); } }, el("label", {}, "Search in ", field), query,
+        el("button", { class: "primary", type: "submit" }, "Find the files"), el("button", { type: "button", onclick: clear }, "Clear")),
+      chips, summary, found);
 
     // ---------------------------------------------------------------- 2. which task
     const choose = (...options) => el("select", {}, options.map(([value, text]) => el("option", { value }, text)));

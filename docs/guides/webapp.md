@@ -86,7 +86,7 @@ The **Tasks** view starts the operations of the command line: download the album
 from the stored pages (`reparse`), write, move, convert, repair, undo, relocate, find files you moved by hand, read changed files
 again (`update`), compare with and send to [Komga](komga.md), empty the trash and `reset`. The page has three steps:
 
-- **Which files?** (optional): search by a series, an author, a title, or the terms of `bdnex ls` (`series:nains`, `author:uderzo format:pdf`). The files that match are listed with a tick box each (all ticked); untick the ones you do not want. With no search, a task on files takes the whole collection.
+- **Which files?** (optional): choose where to search (anything, the series, an author, the title, the publisher, the genre, the year, the file name, the folder, the format), type what to look for, and switch on filters if you want (no album, damaged, waiting for a review, album not fetched, spare versions, PDF, CBZ or CBR). You do not need to know the field names: the page shows the search it made, in the terms of `bdnex ls` (`series:"les nains" format:pdf`), which you can also type yourself. The files that match are listed with a tick box each (all ticked); untick the ones you do not want. With no search, a task on files takes the whole collection.
 - **Which task?** The tasks that work on files show the scope they will use ("On the 12 ticked files"); the others (import, checks, the trash, `relocate`, `reset`) ask for what they need, such as a folder. Each has a **Preview** and a **Run for real**.
 - **Output**: the report, and the questions the task asks. Below it, the earlier runs.
 
