@@ -45,6 +45,14 @@ def test_allowed_hosts_add_names_and_a_reachable_server_answers_to_any_name_unle
     assert named(fenced, "bdnex.home").get("/healthz").status_code == 200 and named(fenced, "evil.example").get("/healthz").status_code == 400
 
 
+@pytest.mark.parametrize("listed", ["bdnex.example.org", "https://bdnex.example.org/", "BDNEX.example.org:443", "http://bdnex.example.org/some/path"])
+def test_an_address_pasted_in_allowed_hosts_works_like_its_name(tmp_path, listed):
+    web = named(settings_for(tmp_path, host="0.0.0.0", allowed_hosts=[listed]), "bdnex.example.org")
+    assert web.get("/healthz").status_code == 200
+    other = named(settings_for(tmp_path, host="0.0.0.0", allowed_hosts=[listed]), "evil.example:8765").get("/healthz")
+    assert other.status_code == 400 and "`evil.example`" in other.text and "without https://" in other.text
+
+
 # ------------------------------------------------------------------------------------------------ the forwarded address
 def test_behind_a_proxy_the_last_forwarded_address_is_the_client_so_a_spoofed_first_one_does_not_reset_the_lockout(tmp_path):
     settings = settings_for(tmp_path, behind_proxy=True)
