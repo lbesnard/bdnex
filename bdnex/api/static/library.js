@@ -414,6 +414,7 @@ async function drawLibrary(params) {
   }
 
   function changed(keepFilters) {
+    state.ticked.clear();  // ticks belong to what you see: files ticked in another folder would be edited without being on screen
     remember();
     drawTree(tree);
     if (!keepFilters) drawFilters(found.groups);  // (a ticked box is already drawn)

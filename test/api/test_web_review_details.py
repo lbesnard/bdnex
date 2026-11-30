@@ -58,3 +58,11 @@ def test_the_library_page_offers_details_small_and_large_icons():
     script = (Path(__file__).resolve().parents[2] / "bdnex" / "api" / "static" / "library.js").read_text()
     for needle in ('"details", "small", "large"', "function drawGrid", "bdnex.libview", "/api/browse/file/"):
         assert needle in script
+
+
+def test_ticks_are_cleared_when_the_selection_changes():
+    from pathlib import Path
+
+    script = (Path(__file__).resolve().parents[2] / "bdnex" / "api" / "static" / "library.js").read_text()
+    body = script[script.index("function changed(keepFilters)"):][:260]
+    assert "state.ticked.clear()" in body  # a tick in another folder must not reach an edit or an action that is not on screen

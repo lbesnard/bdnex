@@ -39,6 +39,8 @@ when the page is opened as an app or on a phone.
 - **One file**: Files, **Actions**: write its tags, move it into place, repair it, choose its album again (it asks the same question as an import), unlink it, mark it as a spare version, or move it to the trash.
 - **Doubtful matches**: **Review** shows the ones whose cover looked different, one card at a time. **Library** goes through the whole collection, folder by folder or by filter, and confirms or unlinks a file. The duplicate comparison and the rest are still in the [review screen](checking-matches.md#the-review-screen-bdnex) (`bdnex` in a terminal).
 
+Ticks belong to the view you see: choosing another folder or filter clears them, so a bulk edit or an action never reaches a file that is not on screen.
+
 ## Three ways to look at the files
 
 The three buttons at the right of the Library toolbar choose how the files of a selection are shown, and the page remembers the choice: **details** (the table), **small icons** and **large icons** (the first page of each file, with its colour and a tick box; a click opens its card). The card shows the file's tags next to the album's values (a different value in red), the album's summary, and the buttons to confirm, unlink or choose another album.
