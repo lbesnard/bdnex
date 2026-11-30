@@ -12,8 +12,9 @@ services:
     ports:
       - "${BDNEX_PORT:-8765}:8765"
     environment:
+      # Both come from .env (next to this file); you do not edit these two lines.
       BDNEX_USER: "${BDNEX_USER:-bdnex}"
-      BDNEX_PASSWORD: "${BDNEX_PASSWORD:?set BDNEX_PASSWORD in .env: the web page is not open without a login}"
+      BDNEX_PASSWORD: "${BDNEX_PASSWORD:?BDNEX_PASSWORD is empty: write a password after BDNEX_PASSWORD= in the .env file}"
     volumes:
       - "${COMICS_DIR:?set COMICS_DIR in .env: the folder with your comics}:/comics"
       - "${CONFIG_DIR:-./config}:/config"        # bdnex.yaml
