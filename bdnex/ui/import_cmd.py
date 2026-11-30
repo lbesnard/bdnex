@@ -246,7 +246,8 @@ def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
                 return 2
             print(f"Using the album {pinned.url} for {args.paths[0]}", file=sys.stderr)
         steps_order = [step for step in ("match", "fetch") if step in steps]
-        session = ImportSession(library, source, settings, prompter=None if args.unattended else new_prompter(source=source, thumbnails=settings.import_.thumbnails),
+        prompter = None if args.unattended else new_prompter(source=source, thumbnails=settings.import_.thumbnails)
+        session = ImportSession(library, source, settings, prompter=prompter,
                                 pretend=args.pretend, force=args.force, auto=args.auto, steps=steps, retry_skipped=getattr(args, "retry_skipped", False),
                                 workers=args.workers, cover_check=args.cover_check, series=args.series, files_untouched=args.database_only, duplicates="keep_both" if args.keep_both else None, verbosity=args.verbose, pinned=pinned, refetch=(refetch if args.album else None), progress=progress, bar=lambda total, label: Bar(total, label),
                                 phase=lambda step, title: banner(title, steps_order.index(step) + 1, len(steps_order)))
@@ -257,6 +258,8 @@ def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
                   "Run it in a terminal, or add --auto (confident matches are applied, the others wait),\n"
                   "--auto=all (never ask), or -n (preview). What was decided so far is saved.", file=sys.stderr)
             return 2
+        if not (args.pretend or report.aborted_at or report.stopped):
+            _inherit(args, library, report, prompter if args.auto != "all" and can_ask() else None, out)
         try:
             if report.aborted_at:
                 organize_results, placement_notes = [], _after_abort(library, report)
@@ -449,6 +452,15 @@ def _after_abort(library, report) -> list[str]:
         return []
     return [f"{len(outside)} file(s) imported from outside {library.root} were left where they are. "
             "`bdnex move staged:true` moves them into the library whenever you like."]
+
+
+def _inherit(args, library, report, prompter, out) -> None:
+    """New albums of a series: take what you set by hand on the others (asks per series; with nobody to ask it only says so)."""
+    from bdnex.ui import inheriting
+
+    ids = sorted({r.album_id for r in report.results if r.album_id is not None and r.outcome in (TAGGED, PARTIAL)})
+    if ids:
+        inheriting.offer(library, ids, prompter, out, color.enabled(out))
 
 
 def _place(args, settings, library, report, prompter=None):

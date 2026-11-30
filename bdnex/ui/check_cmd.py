@@ -90,6 +90,37 @@ def _quality(args, settings, out) -> int:
     return 0
 
 
+def _inherit(args, settings, out) -> int:
+    """``--inherit``: what a new volume could take from its series (and where the series disagree); ``--fix`` asks per series."""
+    from bdnex.library import inherit
+    from bdnex.ui import inheriting
+    from bdnex.ui.prompts import can_ask, new_prompter
+
+    on = color.enabled(out)
+    with Library.for_settings(settings, readonly=not args.fix) as library:
+        proposals, conflicts = inherit.find(library)
+        if not proposals and not conflicts:
+            print(color.paint("Every album has what the rest of its series has.", "green", on), file=out)
+            return 0
+        if not args.fix:
+            inheriting.show(library, proposals, conflicts, out, on)
+            print("\n`bdnex check --inherit --fix` asks, series by series.", file=out)
+            return 1
+        if not can_ask():
+            print("--fix asks a question for each series: run it in a terminal.", file=sys.stderr)
+            return 2
+        for c in conflicts:
+            print(results.head("check", inheriting.conflict_line(c), on, "problem"), file=out)
+        prompter = new_prompter()
+        for p in proposals:
+            if prompter.confirm(inheriting.question(p), default=True):
+                inherit.apply(library, p)
+                print(results.head("inherited", f"{p.series}: {p.field} \"{p.value}\" for {len(p.album_ids)} album(s)", on, "fixed"), file=out)
+            else:
+                inherit.decline(library, p)
+    return 1 if conflicts else 0
+
+
 def run(argv: list[str], out=sys.stdout) -> int:
     parser = argparse.ArgumentParser(
         prog="bdnex check", description=__doc__,
@@ -108,6 +139,10 @@ def run(argv: list[str], out=sys.stdout) -> int:
                         help="measure how sharp the files are (dpi: a PDF's own, a CBZ / CBR's estimated from its page height, `quality.page_height_in`) "
                              "and store it; new files are measured when they are imported, this fills in the ones that are already in the library "
                              "(only the ones with no number yet unless --again); a query limits the files")
+    parser.add_argument("--inherit", action="store_true",
+                        help="list the albums that lack a collection, cycle or category the other albums of their series have (you set it by hand on "
+                             "those: a new volume does not get it by itself), and the series whose albums hold several values (nothing is chosen "
+                             "for those: check them by hand); with --fix, ask for each series whether to use it")
     parser.add_argument("--again", action="store_true", help="with --quality: measure the files that already have a number too (after changing `quality.page_height_in`)")
     add_workers(parser, "files measured", "write.workers", ", at most 4")
     parser.add_argument("query", nargs="*", help="with --quality: only these files, same terms as `bdnex ls --files` (e.g. series:nains)")
@@ -117,6 +152,8 @@ def run(argv: list[str], out=sys.stdout) -> int:
         return 1
     if args.quality:
         return _quality(args, settings, out)
+    if args.inherit:
+        return _inherit(args, settings, out)
     if args.again or args.query:
         print("--again and a query are for --quality.", file=sys.stderr)
         return 2
