@@ -293,3 +293,46 @@ def test_files_the_library_has_no_row_for_are_told_apart_by_what_the_last_import
         assert sorted(os.path.basename(p) for p in findings["unimported-skipped"].items) == ["broke.cbz", "skip.cbz"]
         assert [os.path.basename(p) for p in findings["unimported"].items] == ["new.cbz"]
         assert "import --skipped" in findings["unimported-skipped"].advice and "duplicates.action" in findings["unimported-duplicate"].advice
+
+
+# ---------------------------------------------------------------- the report says what each line is about
+def test_albums_no_file_is_linked_to_are_forgotten_by_fix_unless_they_hold_something_of_yours(env, tmp_path):
+    # found on a real library: 529 albums no file was linked to, left behind when files were linked to another album or unlinked
+    db, settings, make_cbz = env
+    here = make_cbz("Here.cbz")
+    with Library(db) as lib:
+        lib.add_file(here, lib.add_album(AlbumInfo("b", "1", "Kept: has its file")))
+        left = lib.add_album(AlbumInfo("b", "2", "Left behind"))
+        edited = lib.add_album(AlbumInfo("b", "3", "Edited by hand"))
+        lib.edit_album(edited, {"title": "Mine"})
+        marked = lib.add_album(AlbumInfo("b", "4", "Marked"))
+        lib.set_attr("album", marked, "mine", "yes")
+        findings = check(lib, settings)
+        finding = next(f for f in findings if f.key == "albums-without-file")
+        assert finding.fixable and finding.data == [left] and "linked to no file" in finding.problem
+        assert any("forgot 1 album(s)" in line for line in fix(lib, settings, findings))
+        assert lib.get_album(left) is None and lib.get_album(edited) and lib.get_album(marked)  # what holds a hand edit or a mark stays
+
+
+def test_nothing_is_forgotten_when_the_files_of_the_library_are_not_found(env, tmp_path):
+    db, settings, make_cbz = env
+    with Library(db) as lib:
+        album = lib.add_album(AlbumInfo("b", "1", "Un"))
+        with lib.conn:
+            lib.conn.execute("INSERT INTO files(path, md5, size, format) VALUES (?, 'm', 1, 'cbz')", (str(tmp_path / "away" / "a.cbz"),))
+        findings = check(lib, settings)
+        assert any("kept the 1 album(s)" in line for line in fix(lib, settings, findings)) and lib.get_album(album)
+
+
+def test_covers_bdnex_cached_are_no_news_and_files_it_did_not_make_are(env, tmp_path):
+    db, settings, make_cbz = env
+    covers = settings.cover_path
+    (covers / "bedetheque" / "167752").mkdir(parents=True)
+    (covers / "bedetheque" / "167752" / "cover.jpg").write_bytes(b"x")  # the cache of an album that is not in the library: reused when needed
+    (covers / "bedetheque" / "100").mkdir(parents=True)
+    (covers / "bedetheque" / "100" / "out.bin").write_bytes(b"x")  # not a cover
+    (covers / "bedetheque" / "100056").mkdir(parents=True)
+    (covers / "bedetheque" / "100056" / "tmux-client-1401554.log").write_bytes(b"x")
+    with Library(db) as lib:
+        orphans = next(f for f in check(lib, settings) if f.key == "cover-orphans")
+    assert sorted(orphans.items) == ["bedetheque/100/out.bin", "bedetheque/100056/tmux-client-1401554.log"] and "not covers bdnex keeps" in orphans.problem
