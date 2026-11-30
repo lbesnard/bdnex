@@ -616,7 +616,8 @@ Examples:
 Is the library consistent with itself and the disk? (--matches: do the matches look right?).
 
 ```text
-usage: bdnex check [-h] [--matches] [--fix] [--quality] [--again] [--workers N]
+usage: bdnex check [-h] [--matches] [--fix] [--quality] [--inherit] [--again]
+                   [--workers N]
                    [query ...]
 
 ``bdnex check``: is the library consistent with itself and with the disk?
@@ -639,6 +640,11 @@ options:
                new files are measured when they are imported, this fills in the ones
                that are already in the library (only the ones with no number yet
                unless --again); a query limits the files
+  --inherit    list the albums that lack a collection, cycle or category the other
+               albums of their series have (you set it by hand on those: a new volume
+               does not get it by itself), and the series whose albums hold several
+               values (nothing is chosen for those: check them by hand); with --fix,
+               ask for each series whether to use it
   --again      with --quality: measure the files that already have a number too (after
                changing `quality.page_height_in`)
   --workers N  files measured at once (0: the cores less one, at most 4; 1: one by
@@ -656,6 +662,8 @@ Examples:
   bdnex check --fix                               remove empty series, dead trash records, gone covers
   bdnex check --quality                           measure how sharp (dpi) the files already in the library are; new ones are measured on import
   bdnex check --quality --workers 4 series:nains  the same, four files at a time, for one series
+  bdnex check --inherit                           new volumes that lack the collection you set by hand on the rest of their series
+  bdnex check --inherit --fix                     ask, series by series, whether to use it
 ```
 
 ## Change the files

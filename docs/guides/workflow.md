@@ -174,6 +174,23 @@ library is right, `bdnex komga show` compares what Komga holds with what bdnex k
 the web page. See [Komga](komga.md).
 ```
 
+### New volumes and the collection you set by hand
+
+What you set by hand (a collection, a cycle, a category) is kept **on each album**. A volume that arrives later is a new album: it gets
+the site's own value, which may be the inconsistent one you corrected. bdnex helps, and never decides alone:
+
+- At the end of an import, for each series whose **other albums agree** on one hand-set value, it **asks**: "Nains: your other albums have the
+  collection "X". Use it for 2 albums that have none?" Say no and it will not ask again for those albums. With `--auto=all`, `--unattended`
+  or no terminal it asks nothing and only says how many albums could.
+- When the albums of a series hold **several** values, nothing is chosen for you: it warns, and the series waits for your check.
+- Later, or if you said no: `bdnex check --inherit` lists them (`--fix` asks, series by series), and the review screen has two filters in the group
+  **Other**: **to inherit** (the albums that lack the value) and **values differ** (the series to check: select them with `m`, then `e`).
+
+```{important}
+Without any of this, the **Added** filter (last 7 days) plus `m` and `e` always sets a value on all the new albums at once. For a
+series that really spans several collections, answer no, and set each by hand.
+```
+
 ```{important}
 **Preview, write, and take back.** `-n` shows what `write` and `move` would do and changes nothing. A real run can be taken back with
 `bdnex undo` (or **U** in the review screen): see [Taking a run back](writing.md#taking-a-run-back-bdnex-undo). Back up your library database

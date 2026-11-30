@@ -22,6 +22,7 @@ STYLES = {
     "pretend": "cyan_bold", "would do": "cyan_bold", "would update": "cyan_bold", "would move back": "cyan_bold", "would take back": "cyan_bold", "would read": "cyan_bold",
     "duplicate": "cyan", "group": "cyan",
     # nothing to do
+    "inherited": "green", "to inherit": "cyan", "check": "yellow",
     "unchanged": "dim", "already": "dim", "note": "dim",
 }
 SYMBOL = "●"

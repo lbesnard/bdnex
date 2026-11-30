@@ -79,6 +79,7 @@ command runs, never while an import is fetching).
 - `bdnex --help` groups the commands by task.
 
 ### Added
+- **A new volume can take the collection, cycle or category you set by hand on the rest of its series.** What you set by hand is kept on each album, so a volume that arrives later had none of it. At the end of an import bdnex now **asks, per series**, when the other albums agree on one value (no: it is not asked again for those albums; `--auto=all`, `--unattended` or no terminal: it only says how many could). When they hold several values nothing is chosen: it warns. `bdnex check --inherit` lists both (`--fix` asks), and the review screen's filter **Other** has *to inherit* and *values differ*. No schema change (the answer "no" is the album mark `no_inherit`).
 - **`bdnex` alone opens the review screen** (in a terminal), and with an empty library it asks for the folder to import first. `bdnex --continue`, `bdnex series:nains` and the other screen options work without `review`. **`bdnex review` is now the one-file-at-a-time questions** (`--no-tui` is gone: the screen is `bdnex`). The screen opens the library for writing, so an older library is upgraded (after a copy) instead of refused.
 - `bdnex missing`: the volumes of your series you do not have yet, as a shopping list (`--as list|markdown|csv|json`, `--new [DAYS]` for what appeared lately, `--specials`). New albums of a series are dated when its page is read again.
 - `bdnex stats --by publisher|decade|year|author|genre|series|language|rating`: a bar for each group (`--top`, `--all`).

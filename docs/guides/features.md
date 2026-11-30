@@ -64,6 +64,7 @@ Read more: [Editing and maintaining](maintaining.md), [Configuration](configurat
 | Feature | TUI | CLI | Web |
 |---|---|---|---|
 | Edit the metadata of an album | ✅ | `edit` | ✅ |
+| New volume takes the collection you set by hand on its series (asked) | ✅ filters *to inherit*, *values differ* | import asks; `check --inherit` | ➖ |
 | Edit many albums at once | ✅ | `edit` with a query | ✅ "Edit these N albums" |
 | Series or one-shot, collection, category by hand | ✅ | `edit` | ✅ |
 | Read files again after another tool changed them | ➖ | `update` | ✅ task |

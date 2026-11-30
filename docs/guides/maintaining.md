@@ -284,6 +284,8 @@ the hashes are stored, so the next run only reads new files. Deciding is done by
 
 ||||||| 9f8bd96
 
+`bdnex check --inherit` is a different check: it lists the albums that lack the collection, cycle or category you set by hand on the rest of their series, and the series whose albums disagree ([the workflow](workflow.md#new-volumes-and-the-collection-you-set-by-hand)).
+
 ## Upgrades keep a copy
 
 When a new bdnex has to change the structure of your library (the schema version), it first copies the database to

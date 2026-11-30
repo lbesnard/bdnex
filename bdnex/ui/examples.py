@@ -99,6 +99,8 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex check --fix", "remove empty series, dead trash records, gone covers"),
         ("bdnex check --quality", "measure how sharp (dpi) the files already in the library are; new ones are measured on import"),
         ("bdnex check --quality --workers 4 series:nains", "the same, four files at a time, for one series"),
+        ("bdnex check --inherit", "new volumes that lack the collection you set by hand on the rest of their series"),
+        ("bdnex check --inherit --fix", "ask, series by series, whether to use it"),
     ],
     "write": [
         ("bdnex write -n", "preview: which files would get a ComicInfo.xml"),

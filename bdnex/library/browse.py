@@ -16,6 +16,7 @@ import os
 from typing import Any, Optional
 
 from bdnex import quality as _quality
+from bdnex.library import inherit
 from bdnex.library.review_batch import CHECKED, Batch, Row, folder_of
 
 LIMIT = 50  # rows to a page by default (the screen passes its batch size): `n` and `b` turn the pages
@@ -30,7 +31,9 @@ LINKS = (("auto matched", "a strong match with nothing against it"), ("medium ma
 COLOURS = (("green", "confirmed: you decided (kept, linked, or no album online)"), ("cyan", "auto matched, not confirmed yet"),
            ("orange", "medium match, not confirmed yet"), ("red", "doubtful, or no album, not confirmed: look here first"))
 REVIEWS = (("confirmed", "you decided"), ("not confirmed", "not yet"), ("no album online", "confirmed with no album: nothing exists online for it"))
-OTHERS = (("duplicates", "several files for one album"), ("versions", "a version or child of another album"), ("damaged", "the file is damaged"))
+OTHERS = (("duplicates", "several files for one album"), ("versions", "a version or child of another album"), ("damaged", "the file is damaged"),
+          ("to inherit", "an album of a series whose other albums share a collection, cycle or category you set by hand, and it has none"),
+          ("values differ", "a series whose albums hold several hand-set collections, cycles or categories: check them by hand"))
 ADDED = (("last day", "put in the library in the last 24 hours"), ("last 7 days", "put in the library in the last week"),
          ("last 30 days", "put in the library in the last month"))
 ADDED_SQL = {"last day": "f.added >= datetime('now', '-1 day')", "last 7 days": "f.added >= datetime('now', '-7 days')",
@@ -39,7 +42,8 @@ QUALITY = tuple((name, text) for name, _, text in _quality.TIERS) + ((_quality.N
 DESCRIBED = {name: text for group in (LINKS, COLOURS, REVIEWS, OTHERS, ADDED, QUALITY) for name, text in group}
 NO_LETTERS = ("Colour", "Link", "Review", "Other", "Added", "Quality")  # short groups: always a plain list, with what each value means
 OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM files WHERE album_id IS NOT NULL GROUP BY album_id HAVING COUNT(*) > 1))",
-             "versions": "a.relation IS NOT NULL", "damaged": "f.corrupted = 1"}
+             "versions": "a.relation IS NOT NULL", "damaged": "f.corrupted = 1",
+             "to inherit": inherit.TO_INHERIT_SQL, "values differ": inherit.DIFFER_SQL}
 JOINS = "FROM files f LEFT JOIN albums a ON a.id = f.album_id LEFT JOIN series s ON s.id = a.series_id"
 GROUPS = ("Colour", "Link", "Review", "Other", "Added", "Quality", "Kind", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
 COLOUR_OF = {"auto matched": "cyan", "manual": "cyan", "medium match": "orange", "doubtful": "red", "no album": "red"}  # for a file not confirmed
