@@ -94,6 +94,40 @@ def download_cover(source, candidate, url: str, guessed: bool, say=lambda real: 
         return source.cover_image(real)
 
 
+def _covers_ahead(source, settings, matches) -> dict:
+    """Request the covers of all the candidates at once, in threads (each waits its own polite delay, so this is faster, not more
+    insistent): ``{source id: (address, Future)}``. Only ``fetch_cover`` runs there (no database); a cover that does not come is
+    simply requested again, one at a time, by ``compare_covers`` (which also reads the page when the address was only a guess)."""
+    fetch = getattr(source, "fetch_cover", None)
+    if fetch is None:
+        return {}
+    wanted = {}
+    for match in matches:
+        known = source.library.find_album(source.name, match.candidate.source_id)
+        album = source.library.get_album(known) if known else None
+        if saved_cover(source, settings, match.candidate.source_id, album) is None:
+            wanted[match.candidate.source_id] = (album or {}).get("cover_url") or source.guess_cover_url(match.candidate)
+    if len(wanted) < 2:
+        return {}  # one request: nothing to overlap
+    from concurrent.futures import ThreadPoolExecutor
+
+    pool = ThreadPoolExecutor(max_workers=min(len(wanted), 5), thread_name_prefix="bdnex-ahead")
+    ahead = {source_id: (url, pool.submit(fetch, url)) for source_id, url in wanted.items()}
+    pool.shutdown(wait=False)  # the threads end when their requests do
+    return ahead
+
+
+def _arrived(started, url: str) -> Optional[bytes]:
+    """The picture of a request made ahead for this address, or ``None`` (none, another address, or it failed)."""
+    if started is None or started[0] != url:
+        return None
+    try:
+        return started[1].result()
+    except Exception as err:
+        logger.debug(f"{url}: not fetched ahead ({err})")
+        return None
+
+
 def compare_covers(source, settings, path: str, fmt, matches, found: list[dict[str, Any]], step=None) -> None:
     """Add ``cover`` (0-100, or ``None`` when it could not be compared) to each candidate, and mark the best one.
 
@@ -105,6 +139,7 @@ def compare_covers(source, settings, path: str, fmt, matches, found: list[dict[s
 
     local = covers.front_cover(path, fmt or "cbz")
     threshold = settings.cover.match_percentage
+    ahead = _covers_ahead(source, settings, matches) if local else {}
     for number, (match, entry) in enumerate(zip(matches, found), start=1):
         entry["cover"] = None
         if not local:
@@ -120,8 +155,10 @@ def compare_covers(source, settings, path: str, fmt, matches, found: list[dict[s
             entry["cover_from"] = "saved" if online is not None else "downloaded"
             if online is None:
                 say("download", number, entry, url)
-                online = download_cover(source, match.candidate, url, guessed=not (album or {}).get("cover_url"),
-                                        say=lambda real: say("download", number, entry, real))
+                online = _arrived(ahead.get(match.candidate.source_id), url)  # requested together with the others
+                if online is None:
+                    online = download_cover(source, match.candidate, url, guessed=not (album or {}).get("cover_url"),
+                                            say=lambda real: say("download", number, entry, real))
             else:
                 say("saved", number, entry, url)
             covers.check_cover_image(online)

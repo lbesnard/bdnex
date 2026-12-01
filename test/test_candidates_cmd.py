@@ -85,6 +85,7 @@ def test_cover_marks_the_candidate_whose_cover_is_like_the_files(env, tmp_path, 
 
     monkeypatch.setattr("bdnex.importer.covers.opencv_installed", lambda: True)  # the suite switches it off
     monkeypatch.setattr(Bedetheque, "cover_image", cover_image)
+    monkeypatch.setattr(Bedetheque, "fetch_cover", lambda self, url: cover_image(self, url))  # the requests made together, in threads
     code, text = run("Redwin", "--cover", "--limit", "3", "--json")
     entry = next(d for d in json.loads(text) if d["path"] == str(path))
     best = [c for c in entry["candidates"] if c.get("cover_best")]

@@ -287,6 +287,9 @@ unique within a source, so the name is too, and the folder has room for more pic
 earlier versions as `<source>/<album id>.jpg` are moved into their folders by the next import (or `bdnex check --fix`). The library links it from the album
 (`albums.cover_file`, the path below `cover.dir`) next to the address it came from (`cover_url`), so
 [`bdnex serve`](api.md) can show it and other tools can use it. `cover.download: false` turns this off.
+The cover is requested **while its page downloads**, at the address the site usually uses (`Couv_<id>.jpg`), so the
+delay of the picture overlaps the page's instead of following it. When the page names another address, that one is
+requested and the first picture is thrown away; only a picture the page agrees with is ever kept.
 
 Covers are downloaded with a plain web request, not with the page fetcher of your configuration (a browser-based one
 returns the little HTML page that wraps an image, a few hundred bytes, not the picture). What comes back is checked:

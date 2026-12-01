@@ -13,6 +13,7 @@ import re
 import time
 import zlib
 from random import uniform
+from types import SimpleNamespace
 from typing import Callable, Optional
 
 import requests
@@ -87,11 +88,17 @@ class PageQueue:
     arrived, :meth:`wait` waits for some, :meth:`arrivals` waits for album pages in a given order.
     """
 
-    def __init__(self, source: "Bedetheque", workers: int):
+    def __init__(self, source: "Bedetheque", workers: int, cover_wanted: Optional[Callable[[str], bool]] = None):
         from concurrent.futures import ThreadPoolExecutor
 
         self.source = source
         self._executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="bdnex-page")
+        # Head start: ``cover_wanted(album id)`` True = the cover is requested at the address the site usually has (``guess_cover_url``)
+        # *while* the page that says where it really is downloads. ``guessed_cover`` keeps it only when the page agrees.
+        self._cover_wanted = cover_wanted
+        self._cover_executor = ThreadPoolExecutor(max_workers=max(2, min(4, workers)), thread_name_prefix="bdnex-guess") if cover_wanted else None
+        self._guessed: dict = {}  # album id -> (guessed address, Future of the picture's bytes)
+        self._guessed_lock = threading.Lock()
         self._futures: dict = {}  # (kind, address) -> Future of the bytes
         self._failed: dict = {}  # (kind, address) -> why its page was not fetched
         self.stored = 0  # pages put in the cache by this queue
@@ -111,7 +118,46 @@ class PageQueue:
             return "cached"
         logger.debug(f"page queued: {url}")
         self._futures[key] = self._executor.submit(self.source._tracked_download, url, kind)
+        if kind == "album":
+            self._start_cover(url)
         return "new"
+
+    def _start_cover(self, url: str) -> None:
+        """Request the guessed cover of the album whose page was just asked for (best effort: a cover is a help)."""
+        if self._cover_executor is None:
+            return
+        try:
+            source_id = sitemap.source_id_from_url(url)
+            if not source_id or not self._cover_wanted(source_id):
+                return
+            with self._guessed_lock:
+                if source_id in self._guessed:
+                    return
+                guess = self.source.guess_cover_url(SimpleNamespace(source_id=source_id, url=url))
+                self._guessed[source_id] = (guess, self._cover_executor.submit(self._fetch_guess, guess))
+        except Exception as err:
+            logger.debug(f"{url}: no head start for its cover ({err})")
+
+    def _fetch_guess(self, guess: str) -> bytes:
+        """Worker thread (no database): the picture at the guessed address, refused when it is not a picture."""
+        from bdnex.importer import covers
+
+        data = self.source.fetch_cover(guess)
+        covers.check_cover_image(data)
+        return data
+
+    def guessed_cover(self, source_id: str, real_url: str) -> Optional[bytes]:
+        """The picture requested ahead for this album, **only if** the address the page names is the one that was guessed (waits for
+        it when it is still coming). ``None``: no head start, a different address, or it failed: the caller requests ``real_url``."""
+        with self._guessed_lock:
+            started = self._guessed.pop(source_id, None)
+        if started is None or started[0] != real_url:
+            return None
+        try:
+            return started[1].result()
+        except Exception as err:  # not there (an address that was only a guess): the real one is requested
+            logger.debug(f"{real_url}: the guessed cover did not come ({err})")
+            return None
 
     def outstanding(self) -> int:
         return len(self._futures)
@@ -164,6 +210,10 @@ class PageQueue:
     def close(self) -> None:
         """Stop: what is not started is dropped, what is running ends by itself."""
         self._executor.shutdown(wait=False, cancel_futures=True)
+        if self._cover_executor is not None:
+            self._cover_executor.shutdown(wait=False, cancel_futures=True)
+        with self._guessed_lock:
+            self._guessed.clear()
 
 
 class Bedetheque:
@@ -263,9 +313,10 @@ class Bedetheque:
         fields, href = parser.parse_album_page(cached.decode("utf-8", errors="replace") if isinstance(cached, bytes) else cached, url)
         return href if href and fields.get("Tome") is not None else None
 
-    def page_queue(self, workers: Optional[int] = None) -> "PageQueue":
-        """A queue that downloads album pages in the background while the caller goes on (see :class:`PageQueue`)."""
-        return PageQueue(self, max(1, workers or self.parallel))
+    def page_queue(self, workers: Optional[int] = None, cover_wanted: Optional[Callable[[str], bool]] = None) -> "PageQueue":
+        """A queue that downloads album pages in the background while the caller goes on (see :class:`PageQueue`).
+        ``cover_wanted(album id)``: also request that album's cover ahead, at the guessed address."""
+        return PageQueue(self, max(1, workers or self.parallel), cover_wanted)
 
     def prefetch(self, urls: list[str], workers: Optional[int] = None, recache: bool = False, tick=None):
         """Download album pages ``workers`` at a time. Yields ``(url, error or None)`` in the order of ``urls``; each page

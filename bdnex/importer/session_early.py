@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 
+from bdnex.importer import covers
 from bdnex.importer.session_types import PARTIAL, TAGGED
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,13 @@ class EarlyFetch:
         getattr(self.source, "allow_requests", lambda: None)()  # a stop of an earlier run must not stop this one
         self._by_page, self._by_series, self._done, self._completed_early = {}, {}, set(), 0
         if "fetch" in self.steps and not self.pretend and not self.recache and hasattr(self.source, "page_queue"):
-            self._early = self.source.page_queue(getattr(self.source, "parallel", 1))
+            self._early = self.source.page_queue(getattr(self.source, "parallel", 1), self._cover_head_start())
+
+    def _cover_head_start(self):
+        """``cover_wanted`` for the page queue: a cover not saved yet is requested while its page downloads (``None``: not wanted)."""
+        if not self.settings.cover.download or not hasattr(self.source, "guess_cover_url"):
+            return None
+        return lambda source_id: covers.find_cover(self.settings.cover_path, self.source.name, source_id) is None
 
     def _finish_stored(self) -> None:
         """Leaving early: complete the albums whose pages are already here (no request), drop the rest."""

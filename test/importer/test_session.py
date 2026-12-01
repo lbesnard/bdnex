@@ -430,7 +430,7 @@ def test_pages_are_fetched_several_at_a_time_when_the_source_says_so(web, make_c
     web.pages[env.lib.get_album(first.album_id)["url"]] = web.pages[ALBUM_URL]  # the page the sitemap points at
     seen = []
     real = env.source.page_queue
-    env.source.page_queue = lambda workers=None: seen.append(workers) or real(workers)
+    env.source.page_queue = lambda workers=None, *more: seen.append(workers) or real(workers, *more)
     messages = []
     env.session.progress = messages.append
     env.session.steps = frozenset(["fetch"])

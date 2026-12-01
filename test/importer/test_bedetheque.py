@@ -433,6 +433,67 @@ def test_a_page_queue_reports_a_failed_page_and_skips_a_stored_one(lib):
     queue.close()
 
 
+def _head_start_site():
+    """A site where the page cannot come until its cover was requested: proof that the two are requested together."""
+    import threading
+
+    asked = threading.Event()
+    seen = []
+
+    def fetch(url):
+        seen.append(url)
+        if url.endswith(".html"):
+            assert asked.wait(5), "the cover was not requested while the page was"
+            return b"<html>page</html>"
+        asked.set()
+        if "Couv_1002" in url:
+            raise FileNotFoundError(url)  # the site has nothing at the guessed address
+        return COVER_BYTES
+
+    return fetch, seen
+
+
+def test_a_page_queue_requests_the_guessed_cover_while_the_page_downloads(lib):
+    fetch, seen = _head_start_site()
+    source = Bedetheque(lib, fetch=fetch, delay=(0, 0), sleep=lambda s: None, parallel=2)
+    queue = source.page_queue(2, lambda album_id: True)
+    first, second = _album_urls(2)[0], _album_urls(2)[1]
+    queue.submit(first)
+    assert list(queue.arrivals([first]))[0][1] is None  # the page came, and only because its cover was asked for meanwhile
+    assert queue.guessed_cover("1001", "https://www.bedetheque.com/media/Couvertures/Couv_1001.jpg") == COVER_BYTES
+    assert queue.guessed_cover("1001", "https://www.bedetheque.com/media/Couvertures/Couv_1001.jpg") is None  # taken once
+    queue.close()
+
+
+def test_a_guessed_cover_is_used_only_when_the_page_names_the_same_address(lib):
+    fetch, seen = _head_start_site()
+    source = Bedetheque(lib, fetch=fetch, delay=(0, 0), sleep=lambda s: None, parallel=2)
+    queue = source.page_queue(2, lambda album_id: True)
+    urls = _album_urls(3)
+    for url in urls:
+        queue.submit(url)
+    list(queue.arrivals(urls))
+    assert queue.guessed_cover("1001", "https://www.bedetheque.com/media/Couvertures/BatmanLeSoir_24012005.jpg") is None  # the page says otherwise
+    assert queue.guessed_cover("1002", "https://www.bedetheque.com/media/Couvertures/Couv_1002.jpg") is None  # nothing was at the guess
+    assert queue.guessed_cover("1003", "https://www.bedetheque.com/media/Couvertures/Couv_1003.jpg") == COVER_BYTES
+    queue.close()
+
+
+def test_no_head_start_when_covers_are_not_wanted(lib):
+    web = FakeWeb()
+    url = _album_urls(1)[0]
+    web.pages[url] = b"<html>1</html>"
+    source = Bedetheque(lib, fetch=web, delay=(0, 0), sleep=lambda s: None, parallel=2)
+    for wanted in (None, lambda album_id: False):
+        queue = source.page_queue(2, wanted)
+        web.calls.clear()
+        lib.cache_delete("bedetheque", "album", url)
+        list(queue.arrivals([url]))
+        assert web.calls == [url]
+        assert queue.guessed_cover("1001", "https://www.bedetheque.com/media/Couvertures/Couv_1001.jpg") is None
+        queue.close()
+
+
 INKED_PAGE = """
 <html><body><section class="bdt-ah"><h1><a href="https://www.bedetheque.com/serie-1-BD-S.html">Série S</a></h1>
 <div class="bdt-ah-auteurs"><span><a>Dupont</a> <small>(Scénario)</small></span><span><a>Martin</a> <small>(Encrage)</small></span>
