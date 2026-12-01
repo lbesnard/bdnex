@@ -107,6 +107,7 @@ class AlbumEdit(BaseModel):
     preview: bool = True        # a preview shows the changes and stores nothing
     fields: dict[str, Any]      # the album's fields as `bdnex edit` shows them: title, volume, credits {role: [names]}, ...
     kind: Optional[str] = None  # `oneshot`: the album leaves its series; `series`: a one-shot joins `fields.series` (kept across re-imports)
+    restore: list[str] = []     # fields (the form's keys) to put back to what the site says: your edit of each is forgotten
 
 
 class BulkEdit(BaseModel):
@@ -385,6 +386,9 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         from bdnex.library.models import effective
 
         found["in_use"] = {key: effective(found, key) for key in ("collection", "cycle")}  # what the edit form shows: yours, else the site's
+        from bdnex.library import manual
+
+        found["site"] = manual.site_form(settings, lib, album_id) or {}  # what the site says, offline: the edit form's Restore buttons
         found["path_fields"] = sorted(tpl_module.form_fields_used(settings.paths))  # the fields the form colours: they decide where the file goes
         found["marks"] = lib.attrs_of("album", album_id)
         for file in found["files"]:
@@ -412,7 +416,17 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             problems: list[str] = []
             if body.kind not in (None, "", "oneshot", "series"):
                 raise HTTPException(400, "`kind` is `oneshot` or `series` (or left out)")
-            fields = dict(body.fields)
+            fields = {k: v for k, v in body.fields.items() if k not in body.restore}  # a restored field is not also an edit
+            restore = list(dict.fromkeys(body.restore))
+            if restore:
+                from bdnex.library import manual
+
+                known = {key for key, _, _ in manual.FIELDS} | {"genres"}
+                if not set(restore) <= known:
+                    raise HTTPException(400, f"cannot restore: {', '.join(sorted(set(restore) - known))}")
+                site = manual.site_form(settings, lib, album_id)
+                if site is None:
+                    raise HTTPException(400, "this album is not from the site (or its page is not stored): there is nothing to go back to")
             leaves = body.kind == "oneshot" and album["kind"] == "series"
             joins = ""
             if body.kind == "oneshot" or (body.kind == "series" and album["kind"] != "series"):
@@ -431,11 +445,15 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                 apply_edits(lib, {album_id: change})
             if joins:
                 lines.append(f"series: (none) -> {joins!r}: the album joins that series")
+            for key in restore:
+                lines.append(f"{key}: back to what the site says ({(site.get(key) or '(nothing)')[:60]!r}); your edit of it is forgotten")
+            if restore and not body.preview:
+                manual.forget_edits(lib, album_id, restore)
             if leaves and not body.preview:
                 lib.make_oneshot(album_id)
             if joins and not body.preview:
                 lib.assign_series(album_id, joins)
-            change = change or ({"kind": "oneshot"} if leaves else {"kind": "series"} if joins else {})
+            change = change or ({"kind": "oneshot"} if leaves else {"kind": "series"} if joins else {"restore": restore} if restore else {})
             return {"changed": bool(change), "stored": bool(change) and not body.preview, "changes": lines,
                     "album": lib.get_album(album_id) if not body.preview else album}
         except (ValueError, KeyError) as err:
