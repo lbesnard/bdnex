@@ -238,3 +238,8 @@ def test_opening_another_file_while_a_card_is_open_replaces_the_step_so_one_cros
 def test_the_working_strip_of_a_window_is_a_solid_bar_clear_of_the_close_button():
     css = (STATIC / "app.css").read_text()
     assert ".work { background: var(--accent)" in css and "padding: 12px 64px 12px 16px" in css and ".work .spin { width: 20px" in css
+
+
+def test_the_file_says_table_shows_the_size_of_the_file():
+    app = (STATIC / "app.js").read_text()
+    assert '["Size", size(f.size), null, true]' in app

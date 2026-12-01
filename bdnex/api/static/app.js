@@ -696,7 +696,7 @@ function factsTable(item) {
   const base = item.path.split("/").pop().replace(/\.[^.]+$/, "");
   // (the file's name stands in for a missing Title tag, but is not compared: "Nains - T01" is never the album's title)
   const rows = [["Series", says.Series, a.series], ["Title", says.Title || base, a.title, !says.Title], ["Volume", says.Number, a.volume], ["Year", says.Year, a.year],
-    ["Publisher", says.Publisher, a.publisher], ["Authors", says.Writer, a.authors], ["Pages", f.pages, a.pages, true]]
+    ["Publisher", says.Publisher, a.publisher], ["Authors", says.Writer, a.authors], ["Pages", f.pages, a.pages, true], ["Size", size(f.size), null, true]]
     .filter(([, mine, theirs]) => mine != null && mine !== "" || theirs != null && theirs !== "");
   const differ = (mine, theirs, skip) => !skip && mine != null && mine !== "" && theirs != null && theirs !== "" && plain(mine) !== plain(theirs) && !plain(theirs).includes(plain(mine)) && !plain(mine).includes(plain(theirs));
   return el("div", { class: "facts" },

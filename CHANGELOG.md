@@ -21,6 +21,7 @@ command runs, never while an import is fetching).
 - **Search the album list: unticking *Albums* now really hides the albums.** The page left the unticked box out of the request and the server's default (albums on) applied.
 
 ### Changed
+- **The "file says / album says" table (Library card, Review) shows the size of the file** (KiB, MiB, GiB).
 - **The strip at the top of a window that says what is going on is now a solid bar with a larger wheel**, clear of the close button, so it is seen when you click something far below it (it was pale and half hidden by the ×).
 - **Choosing the album of a file: a spinning wheel where the answer will come** (the likely albums, each search, and the address lookup), not only a strip at the top of the window that may be scrolled out of sight.
 - **The album's edit form has *Clear* and *Restore* under each field**, as the form for many files has: *Clear* empties the field on this album (saved as none; a collection or cycle you clear stays cleared even when the site has one), *Restore* puts back what the site says and forgets your edit of it (`POST /api/albums/{id}/edit` takes `restore`; `GET /api/albums/{id}` has `site`). A second press on either keeps what the field had.
