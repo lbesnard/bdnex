@@ -99,3 +99,10 @@ def test_the_album_choice_shows_the_file_name_fills_the_search_with_it_and_draws
     lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
     assert "file-names" in lib and "], guess)" in lib and 'value: initial || ""' in lib
     assert 'class: "hit-act"' in lib and ".hit.is-series" in css and ".hit-act" in css
+
+
+def test_the_album_choice_is_folded_sections_one_open_at_a_time_and_the_card_can_edit_the_album():
+    lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
+    assert 'el("details", { class: "link-sec" }' in lib and "if (o !== d && o.open) o.open = false" in lib and "sections[0].open = true" in lib
+    assert "details.link-sec[open]" in css
+    assert "async function editAlbum" in lib and "editForm(a, dialog)" in lib and "Edit the album's metadata…" in lib
