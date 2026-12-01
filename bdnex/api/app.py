@@ -142,6 +142,8 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         title="bdnex", version=__version__, docs_url=None, redoc_url=None, openapi_url=None,  # served below, behind the login
         description="Read-only view of your bdnex library. The `q` parameter takes the same terms as "
                     "`bdnex ls` (`series:nains year:2010..2015 ^genre:humour`).")
+    from bdnex.api import komga_api as _komga_api
+    app.router.on_startup.append(lambda: _komga_api.warm(settings))  # the list of Komga's books is read before the first click (not for a test client)
     app.router.on_startup.append(watcher.start)  # looks at the import sources when `watch.enabled` (not for a test client)
     app.router.on_shutdown.append(watcher.stop)
 
