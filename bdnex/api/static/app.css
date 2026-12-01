@@ -256,8 +256,12 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 4s; } }
 [aria-busy="true"] button:not(.d-close) { opacity: .55; pointer-events: none; }
 /* spinners: the page-wide one, a button whose action is running, the find box, a running task */
-#activity { position: fixed; top: 12px; right: 16px; z-index: 50; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 99px;
+#activity { position: fixed; top: 52px; right: 14px; z-index: 50; font-size: 13px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+#activity-pill { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 99px; cursor: pointer;
   background: var(--panel); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.15); font-size: 13px; }
+#activity-list { list-style: none; margin: 0; padding: 8px 12px; min-width: 240px; max-width: min(90vw, 380px); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.2); } #activity-list[hidden] { display: none; }
+#activity-list li { padding: 4px 0; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 #activity[hidden] { display: none; }
 .spin.small { width: 11px; height: 11px; border-width: 2px; display: inline-block; vertical-align: -1px; }
 button.spinning { pointer-events: none; opacity: .85; }
@@ -385,3 +389,4 @@ details.link-sec .link-body { padding: 4px 14px 12px; }
   .lib-table td:nth-child(3) { white-space: normal; max-width: calc(100vw - 130px); overflow-wrap: anywhere; }
   .lib-table .dest-line { color: var(--accent); }
 }
+@media (max-width: 800px) { #activity { top: 66px; } }

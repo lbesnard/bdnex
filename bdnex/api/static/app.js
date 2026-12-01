@@ -46,18 +46,43 @@ const app = { overview: null };
 const view = $("#view");
 
 // ------------------------------------------------------------------ talking to the server
-let pendingCalls = 0, activityTimer = 0;
-function activity(delta) {  // a spinner at the top of the page while the server is asked for something that takes more than a moment
+let pendingCalls = 0, activityTimer = 0, listTimer = 0;
+const calls = new Map();  // what the page is waiting for now: id -> { what, since }; the "Working…" pill lists it when clicked
+const WHAT = [[/\/browse\/link\/plan/, "Reading the album page(s) to plan the links"], [/\/browse\/link\/apply/, "Linking the files to their albums"],
+  [/\/browse\/decide/, "Confirming or unlinking the ticked files"], [/\/browse\/bulk/, "Saving the changes to the ticked files"],
+  [/\/browse\/candidates/, "Looking for the likely albums"], [/\/browse\/tree/, "Loading the folder tree"], [/\/browse\/files/, "Loading the files"],
+  [/\/browse\/facets/, "Loading the filters"], [/\/albumlist\/search/, "Searching the album list"], [/\/comicvine\//, "Asking Comic Vine"],
+  [/\/albums\/\d+\/edit/, "Saving the album"], [/\/albums\/\d+\/cover|\/files\/\d+\/cover/, "Loading a cover"], [/\/albums/, "Loading the albums"],
+  [/\/series/, "Loading the series"], [/\/jobs/, "Talking to the tasks"], [/\/overview/, "Loading the overview"], [/\/login|\/logout/, "Logging in or out"]];
+const whatIs = (path, method) => (WHAT.find(([re]) => re.test(path)) || [0, `${method} ${path.split("?")[0]}`])[1];
+function drawCalls() {  // the drop-down under the pill: each wait with its seconds so far
+  const list = $("#activity-list");
+  if (!list || list.hidden) return;
+  const now = Date.now(), rows = [...calls.values()];
+  list.replaceChildren(...(rows.length ? rows.map(c => el("li", {}, el("span", { class: "spin small", "aria-hidden": "true" }), " ", c.what,
+    el("small", { class: "hint" }, ` ${Math.round((now - c.since) / 1000)} s`))) : [el("li", { class: "hint" }, "Nothing now.")]),
+    ...(app.overview && app.overview.busy ? [el("li", {}, el("a", { href: "#/tasks" }, "A task is running: open the Tasks page"))] : []));
+}
+function activity(delta, id, what) {  // a spinner at the top of the page while the server is asked for something that takes more than a moment
   pendingCalls += delta;
+  if (delta > 0) calls.set(id, { what, since: Date.now() }); else calls.delete(id);
   clearTimeout(activityTimer);
   const box = $("#activity");
   if (!box) return;
-  if (pendingCalls > 0) activityTimer = setTimeout(() => { box.hidden = false; }, 250); else box.hidden = true;
+  if (pendingCalls > 0) activityTimer = setTimeout(() => { box.hidden = false; }, 250); else { box.hidden = true; const l = $("#activity-list"); if (l) l.hidden = true; }
+  drawCalls();
 }
+let callId = 0;
 async function api(path, options = {}) {
-  activity(1);
-  try { return await apiCall(path, options); } finally { activity(-1); }
+  const id = ++callId;
+  activity(1, id, whatIs(path, options.method || "GET"));
+  try { return await apiCall(path, options); } finally { activity(-1, id); }
 }
+$("#activity-pill") && $("#activity-pill").addEventListener("click", () => {
+  const list = $("#activity-list"); list.hidden = !list.hidden; drawCalls();
+  clearInterval(listTimer); if (!list.hidden) listTimer = setInterval(drawCalls, 500);
+  $("#activity-pill").setAttribute("aria-expanded", String(!list.hidden));
+});
 async function apiCall(path, { params = {}, method = "GET", body } = {}) {
   const url = new URL(path, location.origin);
   for (const [k, v] of Object.entries(params)) if (v !== "" && v !== false && v != null) url.searchParams.set(k, v);
