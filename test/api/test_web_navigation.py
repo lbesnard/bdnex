@@ -16,8 +16,7 @@ def test_the_komga_button_uses_komgas_icon_and_its_license_travels_with_it():
     assert "/static/komga-logo.png" in (STATIC / "library.js").read_text()
 
 
-def test_the_menu_on_the_left_can_be_slid_away_and_back_and_the_choice_is_kept():
-    page, script, css = (STATIC / "index.html").read_text(), (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text()
-    assert 'id="side-toggle"' in page and 'id="shell"' in page
-    assert "bdnex.sidehidden" in script  # remembered between visits
-    assert ".shell.collapsed" in css
+def test_the_library_folders_panel_can_be_slid_away_and_back_and_the_choice_is_kept():
+    script, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
+    assert "bdnex.libfolded" in script and "lib-fold" in script
+    assert ".lib.folded" in css

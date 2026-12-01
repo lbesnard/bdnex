@@ -491,10 +491,26 @@ async function drawLibrary(params) {
     else if (e.key === "Escape") { findBox.focus(); findList.hidden = true; }
   });
 
+  // the folders panel slides away to give the files the whole width; the choice is kept
+  let folded = false;
+  try { folded = localStorage.getItem("bdnex.libfolded") === "1"; } catch (e) { /* storage may be blocked */ }
+  const fold = el("button", { type: "button", class: "lib-fold" });
+  const layout = el("div", { class: "lib" },
+    el("div", { class: "panel lib-side" }, el("div", { class: "find-wrap" }, findBox, finding), findList, tabs, treeBox, filterBox),
+    el("div", { class: "lib-main" }, fold, chips, status, bar, detail, table, more));
+  const showFold = () => {
+    layout.classList.toggle("folded", folded);
+    const label = folded ? "Show the folders" : "Hide the folders";
+    fold.textContent = folded ? "\u203a " + "Folders" : "\u2039 Hide folders";
+    fold.title = label; fold.setAttribute("aria-label", label); fold.setAttribute("aria-expanded", String(!folded));
+  };
+  fold.addEventListener("click", () => {
+    folded = !folded; showFold();
+    try { localStorage.setItem("bdnex.libfolded", folded ? "1" : "0"); } catch (e) { /* ignore */ }
+  });
+  showFold();
   drawTree(tree); drawFilters(found.groups);
   render(...header("Library", "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."),
-    el("div", { class: "lib" },
-      el("div", { class: "panel lib-side" }, el("div", { class: "find-wrap" }, findBox, finding), findList, tabs, treeBox, filterBox),
-      el("div", { class: "lib-main" }, chips, status, bar, detail, table, more)));
+    layout);
   await load(false);
 }

@@ -17,13 +17,6 @@ a { color: var(--accent); }
 .shell { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
 .side { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 14px; position: sticky; top: 0;
         height: 100vh; display: flex; flex-direction: column; gap: 18px; }
-.side-toggle { position: fixed; top: 14px; left: 207px; z-index: 6; width: 26px; height: 26px; padding: 0; border: 1px solid var(--line);
-  border-radius: 50%; background: var(--panel); color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; box-shadow: var(--shadow); }
-.side-toggle:hover { background: var(--tile); }
-.shell.collapsed { grid-template-columns: minmax(0, 1fr); } /* the hidden menu leaves the grid: main is its only item */
-.shell.collapsed .side { display: none; }
-.shell.collapsed .side-toggle { left: 8px; }
-.shell.collapsed main { padding-left: 46px; }
 .brand img { width: 100%; display: block; }
 .history { display: flex; gap: 6px; margin: 10px 0 8px; }
 .history button { flex: 1; padding: 4px 0; font-size: 16px; line-height: 1.2; border: 1px solid var(--line); border-radius: 9px;
@@ -122,8 +115,7 @@ dialog::backdrop { background: rgba(10, 14, 28, .55); }
 dl { display: grid; grid-template-columns: 110px 1fr; gap: 3px 12px; margin: 10px 0; } dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 800px) {
-  .shell, .shell.collapsed { grid-template-columns: minmax(0, 1fr); }
-  .side-toggle { display: none; } .shell.collapsed .side { display: flex; } .shell.collapsed main { padding-left: 14px; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
   .side { position: static; height: auto; flex-direction: row; align-items: center; overflow-x: auto; padding: 10px; }
   .brand img { width: 110px; } #nav { flex-direction: row; } .mode { display: none; } .source { display: none; }
   main { padding: 16px 14px 50px; } .d-body { grid-template-columns: 1fr; } .meter { width: 90px; }
@@ -173,6 +165,9 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 
 /* the library browser (library.js) */
 .lib { display: grid; grid-template-columns: minmax(250px, 320px) 1fr; gap: 14px; align-items: start; }
+.lib.folded { grid-template-columns: minmax(0, 1fr); } .lib.folded .lib-side { display: none; }
+.lib-fold { margin-bottom: 8px; padding: 3px 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.lib-fold:hover { background: var(--tile); }
 @media (max-width: 900px) { .lib { grid-template-columns: 1fr; } }
 .lib-side { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; padding: 10px; }
 .lib-tabs { margin-bottom: 8px; } .lib-tabs .tab.on { background: var(--accent); color: var(--accent-text); }
