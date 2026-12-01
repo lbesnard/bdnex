@@ -184,7 +184,8 @@ def test_the_page_follows_a_queued_change_and_shows_queued_tasks():
     assert 'body: { command, queue: true, ...options }' in app and "queued: waits for the running task" in app
 
 
-def test_an_emptied_series_name_on_the_forms_asks_for_a_one_shot_after_a_question():
+def test_the_forms_have_a_kind_choice_above_the_series_name_which_goes_grey_for_a_one_shot():
     app, lib = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text()
-    assert 'kind: leavesSeries() ? "oneshot" : null' in app and "becomes a one-shot" in app
-    assert 'kind = "oneshot"; delete values.series;' in lib and "become one-shots" in lib
+    assert 'One-shot (no series)' in app and "seriesBox.disabled = one" in app and "kind: asked()" in app
+    assert "box.disabled = one" in lib and 'if (f.key === "series" && kindBox.value === "oneshot") continue;' in lib
+    assert "A series needs a name: type it, or choose the kind One-shot." in lib

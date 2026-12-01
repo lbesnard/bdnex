@@ -810,6 +810,8 @@ class BulkScreen(Modal):
     #volumebuttons { height: 3; width: 100%; }
     #volumebuttons Button { margin-right: 1; }
     #bulkproblem { color: $error; height: auto; }
+    #bulkkindnote { height: auto; margin-left: 12; color: $text-muted; }
+    #bulkkindnote.oneshot { color: $warning; text-style: bold; }
     #bulkbuttons { height: 3; align-horizontal: right; }
     #bulkbuttons Button { margin-left: 2; }
     """
@@ -841,6 +843,7 @@ class BulkScreen(Modal):
                     options = [*self.KINDS] if self.shared.get("kind") else [(blank, ""), *self.KINDS]
                     yield Select(options, value=self.shared.get("kind") or "", allow_blank=False, id="bulkkind",
                                  classes="" if self.shared.get("kind") else "several")
+                yield Label("", id="bulkkindnote")  # what the choice does, under it (set by `grey_series`)
                 for key, label, hint in self.fields:
                     shared = self.shared.get(key)
                     holder = "(several values)" if shared is None else (shared or self.hints.get(key) or hint)
@@ -882,6 +885,7 @@ class BulkScreen(Modal):
                 tip = "Empty this field on every file (click again to keep what they have). Typing a value instead sets that value."
             if tip:
                 button.tooltip = tip
+        self.grey_series((self.shared.get("kind") or "") == "oneshot")  # (all of them already one-shots)
         self.query_one(f"#b-{self.fields[0][0]}", Input).focus()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -904,7 +908,10 @@ class BulkScreen(Modal):
             self.set_volumes([str(manual.guess(path)["volume"]) for path, _, _ in self.files])
 
     def on_select_changed(self, event: Select.Changed) -> None:
-        """Choosing "series" asks for its name: the box is filled with the folder's name (change it if it is not the series) and gets the focus."""
+        """Choosing "one-shot" greys the series name out (a one-shot has none); choosing "series" asks for its name: the box is filled with the
+        folder's name (change it if it is not the series) and gets the focus."""
+        if event.select.id == "bulkkind":
+            self.grey_series(event.value == "oneshot")
         if event.select.id != "bulkkind" or event.value != "series" or event.value == (self.shared.get("kind") or "") or not self.fields or not any(k == "series" for k, _, _ in self.fields):
             return
         box = self.query_one("#b-series", Input)
@@ -913,6 +920,18 @@ class BulkScreen(Modal):
             box.value = shared or self.hints.get("series") or ""
         box.focus()
         self.query_one("#bulkproblem", Label).update("The series name: change it if it is not the one these albums belong to")
+
+    def grey_series(self, one_shot: bool) -> None:
+        """The series name is greyed out (and not sent) while the kind is one-shot."""
+        boxes = self.query("#b-series")
+        if not boxes:
+            return
+        box = boxes.first(Input)
+        box.disabled = one_shot
+        box.placeholder = "(a one-shot has no series)" if one_shot else self.holder("series")
+        note = self.query_one("#bulkkindnote", Label)
+        note.set_class(one_shot, "oneshot")
+        note.update("One-shot: these albums leave their series, and the Series box below is not used." if one_shot else "")
 
     def toggle_restore(self, key: str) -> None:
         """Put this field back to the site's value on every album (or take it back): the box says so in green."""
@@ -969,7 +988,10 @@ class BulkScreen(Modal):
 
     def action_accept(self) -> None:
         values = {}
+        one_shot = (self.query_one("#bulkkind", Select).value or "") == "oneshot"
         for key, _, _ in self.fields:
+            if key == "series" and one_shot:
+                continue  # greyed out: a one-shot has no series
             typed = self.query_one(f"#b-{key}", Input).value.strip()
             if typed:
                 values[key] = "" if typed == "-" else typed
@@ -994,7 +1016,11 @@ class BulkScreen(Modal):
         chosen = self.query_one("#bulkkind", Select).value or ""
         kind = None if chosen == (self.shared.get("kind") or "") else (chosen or None)  # (the kind they have already is no change)
         if kind == "series" and not (values.get("series") or "").strip():
-            self.query_one("#bulkproblem", Label).update("Type the name of the series (above), or choose another kind")
+            self.query_one("#bulkproblem", Label).update("Type the name of the series (above), or choose the kind one-shot")
+            self.query_one("#b-series", Input).focus()
+            return
+        if values.get("series") == "" and chosen != "oneshot":  # the name was emptied: a series cannot have none
+            self.query_one("#bulkproblem", Label).update("A series needs a name: type it (above), or choose the kind one-shot")
             self.query_one("#b-series", Input).focus()
             return
         version = chosen_version(self) if self.versions is not None else ""

@@ -121,13 +121,13 @@ def test_a_bulk_edit_refuses_an_empty_query_and_bad_terms(env):
     assert web.post("/api/edit", json={"q": "series:nains", "set": ["publisher=X"], "preview": False}).status_code == 403
 
 
-def test_an_emptied_series_is_refused_but_the_one_shot_kind_takes_the_album_out_of_its_series(env):
+def test_an_emptied_series_is_refused_and_the_kind_takes_an_album_out_of_a_series_or_into_one(env):
     settings, book, album = env
     web = client(settings, allow_changes=True)
     assert stored(settings, album)["kind"] == "series"
     refused = edit(web, album, preview=False, series="")
     assert refused.status_code == 400 and "series can not be empty" in refused.json()["detail"] and "one-shot" in refused.json()["detail"]
-    ask = {"preview": True, "fields": {"series": "", "title": "Tome trois"}, "kind": "oneshot"}
+    ask = {"preview": True, "fields": {"title": "Tome trois"}, "kind": "oneshot"}
     shown = web.post(f"/api/albums/{album}/edit", json=ask, headers=HEADERS).json()
     assert shown["changed"] and shown["stored"] is False and "becomes a one-shot" in "\n".join(shown["changes"])
     assert stored(settings, album)["kind"] == "series"  # a preview stores nothing
@@ -135,4 +135,8 @@ def test_an_emptied_series_is_refused_but_the_one_shot_kind_takes_the_album_out_
     assert done.status_code == 200 and done.json()["stored"] is True
     after = stored(settings, album)
     assert after["kind"] == "oneshot" and after["title"] == "Tome trois"
-    assert web.post(f"/api/albums/{album}/edit", json={"preview": True, "fields": {}, "kind": "series"}, headers=HEADERS).status_code == 400
+    nameless = web.post(f"/api/albums/{album}/edit", json={"preview": False, "fields": {"series": " "}, "kind": "series"}, headers=HEADERS)
+    assert nameless.status_code == 400 and "name of the series" in nameless.json()["detail"]
+    joined = web.post(f"/api/albums/{album}/edit", json={"preview": False, "fields": {"series": "Ma série"}, "kind": "series"}, headers=HEADERS)
+    assert joined.status_code == 200 and stored(settings, album)["kind"] == "series" and stored(settings, album)["series"] == "Ma série"
+    assert web.post(f"/api/albums/{album}/edit", json={"preview": True, "fields": {}, "kind": "trilogy"}, headers=HEADERS).status_code == 400

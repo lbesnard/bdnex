@@ -316,8 +316,18 @@ async function drawLibrary(params) {
     const kindBox = el("select", { id: "bulk-kind" }, [...(form.kind ? [] : [el("option", { value: "" }, form.kind === null ? "(several values)" : "(no album yet)")]),
       el("option", { value: "series" }, "series"), el("option", { value: "oneshot" }, "one-shot")]);
     kindBox.value = form.kind || "";
-    kindBox.addEventListener("change", () => {  // "series" asks for its name: fill the box with what they share, or the folder's name
+    // a one-shot has no series: choosing it greys the series name out (it is not sent); choosing "series" asks for the name, filled with what they
+    // share or the folder's name
+    const syncSeries = () => {
       const box = inputs.series;
+      if (!box) return;
+      const one = kindBox.value === "oneshot";
+      box.disabled = one;
+      if (one) { box.dataset.was = box.placeholder; box.placeholder = "(a one-shot has no series)"; } else if (box.dataset.was !== undefined) { box.placeholder = box.dataset.was; delete box.dataset.was; }
+    };
+    kindBox.addEventListener("change", () => {
+      const box = inputs.series;
+      syncSeries();
       if (kindBox.value === "series" && box && !box.value.trim()) box.value = (form.fields.find(f => f.key === "series") || {}).shared || form.series_hint || "";
     });
     const rows = form.fields.map(f => {
@@ -333,12 +343,14 @@ async function drawLibrary(params) {
         restored.add(f.key); cleared.delete(f.key); input.value = ""; input.classList.add("restoring"); input.classList.remove("emptied"); input.placeholder = "(will go back to the site's value)"; back.textContent = "Keep"; } }, "Restore") : null;
       return el("div", { class: "bulk-row" }, el("label", {}, f.label), input, clear, back);
     });
+    syncSeries();  // (all of them already one-shots: the series name starts grey)
     const numbers = form.files.map(f => el("input", { type: "text", value: f.number, size: 6, "aria-label": "volume of " + f.name }));
     const fill = list => numbers.forEach((box, i) => { box.value = list[i]; });
     const mark = el("input", { type: "checkbox", checked: true });
     const save = async () => {
       const values = {};
       for (const f of form.fields) {
+        if (f.key === "series" && kindBox.value === "oneshot") continue;  // grey: a one-shot has no series
         const typed = inputs[f.key].value.trim();
         if (typed) values[f.key] = typed === "-" ? "" : typed; else if (cleared.has(f.key)) values[f.key] = "";
       }
@@ -348,11 +360,8 @@ async function drawLibrary(params) {
         if (text === f.number) return;
         if (/^[0-9]+$/.test(text)) { volumes[f.file_id] = Number(text); specials[f.file_id] = null; } else { volumes[f.file_id] = null; specials[f.file_id] = text || null; }
       });
-      let kind = kindBox.value && kindBox.value !== (form.kind || "") ? kindBox.value : null;
-      if (values.series === "" && !kind) {  // the series name emptied, no kind chosen: that is asking for one-shots (a series can not have no name)
-        if (!confirm(`The series name is empty: the albums of these ${ids.length} file(s) leave their series and become one-shots. Go on?`)) return false;
-        kind = "oneshot"; delete values.series;
-      }
+      const kind = kindBox.value && kindBox.value !== (form.kind || "") ? kindBox.value : null;
+      if (values.series === "" && kindBox.value !== "oneshot") { problem.textContent = "A series needs a name: type it, or choose the kind One-shot."; inputs.series.focus(); return; }
       if (kind === "series" && !(values.series || "").trim()) { problem.textContent = "Type the name of the series, or choose another kind."; inputs.series.focus(); return; }
       problem.textContent = "";
       try {

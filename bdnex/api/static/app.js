@@ -541,7 +541,7 @@ function editForm(a, dialog, note) {
     return { key, input, wrap: el("label", { class: "f " + (opts.wide ? "wide" : "") }, el("span", {}, name), input, opts.hint ? el("small", { class: "hint" }, opts.hint) : null), number: opts.number };
   };
   const fields = [
-    ...(a.kind === "series" ? [field("series", "Series", { hint: "Renames the series for all its albums. Empty: this album alone becomes a one-shot." })] : []),
+    field("series", "Series", { hint: a.kind === "series" ? "Renames the series for all its albums." : "The series this album joins, when its kind is Series." }),
     field("title", "Title", { wide: true }), field("volume", "Volume", { number: true }), field("alternate_number", "Alternate number"),
     field("publisher", "Publisher"), field("year", "Year", { number: true }), field("month", "Month", { number: true }), field("day", "Day", { number: true }),
     field("pages", "Pages", { number: true }), field("language", "Language"), field("format", "Format"), field("isbn", "ISBN"),
@@ -556,12 +556,22 @@ function editForm(a, dialog, note) {
   for (const [role, names] of Object.entries(a.credits || {})) addRole(role, names);
   const roleList = el("datalist", { id: "roles" }, ROLES.map(r => el("option", { value: r })));
   const out = el("pre", { class: "log", hidden: true });
-  // an emptied series name on a series album asks to make it a one-shot (it leaves its series): the page says so and asks before saving
-  const leavesSeries = () => a.kind === "series" && (fields.find(f => f.key === "series") || { input: { value: "x" } }).input.value.trim() === "";
+  const seriesBox = (fields.find(f => f.key === "series") || {}).input;
+  // the kind is a choice, above the series name, which goes grey for a one-shot (an album with no series): nothing to guess from an empty box
+  const kindBox = el("select", { "aria-label": "Kind" }, el("option", { value: "series" }, "Series (the album belongs to a series)"), el("option", { value: "oneshot" }, "One-shot (no series)"));
+  kindBox.value = a.kind === "series" ? "series" : "oneshot";
+  const syncKind = () => {
+    const one = kindBox.value === "oneshot";
+    seriesBox.disabled = one;
+    seriesBox.placeholder = one ? "(a one-shot has no series)" : "";
+    if (!one && !seriesBox.value.trim() && a.kind !== "series") seriesBox.focus();
+  };
+  kindBox.addEventListener("change", syncKind);
+  const asked = () => kindBox.value !== (a.kind === "series" ? "series" : "oneshot") ? kindBox.value : null;  // only a change of kind is sent
   const collect = () => {
     const doc = {};
     for (const f of fields) doc[f.key] = f.number ? whole(f.input.value) : (f.input.value.trim() === "" ? null : f.input.value.trim());
-    if (leavesSeries()) delete doc.series;
+    if (kindBox.value === "oneshot" || a.kind !== "series" && !asked()) delete doc.series;  // a one-shot has no series to edit
     doc.genres = splitList(genres.value);
     const credits = {};
     for (const row of roleRows.children) {
@@ -575,8 +585,8 @@ function editForm(a, dialog, note) {
   const send = async preview => {
     out.hidden = false; out.textContent = preview ? "Checking…" : "Saving…";
     try {
-      if (!preview && leavesSeries() && !confirm(`The series name is empty: this album leaves its series "${a.series}" and becomes a one-shot (the other albums of the series are not touched). Go on?`)) { out.textContent = "Not saved."; return; }
-      const r = await api(`/api/albums/${a.id}/edit`, { method: "POST", body: { preview, fields: collect(), kind: leavesSeries() ? "oneshot" : null } });
+      if (kindBox.value === "series" && !seriesBox.value.trim()) { out.textContent = "Type the name of the series, or choose One-shot."; return; }
+      const r = await api(`/api/albums/${a.id}/edit`, { method: "POST", body: { preview, fields: collect(), kind: asked() } });
       if (!r.changed) { out.textContent = "Nothing differs from what is stored."; return; }
       if (preview) { out.textContent = r.changes.join("\n") + "\n\nNot saved yet."; return; }
       albumDialog(a.id, "Saved. The files still have their old tags until you write them.");
@@ -584,7 +594,8 @@ function editForm(a, dialog, note) {
   };
   return el("form", { class: "edit", onsubmit: e => { e.preventDefault(); send(false); } },
     note ? el("p", { class: "hint ok" }, note) : null,
-    el("div", { class: "fields" }, fields.map(f => f.wrap), el("label", { class: "f wide" }, el("span", {}, "Genres (separated by ;)"), genres)),
+    el("div", { class: "fields" }, el("label", { class: "f wide" }, el("span", {}, "Kind"), kindBox), fields.map(f => f.wrap),
+      el("label", { class: "f wide" }, el("span", {}, "Genres (separated by ;)"), genres)),
     el("h3", {}, "Credits"), roleRows, roleList, el("button", { type: "button", onclick: () => addRole() }, "Add a role"),
     out, el("div", { class: "row d-actions" }, el("button", { type: "button", onclick: () => send(true) }, "Preview the changes"),
       el("button", { class: "primary", type: "submit" }, "Save"), el("button", { type: "button", onclick: () => albumDialog(a.id) }, "Cancel")));

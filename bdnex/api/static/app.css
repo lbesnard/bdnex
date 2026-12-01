@@ -444,3 +444,5 @@ details.link-sec .link-body { padding: 4px 14px 12px; }
   .lib-detail .sheet-bar .sheet-close { margin-left: auto; }
   .lib-detail .lib-card { padding: 14px; }
 }
+
+input:disabled, textarea:disabled, select:disabled { opacity: .55; background: var(--tile); cursor: not-allowed; }
