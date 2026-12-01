@@ -66,6 +66,10 @@ function actionDialog(action, ids, what, truncated) {
 const fill = (node, ...kids) => node.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false));
 const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_HINT[level] || level });
 
+// route() asks this first when the address is the Library's: the open page puts a Back / Forward step in place (see `restore`)
+let libraryRestore = null, libraryShellNode = null;
+const libraryShell = () => libraryShellNode;
+
 async function drawLibrary(params) {
   const mine = ++drawToken;
   const state = { folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
@@ -81,12 +85,30 @@ async function drawLibrary(params) {
   const chips = el("div", { class: "row lib-chips" }), table = el("div", { class: "panel scroll" }), more = el("div", { class: "more" });
   const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
 
-  const remember = () => {  // the selection is in the address, so a view can be bookmarked; no redraw
+  // The selection is in the address, so a view can be bookmarked; no redraw. A step that changes what you look at (a folder, a filter, a
+  // file) is a step of the browser's history too (`push`), so the Back button goes to the step before it, not to the page before the Library.
+  // Browsing inside a step (the arrows of a file's sheet, ticks) only replaces the entry.
+  const remember = push => {
     const q = new URLSearchParams();
     state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
     if (state.current) q.set("file", String(state.current.file_id));
-    history.replaceState(null, "", "#/library" + (q.toString() ? "?" + q : ""));
+    const url = "#/library" + (q.toString() ? "?" + q : "");
+    const drawer = !!(shell && shell.classList.contains("panel-open"));
+    const sheet = !!state.current && !!(push || (history.state && history.state.sheet));  // this entry opened the file's card
+    if (push && url !== location.hash) history.pushState({ drawer, sheet }, "", url); else history.replaceState({ drawer, sheet }, "", url);
   };
+  // Back and Forward inside the Library: the page puts the step back without drawing everything again (route() asks it first)
+  const restore = p => {
+    if (!shell || !shell.isConnected) return false;
+    state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.ticked.clear();
+    for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }
+    wanted = Number(p.get("file")) || null;
+    shell.classList.toggle("panel-open", !!(history.state && history.state.drawer));
+    drawTree(tree); drawFilters(found.groups); load(false);
+    return true;
+  };
+  libraryRestore = restore;
+  window.addEventListener("popstate", () => { if (shell && shell.isConnected && shell === libraryShell()) shell.classList.toggle("panel-open", !!(history.state && history.state.drawer)); });
   const queryString = (offset) => {
     const q = new URLSearchParams({ limit: "100", offset: String(offset) });
     state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
@@ -151,7 +173,7 @@ async function drawLibrary(params) {
   function drawGrid() {
     const width = state.view === "small" ? 200 : 360;
     const tiles = state.items.map((item, index) => el("div", { class: "tile" + (state.current === item ? " current" : ""), title: [item.name, item.album].filter(Boolean).join(" — "),
-        onclick: () => { state.current = item; remember(); drawTable(); drawDetail(); } },
+        onclick: () => { state.current = item; remember(true); drawTable(); drawDetail(); } },
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
           onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level)),
@@ -164,7 +186,7 @@ async function drawLibrary(params) {
   function drawTable() {
     if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); return; }
     if (state.view !== "details") { drawGrid(); return; }
-    const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onclick: () => { state.current = item; remember(); drawTable(); drawDetail(); } },
+    const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onclick: () => { state.current = item; remember(true); drawTable(); drawDetail(); } },
       el("td", { onclick: e => e.stopPropagation() }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
         onclick: e => tick(index, e.target.checked, e.shiftKey) })),
       el("td", {}, dot(item.level)), el("td", {}, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
@@ -404,7 +426,7 @@ async function drawLibrary(params) {
     const allowed = canChange();
     const factBox = el("div", {});  // what the file says next to what the album says: it arrives a moment after the card
     api(`/api/browse/file/${item.file_id}`).then(d => { if (state.current === item) fill(factBox, factsTable({ path: item.path, file: d.file, album: d.album || {} })); }).catch(() => {});
-    if (shell) shell.classList.remove("panel-open");  // a file chosen from the find box: the folders drawer gets out of the way
+    if (shell) shell.classList.remove("panel-open");  // a file chosen from the find box: the folders drawer gets out of the way (no step of its own)
     const at = state.items.indexOf(item);
     const go = step => { const next = state.items[at + step]; if (next) { state.current = next; remember(); drawTable(); drawDetail(); } };
     detail.replaceChildren(el("div", { class: "panel lib-card" },
@@ -413,7 +435,9 @@ async function drawLibrary(params) {
         el("button", { type: "button", "aria-label": "previous file", disabled: at <= 0, onclick: () => go(-1) }, "\u2039"),
         el("span", { class: "hint" }, at >= 0 ? `${at + 1} / ${state.count}` : ""),
         el("button", { type: "button", "aria-label": "next file", disabled: at < 0 || at >= state.items.length - 1, onclick: () => go(1) }, "\u203a"),
-        el("button", { type: "button", class: "sheet-close", "aria-label": "close", onclick: () => { state.current = null; remember(); drawTable(); drawDetail(); } }, "\u00d7")),
+        el("button", { type: "button", class: "sheet-close", "aria-label": "close", onclick: () => {
+          if (history.state && history.state.sheet) { history.back(); return; }  // the step that opened it: Back puts the list as it was
+          state.current = null; remember(); drawTable(); drawDetail(); } }, "\u00d7")),
       el("div", { class: "pair" },
         el("figure", {}, cover(`/api/files/${item.file_id}/cover`, "file"), el("figcaption", {}, "the file")),
         el("figure", {}, cover(item.album_id ? `/api/albums/${item.album_id}/cover` : null, "?"), el("figcaption", {}, item.album_id ? "the album" : "no album"))),
@@ -497,7 +521,7 @@ async function drawLibrary(params) {
 
   function changed(keepFilters) {
     state.ticked.clear();  // ticks belong to what you see: files ticked in another folder would be edited without being on screen
-    remember();
+    remember(!(shell && shell.classList.contains("panel-open")));  // choosing folders inside the open drawer is one step, not one per tap
     drawTree(tree);
     if (!keepFilters) drawFilters(found.groups);  // (a ticked box is already drawn)
     load(false);
@@ -519,6 +543,7 @@ async function drawLibrary(params) {
     state.tab = "folders"; pickHint.hidden = false; treeBox.hidden = false; filterBox.hidden = true; tabs.replaceChildren(...tabButtons());
     const parts = item.folder.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|");
     wanted = item.file_id; findList.hidden = true; findBox.value = "";
+    shell.classList.remove("panel-open");  // (so the choice is a step of its own)
     changed();
   };
   const runFind = async () => {
@@ -551,9 +576,14 @@ async function drawLibrary(params) {
 
   drawTree(tree); drawFilters(found.groups);
   // on a phone the folders and filters are a drawer that slides in over the files (a button opens it, a cross or "Show the files" closes it)
-  const setPanel = open => shell.classList.toggle("panel-open", open);
+  // Opening the drawer and closing it are steps of the history too: from the files, Back shows the folders again.
+  const setPanel = open => {
+    if (shell.classList.contains("panel-open") === open) return;
+    shell.classList.toggle("panel-open", open);
+    history.pushState({ drawer: open, sheet: false }, "", location.hash || "#/library");
+  };
   const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, "\u2630 Folders and filters");
-  shell = el("div", { class: "lib", onclick: e => { if (e.target === shell) setPanel(false); } },
+  libraryShellNode = shell = el("div", { class: "lib", onclick: e => { if (e.target === shell) setPanel(false); } },
     el("div", { class: "panel lib-side" },
       el("div", { class: "lib-side-head" }, el("strong", {}, "Folders and filters"),
         el("button", { type: "button", class: "sheet-close", "aria-label": "close", onclick: () => setPanel(false) }, "\u00d7")),

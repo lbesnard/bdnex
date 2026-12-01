@@ -812,6 +812,7 @@ async function route() {
   const id = (path || "overview").split("/")[0];
   const params = new URLSearchParams(query || "");
   const entry = VIEWS[id] || VIEWS.overview;
+  if (id === "library" && typeof libraryRestore === "function" && libraryRestore(params)) { drawNav(); return; }  // Back / Forward inside the Library
   following += 1; if (stopFollowKeys) stopFollowKeys(); drawToken += 1;  // leaving a job's page: its polling and its keys end with it
   drawNav(); loading();
   try {  // a link such as #/albums?q=series:nains or #/series?name=nains opens the view already filtered

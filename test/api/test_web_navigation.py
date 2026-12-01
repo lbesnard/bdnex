@@ -52,6 +52,13 @@ def test_the_page_works_on_a_phone_with_panels_that_slide_over_and_windows_with_
     assert "position: sticky; top: 0; float: right" in css     # a window's cross stays in view
 
 
+def test_back_and_forward_follow_the_steps_inside_the_library():
+    lib, app = (STATIC / "library.js").read_text(), (STATIC / "app.js").read_text()
+    assert "history.pushState({ drawer, sheet }" in lib       # a folder, a filter, a file: a step
+    assert "const restore = p =>" in lib and "libraryRestore(params)" in app  # Back puts it in place, no new draw
+    assert "history.state.sheet" in lib and "history.back()" in lib  # the cross of a file's sheet is a Back
+
+
 def test_a_button_whose_action_worked_shows_a_green_tick_and_can_show_a_label_meanwhile():
     script, css, lib = (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text(), (STATIC / "library.js").read_text()
     assert "node.classList.add(\"done\")" in script and "v !== false" in script  # a handler that fails says so with false or a throw

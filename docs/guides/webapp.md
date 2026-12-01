@@ -53,7 +53,7 @@ On a tablet the menu stays on the left and the files show as icons (the screensh
 
 The left menu lists them. A link can carry a search (`#/albums?q=series:nains`, `#/series?name=nains`, `#/files?q=format:pdf`), so you
 can bookmark one. The **← →** buttons under the logo are the browser's back and forward (Alt+Left and Alt+Right work too), which helps
-when the page is opened as an app or on a phone. The round arrow on the edge of the menu slides it away to give the page
+when the page is opened as an app or on a phone. In Library every step is remembered: Back closes a file's sheet, then shows the folders again, then goes to the page before. The round arrow on the edge of the menu slides it away to give the page
 the whole width (the Library and Review tables gain the most), and brings it back; the page remembers your choice.
 
 | View | What you do there |
