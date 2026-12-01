@@ -34,7 +34,7 @@ def test_the_page_gives_its_script_and_style_a_version_so_an_old_cached_copy_is_
     web = client(env[0])
     reply = web.get("/")
     assert reply.headers["cache-control"] == "no-cache"
-    for name in ("app.css", "app.js", "library.js"):
+    for name in ("app.css", "app.js", "library.js", "theme.js"):
         assert f'/static/{name}?v=' in reply.text
     assert web.get("/static/app.css").status_code == 200  # the address without a version still works
 
@@ -118,3 +118,12 @@ def test_the_album_list_search_sends_its_tick_boxes_as_words_because_the_api_hel
     lib, app = (STATIC / "library.js").read_text(), (STATIC / "app.js").read_text()
     assert "v !== false" in app  # which is why the boxes are sent as text
     assert "albums: String(showAlbums.checked)" in lib and "series: String(showSeries.checked)" in lib
+
+
+def test_a_day_night_button_on_the_page_and_the_login_follows_the_system_until_you_choose():
+    js, css = (STATIC / "theme.js").read_text(), (STATIC / "app.css").read_text()
+    for name in ("index.html", "login.html"):
+        text = (STATIC / name).read_text()
+        assert 'id="theme-toggle"' in text and '/static/theme.js' in text
+    assert 'ORDER = ["auto", "light", "dark"]' in js and "bdnex.theme" in js
+    assert ':root:not([data-theme="light"])' in css and ':root[data-theme="dark"]' in css

@@ -262,7 +262,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         """index.html with a version on its script and style addresses: a browser keeping an old `app.css` beside a newer
         page (or the reverse) draws it broken, so a changed file is a new address."""
         page = (STATIC / "index.html").read_text(encoding="utf-8")
-        for name in ("app.css", "app.js", "library.js"):
+        for name in ("app.css", "app.js", "library.js", "theme.js"):
             stamp = f"{(STATIC / name).stat().st_mtime_ns:x}"
             page = page.replace(f'/static/{name}"', f'/static/{name}?v={stamp}"')
         return page
