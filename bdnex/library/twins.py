@@ -127,6 +127,29 @@ def keep_as_version(library, path: str, relation: str = "version", note: str = "
     return new
 
 
+def own_album(library, path: str, volume: Optional[int] = None, special: Optional[str] = None) -> int:
+    """Give a file an album of its own, a copy of the one it shares (same series, credits, summary, site address and cover), so it can have its
+    own volume. Three files linked to one site page are one album: a number typed for one is the number of all three. The copy is hand-written
+    (a ``manual`` album, in the same series by name); the others keep the first album. Returns the new album's id."""
+    from bdnex.library import manual
+
+    file = library.get_file(path)
+    if not file or file.get("album_id") is None:
+        raise ValueError("this file has no album to copy")
+    first = library.get_album(file["album_id"]) or {}
+    form = manual.form_of(library, first["id"])
+    if first.get("kind") != "series":
+        form["series"] = ""
+    form["volume"], form["alternate_number"] = "" if volume is None else str(volume), special or ""
+    form["title"] = first.get("title") or ""
+    new = manual.create(library, path, form, volume)
+    with library.conn:  # what the form has no field for: the page the copy comes from, its cover and ISBN
+        library.conn.execute("UPDATE albums SET url = ?, cover_url = ?, isbn = COALESCE(isbn, ?) WHERE id = ?",
+                             (first.get("url"), first.get("cover_url"), first.get("isbn"), new))
+    library.set_file_fields(path, spare=0)  # the main file of its own album
+    return new
+
+
 def describe(twins: list[Twin], prefer: list[str], root: Optional[str] = None) -> list[str]:
     lines: list[str] = []
     for twin in twins:

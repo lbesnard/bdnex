@@ -109,6 +109,7 @@ class AlbumEdit(BaseModel):
     fields: dict[str, Any]      # the album's fields as `bdnex edit` shows them: title, volume, credits {role: [names]}, ...
     kind: Optional[str] = None  # `oneshot`: the album leaves its series; `series`: a one-shot joins `fields.series` (kept across re-imports)
     restore: list[str] = []     # fields (the form's keys) to put back to what the site says: your edit of each is forgotten
+    only_file: Optional[int] = None  # a file id: when other files share the album, this file gets an album of its own first, and only it changes
 
 
 class BulkEdit(BaseModel):
@@ -421,6 +422,19 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                 names = sorted({*body.fields, *(["kind"] if body.kind else []), *(["restore"] if body.restore else [])})
                 step.label = f"Edit “{album.get('title') or album_id}”: {', '.join(names)[:80]}"
             problems: list[str] = []
+            split = ""
+            if body.only_file is not None:
+                from bdnex.library import twins
+
+                file = lib.file_by_id(body.only_file)
+                if file is None or file.get("album_id") != album_id:
+                    raise HTTPException(404, "that file is not linked to this album")
+                others = [f for f in lib.files_for_album(album_id) if f["path"] != file["path"]]
+                if others:
+                    split = f"this file gets an album of its own (it shared this one with {len(others)} other file(s)): only it changes"
+                    if not body.preview:
+                        album_id = twins.own_album(lib, file["path"], album.get("volume"), album.get("alternate_number"))
+                        album = lib.get_album(album_id)
             if body.kind not in (None, "", "oneshot", "series"):
                 raise HTTPException(400, "`kind` is `oneshot` or `series` (or left out)")
             fields = {k: v for k, v in body.fields.items() if k not in body.restore}  # a restored field is not also an edit
@@ -446,6 +460,8 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             if problems:
                 raise HTTPException(400, "; ".join(problems))
             lines = edit_cmd.describe_changes({album_id: album}, {album_id: change}) if change else []
+            if split:
+                lines.insert(0, split)
             if leaves:
                 lines.append(f"series: {album.get('series')!r} -> (none): the album leaves its series and becomes a one-shot")
             if change and not body.preview:
@@ -460,6 +476,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                 lib.make_oneshot(album_id)
             if joins and not body.preview:
                 lib.assign_series(album_id, joins)
+            change = change or ({"split": True} if split and not body.preview else {})
             change = change or ({"kind": "oneshot"} if leaves else {"kind": "series"} if joins else {"restore": restore} if restore else {})
             return {"changed": bool(change), "stored": bool(change) and not body.preview, "changes": lines,
                     "album": lib.get_album(album_id) if not body.preview else album}

@@ -87,7 +87,7 @@ A button that starts something shows a **spinner** while it works, and sometimes
 
 ## Fixing things
 
-- **One album's metadata**: Albums, click the cover, **Edit**. Only what you change is saved, and a later import keeps it ([Editing](maintaining.md#editing-an-album-or-a-series)).
+- **One album's metadata**: Albums, click the cover, **Edit**. Only what you change is saved, and a later import keeps it ([Editing](maintaining.md#editing-an-album-or-a-series)). Opened from a file that shares its album with other files (three files linked to one site page), the form has a box **Only this file**: ticked, the file gets an album of its own and a new volume changes only it.
 - **Many albums**: in Library, tick the files and press **Edit the N ticked…**; or type a search in Albums, then **Edit these N albums**.
 - **A folder, a filter or the files you ticked**: in Library, **Actions ▾**: write, move, repair, convert, send to Komga ([below](#doing-something-to-a-view-or-to-the-files-you-ticked)).
 - **One file**: Files, **Actions**: write its tags, move it into place, repair it, choose its album again (it asks the same question as an import), unlink it, mark it as a spare version, or move it to the trash.

@@ -2013,6 +2013,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         try:
             with journal.record(self.library, f"Edit by hand: {os.path.basename(row.path)}"):
                 if album_id is not None:
+                    album_id = self.own_album_for_number(row, album_id, values)
                     manual.update(self.library, album_id, values)
                 else:
                     album_id = manual.create(self.library, row.path, values)
@@ -2034,6 +2035,19 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         self.marked.discard(id(row))
         self.refresh_row(row)
         self.advance()
+
+    def own_album_for_number(self, row: batch.Row, album_id: int, values: dict) -> int:
+        """Another volume (or special) typed for a file that shares its album with other files is another book: the file gets an album of
+        its own first, so the number is not changed for the others too (three files of one site page are one album)."""
+        from bdnex.library import twins
+
+        album = self.library.get_album(album_id) or {}
+        asked = ((values.get("volume") or "").strip(), (values.get("alternate_number") or "").strip())
+        now = (str(album.get("volume") if album.get("volume") is not None else ""), album.get("alternate_number") or "")
+        if asked == now or not any(f["path"] != os.path.abspath(row.path) for f in self.library.files_for_album(album_id)):
+            return album_id
+        self.notify("This album has other files: this file gets an album of its own, so only it changes number.", timeout=6)
+        return twins.own_album(self.library, row.path, album.get("volume"), album.get("alternate_number"))
 
     def save_series(self, rows: list, values: dict) -> None:
         from bdnex.library import manual

@@ -536,7 +536,11 @@ const pathNote = n => n ? el("p", { class: "hint pathnote" }, el("span", { class
 const ROLES = ["Writer", "Penciller", "Inker", "Colorist", "Letterer", "CoverArtist", "Editor", "Translator"];
 const splitList = text => text.split(";").map(s => s.trim()).filter(Boolean);
 
-function editForm(a, dialog, note) {
+function editForm(a, dialog, note, fileId) {
+  // opened from a file that shares its album with others: a new number would change them all, so this file can take an album of its own
+  const shared = fileId != null && (a.files || []).length > 1;
+  const only = el("input", { type: "checkbox", checked: shared });
+
   const whole = (text) => text.trim() === "" ? null : /^-?\d+$/.test(text.trim()) ? Number(text.trim()) : text.trim();  // a bad number is sent as text: the server says why
   const inPaths = new Set(a.path_fields || []);  // the fields your path templates use: drawn in colour (what changes where files go)
   const shown = key => a.in_use && key in a.in_use ? a.in_use[key] : a[key];  // collection and cycle: the value in use (yours, else the site's)
@@ -614,15 +618,17 @@ function editForm(a, dialog, note) {
     out.hidden = false; out.textContent = preview ? "Checking…" : "Saving…";
     try {
       if (kindBox.value === "series" && !seriesBox.value.trim()) { out.textContent = "Type the name of the series, or choose One-shot."; return; }
-      const r = await api(`/api/albums/${a.id}/edit`, { method: "POST", body: { preview, fields: collect(), kind: asked(), restore: [...restored] } });
+      const r = await api(`/api/albums/${a.id}/edit`, { method: "POST", body: { preview, fields: collect(), kind: asked(), restore: [...restored], only_file: shared && only.checked ? fileId : null } });
       if (!r.changed) { out.textContent = "Nothing differs from what is stored."; return; }
       if (preview) { out.textContent = r.changes.join("\n") + "\n\nNot saved yet."; return; }
+      if (shared && only.checked) { dialog.close(); return; }  // this file now has another album: the page draws itself again
       albumDialog(a.id, "Saved. The files still have their old tags until you write them.");
     } catch (e) { out.textContent = e.message; }
   };
   return el("form", { class: "edit", onsubmit: e => { e.preventDefault(); send(false); } },
     note ? el("p", { class: "hint ok" }, note) : null,
     pathNote(inPaths.size),
+    shared ? el("label", { class: "tick" }, only, ` Only this file: ${a.files.length} files share this album, so a new volume would change them all. Ticked, this file gets an album of its own (a copy: same series, credits and page) and only it changes.`) : null,
     el("div", { class: "fields" }, el("label", { class: "f wide in-paths", title: PATH_HINT }, el("span", {}, "Kind"), kindBox), fields.map(f => f.wrap),
       el("label", { class: "f wide" + (inPaths.has("genres") ? " in-paths" : ""), title: inPaths.has("genres") ? PATH_HINT : null }, el("span", {}, "Genres (separated by ;)"), genres)),
     el("h3", {}, "Credits"), roleRows, roleList, el("button", { type: "button", onclick: () => addRole() }, "Add a role"),

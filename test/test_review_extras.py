@@ -2201,3 +2201,26 @@ def test_the_two_find_boxes_have_a_frame_you_can_see_and_a_brighter_one_when_typ
     drive(db, root, script)
     assert seen["treefind"][0] == "tall" and seen["facetfind"][0] == "tall"
     assert seen["focused"][0] == "treefind" and seen["focused"][1] == "double"  # another frame when it has the focus
+
+
+def test_a_new_number_for_a_file_that_shares_its_album_gives_it_an_album_of_its_own(tmp_path, make_cbz):
+    """Three files linked to one site page are one album: typing volume 2 for one used to change the number of all three."""
+    from types import SimpleNamespace
+
+    from bdnex.library import AlbumInfo, Library
+    from bdnex.ui.review_tui import ReviewApp
+
+    library = Library(":memory:", root=tmp_path)
+    album = library.add_album(AlbumInfo("b", "1", "One shot", volume=1))
+    paths = [make_cbz(f"{n}.cbz") for n in "abc"]
+    for path in paths:
+        library.add_file(path, album)
+    fake = SimpleNamespace(library=library, notify=lambda *a, **k: None)
+    row = SimpleNamespace(path=paths[1])
+    same = ReviewApp.own_album_for_number(fake, row, album, {"volume": "1", "alternate_number": ""})
+    assert same == album  # no new number: the album is shared as before
+    own = ReviewApp.own_album_for_number(fake, row, album, {"volume": "2", "alternate_number": ""})
+    assert own != album and library.get_file(paths[1])["album_id"] == own
+    assert library.get_file(paths[0])["album_id"] == album == library.get_file(paths[2])["album_id"]
+    alone = ReviewApp.own_album_for_number(fake, SimpleNamespace(path=paths[1]), own, {"volume": "5", "alternate_number": ""})
+    assert alone == own  # an album with a single file is just changed

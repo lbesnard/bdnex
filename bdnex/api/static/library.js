@@ -423,10 +423,10 @@ async function drawLibrary(params) {
   }
 
   // the album's own form (the one of the Albums page) in a window; the Library is drawn again when it closes, so the card shows the new values
-  async function editAlbum(id) {
+  async function editAlbum(id, fileId) {
     const dialog = $("#dialog"), a = await api("/api/albums/" + id);
     dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
-      el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Edit the album"), editForm(a, dialog)));
+      el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Edit the album"), editForm(a, dialog, null, fileId)));
     dialog.addEventListener("close", () => reloadAll(), { once: true });
     if (!dialog.open) dialog.showModal();
   }
@@ -586,7 +586,7 @@ async function drawLibrary(params) {
           item.album_id ? el("button", { disabled: !allowed, onclick: () => confirm("Unlink this file from its album? It stays on disk.") && decide("unlink") }, "Unlink") : null,
           el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Match with a different album…" : "Search for its album…"),
           el("button", { title: "Read the file's pages here (it only reads)", onclick: () => readerDialog(item) }, "Read"),
-          item.album_id ? el("button", { disabled: !allowed, title: "Change the album's title, volume, credits, summary…", onclick: () => editAlbum(item.album_id) }, "Edit the album's metadata…") : null),
+          item.album_id ? el("button", { disabled: !allowed, title: "Change the album's title, volume, credits, summary…", onclick: () => editAlbum(item.album_id, item.file_id) }, "Edit the album's metadata…") : null),
         allowed ? null : el("p", { class: "hint" }, "Read-only server: `api.allow_changes` lets you decide here."),
         komgaButton(item.file_id))));
   }
