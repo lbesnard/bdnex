@@ -1197,6 +1197,17 @@ def test_files_numbered_past_the_last_volume_are_chapters_and_are_not_linked_by_
     assert len(ok.mapping) == 12
 
 
+def test_a_series_page_with_one_unnumbered_album_takes_one_file_even_when_its_name_has_a_number():
+    import pytest
+
+    album = Candidate("9", "https://www.bedetheque.com/BD-2001-Night-Stories-9.html", "2001 Night Stories", None)
+    found = ("64477", "2001", [album])
+    got = batch.propose_for_series_address(None, "https://www.bedetheque.com/serie-64477-BD-2001-5.html", ["/x/2001 Night Stories - 03.cbz"], found=found)
+    assert list(got.mapping.values()) == [album]
+    with pytest.raises(batch.NoVolumeFound):  # several files cannot all be that one album: the number is what tells them apart
+        batch.propose_for_series_address(None, "x", ["/x/A - 01.cbz", "/x/A - 02.cbz"], found=found)
+
+
 def test_i_with_a_bdtheque_address_links_the_file_to_what_that_page_says(env, monkeypatch):
     from bdnex.importer import bdtheque
 
