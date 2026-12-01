@@ -7,6 +7,8 @@ command runs, never while an import is fetching).
 ## Unreleased
 
 ### Changed
+- The login's show-password button is the usual eye (crossed out while the password is shown).
+- The login button spins and says *Logging in…* while the server answers and the page loads, so a slow connection does not look like a broken form.
 - **Web page: an eye on the login to show the password, a Log out at the top right, and a login that sticks on a phone's home-screen app.** The session cookie now always has a lifetime (12 h, or `api.session_hours` with Remember me) instead of lasting "for the visit", and is `SameSite=Lax` instead of `Strict`: a home-screen shortcut (Dashy, in Firefox on Android) could drop it and send you back to the login. A browser that still refuses it now says so instead of showing the form again.
 - The login form's **Remember me** box sits next to its words (the full-width rule of the text inputs stretched it, which pushed the words off to the right on a phone).
 - **The page's Back and Forward follow your steps in the Library.** Choosing a folder or a filter, opening a file, and opening or closing the folders drawer are now steps of the browser's history, so Back goes to what you did before (from a file's sheet to the list, from the list to the folders, then to the page before) instead of leaving the Library. The arrows inside a file's sheet and ticks do not add steps. The Library is put back in place without drawing the whole page again.
