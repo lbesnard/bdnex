@@ -50,3 +50,16 @@ def test_the_page_works_on_a_phone_with_panels_that_slide_over_and_windows_with_
     assert "lib-panel-btn" in lib and "panel-open" in css      # the folders and filters are a drawer
     assert "sheet-bar" in lib and "sheet-close" in lib         # a file opens as a sheet, with arrows and a cross
     assert "position: sticky; top: 0; float: right" in css     # a window's cross stays in view
+
+
+def test_a_button_whose_action_worked_shows_a_green_tick_and_can_show_a_label_meanwhile():
+    script, css, lib = (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text(), (STATIC / "library.js").read_text()
+    assert "node.classList.add(\"done\")" in script and "v !== false" in script  # a handler that fails says so with false or a throw
+    assert "button.done::before" in css
+    assert 'busy: "Fetching metadata…"' in lib and 'busy: "Linking…"' in lib
+
+
+def test_the_page_refreshes_the_file_when_the_task_that_reads_the_new_album_pages_ends():
+    lib = (STATIC / "library.js").read_text()
+    assert "async function followJob" in lib and "if (done.job) followJob(done.job);" in lib
+    assert 'job.status === "running"' in lib and "shell.isConnected" in lib  # stops when you leave the page
