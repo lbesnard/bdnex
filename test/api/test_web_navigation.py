@@ -1,6 +1,13 @@
 """The page's back and forward buttons and the Komga icon ship with it (the page itself is checked in a browser, see the check-web-page skill)."""
 from pathlib import Path
 
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from api.test_web_features import client, env  # noqa: E402,F401
+
 STATIC = Path(__file__).resolve().parents[2] / "bdnex" / "api" / "static"
 
 
@@ -16,7 +23,22 @@ def test_the_komga_button_uses_komgas_icon_and_its_license_travels_with_it():
     assert "/static/komga-logo.png" in (STATIC / "library.js").read_text()
 
 
-def test_the_library_folders_panel_can_be_slid_away_and_back_and_the_choice_is_kept():
-    script, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
-    assert "bdnex.libfolded" in script and "lib-fold" in script
-    assert ".lib.folded" in css
+def test_the_menu_on_the_left_can_be_slid_away_and_back_and_the_choice_is_kept():
+    page, script, css = (STATIC / "index.html").read_text(), (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text()
+    assert 'id="side-toggle"' in page and 'id="shell"' in page
+    assert "bdnex.sidehidden" in script  # remembered between visits
+    assert ".shell.collapsed" in css
+
+
+def test_the_page_gives_its_script_and_style_a_version_so_an_old_cached_copy_is_never_mixed_with_a_new_page(env):  # noqa: F811
+    web = client(env[0])
+    reply = web.get("/")
+    assert reply.headers["cache-control"] == "no-cache"
+    for name in ("app.css", "app.js", "library.js"):
+        assert f'/static/{name}?v=' in reply.text
+    assert web.get("/static/app.css").status_code == 200  # the address without a version still works
+
+
+def test_the_menu_toggle_does_not_stop_the_script_when_an_old_page_has_no_button():
+    script = (STATIC / "app.js").read_text()
+    assert "if (!shell || !btn) return;" in script
