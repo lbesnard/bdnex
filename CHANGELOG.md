@@ -7,6 +7,7 @@ command runs, never while an import is fetching).
 ## Unreleased
 
 ### Fixed
+- **Library on a phone: nothing of the list shows above the toolbar any more, whatever the height of the phone's top bar.** The toolbar's background is now painted upward under the top bar, so no gap (a pixel or two on some phones) lets file names scroll by above the *Folders and filters* and *Tick all* buttons.
 - **Library: opening file after file no longer needs a close for each.** Every file you opened added a step to the browser's history, so the cross went back to the previous file instead of closing (fifty files, fifty closes). Opening a file is now one step whichever files you then look at: one cross, or one Back, closes the card.
 - **Comics whose pages are WebP can be read and shown.** PyMuPDF cannot decode WebP, so a page or cover of such a file showed "this page could not be read from the file" (the reader, the covers, the review comparison, the terminal pictures) while Komga displayed it. The thumbnail now falls back to OpenCV (already a dependency; the picture's header is still checked for a decompression bomb first). Without OpenCV nothing changes. The cheap cover hash used to spot duplicates still skips a WebP cover.
 - **Library on a phone: the list no longer shows between the top bar and the toolbar while you scroll.** The toolbar sat a pixel or two below the top bar, so lines of the list scrolled by in the gap; it is now tucked under the top bar.
