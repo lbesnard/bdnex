@@ -193,3 +193,22 @@ def test_find_files_by_a_few_letters(shelf):
     assert got["count"] >= 1 and got["items"][0]["name"] == "Blueberry - T02.cbz" and got["items"][0]["folder"] == "Series/Blueberry"
     assert web.get("/api/browse/find", params={"q": "zzzz"}).json() == {"count": 0, "items": []}
     assert web.get("/api/browse/find", params={"q": "x", "limit": 0}).status_code == 422
+
+
+def test_the_ticked_files_can_be_confirmed_or_unlinked_together(shelf):
+    settings, book, a, b = shelf
+    web = client(settings, allow_changes=True)
+    headers = {"X-Requested-With": "bdnex"}
+    ids = ids_of(web, folder="Series/Blueberry")["ids"]
+    assert web.post("/api/browse/decide", json={"file_ids": ids, "action": "keep"}).status_code in (401, 403)  # no header: refused
+    assert web.post("/api/browse/decide", json={"file_ids": ids, "action": "nope"}, headers=headers).status_code == 400
+    got = web.post("/api/browse/decide", json={"file_ids": ids, "action": "keep"}, headers=headers)
+    assert got.status_code == 200 and got.json() == {"done": 2}
+    with Library.for_settings(settings) as lib:
+        assert all(lib.attrs_of("file", i).get("checked") == "keep" for i in ids)
+    got = web.post("/api/browse/decide", json={"file_ids": ids[:1], "action": "unlink"}, headers=headers)
+    assert got.status_code == 200
+    with Library.for_settings(settings) as lib:
+        assert lib.file_by_id(ids[0]).get("album_id") is None
+        assert lib.file_by_id(ids[1]).get("album_id") is not None
+    assert web.post("/api/browse/decide", json={"file_ids": [999999], "action": "keep"}, headers=headers).status_code == 404

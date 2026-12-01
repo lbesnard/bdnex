@@ -84,6 +84,10 @@ class Files(BaseModel):
     file_ids: list[int] = Field(min_length=1, max_length=MAX_TICKED)
 
 
+class BulkDecision(Files):
+    action: str = "keep"                    # keep (confirm the match) | unlink
+
+
 class BulkChange(Files):
     values: dict[str, str] = {}            # only the fields that changed; an empty text clears a field
     kind: Optional[str] = None             # series | oneshot | None (as they are)
@@ -182,6 +186,27 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         return {"fields": [{"key": k, "label": label, "hint": hint, "shared": shared.get(k)} for k, label, hint in form_fields()],
                 "kind": shared.get("kind"), "files": files, "series_hint": folders_of.pop() if len(folders_of) == 1 else "",
                 "restorable": any(manual.is_site_album(lib, t.album_id) for t in targets)}
+
+    @app.post("/api/browse/decide", dependencies=guarded,
+              summary="**Change:** confirm (`keep`) or `unlink` every ticked file, as the review screen's `k` and `u` on marked files")
+    def bulk_decide(body: BulkDecision, request: Request):
+        from bdnex.library import review_batch
+
+        can_change(request)
+        if body.action not in ("keep", "unlink"):
+            raise HTTPException(400, "`action` is `keep` or `unlink`")
+        if jobs.busy():
+            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
+        with Library.for_settings(settings) as lib:
+            targets = targets_of(lib, body.file_ids)
+            done = 0
+            for t in targets:
+                file = lib.file_by_id(t.file_id)
+                row = review_batch.Row(file["path"], "", None, None, None, None, file.get("cover_score"), "ok", [], t.file_id)
+                review_batch.decide(lib, row, body.action)
+                done += 1
+            request.state.detail = {"files": done, "answer": body.action}
+            return {"done": done}
 
     @app.post("/api/browse/bulk", dependencies=guarded,
               summary="**Change:** set what the form changed on every ticked file, as the review screen's `E` (everything is checked first: one refusal writes nothing)")
