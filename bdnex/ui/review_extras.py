@@ -16,6 +16,7 @@ from textual.widgets import Button, Checkbox, Input, Static
 from textual.worker import get_current_worker
 
 from bdnex.library import review_batch as batch
+from bdnex.organizer.template import form_fields_used
 from bdnex.ui import review_panels as panels
 from bdnex.ui.review_panels import TickTree
 
@@ -578,7 +579,8 @@ class ReviewExtras:
         folders = {os.path.basename(os.path.dirname(r.path)) for r in rows}
         hints = {"series": folders.pop()} if len(folders) == 1 else {}  # (grey: the folder's name, only a suggestion for files with no series)
         restorable = any(manual.is_site_album(self.library, r.album_id) for r in rows)
-        self.push_screen(panels.BulkScreen(heading, shared, fields, files, hints, restorable, self.settings.duplicates.version_labels), lambda got: self.apply_bulk(rows, got) if got else None)
+        self.push_screen(panels.BulkScreen(heading, shared, fields, files, hints, restorable, self.settings.duplicates.version_labels,
+                                                 path_fields=form_fields_used(self.settings.paths)), lambda got: self.apply_bulk(rows, got) if got else None)
 
     def apply_bulk(self, rows, got: dict) -> None:
         from bdnex.library import bulk, manual
@@ -598,14 +600,15 @@ class ReviewExtras:
             if row.album_id is None and target.album_id is not None:
                 self.supersede(row)
                 batch.record_manual(self.library, row, target.album_id)
-            else:
+            elif out.marked:  # only when the form confirmed the files (a category alone confirms nothing)
                 row.status = row.status or "keep"
         self.refresh_album_rows({t.album_id for t in targets if t.album_id is not None})
         for row in rows:
             self.marked.discard(id(row))
             self.refresh_dest(row)
             self.refresh_row(row)
-        self.notify(f"{out.changed} album(s) changed, {out.created} written by hand, {out.marked} file(s) reviewed", timeout=6)
+        left = f", {len(out.skipped)} left alone (no album)" if out.skipped else ""
+        self.notify(f"{out.changed} album(s) changed, {out.created} written by hand, {out.marked} file(s) reviewed{left}", timeout=6)
         if version:
             self.make_versions(rows, version)
         self.schedule_counts()

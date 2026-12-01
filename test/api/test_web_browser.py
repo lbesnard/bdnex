@@ -124,7 +124,7 @@ def test_the_form_shows_what_the_files_share(shelf):
     assert web.post("/api/browse/bulk/form", json={"file_ids": []}).status_code == 422
 
 
-def test_saving_the_form_sets_the_fields_on_every_ticked_file_and_confirms_them(shelf):
+def test_saving_the_form_sets_the_fields_on_every_ticked_file_and_confirms_only_when_asked(shelf):
     settings, book, a, b = shelf
     web = client(settings, allow_changes=True)
     headers = {"X-Requested-With": "bdnex"}
@@ -135,8 +135,13 @@ def test_saving_the_form_sets_the_fields_on_every_ticked_file_and_confirms_them(
     with Library.for_settings(settings) as lib:
         albums = [lib.get_album(lib.file_by_id(i)["album_id"]) for i in ids]
     assert {a["collection"] for a in albums} == {"Blueberry intégrale"} and {a["year"] for a in albums} == {1965}
+    assert got.json()["marked"] == 0  # a collection and a year say nothing about the match: not confirmed by an edit
     after = web.get("/api/browse/files", params={"folder": "Series/Blueberry"}).json()["items"]
-    assert {i["level"] for i in after} == {"green"}  # confirmed as well
+    assert "cyan" in {i["level"] for i in after}
+    asked = web.post("/api/browse/bulk", json={"file_ids": ids, "values": {"year": "1966"}, "mark": True}, headers=headers)
+    assert asked.json()["marked"] == 2
+    after = web.get("/api/browse/files", params={"folder": "Series/Blueberry"}).json()["items"]
+    assert {i["level"] for i in after} == {"green"}  # confirmed, because it was asked for
 
 
 def test_one_refused_value_writes_nothing_and_says_why(shelf):
@@ -242,3 +247,53 @@ def test_choosing_a_letter_group_lists_the_files_of_its_folders(shelf):
     group = lambda letter: web.get("/api/browse/files", params={"folder": f"{parent}{folders.GROUP_SEP}{letter}", "limit": 500}).json()
     assert group(child[0].upper())["count"] == len(blue) == 2  # the letter of Blueberry: its two files, not the other file of the library
     assert group("Z")["count"] == 0  # another letter lists nothing, and is not the whole library
+
+
+def test_a_category_alone_changes_only_the_category_confirms_nothing_and_leaves_files_with_no_album_alone(shelf, make_cbz):
+    settings, book, a, b = shelf
+    web = client(settings, allow_changes=True)
+    HEADERS = {"X-Requested-With": "bdnex"}
+    with Library.for_settings(settings) as lib:
+        loose = make_cbz("Loose - 01.cbz", pages=2, directory=str(settings.collection_path))
+        lib.add_file(loose)  # a file with no album in the same selection
+        ids = [lib.get_file(p)["id"] for p in (a, b, loose)]
+        before = {p: lib.get_album(lib.get_file(p)["album_id"]) for p in (a, b)}
+        lib.set_attr("file", ids[1], "checked", "unlink")  # a decision of yours, which an edit must not turn into a confirmation
+    ask = {"file_ids": ids, "values": {"category": "Manga"}, "kind": None, "volumes": {}, "specials": {}, "restore": []}  # (no `mark`: left to the server)
+    done = web.post("/api/browse/bulk", json=ask, headers=HEADERS)
+    assert done.status_code == 200, done.text  # not "nothing written" after writing
+    assert done.json()["changed"] == 2 and done.json()["marked"] == 0 and done.json()["skipped"] == 1 and done.json()["skipped_names"] == ["Loose - 01.cbz"]
+    with Library.for_settings(settings, readonly=True) as lib:
+        for path in (a, b):
+            album = lib.get_album(lib.get_file(path)["album_id"])
+            assert album["category"] == "Manga"
+            for key in ("title", "series", "volume", "year", "publisher", "kind", "summary", "language", "genres", "credits", "collection", "cycle", "subseries"):
+                assert album.get(key) == before[path].get(key), key  # nothing else moved
+        assert lib.attrs_of("file", ids[1]).get("checked") == "unlink"  # still your decision
+        assert lib.get_file(loose)["album_id"] is None
+    explicit = web.post("/api/browse/bulk", json={**ask, "file_ids": ids[:1], "values": {"category": "Comics"}, "mark": True}, headers=HEADERS)
+    assert explicit.json()["marked"] == 1  # confirming is there when you ask for it
+    identity = web.post("/api/browse/bulk", json={**ask, "file_ids": ids[:1], "values": {"title": "Fort Navajo 2"}}, headers=HEADERS)
+    assert identity.json()["marked"] == 1  # a title says which album it is: that is a review
+    only_loose = web.post("/api/browse/bulk", json={**ask, "file_ids": ids[2:]}, headers=HEADERS)
+    assert only_loose.status_code == 400 and "none of these files has an album" in only_loose.json()["detail"]
+
+
+def test_the_form_offers_the_version_names_and_makes_the_files_versions_of_their_album(shelf, make_cbz):
+    settings, book, a, b = shelf
+    web = client(settings, allow_changes=True)
+    headers = {"X-Requested-With": "bdnex"}
+    with Library.for_settings(settings) as lib:
+        first = lib.get_file(a)["album_id"]
+        loose = make_cbz("Loose - 02.cbz", pages=2, directory=str(settings.collection_path))
+        lib.add_file(loose)
+        ids = [lib.get_file(a)["id"], lib.get_file(loose)["id"]]
+    form = web.post("/api/browse/bulk/form", json={"file_ids": ids[:1]}).json()
+    assert "Noir et blanc" in form["version_labels"]
+    done = web.post("/api/browse/bulk", json={"file_ids": ids, "values": {}, "version": "Noir et blanc"}, headers=headers)
+    assert done.status_code == 200, done.text
+    assert done.json()["versions"] == 1 and len(done.json()["version_failed"]) == 1  # the file with no album is said, not a crash
+    with Library.for_settings(settings, readonly=True) as lib:
+        new = lib.get_file(a)["album_id"]
+        assert new != first and lib.get_album(new)["title"] == "Fort Navajo (Noir et blanc)"  # its own album, named by the version
+        assert lib.get_album(first)["title"] == "Fort Navajo"  # the first one is as it was

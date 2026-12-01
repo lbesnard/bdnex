@@ -446,3 +446,33 @@ details.link-sec .link-body { padding: 4px 14px 12px; }
 }
 
 input:disabled, textarea:disabled, select:disabled { opacity: .55; background: var(--tile); cursor: not-allowed; }
+
+/* the Paths page */
+.paths-page { display: flex; flex-direction: column; gap: 14px; max-width: 1000px; }
+.paths-page input[type="text"] { width: 100%; font-family: ui-monospace, monospace; font-size: 13px; }
+.paths-page .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.paths-page .chip { padding: 3px 9px; font-family: ui-monospace, monospace; font-size: 12px; border-radius: 99px; }
+.paths-page .rule { display: grid; gap: 6px; padding: 10px 12px; margin: 8px 0; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; background: var(--panel); }
+.paths-table td.ex div { font-size: 12px; word-break: break-all; margin: 1px 0; }
+.paths-page .bad { color: var(--bad); }
+.paths-table { table-layout: fixed; width: 100%; } .paths-table th:nth-child(1) { width: 18%; } .paths-table th:nth-child(2), .paths-table th:nth-child(3) { width: 9%; }
+.paths-table td.ex code, .paths-table td.ex .hint { white-space: normal; overflow-wrap: anywhere; }
+.paths-table td { max-width: none; white-space: normal; }
+
+/* the fields your path templates use (changing one changes where files go): a coloured label and edge, and a mark that does not rely on colour */
+:root { --pathfield: #b43fa0; } :root[data-theme="dark"] { --pathfield: #e27ad0; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --pathfield: #e27ad0; } }
+.f.in-paths > span, .bulk-row.in-paths > label, .row.role.in-paths input:first-child { color: var(--pathfield); font-weight: 600; }
+.f.in-paths > span::before, .bulk-row.in-paths > label::before { content: "\21C6\00a0"; }
+.f.in-paths input, .f.in-paths select, .bulk-row.in-paths input, .bulk-row.in-paths select, .row.role.in-paths input { border-left: 4px solid var(--pathfield); }
+.pathnote { font-size: 12px; margin: 4px 0 8px; } .pathmark { color: var(--pathfield); font-weight: 700; }
+
+/* the Library's toolbar (tick all, match, edit, views, actions) stays in view while a long list scrolls: under the fixed buttons of the page on a big
+   screen (the shadow paints the band above it), under the top bar on a phone */
+.lib-bar { position: sticky; top: 46px; z-index: 8; background: var(--bg); padding: 8px 0; margin: 0 0 6px; border-bottom: 1px solid var(--line); box-shadow: 0 -46px 0 var(--bg); }
+@media (max-width: 900px) {
+  .lib-bar { top: 56px; box-shadow: none; gap: 6px; padding: 6px 0; }
+  .lib-bar button, .lib-bar .btn, .lib-bar summary { padding: 6px 10px; font-size: 14px; }
+  .lib-bar .hint { display: none; }
+  .lib-bar .lib-panel-btn { margin-bottom: 0; padding: 6px 12px; }
+}

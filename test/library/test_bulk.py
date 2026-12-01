@@ -31,18 +31,38 @@ def test_shared_gives_the_common_value_and_nothing_where_they_differ(lib, make_c
     assert got["collection"] is None and got["publisher"] is None
 
 
-def test_the_fields_changed_are_set_on_every_album_and_the_files_are_marked_reviewed(lib, make_cbz):
+def test_the_fields_changed_are_set_on_every_album_and_confirm_nothing_unless_asked(lib, make_cbz):
     targets = [make(lib, make_cbz, n) for n in (1, 2, 3)]
     lib.flag_review(targets[0].path, "doubtful")
     out = bulk.apply(lib, targets, {"collection": "Aventures", "category": "BD", "genres": "Aventure; Jeunesse", "writer": "Hergé"})
-    assert out.ok and out.changed == 3 and out.marked == 3
+    assert out.ok and out.changed == 3 and out.marked == 0  # these say nothing about which album a file is: no match is confirmed
     for target in targets:
         album = lib.get_album(target.album_id)
         assert (album["collection"], album["category"], album["genres"]) == ("Aventures", "BD", ["Aventure", "Jeunesse"])
         assert album["credits"]["Writer"] == ["Hergé"] and album["publisher"] == "Casterman"  # not asked: left alone
-        assert lib.attrs_of("file", lib.get_file(target.path)["id"])[CHECKED] == "keep"
-    assert lib.get_file(targets[0].path)["review"] is None
+        assert CHECKED not in lib.attrs_of("file", lib.get_file(target.path)["id"])
+    assert lib.get_file(targets[0].path)["review"] == "doubtful"  # the doubt is still there, for the review
     assert bulk.apply(lib, targets, {"collection": "Aventures"}).changed == 0  # nothing differs: nothing changes
+    asked = bulk.apply(lib, targets, {"collection": "Autre"}, mark=True)  # confirming is there when it is asked for
+    assert asked.marked == 3 and lib.attrs_of("file", lib.get_file(targets[0].path)["id"])[CHECKED] == "keep"
+    assert lib.get_file(targets[0].path)["review"] is None
+
+
+def test_a_form_that_says_which_album_the_files_are_is_a_review_of_the_match(lib, make_cbz):
+    targets = [make(lib, make_cbz, n) for n in (1, 2)]
+    out = bulk.apply(lib, targets, {}, volumes={targets[0].path: 11})  # a volume, a title, a series or the kind: it says which album
+    assert out.marked == 2
+    assert bulk.apply(lib, [make(lib, make_cbz, 3)], {"title": "Autre"}).marked == 1
+
+
+def test_files_with_no_album_are_left_alone_and_named_while_the_others_are_changed(lib, make_cbz):
+    targets = [make(lib, make_cbz, n) for n in (1, 2)]
+    loose = bulk.Target(make_cbz("Loose.cbz", pages=2), None)
+    lib.add_file(loose.path)
+    out = bulk.apply(lib, [*targets, loose], {"category": "Manga"})
+    assert out.ok and out.changed == 2 and out.skipped == ["Loose.cbz"]
+    assert {lib.get_album(t.album_id)["category"] for t in targets} == {"Manga"}
+    assert not bulk.apply(lib, [loose], {"category": "Manga"}).ok  # nothing to change at all: said
 
 
 def test_volumes_are_set_per_file(lib, make_cbz):

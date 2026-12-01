@@ -12,6 +12,7 @@ from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from bdnex.library import Library, browse, bulk, folders, manual
+from bdnex.organizer import template as tpl
 
 MAX_TICKED = 2000  # files one form may change (a bulk edit is checked first, then written in one go)
 LONG = 200  # a filter group with more values than this (authors, series) lists its biggest ones; `q` narrows it
@@ -94,7 +95,12 @@ class BulkChange(Files):
     volumes: dict[int, Optional[int]] = {}  # file id -> volume
     specials: dict[int, Optional[str]] = {}  # file id -> HS 1, INT...: a tome with no number
     restore: list[str] = []                # fields to put back to what the site says
-    mark: bool = True                      # also confirm the files (they were looked at, and set by hand)
+    mark: Optional[bool] = None            # also confirm the files; left out: only when the form says which album they are (series, title, volume, kind)
+    version: str = ""                      # make each file another version of its album with this name (Noir et blanc, Dossier…), as the review screen's form does
+
+
+def _name_of(path: str) -> str:
+    return path.rsplit("/", 1)[-1]
 
 
 def form_fields() -> list[tuple[str, str, str]]:
@@ -184,7 +190,7 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
             files.append({"file_id": t.file_id, "name": t.path.rsplit("/", 1)[-1], "number": number, "kind": album["kind"] if album else None})
         folders_of = {t.path.rsplit("/", 2)[-2] for t in targets if "/" in t.path}
         return {"fields": [{"key": k, "label": label, "hint": hint, "shared": shared.get(k)} for k, label, hint in form_fields()],
-                "kind": shared.get("kind"), "files": files, "series_hint": folders_of.pop() if len(folders_of) == 1 else "",
+                "kind": shared.get("kind"), "files": files, "version_labels": list(settings.duplicates.version_labels), "path_fields": sorted(tpl.form_fields_used(settings.paths)), "series_hint": folders_of.pop() if len(folders_of) == 1 else "",
                 "restorable": any(manual.is_site_album(lib, t.album_id) for t in targets)}
 
     @app.post("/api/browse/decide", dependencies=guarded,
@@ -234,5 +240,16 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
                 raise HTTPException(400, str(err)) from err
             if not out.ok:
                 raise HTTPException(400, "nothing written: " + "; ".join(out.problems[:5]))
-            request.state.detail = {"files": len(targets), "fields": sorted(body.values), "kind": body.kind, "changed": out.changed}
-            return {"changed": out.changed, "created": out.created, "marked": out.marked}
+            made, failed = 0, []
+            if body.version.strip():  # each file becomes another version of its album: its own album `Title (Noir et blanc)`, linked to the first
+                from bdnex.library import twins
+
+                for t in targets:
+                    try:
+                        twins.keep_as_version(lib, t.path, "version", body.version.strip())
+                        made += 1
+                    except ValueError as err:  # (a file with no album: said, the others go on)
+                        failed.append(f"{_name_of(t.path)}: {err}")
+            request.state.detail = {"files": len(targets), "fields": sorted(body.values), "kind": body.kind, "changed": out.changed, "version": body.version.strip()}
+            return {"changed": out.changed, "created": out.created, "marked": out.marked, "skipped": len(out.skipped), "skipped_names": out.skipped[:5],
+                    "versions": made, "version_failed": failed[:5]}

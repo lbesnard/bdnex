@@ -25,6 +25,7 @@ from bdnex.api.jobs import SPECS, Busy, JobError, JobManager
 from bdnex.config import Settings, user_config_path
 from bdnex.api.browse_api import details_of
 from bdnex.library import Library, browse
+from bdnex.organizer import template as tpl_module
 from bdnex.library.query import QueryError
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -268,7 +269,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         """index.html with a version on its script and style addresses: a browser keeping an old `app.css` beside a newer
         page (or the reverse) draws it broken, so a changed file is a new address."""
         page = (STATIC / "index.html").read_text(encoding="utf-8")
-        for name in ("app.css", "app.js", "library.js", "theme.js"):
+        for name in ("app.css", "app.js", "library.js", "paths.js", "theme.js"):
             stamp = f"{(STATIC / name).stat().st_mtime_ns:x}"
             page = page.replace(f'/static/{name}"', f'/static/{name}?v={stamp}"')
         return page
@@ -381,6 +382,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         if found is None:
             raise HTTPException(404, f"no album {album_id}")
         found["files"] = lib.files_for_album(album_id)
+        from bdnex.library.models import effective
+
+        found["in_use"] = {key: effective(found, key) for key in ("collection", "cycle")}  # what the edit form shows: yours, else the site's
+        found["path_fields"] = sorted(tpl_module.form_fields_used(settings.paths))  # the fields the form colours: they decide where the file goes
         found["marks"] = lib.attrs_of("album", album_id)
         for file in found["files"]:
             file["marks"] = lib.attrs_of("file", file["id"])
@@ -679,6 +684,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     from bdnex.api import komga_api
 
     komga_api.register(app, settings, guarded, library)
+
+    from bdnex.api import paths_api
+
+    paths_api.register(app, settings, guarded, library, can_change, jobs, allow_changes)
 
     from bdnex.api import link_api
 

@@ -34,7 +34,7 @@ def test_the_page_gives_its_script_and_style_a_version_so_an_old_cached_copy_is_
     web = client(env[0])
     reply = web.get("/")
     assert reply.headers["cache-control"] == "no-cache"
-    for name in ("app.css", "app.js", "library.js", "theme.js"):
+    for name in ("app.css", "app.js", "library.js", "paths.js", "theme.js"):
         assert f'/static/{name}?v=' in reply.text
     assert web.get("/static/app.css").status_code == 200  # the address without a version still works
 
@@ -189,3 +189,26 @@ def test_the_forms_have_a_kind_choice_above_the_series_name_which_goes_grey_for_
     assert 'One-shot (no series)' in app and "seriesBox.disabled = one" in app and "kind: asked()" in app
     assert "box.disabled = one" in lib and 'if (f.key === "series" && kindBox.value === "oneshot") continue;' in lib
     assert "A series needs a name: type it, or choose the kind One-shot." in lib
+
+
+def test_the_paths_page_edits_templates_and_rules_with_a_preview_and_the_album_form_has_the_category():
+    page, js, app = (STATIC / "index.html").read_text(), (STATIC / "paths.js").read_text(), (STATIC / "app.js").read_text()
+    assert "/static/paths.js" in page and 'VIEWS.paths = { name: "Paths"' in js and "/api/paths/preview" in js and "/api/paths" in js
+    assert 'field("category", "Category"' in app and 'field("collection", "Collection")' in app
+
+
+def test_the_forms_colour_the_fields_that_decide_where_a_file_goes_and_say_so_at_the_top():
+    app, lib, css = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
+    assert "const pathNote = n =>" in app and "inPaths.has(key)" in app and "PATH_HINT" in lib and "form.path_fields" in lib
+    assert ".f.in-paths" in css and ".bulk-row.in-paths" in css and "--pathfield" in css
+
+
+def test_the_library_toolbar_stays_in_view_while_a_long_list_scrolls_on_a_big_screen_and_a_phone():
+    lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
+    assert "fill(bar, panelButton," in lib and 'el("div", { class: "lib-main" }, chips, status, bar, detail, table, more)' in lib
+    assert ".lib-bar { position: sticky; top: 46px" in css and ".lib-bar { top: 56px" in css
+
+
+def test_the_library_form_has_a_version_of_the_album_row_like_the_review_screens():
+    lib = (STATIC / "library.js").read_text()
+    assert 'el("label", {}, "Version of the album"), versionPick, versionName' in lib and "version_labels" in lib and "mark: mark.checked, version" in lib

@@ -318,6 +318,41 @@ def set_aliases(text: str, items: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def set_rules(text: str, rules: list[dict[str, Any]]) -> str:
+    """``text`` with ``paths.rules`` written as a block list of ``{match: [...], template: ...}`` (``rules: []`` when none).
+
+    The line keeps its own trailing comment; the rest of the file is left as it is. A file with no ``paths:`` section gets one at its end."""
+    import json
+
+    lines = _lines(text)
+    block: list[str] = []
+    for rule in rules:
+        block += [f"    - match: {json.dumps([str(t) for t in rule['match']], ensure_ascii=False)}",
+                  f"      template: {json.dumps(str(rule['template']), ensure_ascii=False)}"]
+    header = _header(lines, "paths")
+    if header is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines += ["paths:", "  rules:" if block else "  rules: []", *block]
+        return "\n".join(lines) + "\n"
+    if re.match(r"^#", lines[header]):
+        lines[header] = re.sub(r"^#\s*", "", lines[header])  # the section has to be active
+    stop = _span_end(lines, header)
+    at = next((i for i in range(header + 1, stop) if re.match(r"^  rules:", lines[i])), None)
+    if at is None:
+        lines[stop:stop] = ["  rules:" if block else "  rules: []", *block]
+        return "\n".join(lines) + "\n"
+    comment = re.match(r"^  rules:[ \t]*(?:\[.*?\])?[ \t]*(#.*)?$", lines[at])
+    end = at + 1
+    while end < stop and (not lines[end].strip() or re.match(r"^(    |\t)", lines[end])):  # the list: lines indented deeper than the key
+        end += 1
+    while end > at + 1 and not lines[end - 1].strip():
+        end -= 1
+    suffix = f"  {comment.group(1)}" if comment and comment.group(1) else ""
+    lines[at:end] = [("  rules:" if block else "  rules: []") + suffix, *block]
+    return "\n".join(lines) + "\n"
+
+
 def move_option(text: str, old: str, new: str) -> tuple[str, str]:
     """Move the active option ``old`` (``bedetheque.fetcher_endpoint``) to ``new`` (``fetch.endpoint``), with its whole value (a list
     over several lines too) and its trailing comment. Returns (new text, what was done: ``""`` when ``old`` is not active in the text).

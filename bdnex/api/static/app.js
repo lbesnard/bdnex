@@ -529,29 +529,38 @@ const VIEWS = {
 
 // ------------------------------------------------------------------ dialogs and jobs
 // ------------------------------------------------------------------ the metadata editor
+// the forms colour the fields that your path templates use: changing one changes where `bdnex move` puts the file
+const PATH_HINT = "Used by your path templates: changing it changes where bdnex move puts the files";
+const pathNote = n => n ? el("p", { class: "hint pathnote" }, el("span", { class: "pathmark" }, "⇆"), " Coloured fields are used by your path templates (", el("a", { href: "#/paths" }, "Paths"), "): changing them changes where the files go.") : null;
 const ROLES = ["Writer", "Penciller", "Inker", "Colorist", "Letterer", "CoverArtist", "Editor", "Translator"];
 const splitList = text => text.split(";").map(s => s.trim()).filter(Boolean);
 
 function editForm(a, dialog, note) {
   const whole = (text) => text.trim() === "" ? null : /^-?\d+$/.test(text.trim()) ? Number(text.trim()) : text.trim();  // a bad number is sent as text: the server says why
+  const inPaths = new Set(a.path_fields || []);  // the fields your path templates use: drawn in colour (what changes where files go)
+  const shown = key => a.in_use && key in a.in_use ? a.in_use[key] : a[key];  // collection and cycle: the value in use (yours, else the site's)
   const field = (key, name, opts = {}) => {
     const input = el(opts.area ? "textarea" : "input", { type: opts.area ? null : "text", rows: opts.area ? 5 : null, inputmode: opts.number ? "numeric" : null,
-      value: opts.area ? null : (a[key] ?? ""), "aria-label": name });
-    if (opts.area) input.value = a[key] ?? "";
-    return { key, input, wrap: el("label", { class: "f " + (opts.wide ? "wide" : "") }, el("span", {}, name), input, opts.hint ? el("small", { class: "hint" }, opts.hint) : null), number: opts.number };
+      value: opts.area ? null : (shown(key) ?? ""), "aria-label": name });
+    if (opts.area) input.value = shown(key) ?? "";
+    return { key, input, wrap: el("label", { class: "f " + (opts.wide ? "wide" : "") + (inPaths.has(key) ? " in-paths" : ""), title: inPaths.has(key) ? PATH_HINT : null }, el("span", {}, name), input, opts.hint ? el("small", { class: "hint" }, opts.hint) : null), number: opts.number };
   };
   const fields = [
     field("series", "Series", { hint: a.kind === "series" ? "Renames the series for all its albums." : "The series this album joins, when its kind is Series." }),
     field("title", "Title", { wide: true }), field("volume", "Volume", { number: true }), field("alternate_number", "Alternate number"),
     field("publisher", "Publisher"), field("year", "Year", { number: true }), field("month", "Month", { number: true }), field("day", "Day", { number: true }),
     field("pages", "Pages", { number: true }), field("language", "Language"), field("format", "Format"), field("isbn", "ISBN"),
+    field("category", "Category", { hint: "Yours: Manga, Comics, BD… the Paths page can put each category in its own folder." }),
+    field("collection", "Collection"), field("cycle", "Cycle"),
+    field("subseries", "Subseries", { hint: "A subfolder inside the series, for an extra the site does not list." }),
     field("summary", "Summary", { area: true, wide: true })];
   const genres = el("input", { type: "text", value: (a.genres || []).join("; "), "aria-label": "Genres" });
   const roleRows = el("div", { class: "roles" });
   const addRole = (role = "", names = []) => {
     const r = el("input", { type: "text", value: role, list: "roles", placeholder: "role", "aria-label": "role" });
     const n = el("input", { type: "text", value: names.join("; "), placeholder: "names, separated by ; (Name, First is one name)", "aria-label": "names" });
-    roleRows.append(el("div", { class: "row role" }, r, n));
+    const key = { Writer: "writer", Penciller: "artist", Colorist: "colorist" }[role];  // the credits a template can use ($authors, $writer…)
+    roleRows.append(el("div", { class: "row role" + (key && inPaths.has(key) ? " in-paths" : ""), title: key && inPaths.has(key) ? PATH_HINT : null }, r, n));
   };
   for (const [role, names] of Object.entries(a.credits || {})) addRole(role, names);
   const roleList = el("datalist", { id: "roles" }, ROLES.map(r => el("option", { value: r })));
@@ -594,8 +603,9 @@ function editForm(a, dialog, note) {
   };
   return el("form", { class: "edit", onsubmit: e => { e.preventDefault(); send(false); } },
     note ? el("p", { class: "hint ok" }, note) : null,
-    el("div", { class: "fields" }, el("label", { class: "f wide" }, el("span", {}, "Kind"), kindBox), fields.map(f => f.wrap),
-      el("label", { class: "f wide" }, el("span", {}, "Genres (separated by ;)"), genres)),
+    pathNote(inPaths.size),
+    el("div", { class: "fields" }, el("label", { class: "f wide in-paths", title: PATH_HINT }, el("span", {}, "Kind"), kindBox), fields.map(f => f.wrap),
+      el("label", { class: "f wide" + (inPaths.has("genres") ? " in-paths" : ""), title: inPaths.has("genres") ? PATH_HINT : null }, el("span", {}, "Genres (separated by ;)"), genres)),
     el("h3", {}, "Credits"), roleRows, roleList, el("button", { type: "button", onclick: () => addRole() }, "Add a role"),
     out, el("div", { class: "row d-actions" }, el("button", { type: "button", onclick: () => send(true) }, "Preview the changes"),
       el("button", { class: "primary", type: "submit" }, "Save"), el("button", { type: "button", onclick: () => albumDialog(a.id) }, "Cancel")));

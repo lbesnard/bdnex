@@ -783,6 +783,17 @@ def version_row(labels):
         yield Input(value="", placeholder="the name, if you chose 'another name'", id="versionname", tooltip=VERSION_TIP)
 
 
+PATH_STYLE = "bold magenta"  # the fields that decide where a file goes (a marker as well as a colour: a terminal without colours still shows it)
+
+
+def path_label(label: str, used: bool) -> Text:
+    return Text(f"⇆ {label}", style=PATH_STYLE) if used else Text(label)
+
+
+def path_note() -> Text:
+    return Text("⇆ Magenta fields are used by your path templates (`paths` in your configuration): changing them changes where `move` puts the files.", style="dim")
+
+
 class BulkScreen(Modal):
     """One form for the marked files: the common fields (their shared value is shown; what you type is set on all of them), the kind
     (series or one-shot), and a volume for each file.
@@ -819,12 +830,13 @@ class BulkScreen(Modal):
     KINDS = [("series", "series"), ("one-shot", "oneshot")]
 
     def __init__(self, heading: str, shared: dict, fields, files: list[tuple[str, str, str]], hints: Optional[dict] = None,
-                 restorable: bool = False, versions: Optional[list[str]] = None) -> None:
+                 restorable: bool = False, versions: Optional[list[str]] = None, path_fields: frozenset = frozenset()) -> None:
         """``versions``: the names offered for "another version of the album" (``None``: no such row). ``fields``: ``manual.FIELDS``-like rows ``(key, label, hint)``; ``shared``: what the albums agree on (``None``: they differ);
         ``files``: ``(path, number, note)`` for the list of numbers (``5``, or ``HS 1`` for a tome with no number); ``hints``: a grey text to suggest for a field the albums have no value for
         (a suggestion, never a value: nothing is set unless you type it)."""
         super().__init__()
         self.heading, self.shared, self.fields, self.files, self.hints = heading, shared, fields, files, hints or {}
+        self.path_fields = path_fields  # the keys of the fields that decide where a file goes (`template.form_fields_used`): drawn in colour
         self.cleared: set[str] = set()  # fields to empty on every file (the Clear button)
         self.restorable = restorable  # some albums come from the site: a field can go back to what the site says
         self.restored: set[str] = set()  # fields to put back to the site's value, each album its own (the Restore button)
@@ -833,11 +845,13 @@ class BulkScreen(Modal):
     def compose(self) -> ComposeResult:
         with Vertical(id="bulk"):
             yield Label(Text(self.heading, style="bold"))
+            if self.path_fields:
+                yield Label(path_note(), id="pathnote")
             yield Label(Text("A field you leave as it is stays as it is on every file; one you type is set on all of them; "
                              "press Clear to clear a field on all of them. Grey: what they all have; orange: they differ.", style="dim"))
             with Vertical(id="bulkfields"):
                 with Horizontal(classes="fieldrow"):
-                    yield Label("Kind", classes="fieldname")
+                    yield Label(path_label("Kind", "kind" in self.path_fields), classes="fieldname")
                     # a field like the others: the kind they all have, or "(several values)" (a blank choice that changes nothing)
                     blank = "(several values)" if "kind" in self.shared else "(no album yet)"
                     options = [*self.KINDS] if self.shared.get("kind") else [(blank, ""), *self.KINDS]
@@ -848,7 +862,7 @@ class BulkScreen(Modal):
                     shared = self.shared.get(key)
                     holder = "(several values)" if shared is None else (shared or self.hints.get(key) or hint)
                     with Horizontal(classes="fieldrow"):
-                        yield Label(label, classes="fieldname")
+                        yield Label(path_label(label, key in self.path_fields), classes="fieldname")
                         yield Input(value="", placeholder=holder, id=f"b-{key}", classes="several" if shared is None else "")
                         if shared != "":  # (when they all have none already, there is nothing to empty)
                             yield Button("Clear", id=f"clear-{key}", classes="emptier")
