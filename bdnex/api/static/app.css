@@ -344,3 +344,5 @@ button.done::before { content: "\2713"; display: inline-block; margin-right: 7px
 button.done { border-color: var(--ok); }
 button.primary.done { background: var(--ok); border-color: var(--ok); color: #fff; }
 button.primary.done::before { color: #fff; }
+.lib-tree .name { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+.lib-pick-hint { margin: 2px 2px 8px; font-size: 12.5px; }

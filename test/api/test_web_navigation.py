@@ -63,3 +63,9 @@ def test_the_page_refreshes_the_file_when_the_task_that_reads_the_new_album_page
     lib = (STATIC / "library.js").read_text()
     assert "async function followJob" in lib and "if (done.job) followJob(done.job);" in lib
     assert 'job.status === "running"' in lib and "shell.isConnected" in lib  # stops when you leave the page
+
+
+def test_a_tap_on_a_folder_chooses_only_it_and_a_long_press_or_ctrl_click_adds_more():
+    lib = (STATIC / "library.js").read_text()
+    assert "function folderButton" in lib and "state.folders.clear(); state.folders.add(n.path)" in lib
+    assert "e.ctrlKey || e.metaKey || e.shiftKey" in lib and "setTimeout(() =>" in lib and "oncontextmenu" in lib

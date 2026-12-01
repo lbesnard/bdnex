@@ -436,6 +436,28 @@ async function drawLibrary(params) {
   }
 
   // ---------------------------------------------------------------- the folders
+  // One folder at a time: a tap (or click) chooses it and drops the others, so a forgotten selection never leaks into the next action.
+  // To work on several, press and hold (a phone) or Ctrl/Cmd/Shift-click (a computer): that adds or removes this one.
+  function folderButton(n, toggleGroup) {
+    let timer = null, held = false;
+    const addOrDrop = () => { state.folders.has(n.path) ? state.folders.delete(n.path) : state.folders.add(n.path); changed(); };
+    const only = () => {
+      if (state.folders.size === 1 && state.folders.has(n.path)) state.folders.clear();  // a second tap on the only one lets go of it
+      else { state.folders.clear(); state.folders.add(n.path); }
+      changed();
+    };
+    const stop = () => { clearTimeout(timer); timer = null; };
+    return el("button", { class: "name", title: (n.path || n.name) + (n.group ? "" : "\nTap: only this folder. Press and hold, or Ctrl-click: add it to the others"),
+      onpointerdown: e => { if (n.group || e.pointerType === "mouse") return; held = false; timer = setTimeout(() => { held = true; if (navigator.vibrate) navigator.vibrate(20); addOrDrop(); }, 450); },
+      onpointerup: stop, onpointerleave: stop, onpointercancel: stop, onpointermove: e => { if (timer && (Math.abs(e.movementX) > 6 || Math.abs(e.movementY) > 6)) stop(); },
+      oncontextmenu: e => { if (!n.group) e.preventDefault(); },  // a long press must not open the browser's menu
+      onclick: e => {
+        if (n.group) { toggleGroup(); return; }
+        if (held) { held = false; return; }                     // the press and hold already did it
+        if (e.ctrlKey || e.metaKey || e.shiftKey) addOrDrop(); else only();
+      } }, n.name);
+  }
+
   function drawTree(root) {
     const node = (n, depth) => {
       const level = STATUS_LEVEL[n.status] || "cyan";
@@ -445,9 +467,7 @@ async function drawLibrary(params) {
         openable ? el("button", { class: "twist", "aria-label": isOpen ? "collapse" : "expand", onclick: () => { isOpen ? state.open.delete(key) : state.open.add(key); drawTree(tree); } }, isOpen ? "▾" : "▸")
           : el("span", { class: "twist" }),
         dot(level),
-        el("button", { class: "name", title: n.path || n.name, onclick: () => {
-          if (n.group) { isOpen ? state.open.delete(key) : state.open.add(key); drawTree(tree); return; }
-          state.folders.has(n.path) ? state.folders.delete(n.path) : state.folders.add(n.path); changed(); } }, n.name),
+        folderButton(n, () => { isOpen ? state.open.delete(key) : state.open.add(key); drawTree(tree); }),
         el("span", { class: "count" }, `${n.confirmed}/${n.total}`), n.issues ? el("span", { class: "count bad" }, `!${n.issues}`) : null);
       return [line, isOpen ? n.children.map(c => node(c, depth + 1)) : null];
     };
@@ -484,9 +504,10 @@ async function drawLibrary(params) {
   }
 
   const tab = (id, text) => el("button", { class: "tab" + (state.tab === id ? " on" : ""), onclick: () => {
-    state.tab = id; treeBox.hidden = id !== "folders"; filterBox.hidden = id !== "filters"; tabs.replaceChildren(...tabButtons()); } }, text);
+    state.tab = id; pickHint.hidden = id !== "folders"; treeBox.hidden = id !== "folders"; filterBox.hidden = id !== "filters"; tabs.replaceChildren(...tabButtons()); } }, text);
   const tabButtons = () => [tab("folders", "Folders"), tab("filters", "Filters")];
   const tabs = el("div", { class: "row lib-tabs" }, tabButtons());
+  const pickHint = el("p", { class: "hint lib-pick-hint", hidden: state.tab !== "folders" }, "Tap a folder to see only it. To add more, press and hold (Ctrl-click on a computer).");
 
   // ---------------------------------------------------------------- find a file by a few letters (fzf style)
   const findBox = el("input", { type: "search", class: "lib-find", placeholder: "Find a file… (a few letters: gun t3)", "aria-label": "Find a file", autocomplete: "off" });
@@ -495,7 +516,7 @@ async function drawLibrary(params) {
   let findTimer = 0, findSeq = 0;
   const openFound = item => {
     state.folders = new Set([item.folder]); state.facets.clear(); state.ticked.clear();
-    state.tab = "folders"; treeBox.hidden = false; filterBox.hidden = true; tabs.replaceChildren(...tabButtons());
+    state.tab = "folders"; pickHint.hidden = false; treeBox.hidden = false; filterBox.hidden = true; tabs.replaceChildren(...tabButtons());
     const parts = item.folder.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|");
     wanted = item.file_id; findList.hidden = true; findBox.value = "";
     changed();
@@ -536,7 +557,8 @@ async function drawLibrary(params) {
     el("div", { class: "panel lib-side" },
       el("div", { class: "lib-side-head" }, el("strong", {}, "Folders and filters"),
         el("button", { type: "button", class: "sheet-close", "aria-label": "close", onclick: () => setPanel(false) }, "\u00d7")),
-      el("div", { class: "find-wrap" }, findBox, finding), findList, tabs, treeBox, filterBox,
+      el("div", { class: "find-wrap" }, findBox, finding), findList, tabs,
+      pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
     el("div", { class: "lib-main" }, panelButton, chips, status, bar, detail, table, more));
   render(...header("Library", "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), shell);
