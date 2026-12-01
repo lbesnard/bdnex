@@ -106,3 +106,9 @@ def test_the_album_choice_is_folded_sections_one_open_at_a_time_and_the_card_can
     assert 'el("details", { class: "link-sec" }' in lib and "if (o !== d && o.open) o.open = false" in lib and "sections[0].open = true" in lib
     assert "details.link-sec[open]" in css
     assert "async function editAlbum" in lib and "editForm(a, dialog)" in lib and "Edit the album's metadata…" in lib
+
+
+def test_the_album_list_search_sends_its_tick_boxes_as_words_because_the_api_helper_drops_a_false():
+    lib, app = (STATIC / "library.js").read_text(), (STATIC / "app.js").read_text()
+    assert "v !== false" in app  # which is why the boxes are sent as text
+    assert "albums: String(showAlbums.checked)" in lib and "series: String(showSeries.checked)" in lib
