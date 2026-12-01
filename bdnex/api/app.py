@@ -128,6 +128,8 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         __version__ = version("bdnex")
     except Exception:
         __version__ = "unknown"
+    from bdnex.api import buildinfo
+    build = buildinfo.describe(__version__)  # once: it may ask git
 
     token = settings.api.token if token is None else token
     allow_changes = settings.api.allow_changes if allow_changes is None else allow_changes
@@ -581,7 +583,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             "with_cover": count("SELECT COUNT(*) FROM albums WHERE cover_file IS NOT NULL"),
             "collection": settings.collection_path,
             "sources": [{"name": src.alias, "path": src.folder, "mode": src.mode} for src in settings.import_.sources],
-            "allow_changes": allow_changes, "busy": jobs.busy(), "waiting": jobs.waiting(), "login_required": bool(password),
+            "allow_changes": allow_changes, "busy": jobs.busy(), "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
             "watch": {"enabled": settings.watch.enabled, "every": settings.watch.interval, "last": watcher.last_job,
                       "sources": len(settings.import_.sources)},
         }
