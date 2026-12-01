@@ -133,3 +133,30 @@ def test_the_login_form_files_are_served_and_the_static_page_has_no_inline_scrip
     from pathlib import Path
     index = (Path(auth.__file__).parent / "static" / "index.html").read_text()
     assert "<script>" not in index  # the content security policy would block it
+
+
+def test_remember_me_makes_the_session_long_and_without_it_the_cookie_goes_with_the_browser(library):
+    web = app_for(library, password="s3cret", username="me")
+    body = {"username": "me", "password": "s3cret"}
+    kept = web.post("/api/login", json={**body, "remember": True}, headers=PAGE).headers["set-cookie"].lower()
+    assert "max-age=" in kept
+    web.cookies.clear()
+    dropped = web.post("/api/login", json={**body, "remember": False}, headers=PAGE).headers["set-cookie"].lower()
+    assert "max-age" not in dropped and "expires" not in dropped
+    assert "max-age=" in web.post("/api/login", json=body, headers=PAGE).headers["set-cookie"].lower()  # a script that does not say
+
+
+def test_a_short_session_ends_sooner_than_a_remembered_one():
+    now = [0.0]
+    sessions = auth.Sessions(168, clock=lambda: now[0])
+    short, long = sessions.start(False), sessions.start(True)
+    now[0] = 13 * 3600
+    assert not sessions.valid(short) and sessions.valid(long)
+
+
+def test_the_login_form_has_a_remember_me_box_that_the_script_sends():
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[2] / "bdnex" / "api" / "static"
+    assert 'id="remember"' in (static / "login.html").read_text()
+    assert "remember:" in (static / "login.js").read_text()
