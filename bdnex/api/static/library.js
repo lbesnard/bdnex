@@ -15,7 +15,7 @@ function komgaButton(fileId) {
       if (got.state === "found" && safeUrl(got.url)) { note.textContent = ""; window.open(safeUrl(got.url), "_blank", "noopener"); return; }
       note.className = "hint warn";
       note.replaceChildren(...rich(got.message), ...(got.state === "not_configured" ? [" ", el("a", { href: "#/settings" }, "Open the settings")] : []));
-    } catch (e) { note.className = "hint err"; note.textContent = e.message; }
+    } catch (e) { note.className = "hint err"; note.textContent = e.message; return false; }
   } }, bookIcon(), "Komga");
   return el("div", {}, open, note);
 }
@@ -111,6 +111,22 @@ async function drawLibrary(params) {
     if (!append) wanted = null;
     drawTable(); drawChips(); drawDetail();
   }
+  // The album pages of a new link are read by a task. When it ends, the page asks again, so the card shows the metadata that came in
+  // without a click back on the file (it gives up when you leave the page, or after ten minutes).
+  async function followJob(id) {
+    for (let waited = 0; waited < 600; waited += 2) {
+      await new Promise(r => setTimeout(r, 2000));
+      if (!shell || !shell.isConnected) return;  // another page: nothing to refresh here
+      let job;
+      try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
+      if (job.status === "running") continue;
+      try { await reloadAll(); refreshBadge(); } catch (e) { return; }
+      status.className = job.status === "done" ? "hint ok" : "hint warn";
+      status.replaceChildren(job.status === "done" ? "\u2713 The album pages were read: the details are up to date. "
+        : "The task that reads the album pages ended with a problem. ", el("a", { href: "#/tasks?job=" + id }, "See the task"));
+      return;
+    }
+  }
   const reloadAll = async () => {  // after a decision: the counts of the tree and the page again
     tree = await api("/api/browse/tree");  // kept: the next redraw (opening a folder, choosing another) must not bring the old colours back
     drawTree(tree);
@@ -190,7 +206,7 @@ async function drawLibrary(params) {
     try {
       await api("/api/browse/decide", { method: "POST", body: { file_ids: [...state.ticked], action } });
       state.ticked.clear(); await reloadAll(); refreshBadge();
-    } catch (e) { alert(e.message); }
+    } catch (e) { alert(e.message); return false; }
   }
   function drawBar() {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
@@ -267,7 +283,7 @@ async function drawLibrary(params) {
         dialog.close(); state.ticked.clear();
         await reloadAll(); refreshBadge();
         status.className = "hint ok"; status.textContent = `${done.changed} album(s) changed, ${done.created} written by hand, ${done.marked} file(s) confirmed.`;
-      } catch (e) { problem.textContent = e.message; }
+      } catch (e) { problem.textContent = e.message; return false; }
     };
     dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
       el("div", { class: "bulk-form" },
@@ -308,14 +324,14 @@ async function drawLibrary(params) {
     const plan = async (text, asSeries) => {
       const stop = working(askingAbout(text));
       try { showPlan(await api("/api/browse/link/plan", { method: "POST", body: { file_ids: ids, text, as_series: !!asSeries } })); }
-      catch (e) { problem.textContent = e.message; } finally { stop(); }
+      catch (e) { problem.textContent = e.message; return false; } finally { stop(); }
     };
     const hitRow = (h, extra) => el("div", { class: "hit" }, el("span", { class: "hit-label" }, h.label, h.score != null ? el("small", { class: "hint" }, ` ${h.score}`) : null, extra ? el("small", { class: "hint" }, " " + extra) : null),
       safeUrl(h.url) ? el("a", { href: safeUrl(h.url), target: "_blank", rel: "noopener", title: "open its page on the site" }, "page ↗") : null,
-      h.type === "series" ? null : (!many ? el("button", { type: "button", onclick: () => plan(h.url, false) }, "Use for this file") : null),
+      h.type === "series" ? null : (!many ? el("button", { type: "button", busy: "Fetching metadata…", onclick: () => plan(h.url, false) }, "Use for this file") : null),
       h.type === "series"
-        ? el("button", { type: "button", title: "Each file gets the album of this series with the volume number in its name", onclick: () => plan(h.url, false) }, many ? "Link by volume to this series" : "Link by volume")
-        : el("button", { type: "button", title: "Link the file(s) to the albums of this album's series, by the volume number in the file name", onclick: () => plan(h.url, true) }, many ? "Link by volume to its series" : "Its series, by volume"));
+        ? el("button", { type: "button", title: "Each file gets the album of this series with the volume number in its name", busy: "Fetching metadata…", onclick: () => plan(h.url, false) }, many ? "Link by volume to this series" : "Link by volume")
+        : el("button", { type: "button", title: "Link the file(s) to the albums of this album's series, by the volume number in the file name", busy: "Fetching metadata…", onclick: () => plan(h.url, true) }, many ? "Link by volume to its series" : "Its series, by volume"));
     // `extra()`: more parameters for each search (the two tick boxes of the album list); `box` is where they are drawn
     const search = (placeholder, path, render, extra, box) => {
       const list = el("div", { class: "hits" }), input = el("input", { type: "search", placeholder });
@@ -354,7 +370,7 @@ async function drawLibrary(params) {
       const chosen = x => x.select ? x.select.value : (x.row.target && x.row.target.id);
       const apply = async () => {
         const links = picks.filter(x => x.on.checked && chosen(x)).map(x => ({ file_id: x.row.file_id, target: String(chosen(x)) }));
-        if (!links.length) { problem.textContent = "Nothing is ticked."; return; }
+        if (!links.length) { problem.textContent = "Nothing is ticked."; return false; }
         problem.textContent = ""; go.disabled = true;
         const stop = working(`Linking ${links.length} file(s)… (the album pages are read afterwards, by a task)`);
         try {
@@ -362,9 +378,10 @@ async function drawLibrary(params) {
           dialog.close(); state.ticked.clear(); await reloadAll(); refreshBadge();
           status.className = "hint ok"; status.replaceChildren(`${done.linked} file(s) linked. `, done.messages.some(m => /:.*(refus|not|no )/i.test(m)) ? done.messages.join(" · ") + " " : "",
             done.job ? el("a", { href: "#/tasks?job=" + done.job }, "The pages are being read: follow the task") : "");
-        } catch (e) { problem.textContent = e.message; go.disabled = false; } finally { stop(); }
+          if (done.job) followJob(done.job);
+        } catch (e) { problem.textContent = e.message; go.disabled = false; return false; } finally { stop(); }
       };
-      const go = el("button", { class: "primary", type: "button", disabled: !canChange(), onclick: apply }, `Link ${picks.filter(x => x.on.checked).length} file(s)`);
+      const go = el("button", { class: "primary", type: "button", disabled: !canChange(), busy: "Linking…", onclick: apply }, `Link ${picks.filter(x => x.on.checked).length} file(s)`);
       picks.forEach(x => x.on.addEventListener("change", () => { go.textContent = `Link ${picks.filter(y => y.on.checked).length} file(s)`; }));
       fill(out, close, el("h2", { style: "margin-top:0" }, p.title), p.note ? el("p", { class: "hint" }, p.note) : null,
         el("p", { class: "hint" }, "Check each file's album; untick one to leave it as it is. Nothing is linked until you press the button."),
@@ -382,7 +399,7 @@ async function drawLibrary(params) {
     if (!item) { detail.replaceChildren(); return; }
     const decide = async action => {
       try { await api(`/api/review/${item.file_id}/decide`, { method: "POST", body: { action } }); await reloadAll(); refreshBadge(); }
-      catch (e) { detail.append(el("p", { class: "err" }, e.message)); }
+      catch (e) { detail.append(el("p", { class: "err" }, e.message)); return false; }
     };
     const allowed = canChange();
     const factBox = el("div", {});  // what the file says next to what the album says: it arrives a moment after the card

@@ -6,7 +6,8 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const [k, v] of Object.entries(attrs)) {
     if (v == null || v === false) continue;
     if (k === "class") node.className = v;
-    else if (k === "onclick" && tag === "button") node.addEventListener("click", ev => spinWhile(node, v(ev)));  // an async click shows a spinner on its button
+    else if (k === "onclick" && tag === "button") node.addEventListener("click", ev => spinWhile(node, v(ev), attrs.busy));  // an async click shows a spinner on its button, then a green tick
+    else if (k === "busy") continue;  // the label a button shows while its action runs
     else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
     else node.setAttribute(k, v === true ? "" : v);
   }
@@ -15,11 +16,24 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 
 // A spinner on a button while what its click started goes on (the handler returned a promise); nothing for a handler that finished at once.
-function spinWhile(node, result) {
+// `busy` (an attribute of the button) is the label shown meanwhile ("Fetching metadata…"). When the action ends well and the button is still
+// on screen (a window that stays open), the button shows a green tick for a few seconds. A handler says it did not work by throwing or by
+// returning `false` (one that shows its own error and returns nothing would get a tick it did not earn).
+function spinWhile(node, result, busy) {
   if (!result || typeof result.then !== "function") return result;
+  clearTimeout(node._doneTimer); node.classList.remove("done");
+  const label = busy ? node.textContent : null;
   node.classList.add("spinning"); node.setAttribute("aria-busy", "true");
-  const done = () => { node.classList.remove("spinning"); node.removeAttribute("aria-busy"); };
-  result.then(done, done);
+  if (busy) node.textContent = busy;
+  const finish = ok => {
+    node.classList.remove("spinning"); node.removeAttribute("aria-busy");
+    if (label !== null && node.textContent === busy) node.textContent = label;  // unless the handler wrote its own label
+    if (ok && node.isConnected && node.getClientRects().length) {
+      node.classList.add("done");
+      node._doneTimer = setTimeout(() => node.classList.remove("done"), 3500);
+    }
+  };
+  result.then(v => finish(v !== false), () => finish(false));
   return result;
 }
 
@@ -406,7 +420,7 @@ const VIEWS = {
     const data = await api("/api/files", { params: { q, limit: 100, offset } });
     if (mine !== drawToken) return;
     const again = () => VIEWS.files.draw(q, offset);
-    const post = async (f, what, body) => { try { const r = await api(`/api/files/${f.file_id}/${what}`, { method: "POST", body: body || {} }); if (r.note) alert(r.note); again(); } catch (e) { alert(e.message); } };
+    const post = async (f, what, body) => { try { const r = await api(`/api/files/${f.file_id}/${what}`, { method: "POST", body: body || {} }); if (r.note) alert(r.note); again(); } catch (e) { alert(e.message); return false; } };
     const run = (command, f, extra) => startJob(command, { query: [`fileid:${f.file_id}`], preview: false, interactive: true, ...extra });
     const actions = f => !canChange() ? "" : el("details", { class: "acts" }, el("summary", {}, "Actions"), el("div", { class: "menu" },
       f.id ? el("button", { onclick: () => albumDialog(f.id) }, "Album") : null,
