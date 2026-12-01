@@ -6,7 +6,7 @@ for the person using it. The JSON API behind it, for scripts, is in [the API gui
 
 ```{important}
 The page is **read-only** until you allow changes: `api.allow_changes: true` in the configuration, or `bdnex serve --allow-changes`
-(in Docker, set it in `/config/bdnex.yaml`). A badge at the bottom of the left menu says which mode you are in. When changes are
+(in Docker, set it in `/config/bdnex.yaml`). A badge at the bottom of the left menu says which mode you are in. Under it, the version (`v0.21.0`) and, when the code is not exactly a release, the commit (`v0.21.0 · 496697c`; a `+` means changes not committed): useful in a bug report. When changes are
 allowed, **log in**: the page can then change your files, so never open it to a network without a password
 ([Docker](docker.md#behind-traefik-or-any-proxy)).
 ```

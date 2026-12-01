@@ -825,6 +825,8 @@ async function logout() {
 }
 function drawMode() {
   const o = app.overview;
+  const stamp = $("#build");
+  if (stamp && o && o.build) { stamp.textContent = o.build.label; stamp.title = o.build.commit ? `bdnex ${o.build.version}, ${o.build.ahead ? o.build.ahead + " commit(s) after it, " : ""}commit ${o.build.commit}${o.build.dirty ? " (with changes not committed)" : ""}` : `bdnex ${o.build.version}`; }
   const top = $("#logout-top");
   if (top) { top.hidden = !(o && o.login_required); top.onclick = logout; }
   $("#mode").replaceChildren(...[o ? el("b", { class: o.allow_changes ? "on" : "" }, o.allow_changes ? "changes allowed" : "read-only") : null,

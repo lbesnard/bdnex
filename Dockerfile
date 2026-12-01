@@ -22,6 +22,9 @@ RUN pip install --no-cache-dir ".[${EXTRAS}]" && rm -rf /src
 
 # The container runs as the user and group the compose file gives (PUID / PGID), so the files it writes in
 # your comics folder belong to you. Nothing of bdnex lives under the home folder: it only has to be writable.
+# `docker build --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) .` for an image of a checkout: the page then shows the commit. A release image is its version.
+ARG GIT_COMMIT=""
+ENV BDNEX_COMMIT=$GIT_COMMIT
 ENV HOME=/tmp/home BDNEX_CONFIG=/config/bdnex.yaml PYTHONUNBUFFERED=1
 RUN mkdir -p /tmp/home /config /data /covers /comics && chmod 1777 /tmp/home
 COPY docker/bdnex.yaml /usr/share/bdnex-docker.yaml
