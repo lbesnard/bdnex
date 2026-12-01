@@ -160,8 +160,9 @@ async function drawLibrary(params) {
     drawTable(); drawDetail();
   };
 
+  const GROUP_SEP = "\u001f", selectionOf = n => n.group ? n.path + GROUP_SEP + n.group : n.path;  // a letter group is chosen as `parent<sep>letter`
   function drawChips() {
-    const parts = [...state.folders].map(f => ({ text: "folder: " + (f || "(top)"), drop: () => state.folders.delete(f) }))
+    const parts = [...state.folders].map(f => ({ text: "folder: " + (f.includes(GROUP_SEP) ? `${f.split(GROUP_SEP)[0] || "(top)"}, letter ${f.split(GROUP_SEP)[1]}` : (f || "(top)")), drop: () => state.folders.delete(f) }))
       .concat([...state.facets].map(f => ({ text: f.replace(":", ": "), drop: () => state.facets.delete(f) })));
     chips.replaceChildren(...parts.map(p => el("button", { class: "chip", title: "Stop listing this one (nothing is deleted)", onclick: () => { p.drop(); changed(); } }, p.text, " ×")),
       ...(parts.length ? [el("button", { title: "Only unselects the folders and filters: no file is touched or deleted", onclick: () => { state.folders.clear(); state.facets.clear(); changed(); } }, "Unselect all")] : []));
@@ -492,21 +493,22 @@ async function drawLibrary(params) {
   // ---------------------------------------------------------------- the folders
   // One folder at a time: a tap (or click) chooses it and drops the others, so a forgotten selection never leaks into the next action.
   // To work on several, press and hold (a phone) or Ctrl/Cmd/Shift-click (a computer): that adds or removes this one.
-  function folderButton(n, toggleGroup) {
+  // a letter group (#, A, B…) is chosen like a folder: its selection is `parent<sep>letter`, which the server turns into the folders of that group
+  function folderButton(n) {
     let timer = null, held = false;
-    const addOrDrop = () => { state.folders.has(n.path) ? state.folders.delete(n.path) : state.folders.add(n.path); changed(); };
+    const id = selectionOf(n);
+    const addOrDrop = () => { state.folders.has(id) ? state.folders.delete(id) : state.folders.add(id); changed(); };
     const only = () => {
-      if (state.folders.size === 1 && state.folders.has(n.path)) state.folders.clear();  // a second tap on the only one lets go of it
-      else { state.folders.clear(); state.folders.add(n.path); }
+      if (state.folders.size === 1 && state.folders.has(id)) state.folders.clear();  // a second tap on the only one lets go of it
+      else { state.folders.clear(); state.folders.add(id); }
       changed();
     };
     const stop = () => { clearTimeout(timer); timer = null; };
-    return el("button", { class: "name", title: (n.path || n.name) + (n.group ? "" : "\nTap: only this folder. Press and hold, or Ctrl-click: add it to the others"),
-      onpointerdown: e => { if (n.group || e.pointerType === "mouse") return; held = false; timer = setTimeout(() => { held = true; if (navigator.vibrate) navigator.vibrate(20); addOrDrop(); }, 450); },
+    return el("button", { class: "name", title: (n.group ? `The folders of ${n.path || "the collection"} starting with ${n.name}` : (n.path || n.name)) + "\nTap: only this one. Press and hold, or Ctrl-click: add it to the others",
+      onpointerdown: e => { if (e.pointerType === "mouse") return; held = false; timer = setTimeout(() => { held = true; if (navigator.vibrate) navigator.vibrate(20); addOrDrop(); }, 450); },
       onpointerup: stop, onpointerleave: stop, onpointercancel: stop, onpointermove: e => { if (timer && (Math.abs(e.movementX) > 6 || Math.abs(e.movementY) > 6)) stop(); },
-      oncontextmenu: e => { if (!n.group) e.preventDefault(); },  // a long press must not open the browser's menu
+      oncontextmenu: e => e.preventDefault(),  // a long press must not open the browser's menu
       onclick: e => {
-        if (n.group) { toggleGroup(); return; }
         if (held) { held = false; return; }                     // the press and hold already did it
         if (e.ctrlKey || e.metaKey || e.shiftKey) addOrDrop(); else only();
       } }, n.name);
@@ -517,11 +519,11 @@ async function drawLibrary(params) {
       const level = STATUS_LEVEL[n.status] || "cyan";
       const openable = n.children.length > 0, isOpen = state.open.has(n.path + "|" + n.group);
       const key = n.path + "|" + n.group;
-      const line = el("div", { class: "node" + (!n.group && state.folders.has(n.path) ? " on" : ""), style: `padding-left:${depth * 14}px` },
+      const line = el("div", { class: "node" + (state.folders.has(selectionOf(n)) ? " on" : ""), style: `padding-left:${depth * 14}px` },
         openable ? el("button", { class: "twist", "aria-label": isOpen ? "collapse" : "expand", onclick: () => { isOpen ? state.open.delete(key) : state.open.add(key); drawTree(tree); } }, isOpen ? "▾" : "▸")
           : el("span", { class: "twist" }),
         dot(level),
-        folderButton(n, () => { isOpen ? state.open.delete(key) : state.open.add(key); drawTree(tree); }),
+        folderButton(n),
         el("span", { class: "count" }, `${n.confirmed}/${n.total}`), n.issues ? el("span", { class: "count bad" }, `!${n.issues}`) : null);
       return [line, isOpen ? n.children.map(c => node(c, depth + 1)) : null];
     };

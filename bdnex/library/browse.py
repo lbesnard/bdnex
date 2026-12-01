@@ -275,12 +275,33 @@ def _planned_rows(library, ids: list[int], planned: dict[int, str], limit: int, 
     return batch
 
 
+def expand_groups(conn, folders: list[str]) -> list[str]:
+    """Each ``PARENT<GROUP_SEP>A`` (a letter group of the tree) becomes the folders of PARENT whose name falls in that group; other values stay."""
+    from bdnex.library.folders import GROUP_SEP, group_letter
+
+    out: list[str] = []
+    for value in folders:
+        if GROUP_SEP not in value:
+            out.append(value)
+            continue
+        parent, _, letter = value.partition(GROUP_SEP)
+        low, high = prefix_range(parent) if parent else ("", "\U0010ffff")
+        names = set()
+        for (path,) in conn.execute("SELECT path FROM files WHERE path >= ? AND path < ?", (low, high)):
+            rest = path[len(low):]
+            if "/" in rest:
+                names.add(rest.split("/", 1)[0])
+        out.extend((parent + "/" if parent else "") + name for name in sorted(names) if group_letter(name) == letter)
+    return out
+
+
 def rows_for_many(library, settings, selections: list, planned: Optional[dict[int, str]] = None, limit: int = LIMIT, offset: int = 0) -> Batch:
     """The files of several selections: folders (and organised folders) are alternatives, the values of one filter group are alternatives, and
     different kinds go together (these folders AND this genre AND not reviewed yet)."""
     conn = library.conn
     strong = strong_of(settings)
-    folders = [value for kind, value in selections if kind == "folder"]
+    asked = [value for kind, value in selections if kind == "folder"]
+    folders = expand_groups(conn, asked)
     moves = [value for kind, value in selections if kind == "planned"]
     groups: dict[str, list] = {}
     for kind, value in selections:
@@ -290,6 +311,8 @@ def rows_for_many(library, settings, selections: list, planned: Optional[dict[in
             raise ValueError(f"no selection {kind!r}")
     parts: list[str] = []
     params: list = []
+    if asked and not folders:
+        parts.append("0")  # a letter group with no folder: no file (an empty list would mean "no folder chosen", the whole library)
     if folders and "" not in folders:
         ranges = []
         for folder in folders:

@@ -63,8 +63,7 @@ class FolderNode:
             return children
         groups: dict[str, FolderNode] = {}
         for child in children:
-            letter = (child.name[:1] or "#").upper()
-            letter = letter if letter.isalpha() else "#"
+            letter = group_letter(child.name)
             node = groups.setdefault(letter, FolderNode(letter, self.path, group=letter))
             node.children[child.name] = child
             node.total += child.total
@@ -72,6 +71,15 @@ class FolderNode:
             node.below_issues += child.below_issues
             node.below_medium += child.below_medium
         return [groups[key] for key in sorted(groups)]
+
+
+def group_letter(name: str) -> str:
+    """The letter group a folder name falls in when a folder has too many children to list: its first letter, upper case, or ``#``."""
+    letter = (name[:1] or "#").upper()
+    return letter if letter.isalpha() else "#"
+
+
+GROUP_SEP = "\x1f"  # a selection `PARENT<sep>A` stands for the folders of PARENT in the letter group A (a few hundred names would not fit an address)
 
 
 def progress(library, strong: float = 90.0, levels=None) -> dict[str, list[int]]:
