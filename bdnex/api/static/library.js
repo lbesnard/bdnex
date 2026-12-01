@@ -163,8 +163,8 @@ async function drawLibrary(params) {
   function drawChips() {
     const parts = [...state.folders].map(f => ({ text: "folder: " + (f || "(top)"), drop: () => state.folders.delete(f) }))
       .concat([...state.facets].map(f => ({ text: f.replace(":", ": "), drop: () => state.facets.delete(f) })));
-    chips.replaceChildren(...parts.map(p => el("button", { class: "chip", title: "remove", onclick: () => { p.drop(); changed(); } }, p.text, " ×")),
-      ...(parts.length ? [el("button", { onclick: () => { state.folders.clear(); state.facets.clear(); changed(); } }, "Clear")] : []));
+    chips.replaceChildren(...parts.map(p => el("button", { class: "chip", title: "Stop listing this one (nothing is deleted)", onclick: () => { p.drop(); changed(); } }, p.text, " ×")),
+      ...(parts.length ? [el("button", { title: "Only unselects the folders and filters: no file is touched or deleted", onclick: () => { state.folders.clear(); state.facets.clear(); changed(); } }, "Unselect all")] : []));
     status.className = "hint";
     status.textContent = `${state.count} file(s)` + (parts.length ? "" : " in the whole library") + (state.count > state.items.length ? `, ${state.items.length} shown` : "");
   }
@@ -189,7 +189,10 @@ async function drawLibrary(params) {
     const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onclick: () => { state.current = item; remember(true); drawTable(); drawDetail(); } },
       el("td", { onclick: e => e.stopPropagation() }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
         onclick: e => tick(index, e.target.checked, e.shiftKey) })),
-      el("td", {}, dot(item.level)), el("td", {}, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
+      el("td", {}, dot(item.level)),
+      // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
+      el("td", {}, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
+        el("div", { class: "sub" }, item.album || "no album"), item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : null),
       el("td", {}, item.album || el("span", { class: "hint" }, "no album")),
       el("td", {}, item.link || ""), el("td", {}, item.score != null ? item.score.toFixed(0) : ""), el("td", {}, item.review ? item.review.replace(/^checked=/, "") : ""),
       el("td", { class: "dest" }, item.dest || "")));

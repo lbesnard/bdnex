@@ -106,3 +106,9 @@ def test_the_album_choice_is_folded_sections_one_open_at_a_time_and_the_card_can
     assert 'el("details", { class: "link-sec" }' in lib and "if (o !== d && o.open) o.open = false" in lib and "sections[0].open = true" in lib
     assert "details.link-sec[open]" in css
     assert "async function editAlbum" in lib and "editForm(a, dialog)" in lib and "Edit the album's metadata…" in lib
+
+
+def test_a_phone_table_shows_the_album_and_the_destination_under_the_name_and_unselect_all_says_it_deletes_nothing():
+    lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
+    assert 'class: "sub dest-line"' in lib and ".lib-table .dest-line" in css
+    assert '"Unselect all"' in lib and "no file is touched or deleted" in lib
