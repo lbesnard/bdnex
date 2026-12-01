@@ -815,6 +815,7 @@ window.addEventListener("hashchange", route);
 // the menu on the left slides away to give the page the whole width; the choice is kept
 (function sideToggle() {
   const shell = $("#shell"), btn = $("#side-toggle");
+  if (!shell || !btn) return;  // an older cached page without the button must not stop the rest of the script
   const set = (hidden) => {
     shell.classList.toggle("collapsed", hidden);
     btn.textContent = hidden ? "\u203a" : "\u2039";

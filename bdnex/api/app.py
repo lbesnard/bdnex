@@ -257,6 +257,15 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
 
         return get_redoc_html(openapi_url="/openapi.json", title="bdnex API")
 
+    def versioned_page() -> str:
+        """index.html with a version on its script and style addresses: a browser keeping an old `app.css` beside a newer
+        page (or the reverse) draws it broken, so a changed file is a new address."""
+        page = (STATIC / "index.html").read_text(encoding="utf-8")
+        for name in ("app.css", "app.js", "library.js"):
+            stamp = f"{(STATIC / name).stat().st_mtime_ns:x}"
+            page = page.replace(f'/static/{name}"', f'/static/{name}?v={stamp}"')
+        return page
+
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def home(request: Request):
         """The page. With a password and no valid login a browser gets the login form (status 401, so nothing caches it
@@ -268,7 +277,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                 if err.status_code == 401 and "text/html" in request.headers.get("accept", ""):
                     return HTMLResponse((STATIC / "login.html").read_text(encoding="utf-8"), status_code=401)
                 raise
-        return (STATIC / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(versioned_page(), headers={"Cache-Control": "no-cache"})
 
     @app.post("/api/login", include_in_schema=False)
     def login(body: Login, request: Request, response: Response):
