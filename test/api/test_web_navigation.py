@@ -57,3 +57,9 @@ def test_back_and_forward_follow_the_steps_inside_the_library():
     assert "history.pushState({ drawer, sheet }" in lib       # a folder, a filter, a file: a step
     assert "const restore = p =>" in lib and "libraryRestore(params)" in app  # Back puts it in place, no new draw
     assert "history.state.sheet" in lib and "history.back()" in lib  # the cross of a file's sheet is a Back
+
+
+def test_a_tap_on_a_folder_chooses_only_it_and_a_long_press_or_ctrl_click_adds_more():
+    lib = (STATIC / "library.js").read_text()
+    assert "function folderButton" in lib and "state.folders.clear(); state.folders.add(n.path)" in lib
+    assert "e.ctrlKey || e.metaKey || e.shiftKey" in lib and "setTimeout(() =>" in lib and "oncontextmenu" in lib

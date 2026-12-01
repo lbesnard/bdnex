@@ -338,3 +338,5 @@ button.spinning::before { content: ""; display: inline-block; width: 11px; heigh
 @media (max-width: 800px) { .d-body .cover { max-width: 240px; } }
 @media (max-width: 800px) { .link-form, .work-slot { padding-left: 14px; padding-right: 14px; } .link-form { padding-bottom: 24px; } .link-form > h2:first-child, .link-form > h3:first-child { padding-right: 56px; } }
 @media (max-width: 900px) { .lib-detail .lib-card { max-width: 760px; margin: 0 auto; } .lib-detail .sheet-bar { max-width: 760px; } }
+.lib-tree .name { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+.lib-pick-hint { margin: 2px 2px 8px; font-size: 12.5px; }
