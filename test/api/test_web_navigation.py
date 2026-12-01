@@ -76,3 +76,8 @@ def test_a_tap_on_a_folder_chooses_only_it_and_a_long_press_or_ctrl_click_adds_m
     lib = (STATIC / "library.js").read_text()
     assert "function folderButton" in lib and "state.folders.clear(); state.folders.add(n.path)" in lib
     assert "e.ctrlKey || e.metaKey || e.shiftKey" in lib and "setTimeout(() =>" in lib and "oncontextmenu" in lib
+
+
+def test_the_remember_me_box_is_not_stretched_to_the_width_of_the_login_inputs():
+    css = (STATIC / "app.css").read_text()
+    assert '.login input[type="checkbox"] { width: 22px' in css
