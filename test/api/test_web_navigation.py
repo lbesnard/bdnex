@@ -225,3 +225,8 @@ def test_the_album_choice_window_shows_a_spinning_wheel_where_the_answer_will_co
 def test_the_album_form_has_clear_and_restore_buttons_under_its_fields():
     app = (STATIC / "app.js").read_text()
     assert 'class: "tool"' in app and "restore: [...restored]" in app and "if (restored.has(f.key)) continue;" in app
+
+
+def test_the_working_strip_of_a_window_is_a_solid_bar_clear_of_the_close_button():
+    css = (STATIC / "app.css").read_text()
+    assert ".work { background: var(--accent)" in css and "padding: 12px 64px 12px 16px" in css and ".work .spin { width: 20px" in css
