@@ -6,6 +6,9 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+### Fixed
+- **Search the album list: unticking *Albums* now really hides the albums.** The page left the unticked box out of the request and the server's default (albums on) applied.
+
 ### Changed
 - **Choosing the album of a file: the ways to choose are folded sections** (likely albums, the album list, an address or a number, Comic Vine), each with a triangle; opening one folds the others. **A file's card in the Library has an *Edit the album's metadata…* button** that opens the album's form in a window; the card shows the new values when it closes.- **Choosing the album of a file shows the file's name and starts the search with it** (the name without its extension; for several files, the names are listed). Each result is a card with its own buttons inside, a coloured edge (orange for a series), alternating shades and a *series* / *score* tag, so it is clear which buttons belong to which result.- The login's show-password button is the usual eye (crossed out while the password is shown).
 - The login button spins and says *Logging in…* while the server answers and the page loads, so a slow connection does not look like a broken form.
