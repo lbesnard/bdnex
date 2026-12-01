@@ -93,3 +93,9 @@ def test_the_login_has_an_eye_to_show_the_password_and_the_page_a_log_out_at_the
 def test_the_login_button_spins_and_says_so_while_it_waits_for_a_slow_server():
     js = (STATIC / "login.js").read_text()
     assert '"Logging in…"' in js and 'classList.toggle("spinning", on)' in js and js.count("waiting(false)") >= 3
+
+
+def test_the_album_choice_shows_the_file_name_fills_the_search_with_it_and_draws_each_result_as_a_card():
+    lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
+    assert "file-names" in lib and "], guess)" in lib and 'value: initial || ""' in lib
+    assert 'class: "hit-act"' in lib and ".hit.is-series" in css and ".hit-act" in css

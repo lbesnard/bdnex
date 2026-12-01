@@ -348,15 +348,19 @@ async function drawLibrary(params) {
       try { showPlan(await api("/api/browse/link/plan", { method: "POST", body: { file_ids: ids, text, as_series: !!asSeries } })); }
       catch (e) { problem.textContent = e.message; return false; } finally { stop(); }
     };
-    const hitRow = (h, extra) => el("div", { class: "hit" }, el("span", { class: "hit-label" }, h.label, h.score != null ? el("small", { class: "hint" }, ` ${h.score}`) : null, extra ? el("small", { class: "hint" }, " " + extra) : null),
-      safeUrl(h.url) ? el("a", { href: safeUrl(h.url), target: "_blank", rel: "noopener", title: "open its page on the site" }, "page ↗") : null,
+    // a result is a card: its name and what we know of it on the left, ITS buttons on the right (never read as the next card's)
+    const hitRow = (h, extra) => el("div", { class: "hit" + (h.type === "series" ? " is-series" : "") },
+      el("div", { class: "hit-label" }, el("strong", {}, h.label), h.score != null ? el("span", { class: "tag" }, `score ${h.score}`) : null,
+        h.type === "series" ? el("span", { class: "tag" }, "series") : null,
+        extra && extra !== "series" ? el("div", { class: "hint" }, extra) : null),
+      el("div", { class: "hit-act" }, safeUrl(h.url) ? el("a", { href: safeUrl(h.url), target: "_blank", rel: "noopener", title: "open its page on the site" }, "page ↗") : null,
       h.type === "series" ? null : (!many ? el("button", { type: "button", busy: "Fetching metadata…", onclick: () => plan(h.url, false) }, "Use for this file") : null),
       h.type === "series"
         ? el("button", { type: "button", title: "Each file gets the album of this series with the volume number in its name", busy: "Fetching metadata…", onclick: () => plan(h.url, false) }, many ? "Link by volume to this series" : "Link by volume")
-        : el("button", { type: "button", title: "Link the file(s) to the albums of this album's series, by the volume number in the file name", busy: "Fetching metadata…", onclick: () => plan(h.url, true) }, many ? "Link by volume to its series" : "Its series, by volume"));
+        : el("button", { type: "button", title: "Link the file(s) to the albums of this album's series, by the volume number in the file name", busy: "Fetching metadata…", onclick: () => plan(h.url, true) }, many ? "Link by volume to its series" : "Its series, by volume")));
     // `extra()`: more parameters for each search (the two tick boxes of the album list); `box` is where they are drawn
-    const search = (placeholder, path, render, extra, box) => {
-      const list = el("div", { class: "hits" }), input = el("input", { type: "search", placeholder });
+    const search = (placeholder, path, render, extra, box, initial) => {
+      const list = el("div", { class: "hits" }), input = el("input", { type: "search", placeholder, value: initial || "" });
       const go = async () => {
         if (!input.value.trim()) return;
         list.replaceChildren();
@@ -373,13 +377,18 @@ async function drawLibrary(params) {
     if (!many) api("/api/browse/candidates", { params: { file_id: ids[0] } }).then(got => likely.replaceChildren(...(got.items.length ? got.items.map(c =>
       hitRow({ label: c.album, url: c.url, score: c.score }, [c.verdict, c.year, c.publisher].filter(Boolean).join(" · "))) : [el("p", { class: "hint" }, "No likely album.")])))
       .catch(e => likely.replaceChildren(el("p", { class: "err" }, e.message)));
+    // the file name, shown again: it is what you search with. A single file's name, cleaned of its extension and separators, fills the search.
+    const names = ids.map(id => (state.items.find(i => i.file_id === id) || {}).name).filter(Boolean);
+    const guess = names.length === 1 ? names[0].replace(/\.[A-Za-z0-9]{2,4}$/, "").replace(/[_.]+/g, " ").replace(/\s+/g, " ").trim() : "";
+    const nameBox = names.length ? el("div", { class: "file-names" }, el("small", { class: "hint" }, names.length > 1 ? "The files:" : "The file:"),
+      ...names.slice(0, 8).map(n => el("div", { class: "file-name" }, n)), names.length > 8 ? el("small", { class: "hint" }, `…and ${names.length - 8} more`) : null) : null;
     const address = el("input", { type: "text", placeholder: "an album or series address, an album number, a bdtheque.com or Comic Vine address" });
-    const draw = () => fill(out, close, el("h2", { style: "margin-top:0" }, many ? `${ids.length} files: choose their album` : "Choose the album of this file"),
+    const draw = () => fill(out, close, el("h2", { style: "margin-top:0" }, many ? `${ids.length} files: choose their album` : "Choose the album of this file"), nameBox,
       !many ? section("Likely albums", el("p", { class: "hint" }, "What the matcher thinks, best first, with the score."), likely) : null,
       section("Search the album list", el("p", { class: "hint" }, "Offline, over every series and album of Bédéthèque: words in any order, a typo is forgiven. A series gives each file its volume; an album is just that one book."),
         el("div", { class: "row" }, el("label", { class: "tick" }, showSeries, " Series"), el("label", { class: "tick" }, showAlbums, " Albums")),
         ...search("series, title…", "/api/albumlist/search", h => hitRow(h, h.type === "series" ? "series" : ""),
-          () => ({ series: showSeries.checked, albums: showAlbums.checked }), [showSeries, showAlbums])),
+          () => ({ series: showSeries.checked, albums: showAlbums.checked }), [showSeries, showAlbums], guess)),
       section("An address or a number", el("p", { class: "hint" }, "Bédéthèque: an album's page or number, or a series page (the files get their volumes). bdtheque.com: a series page. Comic Vine: an issue, or a volume (needs `comicvine.api_key`)."),
         el("form", { class: "row", onsubmit: e => { e.preventDefault(); if (address.value.trim()) plan(address.value.trim(), false); } }, address, el("button", { class: "primary", type: "submit" }, "Look it up"))),
       section("Search Comic Vine", el("p", { class: "hint" }, "A volume is a series on Comic Vine; the files are paired with its issues by number."),

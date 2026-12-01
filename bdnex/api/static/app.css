@@ -360,3 +360,14 @@ button.primary.done::before { color: #fff; }
 .logout-top { position: fixed; top: 10px; right: 14px; z-index: 30; padding: 5px 12px; font-size: 13px; }
 .shell:not(.collapsed) main { padding-top: 52px; }
 @media (max-width: 800px) { .logout-top { top: 12px; right: 66px; } .shell:not(.collapsed) main { padding-top: 14px; } }
+
+/* the album choice: each result a card, with its own buttons inside */
+.hits { max-height: 360px; padding: 2px; }
+.hit { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 10px 12px; background: var(--panel);
+  border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; }
+.hit:nth-child(even) { background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
+.hit.is-series { border-left-color: var(--warn); }
+.hit-label { flex: 1; min-width: 200px; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; } .hit-label .hint { flex-basis: 100%; }
+.hit-act { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-left: auto; }
+.file-names { margin: 6px 0 4px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 9px; }
+.file-name { font-family: ui-monospace, monospace; font-size: 13px; word-break: break-all; user-select: all; }
