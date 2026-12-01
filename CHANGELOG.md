@@ -7,6 +7,7 @@ command runs, never while an import is fetching).
 ## Unreleased
 
 ### Fixed
+- **Library: opening file after file no longer needs a close for each.** Every file you opened added a step to the browser's history, so the cross went back to the previous file instead of closing (fifty files, fifty closes). Opening a file is now one step whichever files you then look at: one cross, or one Back, closes the card.
 - **Library on a phone: the list no longer shows between the top bar and the toolbar while you scroll.** The toolbar sat a pixel or two below the top bar, so lines of the list scrolled by in the gap; it is now tucked under the top bar.
 - **The form for many files could write some albums and then say "nothing written".** A file with no album in the selection made the answer "nothing written" after the albums with one had been changed. Such files are now left alone and named, and the others are changed (a real refusal still happens before anything is written).
 - **Editing a category (or a collection, a publisher…) on many files no longer confirms their matches.** The form confirmed every file it saved; it now confirms only when it says which album they are (a series, a title, a volume, the kind) or when you tick the box (the web page) — the review screen follows the same rule. A confirmed match leaves the review queue, which a category edit must not do silently.

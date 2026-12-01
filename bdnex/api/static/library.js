@@ -116,6 +116,12 @@ async function drawLibrary(params) {
     const sheet = !!state.current && !!(push || (history.state && history.state.sheet));  // this entry opened the file's card
     if (push && url !== location.hash) history.pushState({ drawer, sheet }, "", url); else history.replaceState({ drawer, sheet }, "", url);
   };
+  // Opening a file is ONE step of the history, whichever file you then look at: the first opens the card (a step), the next ones replace it, so the cross
+  // (a Back) closes it at once instead of going back through every file you opened (fifty files, fifty closes).
+  const openFile = item => {
+    const open = !!state.current && !!(history.state && history.state.sheet);
+    state.current = item; remember(!open); drawTable(); drawDetail();
+  };
   // Back and Forward inside the Library: the page puts the step back without drawing everything again (route() asks it first)
   const restore = p => {
     if (!shell || !shell.isConnected) return false;
@@ -221,7 +227,7 @@ async function drawLibrary(params) {
   function drawGrid() {
     const width = state.view === "small" ? 200 : 360;
     const tiles = state.items.map((item, index) => el("div", { class: "tile" + (state.current === item ? " current" : ""), title: [item.name, item.album].filter(Boolean).join(" — "),
-        onclick: () => { state.current = item; remember(true); drawTable(); drawDetail(); } },
+        onclick: () => { openFile(item); } },
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
           onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), readOver(item)),
@@ -234,7 +240,7 @@ async function drawLibrary(params) {
   function drawTable() {
     if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); return; }
     if (state.view !== "details") { drawGrid(); return; }
-    const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onclick: () => { state.current = item; remember(true); drawTable(); drawDetail(); } },
+    const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onclick: () => { openFile(item); } },
       el("td", { onclick: e => e.stopPropagation() }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
         onclick: e => tick(index, e.target.checked, e.shiftKey) })),
       el("td", {}, dot(item.level)),

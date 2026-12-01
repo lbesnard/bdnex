@@ -217,3 +217,9 @@ def test_the_library_form_has_a_version_of_the_album_row_like_the_review_screens
 def test_the_album_form_has_clear_and_restore_buttons_under_its_fields():
     app = (STATIC / "app.js").read_text()
     assert 'class: "tool"' in app and "restore: [...restored]" in app and "if (restored.has(f.key)) continue;" in app
+
+
+def test_opening_another_file_while_a_card_is_open_replaces_the_step_so_one_cross_closes_it():
+    lib = (STATIC / "library.js").read_text()
+    assert "const openFile = item =>" in lib and "remember(!open)" in lib
+    assert lib.count("openFile(item)") >= 2 and "state.current = item; remember(true);" not in lib  # a row and a tile
