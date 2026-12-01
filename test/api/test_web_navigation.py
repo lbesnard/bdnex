@@ -214,6 +214,14 @@ def test_the_library_form_has_a_version_of_the_album_row_like_the_review_screens
     assert 'el("label", {}, "Version of the album"), versionPick, versionName' in lib and "version_labels" in lib and "mark: mark.checked, version" in lib
 
 
+def test_the_album_choice_window_shows_a_spinning_wheel_where_the_answer_will_come():
+    lib = (STATIC / "library.js").read_text()
+    assert 'thinking("Looking for the likely albums…")' in lib and 'thinking("Reading the page…")' in lib
+    assert 'list.replaceChildren(thinking(path.includes("comicvine")' in lib
+
+
+
+
 def test_the_album_form_has_clear_and_restore_buttons_under_its_fields():
     app = (STATIC / "app.js").read_text()
     assert 'class: "tool"' in app and "restore: [...restored]" in app and "if (restored.has(f.key)) continue;" in app
