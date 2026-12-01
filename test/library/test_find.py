@@ -74,3 +74,24 @@ def test_the_library_is_read_once_until_its_file_changes(tmp_path):
     put(lib, "Series/Universal War Two - T02.cbz")
     assert find.find_files(lib, SETTINGS, "universal war")[0] == 2 and reads  # the library changed: read again
     lib.close()
+
+
+def test_the_folders_for_the_tree_hold_the_words_not_scattered_letters(lib):
+    """"nains" in order is found in many long paths; the tree keeps only the folders where the word itself is."""
+    put(lib, "Series/Un autre nom/Nouvelles aventures inconnues - T01 s.cbz")  # n-a-i-n-s are all there, scattered
+    count, items, folders = find.search(lib, SETTINGS, "nains")
+    assert count == 2 and folders == ["Series/Nains"]
+    assert find.search(lib, SETTINGS, "zzz")[2] == []
+
+
+def test_a_credited_name_finds_the_files_of_the_album(lib):
+    album = lib.add_album(AlbumInfo("b", "77", "Astérix le Gaulois", series=SeriesInfo("b", "a", "Astérix"), volume=1, credits={"Writer": ["Albert Uderzo"]}))
+    put(lib, "Series/Astérix/Asterix - T01.cbz", album)
+    count, items, folders = find.search(lib, SETTINGS, "uderzo")
+    assert items[0]["name"] == "Asterix - T01.cbz" and folders == ["Series/Astérix"]  # (scattered letters elsewhere may follow in the list, not in the tree)
+
+
+def test_a_search_typed_without_accents_or_odd_letters_still_matches(lib):
+    put(lib, "Series/Étrange/Œuvres de Łódź - Straße.cbz")
+    for typed in ("oeuvres lodz strasse", "ŒUVRES łódź", "etrange"):
+        assert any("Œuvres" in i["name"] for i in find.find_files(lib, SETTINGS, typed)[1]), typed
