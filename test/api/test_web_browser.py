@@ -212,3 +212,33 @@ def test_the_ticked_files_can_be_confirmed_or_unlinked_together(shelf):
         assert lib.file_by_id(ids[0]).get("album_id") is None
         assert lib.file_by_id(ids[1]).get("album_id") is not None
     assert web.post("/api/browse/decide", json={"file_ids": [999999], "action": "keep"}, headers=headers).status_code == 404
+
+
+def test_a_letter_group_of_the_tree_is_a_selection_of_the_folders_that_start_with_that_letter():
+    import sqlite3
+
+    from bdnex.library import browse, folders
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE files (path TEXT)")
+    paths = ["OneShot/Alpha/a.cbz", "OneShot/apple/b.cbz", "OneShot/Äther/c.cbz", "OneShot/Beta/d.cbz", "OneShot/12 Days/e.cbz", "OneShot/_x/f.cbz",
+             "OneShot2/Alpha/g.cbz", "OneShot/loose.cbz"]
+    conn.executemany("INSERT INTO files VALUES (?)", [(p,) for p in paths])
+    sep = folders.GROUP_SEP
+    assert browse.expand_groups(conn, [f"OneShot{sep}A"]) == ["OneShot/Alpha", "OneShot/apple"]
+    assert browse.expand_groups(conn, [f"OneShot{sep}Ä"]) == ["OneShot/Äther"]
+    assert browse.expand_groups(conn, [f"OneShot{sep}#"]) == ["OneShot/12 Days", "OneShot/_x"]  # digits and signs: the # group
+    assert browse.expand_groups(conn, ["Series/Nains", f"OneShot{sep}B"]) == ["Series/Nains", "OneShot/Beta"]  # a real folder stays
+    assert folders.group_letter("apple") == "A" and folders.group_letter("12 Days") == "#" and folders.group_letter("") == "#"
+
+
+def test_choosing_a_letter_group_lists_the_files_of_its_folders(shelf):
+    from bdnex.library import folders
+
+    web = client(shelf[0])
+    items = web.get("/api/browse/files", params={"limit": 500}).json()["items"]
+    blue = [i for i in items if "/Series/Blueberry/" in i["path"]]
+    parent, _, child = blue[0]["folder"].rpartition("/")  # `.../Series` and `Blueberry`
+    group = lambda letter: web.get("/api/browse/files", params={"folder": f"{parent}{folders.GROUP_SEP}{letter}", "limit": 500}).json()
+    assert group(child[0].upper())["count"] == len(blue) == 2  # the letter of Blueberry: its two files, not the other file of the library
+    assert group("Z")["count"] == 0  # another letter lists nothing, and is not the whole library

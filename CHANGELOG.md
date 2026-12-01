@@ -7,6 +7,8 @@ command runs, never while an import is fetching).
 ## Unreleased
 
 ### Fixed
+- **Library: the letter groups of a big folder (`#`, `A`…`Z`, as in the one-shots) can be chosen, not only opened.** Tap a letter to list the files of all its folders (press and hold, or Ctrl-click, to add it to others); the triangle opens it. The selection is one short value (`parent`, a separator, the letter) that the server turns into the folders, so a letter with hundreds of folders still fits an address. A letter with no folder lists nothing.
+- **The page no longer says *drawLibrary is not defined* on a slow load**: the first route waits until `library.js` has loaded.
 - **A window's buttons stay in view.** In the edit forms (one album, many albums, many files), the link window's *Link N files* and the Library's action window, *Save* / *Preview* sit at the bottom of the screen while the form scrolls above them, instead of being at the very end of a long form.
 - **Search the album list: unticking *Albums* now really hides the albums.** The page left the unticked box out of the request and the server's default (albums on) applied.
 

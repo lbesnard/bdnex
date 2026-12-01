@@ -74,7 +74,7 @@ def test_the_page_refreshes_the_file_when_the_task_that_reads_the_new_album_page
 
 def test_a_tap_on_a_folder_chooses_only_it_and_a_long_press_or_ctrl_click_adds_more():
     lib = (STATIC / "library.js").read_text()
-    assert "function folderButton" in lib and "state.folders.clear(); state.folders.add(n.path)" in lib
+    assert "function folderButton" in lib and "state.folders.clear(); state.folders.add(id)" in lib
     assert "e.ctrlKey || e.metaKey || e.shiftKey" in lib and "setTimeout(() =>" in lib and "oncontextmenu" in lib
 
 
@@ -144,3 +144,14 @@ def test_a_windows_save_and_preview_buttons_stay_at_the_bottom_while_the_form_sc
     lib, app, css = (STATIC / "library.js").read_text(), (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text()
     assert ".d-actions { position: sticky; bottom: 0" in css
     assert lib.count("row d-actions") >= 3 and app.count("row d-actions") >= 2  # bulk edit, link plan, an action; album edit, albums edit
+
+
+def test_the_first_route_waits_for_the_second_script_so_a_slow_link_does_not_say_drawlibrary_is_not_defined():
+    app = (STATIC / "app.js").read_text()
+    assert 'document.readyState !== "complete"' in app and 'window.addEventListener("load", done' in app
+
+
+def test_a_letter_group_of_the_folder_tree_can_be_chosen_not_only_opened():
+    lib = (STATIC / "library.js").read_text()
+    assert "selectionOf = n => n.group ? n.path + GROUP_SEP + n.group : n.path" in lib and "state.folders.has(selectionOf(n))" in lib
+    assert "if (n.group) { toggleGroup(); return; }" not in lib  # the name chooses; the triangle opens

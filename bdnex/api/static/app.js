@@ -885,4 +885,9 @@ window.addEventListener("hashchange", route);
 })();
 $("#go-back").addEventListener("click", () => history.back());
 $("#go-forward").addEventListener("click", () => history.forward());
-(async () => { try { app.overview = await api("/api/overview"); } catch (e) { /* the view shows it */ } drawNav(); drawMode(); route(); })();
+(async () => {
+  try { app.overview = await api("/api/overview"); } catch (e) { /* the view shows it */ }
+  // library.js is a second script: on a slow link the first route (#/library) must not run before it has loaded ("drawLibrary is not defined")
+  if (document.readyState !== "complete") await new Promise(done => window.addEventListener("load", done, { once: true }));
+  drawNav(); drawMode(); route();
+})();
