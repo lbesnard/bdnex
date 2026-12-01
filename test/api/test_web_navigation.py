@@ -155,3 +155,24 @@ def test_a_letter_group_of_the_folder_tree_can_be_chosen_not_only_opened():
     lib = (STATIC / "library.js").read_text()
     assert "selectionOf = n => n.group ? n.path + GROUP_SEP + n.group : n.path" in lib and "state.folders.has(selectionOf(n))" in lib
     assert "if (n.group) { toggleGroup(); return; }" not in lib  # the name chooses; the triangle opens
+
+
+
+
+def test_the_library_card_has_a_read_button_for_a_basic_reader_that_turns_pages_and_shows_a_grid():
+    app, lib, css = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
+    assert "function readerDialog" in app and "/api/files/${file.file_id}/page/${n}?width=${width}" in app
+    assert "reader-grid" in app and 'e.key === "ArrowLeft"' in app and "touchend" in app
+    assert "readerDialog(item)" in lib and "#dialog.reader" in css
+
+
+def test_a_cover_shows_a_read_button_on_hover_and_a_round_badge_on_a_touch_screen():
+    lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
+    assert "const readOver = item" in lib and lib.count("readOver(item)") >= 2  # the icon tiles and the card's cover
+    assert ".thumb:hover .read-over" in css and "@media (hover: none)" in css
+
+
+def test_on_a_big_screen_a_file_opens_as_a_drawer_fixed_to_the_window_not_at_the_top_of_a_long_list():
+    css = (STATIC / "app.css").read_text()
+    big = css[css.index("@media (min-width: 901px) {\n  .lib-detail:not(:empty)"):]
+    assert "position: fixed; top: 0; right: 0; bottom: 0" in big and ".lib-detail .sheet-bar { display: flex" in big

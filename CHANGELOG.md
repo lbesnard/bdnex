@@ -7,6 +7,7 @@ command runs, never while an import is fetching).
 ## Unreleased
 
 ### Fixed
+- **Library on a big screen: a file opened far down a long list now shows.** Its card was drawn above the list, so you had to scroll back to the top to see it. It is now a drawer on the right, fixed to the window (with the phone's arrows to the previous and next file, and the cross), and the list keeps its place.
 - **Library: the letter groups of a big folder (`#`, `A`…`Z`, as in the one-shots) can be chosen, not only opened.** Tap a letter to list the files of all its folders (press and hold, or Ctrl-click, to add it to others); the triangle opens it. The selection is one short value (`parent`, a separator, the letter) that the server turns into the folders, so a letter with hundreds of folders still fits an address. A letter with no folder lists nothing.
 - **The page no longer says *drawLibrary is not defined* on a slow load**: the first route waits until `library.js` has loaded.
 - **A series address whose page has one album and no volume number now takes a single file whatever number its name has.** `2001 Night Stories - 03.cbz` with a series page listing one unnumbered album was refused ("none with a volume number … the files ask for 3"); the album is now proposed (in the web page, the review screen and the import), and nothing is linked until you confirm. Several files still need the page's numbers to tell them apart.
@@ -14,6 +15,7 @@ command runs, never while an import is fetching).
 - **Search the album list: unticking *Albums* now really hides the albums.** The page left the unticked box out of the request and the server's default (albums on) applied.
 
 ### Changed
+- **A basic comic reader on the page.** A file's card in the Library has a **Read** button, and the covers show a **Read** button when the mouse is over them (a small round ▶ badge on a touch screen, which has no hover): its pages one at a time (← → or Space, taps on the sides, a swipe on a phone, a page number), **Pages** for a grid of the first pages (to check the credits at a glance) and **Zoom** for small print. The next page is loaded while you read this one. It only reads (CBZ, CBR, PDF, whatever the server can already show for the review comparison).
 - **The page shows which bdnex it is, bottom left of the menu**: `v0.21.0`, and the commit too (`v0.21.0 · 496697c`, with a `+` for changes not committed) when the code is not exactly a release, so a report can be tied to the code. A Docker image of a checkout says its commit with `--build-arg GIT_COMMIT=$(git rev-parse --short HEAD)`. It is in `/api/overview` as `build`.
 - **Click the *Working…* pill to see what the page is waiting for** (loading the files, searching the album list, reading an album page…), each with its seconds so far, and a link to the Tasks page when a task is running. The pill also sits under the top-right buttons now instead of over them.
 - **A day / night button at the top right** (also on the login page). It cycles the system's choice (the default), day and night, and the page remembers it in the browser.
