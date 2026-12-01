@@ -432,6 +432,33 @@ async function drawLibrary(params) {
     if (!dialog.open) dialog.showModal();
   }
 
+  // this file is another version of its album (N&B, Scénario, a dossier…): the one choice of the form for many files, asked alone
+  async function versionDialog(item) {
+    const dialog = $("#dialog");
+    let form;
+    try { form = await api("/api/browse/bulk/form", { method: "POST", body: { file_ids: [item.file_id] } }); } catch (e) { alert(e.message); return; }
+    const pick = el("select", { "aria-label": "Version of the album" }, [...(form.version_labels || []).map(l => el("option", { value: l }, l)), el("option", { value: "__other__" }, "another name…")]);
+    const name = el("input", { type: "text", placeholder: "the name, e.g. N&B or Scénario", hidden: !!(form.version_labels || []).length, "aria-label": "name of the version" });
+    pick.addEventListener("change", () => { name.hidden = pick.value !== "__other__"; if (!name.hidden) name.focus(); });
+    const problem = el("p", { class: "err" }), out = el("p", { class: "hint" });
+    const save = async () => {
+      const version = (pick.value === "__other__" || name.value.trim() && !name.hidden ? name.value : pick.value).trim();
+      if (!version) { problem.textContent = "Type the name of the version."; name.focus(); return; }
+      problem.textContent = ""; out.textContent = "Saving…";
+      try {
+        await api("/api/browse/bulk", { method: "POST", body: { file_ids: [item.file_id], values: {}, version } });
+        dialog.close();
+      } catch (e) { out.textContent = ""; problem.textContent = e.message; }
+    };
+    dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+      el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Another version of the album"),
+        el("p", { class: "hint" }, `“${item.name || item.path.split("/").pop()}” and the other file(s) of this album are the same book, but this one is an edition of its own (black and white, scenario, a dossier…). It gets an album of its own, titled “Title (name)”, linked to the first as its version, and goes to the spare versions folder when you move. The other files keep the album.`),
+        el("div", { class: "row" }, pick, name), problem, out,
+        el("div", { class: "row d-actions" }, el("button", { class: "primary", type: "button", onclick: save }, "Make it a version"), el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));
+    dialog.addEventListener("close", () => reloadAll(), { once: true });
+    if (!dialog.open) dialog.showModal();
+  }
+
   // ---------------------------------------------------------------- choose the album of the file(s): search, address, a series, Comic Vine
   function linkDialog(ids) {
     const dialog = $("#dialog"), many = ids.length > 1;
@@ -587,7 +614,8 @@ async function drawLibrary(params) {
           item.album_id ? el("button", { disabled: !allowed, onclick: () => confirm("Unlink this file from its album? It stays on disk.") && decide("unlink") }, "Unlink") : null,
           el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Match with a different album…" : "Search for its album…"),
           el("button", { title: "Read the file's pages here (it only reads)", onclick: () => readerDialog(item) }, "Read"),
-          item.album_id ? el("button", { disabled: !allowed, title: "Change the album's title, volume, credits, summary…", onclick: () => editAlbum(item.album_id, item.file_id) }, "Edit the album's metadata…") : null),
+          item.album_id ? el("button", { disabled: !allowed, title: "Change the album's title, volume, credits, summary…", onclick: () => editAlbum(item.album_id, item.file_id) }, "Edit the album's metadata…") : null,
+          item.album_id ? el("button", { disabled: !allowed, title: "This file is another edition of its album (N&B, Scénario, a dossier…): it gets an album of its own, linked to the first as a version", onclick: () => versionDialog(item) }, "Another version…") : null),
         allowed ? null : el("p", { class: "hint" }, "Read-only server: `api.allow_changes` lets you decide here."),
         komgaButton(item.file_id))));
   }

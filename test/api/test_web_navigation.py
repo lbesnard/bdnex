@@ -260,3 +260,9 @@ def test_the_find_box_hides_folders_with_no_match_has_a_red_cross_and_stays_at_t
     assert 'class: "find-clear"' in lib and "const endFind" in lib and "endFind()" in lib  # Escape, the cross and an emptied box end the find
     assert ".find-clear" in css and "background: #d33" in css
     assert ".lib-side-top { position: sticky" in css and 'el("div", { class: "lib-side-top" }' in lib  # the box and the tabs stay while the folders scroll
+
+
+def test_a_files_card_has_a_button_to_make_it_another_version_of_its_album():
+    lib = (STATIC / "library.js").read_text()
+    assert "async function versionDialog" in lib and "onclick: () => versionDialog(item)" in lib and '"Another version…"' in lib
+    assert 'body: { file_ids: [item.file_id], values: {}, version }' in lib  # the form for many files' own call: one place that makes versions
