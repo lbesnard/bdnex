@@ -118,3 +118,9 @@ def test_the_album_list_search_sends_its_tick_boxes_as_words_because_the_api_hel
     lib, app = (STATIC / "library.js").read_text(), (STATIC / "app.js").read_text()
     assert "v !== false" in app  # which is why the boxes are sent as text
     assert "albums: String(showAlbums.checked)" in lib and "series: String(showSeries.checked)" in lib
+
+
+def test_a_windows_save_and_preview_buttons_stay_at_the_bottom_while_the_form_scrolls():
+    lib, app, css = (STATIC / "library.js").read_text(), (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text()
+    assert ".d-actions { position: sticky; bottom: 0" in css
+    assert lib.count("row d-actions") >= 3 and app.count("row d-actions") >= 2  # bulk edit, link plan, an action; album edit, albums edit
