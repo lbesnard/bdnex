@@ -76,6 +76,7 @@ async function drawLibrary(params) {
 
   for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }  // show where a selected folder is
   let wanted = Number(params.get("file")) || null;  // a link to one file
+  let shell = null;  // the page's layout (the drawer on a phone is a class of it)
   const treeBox = el("div", { class: "lib-tree", hidden: state.tab !== "folders" }), filterBox = el("div", { class: "lib-filters", hidden: state.tab !== "filters" });
   const chips = el("div", { class: "row lib-chips" }), table = el("div", { class: "panel scroll" }), more = el("div", { class: "more" });
   const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
@@ -386,7 +387,16 @@ async function drawLibrary(params) {
     const allowed = canChange();
     const factBox = el("div", {});  // what the file says next to what the album says: it arrives a moment after the card
     api(`/api/browse/file/${item.file_id}`).then(d => { if (state.current === item) fill(factBox, factsTable({ path: item.path, file: d.file, album: d.album || {} })); }).catch(() => {});
+    if (shell) shell.classList.remove("panel-open");  // a file chosen from the find box: the folders drawer gets out of the way
+    const at = state.items.indexOf(item);
+    const go = step => { const next = state.items[at + step]; if (next) { state.current = next; remember(); drawTable(); drawDetail(); } };
     detail.replaceChildren(el("div", { class: "panel lib-card" },
+      // on a phone the card is a full screen sheet: arrows to the next and previous file, and a cross to close it
+      el("div", { class: "sheet-bar" },
+        el("button", { type: "button", "aria-label": "previous file", disabled: at <= 0, onclick: () => go(-1) }, "\u2039"),
+        el("span", { class: "hint" }, at >= 0 ? `${at + 1} / ${state.count}` : ""),
+        el("button", { type: "button", "aria-label": "next file", disabled: at < 0 || at >= state.items.length - 1, onclick: () => go(1) }, "\u203a"),
+        el("button", { type: "button", class: "sheet-close", "aria-label": "close", onclick: () => { state.current = null; remember(); drawTable(); drawDetail(); } }, "\u00d7")),
       el("div", { class: "pair" },
         el("figure", {}, cover(`/api/files/${item.file_id}/cover`, "file"), el("figcaption", {}, "the file")),
         el("figure", {}, cover(item.album_id ? `/api/albums/${item.album_id}/cover` : null, "?"), el("figcaption", {}, item.album_id ? "the album" : "no album"))),
@@ -502,9 +512,16 @@ async function drawLibrary(params) {
   });
 
   drawTree(tree); drawFilters(found.groups);
-  render(...header("Library", "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."),
-    el("div", { class: "lib" },
-      el("div", { class: "panel lib-side" }, el("div", { class: "find-wrap" }, findBox, finding), findList, tabs, treeBox, filterBox),
-      el("div", { class: "lib-main" }, chips, status, bar, detail, table, more)));
+  // on a phone the folders and filters are a drawer that slides in over the files (a button opens it, a cross or "Show the files" closes it)
+  const setPanel = open => shell.classList.toggle("panel-open", open);
+  const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, "\u2630 Folders and filters");
+  shell = el("div", { class: "lib", onclick: e => { if (e.target === shell) setPanel(false); } },
+    el("div", { class: "panel lib-side" },
+      el("div", { class: "lib-side-head" }, el("strong", {}, "Folders and filters"),
+        el("button", { type: "button", class: "sheet-close", "aria-label": "close", onclick: () => setPanel(false) }, "\u00d7")),
+      el("div", { class: "find-wrap" }, findBox, finding), findList, tabs, treeBox, filterBox,
+      el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
+    el("div", { class: "lib-main" }, panelButton, chips, status, bar, detail, table, more));
+  render(...header("Library", "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), shell);
   await load(false);
 }

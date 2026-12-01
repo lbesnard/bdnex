@@ -42,3 +42,11 @@ def test_the_page_gives_its_script_and_style_a_version_so_an_old_cached_copy_is_
 def test_the_menu_toggle_does_not_stop_the_script_when_an_old_page_has_no_button():
     script = (STATIC / "app.js").read_text()
     assert "if (!shell || !btn) return;" in script
+
+
+def test_the_page_works_on_a_phone_with_panels_that_slide_over_and_windows_with_a_cross():
+    page, script, css, lib = ((STATIC / n).read_text() for n in ("index.html", "app.js", "app.css", "library.js"))
+    assert 'id="nav-toggle"' in page and "navToggle" in script  # the menu drops down from the top bar
+    assert "lib-panel-btn" in lib and "panel-open" in css      # the folders and filters are a drawer
+    assert "sheet-bar" in lib and "sheet-close" in lib         # a file opens as a sheet, with arrows and a cross
+    assert "position: sticky; top: 0; float: right" in css     # a window's cross stays in view

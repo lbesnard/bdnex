@@ -11,6 +11,44 @@ allowed, **log in**: the page can then change your files, so never open it to a 
 ([Docker](docker.md#behind-traefik-or-any-proxy)).
 ```
 
+## On a phone or a tablet
+
+The page is made to be used from a phone when you are away from the computer (open it through your [reverse proxy](docker.md), with the login). On a small screen:
+
+- the **☰** button in the top bar drops the menu down; **← →** stay in the bar;
+- **windows** (an album, the album search, the edit form, a task's questions) fill the screen, with a **×** that stays in view when you scroll;
+- in **Library**, **Folders and filters** opens the folder tree and the filters as a drawer over the files. Pick folders, then **Show the files** (or **×**);
+- a file you tap opens as a **sheet**: both covers, what the file says next to the album, and the buttons. **‹ ›** at the top go to the previous and the next file of the list without closing it, **×** goes back to the list;
+- the file table keeps the file name and a tick box; the details are in the sheet, and the icon views work the same way.
+
+```{figure} ../_static/screens/web-phone-library.png
+:width: 240px
+:alt: The Library on a phone, as small icons
+
+The Library as small icons.
+```
+
+```{figure} ../_static/screens/web-phone-folders.png
+:width: 240px
+:alt: The folders and filters drawer on a phone
+
+The folders and filters, as a drawer over the files.
+```
+
+```{figure} ../_static/screens/web-phone-file.png
+:width: 240px
+:alt: A file next to its album on a phone
+
+A file: both covers, what the file says and what the album says, and the buttons. The arrows at the top go to the next file.
+```
+
+```{figure} ../_static/screens/web-tablet-library.png
+:width: 420px
+:alt: The Library on a tablet
+
+On a tablet the menu stays on the left and the files show as icons (the screenshots use the demo library, not a real collection).
+```
+
 ## The views
 
 The left menu lists them. A link can carry a search (`#/albums?q=series:nains`, `#/series?name=nains`, `#/files?q=format:pdf`), so you

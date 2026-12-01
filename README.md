@@ -33,6 +33,14 @@ BDneX is a French comics tagger and library manager. **Documentation: <https://b
 
 ![The review screen](docs/_static/screens/review-screen.png)
 
+The same on a phone or a tablet (`bdnex serve`, from the demo library): the library as icons, the folders as a drawer, a file with the album beside it.
+
+<p>
+  <img src="docs/_static/screens/web-phone-library.png" alt="The library on a phone, as small icons" width="230">
+  <img src="docs/_static/screens/web-phone-folders.png" alt="The folders and filters drawer on a phone" width="230">
+  <img src="docs/_static/screens/web-phone-file.png" alt="A file next to its album, on a phone" width="230">
+</p>
+
 Three ways to use it, **CLI**, **TUI** (`bdnex`) and **web** (`bdnex serve`): [what each one can do](https://bdnex.readthedocs.io/en/latest/guides/features.html).
 
 ## Quick install

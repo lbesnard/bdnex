@@ -124,8 +124,7 @@ dl { display: grid; grid-template-columns: 110px 1fr; gap: 3px 12px; margin: 10p
 @media (max-width: 800px) {
   .shell, .shell.collapsed { grid-template-columns: minmax(0, 1fr); }
   .side-toggle { display: none; } .shell.collapsed .side { display: flex; } .shell.collapsed main { padding-left: 14px; }
-  .side { position: static; height: auto; flex-direction: row; align-items: center; overflow-x: auto; padding: 10px; }
-  .brand img { width: 110px; } #nav { flex-direction: row; } .mode { display: none; } .source { display: none; }
+  .mode { display: none; } .source { display: none; }
   main { padding: 16px 14px 50px; } .d-body { grid-template-columns: 1fr; } .meter { width: 90px; }
 }
 code { background: var(--tile); border-radius: 5px; padding: 1px 5px; font: 12.5px ui-monospace, "SF Mono", Menlo, monospace; }
@@ -281,3 +280,61 @@ button.spinning::before { content: ""; display: inline-block; width: 11px; heigh
 .task-search input[type=search] { flex: 1; min-width: 200px; }
 .task-chips { flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
 .chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+
+
+/* a phone or a small tablet: a top bar with a drop-down menu, panels that slide over the page, full screen windows */
+.nav-toggle, .lib-panel-btn, .lib-side-head, .lib-side-foot, .sheet-bar { display: none; }
+@media (max-width: 800px) {
+  .side { position: sticky; top: 0; z-index: 20; height: 56px; padding: 6px 12px; flex-direction: row; align-items: center; gap: 10px;
+          border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+  .brand img { width: 84px; }
+  .history { margin: 0; } .history button { padding: 0; width: 40px; height: 40px; }
+  .nav-toggle { display: inline-flex; align-items: center; justify-content: center; margin-left: auto; width: 44px; height: 44px; font-size: 22px;
+                border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); cursor: pointer; }
+  #nav { display: none; }
+  body.nav-open #nav { display: flex; position: fixed; top: 56px; left: 0; right: 0; bottom: 0; z-index: 19; background: var(--panel);
+                       flex-direction: column; gap: 2px; padding: 10px 12px; overflow-y: auto; }
+  body.nav-open #nav a { padding: 14px 12px; font-size: 17px; }
+  body.nav-open .mode { display: block; position: fixed; left: 14px; bottom: 12px; z-index: 20; }
+  /* windows fill the screen, with a cross that stays in view while the content scrolls */
+  dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; border: 0; }
+  #dialog { max-height: 100dvh; }
+  .d-close { position: sticky; top: 0; float: right; z-index: 6; width: 44px; height: 44px; margin: 6px; padding: 0; border-radius: 50%;
+             border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 26px; line-height: 1; box-shadow: var(--shadow); }
+  button, select { min-height: 40px; }
+  input[type="text"], input[type="search"], input:not([type]), select, textarea { font-size: 16px; }  /* a smaller text makes a phone zoom in */
+}
+@media (max-width: 900px) {
+  /* Library: the folders and filters are a drawer over the files */
+  .lib-panel-btn { display: inline-block; margin-bottom: 8px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel);
+                   color: var(--text); font: inherit; cursor: pointer; }
+  .lib .lib-side { position: fixed; top: 0; left: 0; bottom: 0; width: min(92vw, 380px); max-height: none; z-index: 26; border-radius: 0;
+                   transform: translateX(-105%); transition: transform .2s ease; padding: 0 12px 72px; overflow-y: auto; }
+  .lib.panel-open .lib-side { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, .4); }
+  .lib.panel-open::after { content: ""; position: fixed; inset: 0; z-index: 25; background: rgba(10, 14, 28, .5); }
+  .lib.panel-open .lib-side { z-index: 27; }
+  .lib-side-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 2; background: var(--panel); padding: 10px 0; }
+  .lib-side-foot { display: block; position: fixed; bottom: 0; left: 0; width: min(92vw, 380px); padding: 10px 12px; background: var(--panel);
+                   border-top: 1px solid var(--line); transform: translateX(-105%); transition: transform .2s ease; z-index: 28; }
+  .lib.panel-open .lib-side-foot { transform: none; }
+  .lib-side-foot button { width: 100%; padding: 12px; font-size: 16px; }
+  .lib .lib-side .lib-tree .node { padding: 8px 4px; font-size: 16px; }
+  /* a file opened from the list is a sheet over the page, with arrows to the next file */
+  .lib-detail:not(:empty) { position: fixed; inset: 0; z-index: 22; margin: 0; overflow-y: auto; background: var(--bg); padding: 0 0 20px; }
+  .lib-detail .lib-card { border-radius: 0; border: 0; box-shadow: none; min-height: 100%; }
+  .lib-detail .sheet-bar { display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 3; width: 100%; background: var(--panel);
+                           padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .lib-detail .sheet-bar button { width: 44px; height: 44px; font-size: 26px; line-height: 1; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--text); padding: 0; }
+  .lib-detail .sheet-bar button:disabled { opacity: .35; }
+  .lib-detail .sheet-bar .sheet-close { margin-left: auto; }
+  .lib-card .pair { max-width: none; width: 100%; }
+  .sheet-close { width: 44px; height: 44px; font-size: 26px; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--text); padding: 0; cursor: pointer; }
+  /* the table keeps the name; the card has the rest */
+  .lib-table th:nth-child(n+4), .lib-table td:nth-child(n+4) { display: none; }
+  .lib-table td, .lib-table th { max-width: 60vw; padding: 10px 8px; }
+  .lib-table input[type="checkbox"], .lib-grid .tk { width: 22px; height: 22px; }
+  .lib-bar { flex-wrap: wrap; }
+}
+@media (max-width: 800px) { .d-body .cover { max-width: 240px; } }
+@media (max-width: 800px) { .link-form, .work-slot { padding-left: 14px; padding-right: 14px; } .link-form { padding-bottom: 24px; } .link-form > h2:first-child, .link-form > h3:first-child { padding-right: 56px; } }
+@media (max-width: 900px) { .lib-detail .lib-card { max-width: 760px; margin: 0 auto; } .lib-detail .sheet-bar { max-width: 760px; } }
