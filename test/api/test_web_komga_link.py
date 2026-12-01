@@ -96,7 +96,8 @@ def test_the_list_of_books_is_read_in_the_background_and_an_old_one_is_served_at
     komga_api._cache["thread"].join(5)
     assert komga_api.warm(config)["state"] == "ready" and len(reads) == 1
     assert komga_api.link_for(config, row)["state"] in ("found", "none") and len(reads) == 1  # kept: no second reading
-    komga_api._cache["at"] -= komga_api.REFRESH + 1  # old, but still served at once, and read again behind
+    real = komga_api.time.monotonic
+    monkeypatch.setattr(komga_api.time, "monotonic", lambda: real() + komga_api.REFRESH + 1)  # the list is old: still served at once, and read again behind
     assert komga_api.link_for(config, row)["state"] in ("found", "none")
     komga_api._cache["thread"].join(5)
     assert len(reads) == 2

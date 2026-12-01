@@ -69,7 +69,7 @@ def warm(settings) -> dict[str, Any]:
         return {"state": "not_configured", "message": NOT_SET}
     key, now = _key(settings), time.monotonic()
     with _lock:
-        mine = _cache["key"] == key and _cache["books"] is not None and _cache["at"] > 0
+        mine = _cache["key"] == key and _cache["books"] is not None and _cache["at"] != 0.0  # (0.0: never read)
         age = now - _cache["at"] if mine else None
         recent_error = _cache["error"] and now - _cache["error_at"] < RETRY
         if (not mine or age >= REFRESH) and not _cache["loading"] and not recent_error:
