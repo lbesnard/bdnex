@@ -243,3 +243,11 @@ def test_the_working_strip_of_a_window_is_a_solid_bar_clear_of_the_close_button(
 def test_the_file_says_table_shows_the_size_of_the_file():
     app = (STATIC / "app.js").read_text()
     assert '["Size", size(f.size), null, true]' in app
+
+
+def test_the_page_has_undo_and_redo_buttons_always_in_the_top_right_bar():
+    page, app, css = (STATIC / "index.html").read_text(), (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text()
+    assert 'id="undo-top"' in page and 'id="redo-top"' in page and 'id="toast"' in page
+    assert "function drawUndo(o)" in app and '"/api/undo" : "/api/redo"' in app and "o.undo && o.undo.id" in app  # redrawn when a step appears
+    assert ".topright { position: fixed; top: 10px; right: 14px; z-index: 21" in css  # above the phone's top bar (z 20), under the drawer (22)
+    assert ".nav-extras" in css and "Theme: " in app  # on a phone the theme switch and Log out are in the menu

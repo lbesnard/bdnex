@@ -1,5 +1,5 @@
 #!/bin/sh
-# First start: give the container a configuration and an empty library, so `bdnex serve` has something to open.
+# Each start: a configuration and a library for `bdnex serve` to open (an empty one the first time, an upgraded one after an update).
 set -e
 # The three folders must exist and be writable by the user the container runs as (PUID:PGID). A missing one is created by
 # Docker as root, and then nothing can be written: say so, rather than a traceback from deep inside bdnex.
@@ -20,7 +20,8 @@ from bdnex.config import load_config
 from bdnex.library import Library
 
 settings = load_config().settings
-if not settings.library_path.exists():
-    Library.for_settings(settings).close()  # creates the empty library
+# An empty library on the first start. On a later one, opening it for writing is what upgrades a library made by an older release (a copy is
+# kept beside it first): the page only reads, and says "this bdnex needs schema vN" until something has upgraded it.
+Library.for_settings(settings).close()
 PY
 exec "$@"

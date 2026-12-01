@@ -134,6 +134,7 @@ def test_an_older_library_is_upgraded_not_refused_when_bdnex_opens_the_screen(se
     old = sqlite3.connect(settings.library_path)  # as it was one schema ago: v18, no journal columns
     for column in ("kind", "before", "after", "trash_id"):
         old.execute(f"ALTER TABLE operations DROP COLUMN {column}")
+    old.execute("DROP TABLE undo_log")  # (v20's table: the library is made as it was before v19 and v20)
     old.execute("PRAGMA user_version = 18")
     old.commit()
     old.close()

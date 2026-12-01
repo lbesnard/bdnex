@@ -38,7 +38,7 @@ from bdnex.ui.review_modal import Modal
 from textual.widgets import TabbedContent, TabPane, Button, Checkbox, DataTable, Footer, Header, Input, Label, OptionList, RichLog, Select, Static, TextArea
 from textual.widgets.option_list import Option
 
-from bdnex.library import browse, review_batch as batch
+from bdnex.library import browse, journal, review_batch as batch
 from bdnex.organizer.template import form_fields_used
 from bdnex.ui import color
 from bdnex.ui.review_extras import ReviewExtras
@@ -1081,6 +1081,8 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         Binding("A", "actions", "Actions panel", show=False),
         Binding("delete", "delete_files", "To the trash", show=False),
         Binding("U", "undo", "Undo the last delete or move", show=False),
+        Binding("z", "undo_edit", "Undo the last edit", show=False),
+        Binding("Z", "redo_edit", "Redo it", show=False),
         Binding("x", "mark_none", "Unmark all"),
         Binding("v", "toggle_log", "Log"),
         Binding("y", "copy_log", "Copy the log"),
@@ -1810,7 +1812,8 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
             return
         self.supersede(row)
         try:
-            batch.decide(self.library, row, action)
+            with journal.record(self.library, f"{action}: {os.path.basename(row.path)}"):  # one step for `z` (undo the last edit)
+                batch.decide(self.library, row, action)
         except Exception as err:  # a locked library: said, and the row stays as it was
             logger.warning("%s: decision not saved: %s", os.path.basename(row.path), err, exc_info=True)
             self.notify(f"Not saved ({err}): try again", severity="error", timeout=8)
@@ -1836,14 +1839,19 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
             self.schedule_counts()
             return
         todo = [r for r in rows if not batch.is_confirmed(r)]
-        for row in todo:
-            self.supersede(row)
-            try:
-                batch.decide(self.library, row, "keep" if row.album_id is not None else "leave")
-            except Exception as err:
-                logger.warning("%s: decision not saved: %s", os.path.basename(row.path), err, exc_info=True)
-                self.notify(f"Not saved ({err}): try again", severity="error", timeout=8)
-                return
+        step = journal.record(self.library, f"Confirm {len(todo)} file(s)")  # all of them are one step
+        step.__enter__()
+        try:
+            for row in todo:
+                self.supersede(row)
+                try:
+                    batch.decide(self.library, row, "keep" if row.album_id is not None else "leave")
+                except Exception as err:
+                    logger.warning("%s: decision not saved: %s", os.path.basename(row.path), err, exc_info=True)
+                    self.notify(f"Not saved ({err}): try again", severity="error", timeout=8)
+                    return
+        finally:
+            step.__exit__(None, None, None)
             self.refresh_dest(row)
             self.decided[row.status] = self.decided.get(row.status, 0) + 1
             self.marked.discard(id(row))
@@ -1952,9 +1960,10 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         back = values.pop("__restore__", [])
         version = values.pop("__version__", "")
         try:
-            manual.update(self.library, album_id, values)
-            if back:
-                manual.forget_edits(self.library, album_id, back)
+            with journal.record(self.library, f"Edit the album of {os.path.basename(row.path)}"):
+                manual.update(self.library, album_id, values)
+                if back:
+                    manual.forget_edits(self.library, album_id, back)
         except manual.FormError as err:
             self.notify(str(err), severity="error")
             return
@@ -2002,10 +2011,11 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         values = dict(values)
         version = values.pop("__version__", "")
         try:
-            if album_id is not None:
-                manual.update(self.library, album_id, values)
-            else:
-                album_id = manual.create(self.library, row.path, values)
+            with journal.record(self.library, f"Edit by hand: {os.path.basename(row.path)}"):
+                if album_id is not None:
+                    manual.update(self.library, album_id, values)
+                else:
+                    album_id = manual.create(self.library, row.path, values)
         except manual.FormError as err:
             self.notify(str(err), severity="error")
             return
@@ -2030,7 +2040,8 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
 
         numbers = values.pop("__volumes__")
         try:
-            ids = manual.create_series(self.library, [(r.path, n) for r, n in zip(rows, numbers)], values)
+            with journal.record(self.library, f"Write {len(rows)} file(s) as a series"):
+                ids = manual.create_series(self.library, [(r.path, n) for r, n in zip(rows, numbers)], values)
         except manual.FormError as err:
             self.notify(str(err), severity="error")
             return
@@ -2352,7 +2363,8 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         row.link_id += 1
         started = time.monotonic()
         try:
-            batch.link_now(self.library, row, candidate)
+            with journal.record(self.library, f"Link {os.path.basename(row.path)}"):
+                batch.link_now(self.library, row, candidate)
         except Exception as err:  # a file that moved, a locked library: say so on the row, the screen goes on
             self.link_failed(row, err)
             return

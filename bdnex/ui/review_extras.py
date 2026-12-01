@@ -15,7 +15,7 @@ from rich.text import Text
 from textual.widgets import Button, Checkbox, Input, Static
 from textual.worker import get_current_worker
 
-from bdnex.library import review_batch as batch
+from bdnex.library import journal, review_batch as batch
 from bdnex.organizer.template import form_fields_used
 from bdnex.ui import review_panels as panels
 from bdnex.ui.review_panels import TickTree
@@ -587,8 +587,9 @@ class ReviewExtras:
 
         targets = [bulk.Target(r.path, r.album_id) for r in rows]
         try:
-            out = bulk.apply(self.library, targets, got["values"], got["kind"], got["volumes"], specials=got.get("specials"),
-                             restore=got.get("restore"), site_of=lambda album_id: manual.site_form(self.settings, self.library, album_id))
+            with journal.record(self.library, f"Edit {len(rows)} file(s): " + (", ".join(sorted(got["values"])) or "the form")[:60]):  # one step for `z`
+                out = bulk.apply(self.library, targets, got["values"], got["kind"], got["volumes"], specials=got.get("specials"),
+                                 restore=got.get("restore"), site_of=lambda album_id: manual.site_form(self.settings, self.library, album_id))
         except Exception as err:
             self.notify(f"Not saved ({err}): nothing was changed", severity="error", timeout=8)
             return
@@ -613,19 +614,49 @@ class ReviewExtras:
             self.make_versions(rows, version)
         self.schedule_counts()
 
+    def action_undo_edit(self) -> None:
+        """`z`: take back the last edit of the library (a form, a link, a decision...). Never a comic file: `U` takes back a Delete or a run."""
+        self.turn_edit(True)
+
+    def action_redo_edit(self) -> None:
+        """`Z`: do again what `z` took back."""
+        self.turn_edit(False)
+
+    def turn_edit(self, back: bool) -> None:
+        if self.loading or getattr(self, "organising", False):
+            return
+        try:
+            done = journal.undo(self.library) if back else journal.redo(self.library)
+        except LookupError as err:
+            self.notify(str(err).capitalize() + ".", timeout=4)
+            return
+        except journal.Conflict as err:
+            self.notify(str(err), severity="error", timeout=12)
+            return
+        except Exception as err:
+            self.notify(f"Not done ({err}): nothing was changed", severity="error", timeout=8)
+            return
+        self.notify(f"{'Undone' if back else 'Done again'}: {done['label']} ({done['rows']} row(s))", timeout=6)
+        selection = getattr(self.rows, "selection", None)
+        if selection:  # the page on the screen is read again from the library
+            picks, title, page = selection
+            self.open_selections(picks, title, page)
+        self.schedule_counts()
+
     def make_versions(self, rows, label: str) -> None:
         """Each file is another version of its album, called ``label`` (Dossier, Noir et blanc...): ``twins.keep_as_version``, the same as ``D`` then ``v``."""
         from bdnex.library import twins
 
         done, failed = 0, []
-        for row in rows:
-            try:
-                new = twins.keep_as_version(self.library, row.path, "version", label)
-            except Exception as err:  # (a file with no album: said, the others go on)
-                failed.append(f"{os.path.basename(row.path)}: {err}")
-                continue
-            batch.record_manual(self.library, row, new)
-            done += 1
+        with journal.record(self.library, f"{len(rows)} file(s) made “{label}” versions"):  # one step for `z`
+            for row in rows:
+                try:
+                    new = twins.keep_as_version(self.library, row.path, "version", label)
+                except Exception as err:  # (a file with no album: said, the others go on)
+                    failed.append(f"{os.path.basename(row.path)}: {err}")
+                    continue
+                batch.record_manual(self.library, row, new)
+                done += 1
         self.refresh_album_rows({r.album_id for r in rows if r.album_id is not None})
         for row in rows:
             self.refresh_dest(row)

@@ -11,7 +11,7 @@ from typing import Any, Optional
 from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from bdnex.library import Library, browse, bulk, folders, manual
+from bdnex.library import Library, browse, bulk, folders, journal, manual
 from bdnex.organizer import template as tpl
 
 MAX_TICKED = 2000  # files one form may change (a bulk edit is checked first, then written in one go)
@@ -203,7 +203,7 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
             raise HTTPException(400, "`action` is `keep` or `unlink`")
 
         def decide_all() -> dict[str, int]:
-            with Library.for_settings(settings) as lib:
+            with Library.for_settings(settings) as lib, journal.record(lib, f"{'Confirm' if body.action == 'keep' else 'Unlink'} {len(body.file_ids)} file(s)"):
                 targets = targets_of(lib, body.file_ids)
                 done = 0
                 for t in targets:
@@ -227,7 +227,9 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         can_change(request)
         if jobs.busy():
             raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
-        with Library.for_settings(settings) as lib:
+        what = [*sorted(body.values), *(["kind"] if body.kind else []), *(["volumes"] if body.volumes or body.specials else []),
+                *([f"version {body.version.strip()}"] if body.version.strip() else []), *(["confirm"] if body.mark else [])]
+        with Library.for_settings(settings) as lib, journal.record(lib, f"Edit {len(body.file_ids)} file(s): {', '.join(what)[:80]}"):  # one step for undo and redo
             targets = targets_of(lib, body.file_ids)
             by_path = {t.path: t.file_id for t in targets}
             path_of = {file_id: path for path, file_id in by_path.items()}

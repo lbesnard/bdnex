@@ -19,7 +19,7 @@ from a checkout instead (your own changes): `docker compose -f compose.yaml -f c
 
 Open `http://localhost:8765/`: the browser asks for the user name (`BDNEX_USER`, `bdnex` by default) and the
 password (`BDNEX_PASSWORD`). The compose file refuses to start without a password, because the page can change your
-files. The first start writes a configuration and an empty library.
+files. The first start writes a configuration and an empty library. Every start opens the library once for writing, which upgrades a library made by an older release (a copy of the old one is kept beside it first, so **back up `/data` before the first start of a release that changes the schema**, as the changelog says). Until a library is upgraded the page says "this bdnex needs schema vN".
 
 | Volume | In the container | What it holds |
 |---|---|---|

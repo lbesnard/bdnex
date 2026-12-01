@@ -18,7 +18,7 @@ from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from bdnex.importer import bdtheque, comicvine
-from bdnex.library import Library, review_batch as batch
+from bdnex.library import Library, journal, review_batch as batch
 
 MAX_FILES = 500
 _lock = threading.Lock()
@@ -174,7 +174,7 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
         messages: list[str] = []
         linked: list[str] = []
         covers: list[tuple[int, Any]] = []
-        with Library.for_settings(settings) as lib:
+        with Library.for_settings(settings) as lib, journal.record(lib, f"Link {len(body.links)} file(s) to their albums"):  # one step for undo and redo
             files = {f["file_id"]: f for f in files_of(lib, [link.file_id for link in body.links])}
             source = source_of(settings, lib)
             for link in body.links:

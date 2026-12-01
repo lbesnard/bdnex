@@ -8,6 +8,7 @@ cannot send, and a request from the page's own address.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shlex
 from pathlib import Path
@@ -24,7 +25,7 @@ from bdnex.api.watch import Watcher
 from bdnex.api.jobs import SPECS, Busy, JobError, JobManager
 from bdnex.config import Settings, user_config_path
 from bdnex.api.browse_api import details_of
-from bdnex.library import Library, browse
+from bdnex.library import Library, browse, journal
 from bdnex.organizer import template as tpl_module
 from bdnex.library.query import QueryError
 
@@ -395,9 +396,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             file["marks"] = lib.attrs_of("file", file["id"])
         return found
 
-    def apply_edits(lib_edit: Library, changes: dict[int, dict[str, Any]]) -> None:
-        for album_id, change in changes.items():
-            lib_edit.edit_album(album_id, change)
+    def apply_edits(lib_edit: Library, changes: dict[int, dict[str, Any]], label: str = "Edit albums") -> None:
+        with journal.record(lib_edit, label):  # one step for undo and redo
+            for album_id, change in changes.items():
+                lib_edit.edit_album(album_id, change)
 
     @app.post("/api/albums/{album_id}/edit", dependencies=guarded,
               summary="**Change (unless a preview):** edit an album's metadata by hand, as `bdnex edit` does")
@@ -409,10 +411,15 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             if jobs.busy():
                 raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
         lib = Library.for_settings(settings, readonly=body.preview)
+        stack = contextlib.ExitStack()  # a real edit is one step for undo and redo (a preview writes nothing)
+        step = stack.enter_context(journal.record(lib, f"Edit album {album_id}")) if not body.preview else None
         try:
             album = lib.get_album(album_id)
             if album is None:
                 raise HTTPException(404, f"no album {album_id}")
+            if step is not None:
+                names = sorted({*body.fields, *(["kind"] if body.kind else []), *(["restore"] if body.restore else [])})
+                step.label = f"Edit “{album.get('title') or album_id}”: {', '.join(names)[:80]}"
             problems: list[str] = []
             if body.kind not in (None, "", "oneshot", "series"):
                 raise HTTPException(400, "`kind` is `oneshot` or `series` (or left out)")
@@ -459,6 +466,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         except (ValueError, KeyError) as err:
             raise HTTPException(400, str(err)) from err
         finally:
+            stack.close()  # (the step is kept here)
             lib.close()
 
     @app.post("/api/edit", dependencies=guarded,
@@ -498,7 +506,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             if problems:
                 raise HTTPException(400, "; ".join(problems[:5]))
             if not body.preview:
-                apply_edits(lib, changes)
+                apply_edits(lib, changes, f"Edit {len(changes)} album(s): {', '.join(sorted(a.split('=', 1)[0] for a in body.set))[:80]}")
             return {"matched": len(albums), "changed": len(changes), "skipped": skipped, "stored": not body.preview and bool(changes),
                     "changes": edit_cmd.describe_changes(albums, changes)[:400]}
         except (ValueError, KeyError) as err:
@@ -518,8 +526,9 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             raise HTTPException(404, "this album has no saved cover (`bdnex import --fetch` downloads it)")
         return FileResponse(target, headers={"Cache-Control": "private, max-age=600"})
 
-    def file_change(request: Request, file_id: int, act):
-        """One change on one file of the library, under the same rules as every other change."""
+    def file_change(request: Request, file_id: int, act, label: Optional[str] = None):
+        """One change on one file of the library, under the same rules as every other change. With a ``label`` it is one step for undo and redo
+        (only changes of the library's rows: a change that also moves a file on the disk, the trash, gives none)."""
         can_change(request)
         if jobs.busy():
             raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
@@ -528,7 +537,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             row = lib.file_by_id(file_id)
             if row is None:
                 raise HTTPException(404, f"no file {file_id}")
-            return act(lib, row)
+            if label is None:
+                return act(lib, row)
+            with journal.record(lib, f"{label}: {row['path'].rsplit('/', 1)[-1]}"):
+                return act(lib, row)
         finally:
             lib.close()
 
@@ -537,14 +549,14 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         def act(lib, row):
             lib.set_file_fields(row["path"], spare=int(body.spare))
             return {"spare": body.spare, "note": "`move` puts it in the spare versions folder" if body.spare else "`move` puts it with its album"}
-        return file_change(request, file_id, act)
+        return file_change(request, file_id, act, "Spare version" if body.spare else "Not a spare version")
 
     @app.post("/api/files/{file_id}/unlink", dependencies=guarded, summary="**Change:** forget which album a file belongs to")
     def file_unlink(file_id: int, request: Request):
         def act(lib, row):
             lib.set_file_album(row["path"], None)
             return {"unlinked": True, "note": "`bdnex import` matches it again whenever you like"}
-        return file_change(request, file_id, act)
+        return file_change(request, file_id, act, "Unlink")
 
     @app.post("/api/files/{file_id}/trash", dependencies=guarded, summary="**Change:** move a file to the trash (it can be restored)")
     def file_trash(file_id: int, body: FileTrash, request: Request):
@@ -630,10 +642,37 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             "with_cover": count("SELECT COUNT(*) FROM albums WHERE cover_file IS NOT NULL"),
             "collection": settings.collection_path,
             "sources": [{"name": src.alias, "path": src.folder, "mode": src.mode} for src in settings.import_.sources],
-            "allow_changes": allow_changes, "busy": jobs.busy(), "queued": jobs.queued(), "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
+            "allow_changes": allow_changes, "busy": jobs.busy(), "queued": jobs.queued(), **journal.status(lib), "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
             "watch": {"enabled": settings.watch.enabled, "every": settings.watch.interval, "last": watcher.last_job,
                       "sources": len(settings.import_.sources)},
         }
+
+    @app.get("/api/undo", dependencies=guarded, summary="The step Undo would take back and the one Redo would do again (the library's own edits)")
+    def undo_status(lib: Library = Depends(library)):
+        return journal.status(lib)
+
+    def turn(request: Request, back: bool):
+        can_change(request)
+        if jobs.busy() or jobs.queued():
+            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
+        with Library.for_settings(settings) as lib:
+            try:
+                done = journal.undo(lib) if back else journal.redo(lib)
+            except LookupError as err:
+                raise HTTPException(404, str(err)) from err
+            except journal.Conflict as err:
+                raise HTTPException(409, str(err)) from err
+            request.state.detail = {"step": done["label"], "rows": done["rows"], "undone" if back else "redone": True}
+            return {**done, **journal.status(lib)}
+
+    @app.post("/api/undo", dependencies=guarded,
+              summary="**Change:** take back the last edit of the library (never a comic file: `bdnex undo` takes back a write or a move). 409 when something else changed its rows since")
+    def undo(request: Request):
+        return turn(request, True)
+
+    @app.post("/api/redo", dependencies=guarded, summary="**Change:** do again the edit that was taken back")
+    def redo(request: Request):
+        return turn(request, False)
 
     @app.get("/api/settings", dependencies=guarded, summary="Every option with its kind, default and help (no secrets)")
     def settings_list():
