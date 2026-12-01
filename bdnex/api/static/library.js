@@ -5,6 +5,21 @@ const STATUS_LEVEL = { done: "green", auto: "cyan", medium: "orange", problem: "
 const LEVEL_HINT = { green: "confirmed", cyan: "auto matched", orange: "medium match", red: "doubtful or no album" };
 // Komga's own icon (MIT, gotson/komga; its licence is in static/komga-logo.LICENSE.txt): the button of the link to this file in Komga
 const bookIcon = () => el("img", { src: "/static/komga-logo.png", alt: "", width: "16", height: "16" });
+// Komga's list of books is read once, in the background (the server starts it when it starts and when the Library opens). While it is not
+// ready the button waits, then says so: the click that follows is at once (a window opened after a long wait would be blocked by the browser)
+const komgaStatus = () => fetch("/api/komga/status", { headers: { "X-Bdnex-Page": "1", ...(token ? { Authorization: "Bearer " + token } : {}) } })
+  .then(r => r.json()).catch(() => ({ state: "error", message: "Komga's status could not be read." }));
+async function waitForKomga(button, note) {
+  button.disabled = true; note.className = "hint";
+  const began = Date.now();
+  while (button.isConnected) {
+    note.textContent = `Reading Komga's list of books… ${Math.round((Date.now() - began) / 1000)} s (once: the next clicks are at once)`;
+    await new Promise(done => setTimeout(done, 1500));
+    const st = await komgaStatus();
+    if (st.state === "ready") { note.textContent = "Komga's list is ready: click again."; button.disabled = false; return; }
+    if (st.state === "error" || st.state === "not_configured") { note.className = "hint warn"; note.textContent = st.message || "Komga could not be read."; button.disabled = false; return; }
+  }
+}
 // the same file in Komga: a button that opens its book there, or says what to set (also used by the album dialog of the Albums view)
 function komgaButton(fileId) {
   const note = el("p", { class: "hint" });
@@ -12,6 +27,7 @@ function komgaButton(fileId) {
     note.textContent = "Asking Komga…"; note.className = "hint";
     try {
       const got = await api(`/api/files/${fileId}/komga`);
+      if (got.state === "loading") { waitForKomga(open, note); return; }
       if (got.state === "found" && safeUrl(got.url)) { note.textContent = ""; window.open(safeUrl(got.url), "_blank", "noopener"); return; }
       note.className = "hint warn";
       note.replaceChildren(...rich(got.message), ...(got.state === "not_configured" ? [" ", el("a", { href: "#/settings" }, "Open the settings")] : []));
@@ -72,6 +88,7 @@ const libraryShell = () => libraryShellNode;
 
 async function drawLibrary(params) {
   const mine = ++drawToken;
+  komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
   const state = { folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
                   items: [], count: 0, current: null, ticked: new Set(), last: null,
                   view: ["details", "small", "large"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };

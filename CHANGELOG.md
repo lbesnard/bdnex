@@ -14,6 +14,7 @@ command runs, never while an import is fetching).
 - **Search the album list: unticking *Albums* now really hides the albums.** The page left the unticked box out of the request and the server's default (albums on) applied.
 
 ### Changed
+- **The Komga button is at once.** The list of Komga's books (the slow part: every book, page by page) is now read in the background when the server starts and when the Library opens, kept for an hour and read again behind your back once it is five minutes old, so a click answers from the kept list instead of waiting for Komga. If the first reading is still going the button says so (with the seconds) and tells you when to click. `GET /api/komga/status` says where it is.
 - **The page shows which bdnex it is, bottom left of the menu**: `v0.21.0`, and the commit too (`v0.21.0 · 496697c`, with a `+` for changes not committed) when the code is not exactly a release, so a report can be tied to the code. A Docker image of a checkout says its commit with `--build-arg GIT_COMMIT=$(git rev-parse --short HEAD)`. It is in `/api/overview` as `build`.
 - **Click the *Working…* pill to see what the page is waiting for** (loading the files, searching the album list, reading an album page…), each with its seconds so far, and a link to the Tasks page when a task is running. The pill also sits under the top-right buttons now instead of over them.
 - **A day / night button at the top right** (also on the login page). It cycles the system's choice (the default), day and night, and the page remembers it in the browser.

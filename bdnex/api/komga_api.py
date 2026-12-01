@@ -15,34 +15,90 @@ from fastapi import Depends, HTTPException
 from bdnex import komga
 from bdnex.library import Library
 
-KEEP = 300  # seconds the list of Komga's books is kept
+KEEP = 3600     # seconds a list of Komga's books is still served (old, but at once) while a fresh one is read in the background
+REFRESH = 300   # a list older than this is read again in the background (the next click is not made to wait for it)
+RETRY = 30      # seconds before a failed listing is tried again
 _lock = threading.Lock()
-_cache: dict[str, Any] = {"at": 0.0, "key": None, "books": []}
+_cache: dict[str, Any] = {"at": 0.0, "key": None, "books": [], "loading": False, "error": None, "error_at": 0.0, "thread": None}
 
 NOT_SET = ("Komga is not set up: put the address of your Komga server in `komga.url` and an API key in `komga.api_key` "
            "(the Settings page, or `bdnex config --edit`; Komga: account settings, API keys).")
 
 
+def _key(settings) -> tuple:
+    return (settings.komga.url, settings.komga.api_key, settings.komga.username)
+
+
+def configured(settings) -> bool:
+    config = settings.komga
+    return bool(config.url and (config.api_key or (config.username and config.password)))
+
+
 def books_of(settings, session=None) -> list[dict[str, Any]]:
-    """Every book of Komga, kept for :data:`KEEP` seconds (one listing for many clicks)."""
-    key = (settings.komga.url, settings.komga.api_key, settings.komga.username)
+    """Every book of Komga, read now when the list is not kept (a test passes its ``session``; the page uses :func:`warm`, which reads it
+    in the background)."""
+    key = _key(settings)
     with _lock:
-        if _cache["key"] == key and time.monotonic() - _cache["at"] < KEEP:
+        if _cache["key"] == key and time.monotonic() - _cache["at"] < REFRESH:
             return _cache["books"]
     books = list(komga.Client(settings.komga, session=session).books())
     with _lock:
-        _cache.update(at=time.monotonic(), key=key, books=books)
+        _cache.update(at=time.monotonic(), key=key, books=books, error=None)
     return books
+
+
+def _load(settings) -> None:
+    """The background reading of the list (one at a time)."""
+    key = _key(settings)
+    try:
+        books = list(komga.Client(settings.komga).books())
+        with _lock:
+            _cache.update(at=time.monotonic(), key=key, books=books, error=None)
+    except Exception as err:  # Komga down or refusing: said by the button, tried again after RETRY seconds
+        with _lock:
+            _cache.update(error=str(err), error_at=time.monotonic(), key=key if _cache["key"] == key else _cache["key"])
+    finally:
+        with _lock:
+            _cache["loading"] = False
+
+
+def warm(settings) -> dict[str, Any]:
+    """Make sure a list of the books is kept, reading it in the background when there is none or it is older than :data:`REFRESH`;
+    the state at once: ``not_configured``, ``loading`` (no list yet), ``ready`` (a list, possibly being refreshed) or ``error``."""
+    if not configured(settings):
+        return {"state": "not_configured", "message": NOT_SET}
+    key, now = _key(settings), time.monotonic()
+    with _lock:
+        mine = _cache["key"] == key and _cache["books"] is not None and _cache["at"] > 0
+        age = now - _cache["at"] if mine else None
+        recent_error = _cache["error"] and now - _cache["error_at"] < RETRY
+        if (not mine or age >= REFRESH) and not _cache["loading"] and not recent_error:
+            _cache["loading"] = True
+            thread = threading.Thread(target=_load, args=(settings,), daemon=True, name="bdnex-komga")
+            _cache["thread"] = thread
+            thread.start()
+        if mine and age < KEEP:
+            return {"state": "ready", "books": len(_cache["books"]), "age": int(age)}
+        if _cache["error"] and not _cache["loading"]:
+            return {"state": "error", "message": _cache["error"]}
+        return {"state": "loading"}
 
 
 def link_for(settings, file: dict[str, Any], session=None) -> dict[str, Any]:
     config = settings.komga
-    if not config.url or not (config.api_key or (config.username and config.password)):
+    if not configured(settings):
         return {"state": "not_configured", "message": NOT_SET}
-    try:
-        books = books_of(settings, session)
-    except komga.KomgaError as err:
-        return {"state": "error", "message": str(err)}
+    if session is not None:  # a test: read now
+        try:
+            books = books_of(settings, session)
+        except komga.KomgaError as err:
+            return {"state": "error", "message": str(err)}
+    else:
+        state = warm(settings)  # a kept list answers at once, even an old one; the refresh is in the background
+        if state["state"] != "ready":
+            return state
+        with _lock:
+            books = _cache["books"]
     found = komga.match([{"path": file["path"], "size": file.get("size")}], books)
     if found["pairs"]:
         _, book, how = found["pairs"][0]
@@ -53,6 +109,11 @@ def link_for(settings, file: dict[str, Any], session=None) -> dict[str, Any]:
 
 
 def register(app, settings, guarded, library_dep) -> None:
+    @app.get("/api/komga/status", dependencies=guarded,
+             summary="Is the list of Komga's books ready? (also starts reading it in the background, so a click on a file's Komga button is at once)")
+    def komga_status():
+        return warm(settings)
+
     @app.get("/api/files/{file_id}/komga", dependencies=guarded,
              summary="The page of this file's book in Komga (paired by file name and size), or why there is none (Komga not set up, not scanned)")
     def file_komga(file_id: int, lib: Library = Depends(library_dep)):

@@ -20,7 +20,7 @@ def with_komga(settings, **komga):
 
 @pytest.fixture(autouse=True)
 def fresh_cache():
-    komga_api._cache.update(at=0.0, key=None, books=[])
+    komga_api._cache.update(at=0.0, key=None, books=[], loading=False, error=None, error_at=0.0, thread=None)
 
 
 def file_row(settings):
@@ -74,3 +74,34 @@ def test_an_unknown_file_and_the_login(env):
     settings, book, album = env
     assert client(settings).get("/api/files/9999/komga").status_code == 404
     assert client(settings, token="s3cret").get("/api/files/1/komga").status_code == 401
+
+
+def test_the_list_of_books_is_read_in_the_background_and_an_old_one_is_served_at_once(env, monkeypatch):
+    settings, book, album = env
+    row = file_row(settings)
+    config = with_komga(settings, url="http://k", api_key="key")
+    reads = []
+
+    class Fake:
+        def __init__(self, *_a, **_k):
+            pass
+
+        def books(self):
+            reads.append(1)
+            return [{"id": "b1", "url": "/k/" + row["path"].rsplit("/", 1)[-1], "sizeBytes": row.get("size")}]
+
+    monkeypatch.setattr(komga_api.komga, "Client", Fake)
+    first = komga_api.link_for(config, row)  # nothing kept yet: the reading starts, the answer is "loading", not a wait
+    assert first["state"] == "loading"
+    komga_api._cache["thread"].join(5)
+    assert komga_api.warm(config)["state"] == "ready" and len(reads) == 1
+    assert komga_api.link_for(config, row)["state"] in ("found", "none") and len(reads) == 1  # kept: no second reading
+    komga_api._cache["at"] -= komga_api.REFRESH + 1  # old, but still served at once, and read again behind
+    assert komga_api.link_for(config, row)["state"] in ("found", "none")
+    komga_api._cache["thread"].join(5)
+    assert len(reads) == 2
+
+
+def test_the_status_route_starts_the_reading_and_says_when_komga_is_not_set_up(env):
+    settings, book, album = env
+    assert client(settings).get("/api/komga/status").json()["state"] == "not_configured"
