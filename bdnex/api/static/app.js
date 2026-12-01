@@ -663,6 +663,83 @@ function factsTable(item) {
     a.summary ? el("p", { class: "hint summary" }, a.summary, a.summary.length >= 400 ? "…" : "") : null);
 }
 
+// A basic reader: the pages of a file one at a time (← → keys, taps on the sides, a swipe), and a grid of the first pages to look at the
+// credits at a glance. Read only: it asks the server for `/api/files/{id}/page/{n}` (the same pictures the review comparison reads).
+function readerDialog(file) {
+  const dialog = $("#dialog");
+  let page = 1, total = 0, grid = false, big = false, shown = 12, token_ = 0;
+  const headers = () => ({ "X-Bdnex-Page": "1", ...(token ? { Authorization: "Bearer " + token } : {}) });
+  const cache = new Map();  // "n@width" -> Promise<{ url }>: the next page is asked for before it is needed
+  const load = (n, width) => {
+    const key = n + "@" + width;
+    if (!cache.has(key)) {
+      cache.set(key, fetch(`/api/files/${file.file_id}/page/${n}?width=${width}`, { headers: headers() }).then(async r => {
+        if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch (e) { /* not JSON */ } throw new Error(m); }
+        total = Number(r.headers.get("X-Page-Count")) || total;
+        return URL.createObjectURL(await r.blob());
+      }));
+      if (cache.size > 40) { const old = cache.keys().next().value; cache.get(old).then(URL.revokeObjectURL, () => 0); cache.delete(old); }
+    }
+    return cache.get(key);
+  };
+  const img = el("img", { class: "reader-page", alt: "a page of the file", draggable: "false" });
+  const stage = el("div", { class: "reader-stage" }, img);
+  const message = el("p", { class: "err", role: "alert" });
+  const number = el("input", { type: "number", min: "1", value: "1", "aria-label": "page number", class: "reader-n",
+    onchange: () => go(Number(number.value) || 1) });
+  const of = el("span", { class: "hint" });
+  const gridBox = el("div", { class: "reader-grid", hidden: true });
+  const prev = el("button", { type: "button", "aria-label": "previous page", onclick: () => go(page - 1) }, "◀");
+  const next = el("button", { type: "button", "aria-label": "next page", onclick: () => go(page + 1) }, "▶");
+  const gridBtn = el("button", { type: "button", title: "The first pages as a grid (G)", onclick: () => { grid = !grid; draw(); } }, "Pages");
+  const zoomBtn = el("button", { type: "button", title: "Larger picture, to read small print (Z)", onclick: () => { big = !big; draw(); } }, "Zoom");
+  const go = n => { page = Math.max(1, total ? Math.min(total, n) : n); grid = false; draw(); };
+  const draw = async () => {
+    const mine = ++token_;
+    stage.hidden = grid; gridBox.hidden = !grid; number.value = String(page); of.textContent = total ? `of ${total}` : "";
+    prev.disabled = page <= 1; next.disabled = !!total && page >= total;
+    gridBtn.classList.toggle("on", grid); zoomBtn.classList.toggle("on", big);
+    stage.classList.toggle("big", big);
+    message.textContent = "";
+    if (grid) { drawGrid(); return; }
+    try {
+      const url = await load(page, big ? 1600 : 1000);
+      if (mine !== token_) return;
+      img.src = url; of.textContent = `of ${total}`; next.disabled = page >= total; stage.scrollTop = 0;
+      if (page < total) load(page + 1, big ? 1600 : 1000).catch(() => 0);  // the next one is ready when you turn
+    } catch (e) { if (mine === token_) { message.textContent = e.message; img.removeAttribute("src"); } }
+  };
+  const drawGrid = () => {
+    const last = Math.min(total || shown, shown);
+    gridBox.replaceChildren(...Array.from({ length: last }, (_, i) => {
+      const thumb = el("img", { alt: `page ${i + 1}`, loading: "lazy" });
+      load(i + 1, 300).then(u => { thumb.src = u; }, () => thumb.remove());
+      return el("button", { type: "button", class: "reader-thumb", title: `page ${i + 1}`, onclick: () => go(i + 1) }, thumb, el("small", {}, String(i + 1)));
+    }), total > last ? el("button", { type: "button", class: "reader-more", onclick: () => { shown += 12; drawGrid(); } }, `Show more (${total - last} left)`) : null);
+  };
+  // taps on the left or right side turn the page; a swipe does too (a phone)
+  let startX = null;
+  stage.addEventListener("click", e => { const box = stage.getBoundingClientRect(); (e.clientX - box.left) < box.width / 3 ? go(page - 1) : go(page + 1); });
+  stage.addEventListener("touchstart", e => { startX = e.touches[0].clientX; }, { passive: true });
+  stage.addEventListener("touchend", e => { if (startX == null) return; const dx = e.changedTouches[0].clientX - startX; startX = null; if (Math.abs(dx) > 60) { e.preventDefault(); go(page + (dx < 0 ? 1 : -1)); } });
+  const keys = e => {
+    if (e.target === number) return;
+    if (e.key === "ArrowLeft") go(page - 1); else if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); go(page + 1); }
+    else if (e.key === "Home") go(1); else if (e.key === "End" && total) go(total);
+    else if (e.key.toLowerCase() === "g") { grid = !grid; draw(); } else if (e.key.toLowerCase() === "z") { big = !big; draw(); }
+  };
+  dialog.classList.add("reader");
+  dialog.addEventListener("close", () => { dialog.classList.remove("reader"); for (const p of cache.values()) p.then(URL.revokeObjectURL, () => 0); cache.clear(); }, { once: true });
+  dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+    el("div", { class: "reader-box", tabindex: "-1", id: "reader-box", onkeydown: keys },
+      el("h2", { class: "reader-title" }, file.name || "the file"), message, stage, gridBox,
+      el("div", { class: "row d-actions reader-bar" }, prev, number, of, next, gridBtn, zoomBtn)));
+  if (!dialog.open) dialog.showModal();
+  $("#reader-box").focus();
+  load(1, 300).catch(() => 0);
+  draw();
+}
+
 // Both pictures large, side by side, and the file's pages to read the credits on: the review screen's `c`, then `z`
 function compareDialog(item) {
   const dialog = $("#dialog"), total = (item.file && item.file.pages) || 1;

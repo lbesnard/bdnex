@@ -368,7 +368,7 @@ button.primary.done::before { color: #fff; }
 .login .eye .i-hide, .login .eye[aria-pressed="true"] .i-show { display: none; }
 .login .eye[aria-pressed="true"] .i-hide { display: block; }
 .login .eye[aria-pressed="true"] { opacity: 1; }
-.topright { position: fixed; top: 10px; right: 14px; z-index: 30; display: flex; gap: 8px; align-items: center; }
+.topright { position: fixed; top: 10px; right: 14px; z-index: 20; display: flex; gap: 8px; align-items: center; }
 .logout-top { padding: 5px 12px; font-size: 13px; } .logout-top[hidden] { display: none; }
 .theme-toggle { width: 34px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; line-height: 1; }
 body > .theme-toggle { position: fixed; top: 10px; right: 14px; z-index: 30; width: 38px; height: 34px; }
@@ -406,3 +406,41 @@ details.link-sec .link-body { padding: 4px 14px 12px; }
 
 .build { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; user-select: all; }
 @media (max-width: 800px) { .build { display: none; } }
+
+/* the reader: one page at a time, wide; the bar stays at the bottom */
+#dialog.reader { width: min(1100px, 98vw); }
+.reader-box { padding: 14px 18px 0; outline: none; } .reader-title { margin: 0 40px 8px 0; font-size: 16px; word-break: break-all; }
+.reader-stage { text-align: center; overflow: auto; max-height: calc(92vh - 150px); cursor: pointer; background: var(--tile); border-radius: 8px; }
+.reader-stage[hidden], .reader-grid[hidden] { display: none; }
+.reader-page { max-width: 100%; max-height: calc(92vh - 160px); object-fit: contain; display: block; margin: 0 auto; user-select: none; }
+.reader-stage.big .reader-page { max-width: none; max-height: none; width: 1600px; }
+.reader-bar { align-items: center; justify-content: center; } .reader-n { width: 64px; text-align: center; padding: 6px; }
+.reader-bar button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.reader-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; max-height: calc(92vh - 170px); overflow-y: auto; }
+.reader-thumb { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; background: var(--tile); min-height: 150px; }
+.reader-thumb img { width: 100%; height: auto; border-radius: 4px; } .reader-more { grid-column: 1 / -1; }
+@media (max-width: 800px) { .reader-stage { max-height: calc(100dvh - 150px); } .reader-page { max-height: calc(100dvh - 160px); } .reader-box { padding: 12px 10px 0; } }
+
+/* Read over a cover: on hover with a mouse; always, as a small round badge, on a touch screen */
+.read-over { position: absolute; z-index: 3; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0; transition: opacity .15s; display: flex; align-items: center; gap: 2px;
+  padding: 9px 16px; border-radius: 99px; border: 0; background: rgba(0, 0, 0, .72); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+.thumb { position: relative; } .thumb:hover .read-over, .read-over:focus-visible { opacity: 1; }
+.read-over:hover { background: var(--accent); color: var(--accent-text); }
+@media (hover: none) {
+  .read-over { opacity: .92; left: auto; top: auto; right: 8px; bottom: 8px; transform: none; width: 38px; height: 38px; padding: 0; justify-content: center; }
+  .read-over .ro-text { display: none; }
+}
+
+/* a big screen: a file opened far down a long list used to draw its card at the top of the page, out of sight. It is now a drawer on the
+   right, fixed to the window (the list keeps its place, and the arrows and the cross are the phone's) */
+@media (min-width: 901px) {
+  .lib-detail:not(:empty) { position: fixed; top: 0; right: 0; bottom: 0; z-index: 22; width: min(580px, 44vw); margin: 0; overflow-y: auto; background: var(--bg);
+    padding: 0 0 20px; border-left: 1px solid var(--line); box-shadow: -12px 0 40px rgba(0, 0, 0, .25); }
+  .lib-detail .lib-card { border-radius: 0; border: 0; box-shadow: none; min-height: 100%; }
+  .lib-detail .sheet-bar { display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 3; width: 100%; background: var(--panel); padding: 8px 12px;
+                           border-bottom: 1px solid var(--line); }
+  .lib-detail .sheet-bar button { width: 38px; height: 38px; font-size: 22px; line-height: 1; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--text); padding: 0; cursor: pointer; }
+  .lib-detail .sheet-bar button:disabled { opacity: .35; cursor: default; }
+  .lib-detail .sheet-bar .sheet-close { margin-left: auto; }
+  .lib-detail .lib-card { padding: 14px; }
+}

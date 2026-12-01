@@ -187,6 +187,11 @@ async function drawLibrary(params) {
     status.textContent = `${state.count} file(s)` + (parts.length ? "" : " in the whole library") + (state.count > state.items.length ? `, ${state.items.length} shown` : "");
   }
 
+  // a "Read" button over a cover, as Komga does: it shows when the mouse is over the cover; a touch screen has no hover, so there it is a small
+  // round badge that is always visible (a tap on the cover itself still opens the card)
+  const readOver = item => el("button", { type: "button", class: "read-over", title: "Read this file", "aria-label": "Read " + item.name,
+    onclick: e => { e.stopPropagation(); readerDialog(item); } }, el("span", { class: "ro-icon", "aria-hidden": "true" }, "\u25B6"), el("span", { class: "ro-text" }, " Read"));
+
   // small or large icons: the file's first page as a thumbnail (the browser loads the ones in sight only)
   function drawGrid() {
     const width = state.view === "small" ? 200 : 360;
@@ -194,7 +199,7 @@ async function drawLibrary(params) {
         onclick: () => { state.current = item; remember(true); drawTable(); drawDetail(); } },
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
-          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level)),
+          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), readOver(item)),
       el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
       state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
     table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
@@ -486,7 +491,7 @@ async function drawLibrary(params) {
           if (history.state && history.state.sheet) { history.back(); return; }  // the step that opened it: Back puts the list as it was
           state.current = null; remember(); drawTable(); drawDetail(); } }, "\u00d7")),
       el("div", { class: "pair" },
-        el("figure", {}, cover(`/api/files/${item.file_id}/cover`, "file"), el("figcaption", {}, "the file")),
+        el("figure", { class: "has-read" }, el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover`, "file"), readOver(item)), el("figcaption", {}, "the file")),
         el("figure", {}, cover(item.album_id ? `/api/albums/${item.album_id}/cover` : null, "?"), el("figcaption", {}, item.album_id ? "the album" : "no album"))),
       el("div", { class: "r-text" },
         el("h3", {}, dot(item.level), " ", item.album || "(no album)"),
@@ -502,6 +507,7 @@ async function drawLibrary(params) {
           el("button", { class: "primary", disabled: !allowed, onclick: () => decide("keep") }, item.album_id ? "Confirm the match" : "Confirm: no album online"),
           item.album_id ? el("button", { disabled: !allowed, onclick: () => confirm("Unlink this file from its album? It stays on disk.") && decide("unlink") }, "Unlink") : null,
           el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Match with a different album…" : "Search for its album…"),
+          el("button", { title: "Read the file's pages here (it only reads)", onclick: () => readerDialog(item) }, "Read"),
           item.album_id ? el("button", { disabled: !allowed, title: "Change the album's title, volume, credits, summary…", onclick: () => editAlbum(item.album_id) }, "Edit the album's metadata…") : null),
         allowed ? null : el("p", { class: "hint" }, "Read-only server: `api.allow_changes` lets you decide here."),
         komgaButton(item.file_id))));
