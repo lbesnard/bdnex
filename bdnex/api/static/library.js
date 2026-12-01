@@ -186,6 +186,12 @@ async function drawLibrary(params) {
     const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
     try { const data = await api("/api/browse/ids?" + q); actionDialog(action, data.ids, `the ${data.count} file(s) of this view`, data.truncated); } catch (e) { alert(e.message); }
   }
+  async function decideTicked(action) {
+    try {
+      await api("/api/browse/decide", { method: "POST", body: { file_ids: [...state.ticked], action } });
+      state.ticked.clear(); await reloadAll(); refreshBadge();
+    } catch (e) { alert(e.message); }
+  }
   function drawBar() {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
     fill(bar,
@@ -194,6 +200,10 @@ async function drawLibrary(params) {
       el("span", { class: "hint" }, n ? `${n} ticked` : "none ticked"),
       el("button", { disabled: !target.length || !canChange(), title: "Choose the album of the ticked files (or of the file you are looking at): search, an address, a whole series by volume, Comic Vine",
         onclick: () => linkDialog(target) }, n > 1 ? `Match the ${n} ticked with an album…` : "Match with an album…"),
+      n ? el("button", { disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green, as the review screen's k on marked files",
+        onclick: () => decideTicked("keep") }, `Confirm the ${n} ticked`) : null,
+      n ? el("button", { disabled: !canChange(), title: "Unlink the ticked files from their albums (they stay on disk)",
+        onclick: () => confirm(`Unlink the ${n} ticked file(s) from their albums? They stay on disk.`) && decideTicked("unlink") }, `Unlink the ${n} ticked`) : null,
       el("button", { class: "primary", disabled: !target.length || !canChange(),
         title: canChange() ? "Set fields on the ticked files together (or on the file you are looking at, when none is ticked)" : "Read-only server: `api.allow_changes` lets you edit here",
         onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"),
