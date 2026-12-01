@@ -119,3 +119,20 @@ def test_a_bulk_edit_refuses_an_empty_query_and_bad_terms(env):
     assert web.post("/api/edit", json={"q": "volume:abc", "set": ["publisher=X"]}).status_code == 400
     assert web.post("/api/edit", json={"q": "series:nains", "set": ["month=13"]}).status_code == 400
     assert web.post("/api/edit", json={"q": "series:nains", "set": ["publisher=X"], "preview": False}).status_code == 403
+
+
+def test_an_emptied_series_is_refused_but_the_one_shot_kind_takes_the_album_out_of_its_series(env):
+    settings, book, album = env
+    web = client(settings, allow_changes=True)
+    assert stored(settings, album)["kind"] == "series"
+    refused = edit(web, album, preview=False, series="")
+    assert refused.status_code == 400 and "series can not be empty" in refused.json()["detail"] and "one-shot" in refused.json()["detail"]
+    ask = {"preview": True, "fields": {"series": "", "title": "Tome trois"}, "kind": "oneshot"}
+    shown = web.post(f"/api/albums/{album}/edit", json=ask, headers=HEADERS).json()
+    assert shown["changed"] and shown["stored"] is False and "becomes a one-shot" in "\n".join(shown["changes"])
+    assert stored(settings, album)["kind"] == "series"  # a preview stores nothing
+    done = web.post(f"/api/albums/{album}/edit", json={**ask, "preview": False}, headers=HEADERS)
+    assert done.status_code == 200 and done.json()["stored"] is True
+    after = stored(settings, album)
+    assert after["kind"] == "oneshot" and after["title"] == "Tome trois"
+    assert web.post(f"/api/albums/{album}/edit", json={"preview": True, "fields": {}, "kind": "series"}, headers=HEADERS).status_code == 400

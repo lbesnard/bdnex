@@ -214,3 +214,62 @@ def test_a_link_inside_the_collection_that_leads_outside_is_refused_and_so_is_a_
     ok = web.post("/api/jobs", json={"command": "apply-album", "paths": [path], "album": "https://www.bedetheque.com/BD-Nains-Tome-1-X-245127.html",
                                      "preview": True})
     assert ok.status_code == 200
+
+
+def test_a_job_asked_while_another_runs_waits_its_turn_and_starts_by_itself(env, monkeypatch):
+    settings, book, album = env
+    import threading
+    from bdnex.api import jobs
+    release, order = threading.Event(), []
+    monkeypatch.setitem(jobs.SPECS, "slow", jobs.Spec("slow", False, lambda options, settings: (lambda out: (release.wait(5), order.append("slow"), 0)[-1], [])))
+    monkeypatch.setitem(jobs.SPECS, "quick", jobs.Spec("quick", False, lambda options, settings: (lambda out: (order.append("quick"), 0)[-1], [])))
+    web = client(settings)
+    first = web.post("/api/jobs", json={"command": "slow"}).json()
+    second = web.post("/api/jobs", json={"command": "quick", "queue": True})
+    assert second.status_code == 200 and second.json()["status"] == "queued"  # not refused
+    assert web.get("/api/overview").json()["queued"] == 1
+    assert web.post("/api/jobs", json={"command": "quick"}).status_code == 409  # without `queue` it is still refused
+    release.set()
+    wait(web, first["id"])
+    for _ in range(100):
+        done = web.get(f"/api/jobs/{second.json()['id']}").json()
+        if done["status"] not in ("queued", "running"):
+            break
+        time.sleep(0.05)
+    assert done["status"] == "done" and order == ["slow", "quick"]  # in the order they were asked
+
+
+def test_a_queued_job_can_be_cancelled_before_it_starts(env, monkeypatch):
+    settings, book, album = env
+    import threading
+    from bdnex.api import jobs
+    release, ran = threading.Event(), []
+    monkeypatch.setitem(jobs.SPECS, "slow", jobs.Spec("slow", False, lambda options, settings: (lambda out: release.wait(5) and 0, [])))
+    monkeypatch.setitem(jobs.SPECS, "quick", jobs.Spec("quick", False, lambda options, settings: (lambda out: (ran.append(1), 0)[-1], [])))
+    web = client(settings, allow_changes=True)
+    first = web.post("/api/jobs", json={"command": "slow"}).json()
+    queued = web.post("/api/jobs", json={"command": "quick", "queue": True}).json()
+    assert web.post(f"/api/jobs/{queued['id']}/cancel", headers=HEADERS).status_code == 200
+    assert web.get(f"/api/jobs/{queued['id']}").json()["status"] == "cancelled"
+    release.set()
+    wait(web, first["id"])
+    time.sleep(0.3)
+    assert ran == []  # it never ran
+
+
+def test_a_piece_of_work_submitted_while_a_task_runs_waits_and_gives_its_result(env, monkeypatch):
+    settings, book, album = env
+    import threading
+    from bdnex.api import jobs
+    release = threading.Event()
+    monkeypatch.setitem(jobs.SPECS, "slow", jobs.Spec("slow", False, lambda options, settings: (lambda out: release.wait(5) and 0, [])))
+    manager = jobs.JobManager(settings, store=settings.library_path.with_name("q.json"))
+    manager.start("slow")
+    job = manager.submit("Link 2 files", lambda log: {"linked": 2})
+    assert job.status == "queued" and manager.queued() == 1
+    release.set()
+    for _ in range(100):
+        if job.status not in ("queued", "running"):
+            break
+        time.sleep(0.05)
+    assert job.status == "done" and job.result == {"linked": 2}

@@ -165,3 +165,31 @@ def test_the_album_list_search_has_the_screens_two_tick_boxes_series_and_albums(
     assert {t for t, _ in kinds()} == {"album"}  # as before: albums only unless asked
     assert {t for t, _ in kinds(series="true", albums="false")} == {"series"}
     assert kinds(series="false", albums="false") == set()
+
+
+def test_linking_while_a_task_runs_waits_its_turn_instead_of_being_refused(env, monkeypatch):
+    import threading
+    import time
+
+    from bdnex.api import jobs
+
+    settings, path, album = env
+    release = threading.Event()
+    monkeypatch.setitem(jobs.SPECS, "slow", jobs.Spec("slow", False, lambda options, settings: (lambda out: release.wait(5) and 0, [])))
+    web = client(settings, allow_changes=True)
+    running = web.post("/api/jobs", json={"command": "slow"}).json()
+    fid = file_id(settings, path)
+    done = web.post("/api/browse/link/apply", json={"source": "bedetheque", "links": [{"file_id": fid, "target": NAINS}], "fetch": False}, headers=HEADERS)
+    assert done.status_code == 200 and done.json()["queued"] and done.json()["linked"] == 0  # not "a task is running"
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_album(lib.get_file(path)["album_id"])["id"] == album  # nothing written yet
+    release.set()
+    wait(web, running["id"])
+    for _ in range(100):
+        job = web.get(f"/api/jobs/{done.json()['queued']}").json()
+        if job["status"] not in ("queued", "running"):
+            break
+        time.sleep(0.05)
+    assert job["status"] == "done" and job["result"]["linked"] == 1
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_album(lib.get_file(path)["album_id"])["url"] == NAINS  # linked when its turn came

@@ -70,6 +70,10 @@ the whole width (the Library and Review tables gain the most), and brings it bac
 | **Trash** | the files that were replaced; **Restore**, or **Restore and place** (back where its album belongs) |
 | **Settings** | your configuration, checked as a whole before it is saved |
 
+## When a task is already running
+
+Tasks run one at a time. What you ask meanwhile **waits its turn**: a task you start on the Tasks page shows *queued* and starts by itself, and in the Library, linking files to an album or confirming or unlinking the ticked files is done when the running task ends (the Library says so, with a link to the queue, and draws itself again when it is done). **Cancel** takes a queued task out of the queue. Editing the fields of the ticked files is not queued: it checks your values first, so it still asks you to wait for the task.
+
 ## Telling you something is happening
 
 A button that starts something shows a **spinner** while it works, and sometimes says what it is doing (*Fetching metadata…*). When it worked and the window stays open, the button gets a **green tick** for a few seconds. If it failed, you get the error and no tick. After you link files to an album, the Library waits for the task that reads the album's pages and refreshes the file's card when it ends, so the new metadata shows without a click back on the file.

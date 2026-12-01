@@ -164,7 +164,7 @@ def doc_changes(album: dict[str, Any], doc: dict[str, Any], errors: list[str]) -
                 continue
             name = _scalar(key, value, errors, where)
             if not name:
-                errors.append(f"{where}: series can not be empty")
+                errors.append(f"{where}: series can not be empty (to make it a one-shot, choose the kind one-shot in the form)")
             elif name != album["series"]:
                 change["series"] = name
         elif key == "credits":

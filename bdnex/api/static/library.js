@@ -153,16 +153,39 @@ async function drawLibrary(params) {
   // The album pages of a new link are read by a task. When it ends, the page asks again, so the card shows the metadata that came in
   // without a click back on the file (it gives up when you leave the page, or after ten minutes).
   async function followJob(id) {
-    for (let waited = 0; waited < 600; waited += 2) {
+    for (let waited = 0; waited < 3600; waited += 2) {  // (a task ahead of it in the queue may run a long time)
       await new Promise(r => setTimeout(r, 2000));
       if (!shell || !shell.isConnected) return;  // another page: nothing to refresh here
       let job;
       try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
-      if (job.status === "running") continue;
+      if (job.status === "running" || job.status === "queued") continue;
       try { await reloadAll(); refreshBadge(); } catch (e) { return; }
       status.className = job.status === "done" ? "hint ok" : "hint warn";
       status.replaceChildren(job.status === "done" ? "\u2713 The album pages were read: the details are up to date. "
         : "The task that reads the album pages ended with a problem. ", el("a", { href: "#/tasks?job=" + id }, "See the task"));
+      return;
+    }
+  }
+  // A change asked while a task runs is queued by the server (it answers `queued: <job>`): it is done when its turn comes, in order. This
+  // follows it, says where it is, then draws the Library again with the result.
+  async function followOperation(id, text) {
+    const link = el("a", { href: "#/tasks?job=" + id }, "the queue");
+    for (let waited = 0; waited < 7200; waited += 2) {
+      if (!shell || !shell.isConnected) return;
+      let job;
+      try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
+      if (job.status === "queued" || job.status === "running") {
+        status.className = "hint warn";
+        status.replaceChildren(job.status === "queued" ? `${text}: waiting for the running task to end, then it is done by itself. ` : `${text}: going on… `, link);
+        await new Promise(r => setTimeout(r, 2000));
+        continue;
+      }
+      try { await reloadAll(); refreshBadge(); } catch (e) { return; }
+      const r = job.result || {};
+      status.className = job.status === "done" ? "hint ok" : "hint warn";
+      status.replaceChildren(job.status === "done" ? `\u2713 ${text}: done${r.linked != null ? ` (${r.linked} linked)` : r.done != null ? ` (${r.done})` : ""}. `
+        : `${text}: it did not finish (${job.status}). `, el("a", { href: "#/tasks?job=" + id }, "See the task"));
+      if (job.status === "done" && r.job) followJob(r.job);  // the pages of the new albums are read by a task: refresh again when it ends
       return;
     }
   }
@@ -252,8 +275,11 @@ async function drawLibrary(params) {
   }
   async function decideTicked(action) {
     try {
-      await api("/api/browse/decide", { method: "POST", body: { file_ids: [...state.ticked], action } });
-      state.ticked.clear(); await reloadAll(); refreshBadge();
+      const got = await api("/api/browse/decide", { method: "POST", body: { file_ids: [...state.ticked], action } });
+      const n = state.ticked.size;
+      state.ticked.clear();
+      if (got.queued) { drawTable(); drawBar(); followOperation(got.queued, `${action === "keep" ? "Confirming" : "Unlinking"} ${n} file(s)`); return; }
+      await reloadAll(); refreshBadge();
     } catch (e) { alert(e.message); return false; }
   }
   function drawBar() {
@@ -322,7 +348,11 @@ async function drawLibrary(params) {
         if (text === f.number) return;
         if (/^[0-9]+$/.test(text)) { volumes[f.file_id] = Number(text); specials[f.file_id] = null; } else { volumes[f.file_id] = null; specials[f.file_id] = text || null; }
       });
-      const kind = kindBox.value && kindBox.value !== (form.kind || "") ? kindBox.value : null;
+      let kind = kindBox.value && kindBox.value !== (form.kind || "") ? kindBox.value : null;
+      if (values.series === "" && !kind) {  // the series name emptied, no kind chosen: that is asking for one-shots (a series can not have no name)
+        if (!confirm(`The series name is empty: the albums of these ${ids.length} file(s) leave their series and become one-shots. Go on?`)) return false;
+        kind = "oneshot"; delete values.series;
+      }
       if (kind === "series" && !(values.series || "").trim()) { problem.textContent = "Type the name of the series, or choose another kind."; inputs.series.focus(); return; }
       problem.textContent = "";
       try {
@@ -449,6 +479,7 @@ async function drawLibrary(params) {
         const stop = working(`Linking ${links.length} file(s)… (the album pages are read afterwards, by a task)`);
         try {
           const done = await api("/api/browse/link/apply", { method: "POST", body: { source: p.source, links, fetch: true } });
+          if (done.queued) { dialog.close(); state.ticked.clear(); drawTable(); drawBar(); followOperation(done.queued, `Linking ${links.length} file(s)`); return; }
           dialog.close(); state.ticked.clear(); await reloadAll(); refreshBadge();
           status.className = "hint ok"; status.replaceChildren(`${done.linked} file(s) linked. `, done.messages.some(m => /:.*(refus|not|no )/i.test(m)) ? done.messages.join(" · ") + " " : "",
             done.job ? el("a", { href: "#/tasks?job=" + done.job }, "The pages are being read: follow the task") : "");

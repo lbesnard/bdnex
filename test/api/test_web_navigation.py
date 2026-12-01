@@ -176,3 +176,15 @@ def test_on_a_big_screen_a_file_opens_as_a_drawer_fixed_to_the_window_not_at_the
     css = (STATIC / "app.css").read_text()
     big = css[css.index("@media (min-width: 901px) {\n  .lib-detail:not(:empty)"):]
     assert "position: fixed; top: 0; right: 0; bottom: 0" in big and ".lib-detail .sheet-bar { display: flex" in big
+
+
+def test_the_page_follows_a_queued_change_and_shows_queued_tasks():
+    lib, app = (STATIC / "library.js").read_text(), (STATIC / "app.js").read_text()
+    assert "async function followOperation" in lib and "if (done.queued)" in lib and "if (got.queued)" in lib
+    assert 'body: { command, queue: true, ...options }' in app and "queued: waits for the running task" in app
+
+
+def test_an_emptied_series_name_on_the_forms_asks_for_a_one_shot_after_a_question():
+    app, lib = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text()
+    assert 'kind: leavesSeries() ? "oneshot" : null' in app and "becomes a one-shot" in app
+    assert 'kind = "oneshot"; delete values.series;' in lib and "become one-shots" in lib

@@ -159,8 +159,18 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
               summary="**Change:** link the files to the albums of a plan (written at once; the pages are read by a task)")
     def link_apply(body: Apply, request: Request):
         can_change(request)
-        if jobs.busy():
-            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
+        if body.source not in ("bedetheque", "bdtheque", "comicvine"):
+            raise HTTPException(400, "`source` is bedetheque, bdtheque or comicvine")
+        if jobs.busy() or jobs.queued():
+            # a task is running: the links wait their turn behind it (and the ones queued before), and are written when it is over
+            job = jobs.submit(f"Link {len(body.links)} file(s) to their albums", lambda log: apply_links(body))
+            request.state.detail = {"queued": True, "job": job.id, "source": body.source}
+            return {"linked": 0, "messages": [], "job": None, "queued": job.id}
+        result = apply_links(body)
+        request.state.detail = {"linked": result["linked"], "source": body.source, "job": result["job"]}
+        return result
+
+    def apply_links(body: Apply) -> dict[str, Any]:
         messages: list[str] = []
         linked: list[str] = []
         covers: list[tuple[int, Any]] = []
@@ -202,10 +212,9 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
 
             try:
                 job = jobs.start("import", {"preview": False, "paths": linked, "steps": ["fetch"], "files": "database_only", "interactive": False},
-                                 allow_changes=allow_changes).id
+                                 allow_changes=allow_changes, queue=True).id  # after whatever runs, and after the earlier pages to read
             except (JobError, Busy) as err:
                 messages.append(f"the pages were not requested ({err}): `bdnex import --fetch` does it")
-        request.state.detail = {"linked": len(linked), "source": body.source, "job": job}
         return {"linked": len(linked), "messages": messages, "job": job}
 
 

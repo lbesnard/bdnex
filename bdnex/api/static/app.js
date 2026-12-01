@@ -435,7 +435,7 @@ const VIEWS = {
     render(...header("Tasks", "The operations of the command line. Choose the files, pick a task, preview it (a preview changes nothing), then run it for real."),
       filesPanel, tasksPanel, el("h2", {}, "Output"), logBox,
       el("h2", {}, "Earlier runs"), el("div", { class: "panel" }, history.items.length ? history.items.map(j =>
-        el("div", { class: "row" }, el("b", {}, `#${j.id}`), j.label, el("span", { class: "tag " + (j.status === "done" ? "ok" : j.status === "running" ? "warn" : "bad") }, j.status),
+        el("div", { class: "row" }, el("b", {}, `#${j.id}`), j.label, el("span", { class: "tag " + (j.status === "done" ? "ok" : j.status === "running" || j.status === "queued" ? "warn" : "bad") }, j.status),
           el("button", { onclick: () => followJob(j.id, logBox) }, "Show"))) : el("span", { class: "hint" }, "Nothing has run yet.")));
     const running = history.items.find(j => j.status === "running");
     if (jobId) followJob(Number(jobId), logBox); else if (running) followJob(running.id, logBox);
@@ -541,7 +541,7 @@ function editForm(a, dialog, note) {
     return { key, input, wrap: el("label", { class: "f " + (opts.wide ? "wide" : "") }, el("span", {}, name), input, opts.hint ? el("small", { class: "hint" }, opts.hint) : null), number: opts.number };
   };
   const fields = [
-    ...(a.kind === "series" ? [field("series", "Series", { hint: "Renames the series for all its albums." })] : []),
+    ...(a.kind === "series" ? [field("series", "Series", { hint: "Renames the series for all its albums. Empty: this album alone becomes a one-shot." })] : []),
     field("title", "Title", { wide: true }), field("volume", "Volume", { number: true }), field("alternate_number", "Alternate number"),
     field("publisher", "Publisher"), field("year", "Year", { number: true }), field("month", "Month", { number: true }), field("day", "Day", { number: true }),
     field("pages", "Pages", { number: true }), field("language", "Language"), field("format", "Format"), field("isbn", "ISBN"),
@@ -556,9 +556,12 @@ function editForm(a, dialog, note) {
   for (const [role, names] of Object.entries(a.credits || {})) addRole(role, names);
   const roleList = el("datalist", { id: "roles" }, ROLES.map(r => el("option", { value: r })));
   const out = el("pre", { class: "log", hidden: true });
+  // an emptied series name on a series album asks to make it a one-shot (it leaves its series): the page says so and asks before saving
+  const leavesSeries = () => a.kind === "series" && (fields.find(f => f.key === "series") || { input: { value: "x" } }).input.value.trim() === "";
   const collect = () => {
     const doc = {};
     for (const f of fields) doc[f.key] = f.number ? whole(f.input.value) : (f.input.value.trim() === "" ? null : f.input.value.trim());
+    if (leavesSeries()) delete doc.series;
     doc.genres = splitList(genres.value);
     const credits = {};
     for (const row of roleRows.children) {
@@ -572,7 +575,8 @@ function editForm(a, dialog, note) {
   const send = async preview => {
     out.hidden = false; out.textContent = preview ? "Checking…" : "Saving…";
     try {
-      const r = await api(`/api/albums/${a.id}/edit`, { method: "POST", body: { preview, fields: collect() } });
+      if (!preview && leavesSeries() && !confirm(`The series name is empty: this album leaves its series "${a.series}" and becomes a one-shot (the other albums of the series are not touched). Go on?`)) { out.textContent = "Not saved."; return; }
+      const r = await api(`/api/albums/${a.id}/edit`, { method: "POST", body: { preview, fields: collect(), kind: leavesSeries() ? "oneshot" : null } });
       if (!r.changed) { out.textContent = "Nothing differs from what is stored."; return; }
       if (preview) { out.textContent = r.changes.join("\n") + "\n\nNot saved yet."; return; }
       albumDialog(a.id, "Saved. The files still have their old tags until you write them.");
@@ -815,7 +819,7 @@ let following = 0;           // the job being followed now: a follower of an old
 let stopFollowKeys = null;   // takes its keyboard listener off the page
 async function startJob(command, options, box) {
   try {
-    const job = await api("/api/jobs", { method: "POST", body: { command, ...options } });
+    const job = await api("/api/jobs", { method: "POST", body: { command, queue: true, ...options } });  // another task running: this one waits its turn
     if (!box) { location.hash = "#/tasks?job=" + job.id; return; }  // the Tasks page follows the job it is given
     followJob(job.id, box);
   } catch (e) { alert(e.message); }
@@ -849,6 +853,7 @@ async function followJob(id, box) {
     if (me !== following) { stopKeys(); return; }
     if (job.lines.length) { log.append(job.lines.join("\n") + "\n"); log.scrollTop = log.scrollHeight; }
     after = job.next;
+    const live = job.status === "running" || job.status === "queued";
     const waitingFor = job.status === "running" && job.question ? job.question : null;
     if ((waitingFor ? waitingFor.id : 0) !== shown) {  // a new question (or none): draw it once, so typing is not lost
       stopKeys(); asking.replaceChildren(); shown = waitingFor ? waitingFor.id : 0;
@@ -857,9 +862,9 @@ async function followJob(id, box) {
         if (card.onkey) { onkey = e => { if (!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) card.onkey(e); }; document.addEventListener("keydown", onkey); }
       }
     }
-    status.textContent = waitingFor ? "waiting for you" : job.status;
-    status.className = "tag " + (job.status === "done" ? "ok" : job.status === "running" ? "warn" : "bad");
-    if (job.status === "running") polling = setTimeout(tick, waitingFor ? 1000 : 700); else { stopKeys(); asking.replaceChildren(); cancel.disabled = true; refreshBadge(); }
+    status.textContent = waitingFor ? "waiting for you" : job.status === "queued" ? "queued: waits for the running task" : job.status;
+    status.className = "tag " + (job.status === "done" ? "ok" : live ? "warn" : "bad");
+    if (live) polling = setTimeout(tick, waitingFor ? 1000 : 700); else { stopKeys(); asking.replaceChildren(); cancel.disabled = true; refreshBadge(); }
   };
   tick();
 }
@@ -907,7 +912,7 @@ function drawMode() {
   const top = $("#logout-top");
   if (top) { top.hidden = !(o && o.login_required); top.onclick = logout; }
   $("#mode").replaceChildren(...[o ? el("b", { class: o.allow_changes ? "on" : "" }, o.allow_changes ? "changes allowed" : "read-only") : null,
-    o && o.busy ? el("div", {}, "a job is running") : null,
+    o && o.busy ? el("div", {}, "a job is running" + (o.queued ? `, ${o.queued} waiting` : "")) : null,
     o && o.watch && o.watch.enabled ? el("div", { title: "Settings: watch.enabled" }, `watching the sources every ${o.watch.every} min`) : null,
     o && "Notification" in window && window.isSecureContext && Notification.permission === "default"
       ? el("div", {}, el("button", { onclick: () => Notification.requestPermission().then(drawMode) }, "Notify me when a question waits")) : null,
