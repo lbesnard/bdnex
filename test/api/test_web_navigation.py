@@ -230,3 +230,8 @@ def test_the_album_form_has_clear_and_restore_buttons_under_its_fields():
 def test_the_working_strip_of_a_window_is_a_solid_bar_clear_of_the_close_button():
     css = (STATIC / "app.css").read_text()
     assert ".work { background: var(--accent)" in css and "padding: 12px 64px 12px 16px" in css and ".work .spin { width: 20px" in css
+
+
+def test_the_file_says_table_shows_the_size_of_the_file():
+    app = (STATIC / "app.js").read_text()
+    assert '["Size", size(f.size), null, true]' in app
