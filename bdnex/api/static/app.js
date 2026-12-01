@@ -830,6 +830,15 @@ window.addEventListener("hashchange", route);
     try { localStorage.setItem("bdnex.sidehidden", hidden ? "1" : "0"); } catch (e) { /* ignore */ }
   });
 })();
+// on a phone the menu is a list that drops down from the top bar
+(function navToggle() {
+  const btn = $("#nav-toggle");
+  if (!btn) return;
+  const set = open => { document.body.classList.toggle("nav-open", open); btn.setAttribute("aria-expanded", String(open)); };
+  btn.addEventListener("click", () => set(!document.body.classList.contains("nav-open")));
+  window.addEventListener("hashchange", () => set(false));
+  document.addEventListener("keydown", e => { if (e.key === "Escape") set(false); });
+})();
 $("#go-back").addEventListener("click", () => history.back());
 $("#go-forward").addEventListener("click", () => history.forward());
 (async () => { try { app.overview = await api("/api/overview"); } catch (e) { /* the view shows it */ } drawNav(); drawMode(); route(); })();
