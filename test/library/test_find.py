@@ -60,3 +60,17 @@ def test_letters_together_and_at_the_start_of_words_rank_first():
 def test_the_result_carries_the_folder_the_album_and_the_colour(lib):
     count, items = find.find_files(lib, SETTINGS, "nains")
     assert count == 1 and items[0]["folder"] == "Series/Nains" and items[0]["album"] == "Nains - T03 - Les nains" and items[0]["level"] in ("red", "cyan", "orange", "green")
+
+
+def test_the_library_is_read_once_until_its_file_changes(tmp_path):
+    """Each keystroke is a request: the files are not read from SQL again for every one of them."""
+    lib = Library(str(tmp_path / "l.db"), root=tmp_path)
+    album = lib.add_album(AlbumInfo("b", "1", "Universal War One", volume=1))
+    put(lib, "Series/Universal War One - T01.cbz", album)
+    assert [i["name"] for i in find.find_files(lib, SETTINGS, "universal war")[1]] == ["Universal War One - T01.cbz"]
+    reads = []
+    lib.conn.set_trace_callback(reads.append)
+    assert find.find_files(lib, SETTINGS, "univ war")[0] == 1 and not reads  # the same file: no SQL at all
+    put(lib, "Series/Universal War Two - T02.cbz")
+    assert find.find_files(lib, SETTINGS, "universal war")[0] == 2 and reads  # the library changed: read again
+    lib.close()

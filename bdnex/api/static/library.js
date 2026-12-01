@@ -670,7 +670,7 @@ async function drawLibrary(params) {
   const findBox = el("input", { type: "search", class: "lib-find", placeholder: "Find a file… (a few letters: gun t3)", "aria-label": "Find a file", autocomplete: "off" });
   const findList = el("div", { class: "lib-found", hidden: true });
   const finding = el("span", { class: "spin find-spin", hidden: true, "aria-label": "searching" });
-  let findTimer = 0, findSeq = 0;
+  let findTimer = 0, findSeq = 0, findBusy = false, findAgain = false;
   const openFound = item => {
     state.folders = new Set([item.folder]); state.facets.clear(); state.ticked.clear();
     state.tab = "folders"; pickHint.hidden = false; treeBox.hidden = false; filterBox.hidden = true; tabs.replaceChildren(...tabButtons());
@@ -680,12 +680,16 @@ async function drawLibrary(params) {
     changed();
   };
   const runFind = async () => {
+    // one request at a time: typing 13 letters used to queue 13 searches on the server, and the answer you wanted came last
+    if (findBusy) { findAgain = true; return; }
     const text = findBox.value.trim(), mine = ++findSeq;
     if (!text) { findList.hidden = true; return; }
     let data;
-    finding.hidden = false;
-    try { data = await api("/api/browse/find", { params: { q: text, limit: 30 } }); } catch (e) { fill(findList, el("p", { class: "hint err" }, e.message)); findList.hidden = false; finding.hidden = true; return; }
-    if (mine !== findSeq) return;  // a newer keystroke is already asking (it keeps the spinner)
+    finding.hidden = false; findBusy = true;
+    try { data = await api("/api/browse/find", { params: { q: text, limit: 30 } }); } catch (e) { findBusy = false; fill(findList, el("p", { class: "hint err" }, e.message)); findList.hidden = false; finding.hidden = true; return; }
+    findBusy = false;
+    if (findAgain) { findAgain = false; runFind(); return; }  // the box changed meanwhile: ask for what it says now (the spinner stays)
+    if (mine !== findSeq) return;
     finding.hidden = true;
     fill(findList, data.items.length ? data.items.map(item => el("button", { type: "button", class: "found", title: item.folder || "(top folder)", onclick: () => openFound(item) },
         dot(item.level), el("span", { class: "fn" }, item.name), el("small", { class: "hint" }, item.album && item.album !== item.name ? item.album : ""), el("small", { class: "hint dir" }, item.folder)))
@@ -693,7 +697,7 @@ async function drawLibrary(params) {
       data.count > data.items.length ? el("p", { class: "hint" }, `${data.count - data.items.length} more: type more letters`) : null);
     findList.hidden = false;
   };
-  findBox.addEventListener("input", () => { clearTimeout(findTimer); findTimer = setTimeout(runFind, 120); });
+  findBox.addEventListener("input", () => { clearTimeout(findTimer); findTimer = setTimeout(runFind, 200); });
   findBox.addEventListener("keydown", e => {
     const buttons = [...findList.querySelectorAll("button.found")];
     if (e.key === "Enter" && buttons.length) { e.preventDefault(); buttons[0].click(); }
