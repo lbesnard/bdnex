@@ -101,6 +101,8 @@ async function drawLibrary(params) {
   const treeBox = el("div", { class: "lib-tree", hidden: state.tab !== "folders" }), filterBox = el("div", { class: "lib-filters", hidden: state.tab !== "filters" });
   const chips = el("div", { class: "row lib-chips" }), table = el("div", { class: "panel scroll" }), more = el("div", { class: "more" });
   const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
+  // (a phone only: the button that opens the folders drawer; it lives in the toolbar, which stays in view while the list scrolls)
+  const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, "\u2630 Folders and filters");
 
   // The selection is in the address, so a view can be bookmarked; no redraw. A step that changes what you look at (a folder, a filter, a
   // file) is a step of the browser's history too (`push`), so the Back button goes to the step before it, not to the page before the Library.
@@ -284,7 +286,7 @@ async function drawLibrary(params) {
   }
   function drawBar() {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
-    fill(bar,
+    fill(bar, panelButton,
       el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, not only the ones shown" }, `Tick all ${state.count}`),
       n ? el("button", { onclick: () => { state.ticked.clear(); drawTable(); } }, "Clear ticks") : null,
       el("span", { class: "hint" }, n ? `${n} ticked` : "none ticked"),
@@ -341,12 +343,31 @@ async function drawLibrary(params) {
       const back = form.restorable && !["series", "volume"].includes(f.key) ? el("button", { type: "button", title: "Put it back to what the site says, each album its own", onclick: () => {
         if (restored.has(f.key)) { restored.delete(f.key); input.classList.remove("restoring"); input.placeholder = holder(f); back.textContent = "Restore"; return; }
         restored.add(f.key); cleared.delete(f.key); input.value = ""; input.classList.add("restoring"); input.classList.remove("emptied"); input.placeholder = "(will go back to the site's value)"; back.textContent = "Keep"; } }, "Restore") : null;
-      return el("div", { class: "bulk-row" }, el("label", {}, f.label), input, clear, back);
+      const used = (form.path_fields || []).includes(f.key);
+      return el("div", { class: "bulk-row" + (used ? " in-paths" : ""), title: used ? PATH_HINT : null }, el("label", {}, f.label), input, clear, back);
     });
     syncSeries();  // (all of them already one-shots: the series name starts grey)
     const numbers = form.files.map(f => el("input", { type: "text", value: f.number, size: 6, "aria-label": "volume of " + f.name }));
     const fill = list => numbers.forEach((box, i) => { box.value = list[i]; });
-    const mark = el("input", { type: "checkbox", checked: true });
+    // confirming the match of every file is a decision of its own: it is ticked for you only when the form says which album they are (a series, a
+    // title, a volume, the kind). A category, a collection or a publisher says nothing about the match, so it confirms nothing unless you tick it.
+    // another version of the album (a black and white edition, a dossier, sketches…): each file gets an album of its own, titled `Title (Noir et blanc)`,
+    // linked to the first as its version; `move` puts its file in the spare versions folder. The names are `duplicates.version_labels`; one can be typed.
+    const VERSION_HINT = "Makes each file another version of its album (a black and white edition, a dossier, sketches…): it gets an album of its own, titled “Title (name)”, linked to the first, and its file goes to the spare versions folder. Leave it on the first choice to change nothing.";
+    const versionPick = el("select", { "aria-label": "Version of the album" }, [el("option", { value: "" }, "(not a version: leave as it is)"),
+      ...(form.version_labels || []).map(l => el("option", { value: l }, l)), el("option", { value: "__other__" }, "another name…")]);
+    const versionName = el("input", { type: "text", placeholder: "the name", hidden: true, "aria-label": "name of the version" });
+    versionPick.addEventListener("change", () => { versionName.hidden = versionPick.value !== "__other__"; if (!versionName.hidden) versionName.focus(); });
+    const chosenVersion = () => versionPick.value === "__other__" ? versionName.value.trim() : versionPick.value;
+    const mark = el("input", { type: "checkbox", checked: false });
+    let markTouched = false;
+    mark.addEventListener("change", () => { markTouched = true; });
+    const refreshMark = () => {
+      if (markTouched) return;
+      const typed = key => inputs[key] && inputs[key].value.trim() !== "";
+      mark.checked = typed("series") || typed("title") || cleared.has("series") || cleared.has("title") || !!(kindBox.value && kindBox.value !== (form.kind || ""))
+        || form.files.some((f, i) => numbers[i].value.trim() !== f.number);
+    };
     const save = async () => {
       const values = {};
       for (const f of form.fields) {
@@ -363,26 +384,34 @@ async function drawLibrary(params) {
       const kind = kindBox.value && kindBox.value !== (form.kind || "") ? kindBox.value : null;
       if (values.series === "" && kindBox.value !== "oneshot") { problem.textContent = "A series needs a name: type it, or choose the kind One-shot."; inputs.series.focus(); return; }
       if (kind === "series" && !(values.series || "").trim()) { problem.textContent = "Type the name of the series, or choose another kind."; inputs.series.focus(); return; }
+      if (versionPick.value === "__other__" && !chosenVersion()) { problem.textContent = "Type the name of the version, or choose another one."; versionName.focus(); return; }
+      const version = chosenVersion();
+      if (version && !confirm(`Make the ${ids.length} file(s) another version of their album, “${version}”? Each gets an album of its own (titled “Title (${version})”), linked to the first, and goes to the spare versions folder when you move.`)) return false;
       problem.textContent = "";
       try {
         const done = await api("/api/browse/bulk", { method: "POST", body: { file_ids: ids, values, kind, volumes, specials,
-          restore: [...restored].filter(k => !(k in values)), mark: mark.checked } });
+          restore: [...restored].filter(k => !(k in values)), mark: mark.checked, version } });
         dialog.close(); state.ticked.clear();
         await reloadAll(); refreshBadge();
-        status.className = "hint ok"; status.textContent = `${done.changed} album(s) changed, ${done.created} written by hand, ${done.marked} file(s) confirmed.`;
+        status.className = "hint ok"; status.textContent = `${done.changed} album(s) changed, ${done.created} written by hand, ${done.marked} file(s) confirmed`
+          + (version ? `, ${done.versions} made “${version}” versions` + (done.version_failed.length ? ` (not: ${done.version_failed.join("; ")})` : "") : "")
+          + (done.skipped ? `; ${done.skipped} file(s) left alone: no album (${done.skipped_names.join(", ")}${done.skipped > done.skipped_names.length ? "…" : ""})` : "") + ".";
       } catch (e) { problem.textContent = e.message; return false; }
     };
     dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
-      el("div", { class: "bulk-form" },
+      el("div", { class: "bulk-form", oninput: refreshMark, onchange: refreshMark },
         el("h2", { style: "margin-top:0" }, `${ids.length} file(s): set what they share, the kind, a volume each`),
         el("p", { class: "hint" }, "A field you leave as it is stays as it is on every file; one you type is set on all of them (`-` or Clear empties it). Grey: what they all have; orange: they differ. Everything is checked first: one refused value writes nothing."),
-        el("div", { class: "bulk-row" }, el("label", {}, "Kind"), kindBox), ...rows,
+        pathNote((form.path_fields || []).length),
+        el("div", { class: "bulk-row in-paths", title: PATH_HINT }, el("label", {}, "Kind"), kindBox), ...rows,
+        el("div", { class: "bulk-row", title: VERSION_HINT }, el("label", {}, "Version of the album"), versionPick, versionName),
+        el("small", { class: "hint" }, VERSION_HINT),
         el("h3", {}, "Volume of each file"),
         el("p", { class: "hint" }, "Its number in the series (5), or a word for a book with no number (HS 1 = hors-série, INT = intégrale)."),
         el("div", { class: "row" }, el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => String(i + 1))) }, "Number them 1, 2, 3…"),
           el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => "HS " + (i + 1))) }, "Hors-série HS 1, HS 2…")),
         el("div", { class: "bulk-files" }, form.files.map((f, i) => el("div", { class: "row" }, numbers[i], el("span", {}, f.name, el("small", { class: "hint" }, ` [${f.kind || "no album"}]`))))),
-        el("label", { class: "tick" }, mark, " also confirm these files (they were looked at, and set by hand)"),
+        el("label", { class: "tick" }, mark, " also confirm these files' matches (ticked for you when you say which album they are: series, title, volume, kind; a category confirms nothing)"),
         problem, el("div", { class: "row d-actions" }, el("button", { class: "primary", type: "button", onclick: save }, "Save"), el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));
     if (!dialog.open) dialog.showModal();
   }
@@ -677,7 +706,6 @@ async function drawLibrary(params) {
     shell.classList.toggle("panel-open", open);
     history.pushState({ drawer: open, sheet: false }, "", location.hash || "#/library");
   };
-  const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, "\u2630 Folders and filters");
   libraryShellNode = shell = el("div", { class: "lib", onclick: e => { if (e.target === shell) setPanel(false); } },
     el("div", { class: "panel lib-side" },
       el("div", { class: "lib-side-head" }, el("strong", {}, "Folders and filters"),
@@ -685,7 +713,7 @@ async function drawLibrary(params) {
       el("div", { class: "find-wrap" }, findBox, finding), findList, tabs,
       pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
-    el("div", { class: "lib-main" }, panelButton, chips, status, bar, detail, table, more));
+    el("div", { class: "lib-main" }, chips, status, bar, detail, table, more));
   render(...header("Library", "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), shell);
   await load(false);
 }

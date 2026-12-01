@@ -39,6 +39,7 @@ from textual.widgets import TabbedContent, TabPane, Button, Checkbox, DataTable,
 from textual.widgets.option_list import Option
 
 from bdnex.library import browse, review_batch as batch
+from bdnex.organizer.template import form_fields_used
 from bdnex.ui import color
 from bdnex.ui.review_extras import ReviewExtras
 from bdnex.ui.review_organise import ReviewOrganise
@@ -622,21 +623,25 @@ class EditScreen(Modal):
     """
 
     def __init__(self, heading: str, values: dict, fields, volumes=None, originals: Optional[dict] = None,
-                 versions: Optional[list[str]] = None):
+                 versions: Optional[list[str]] = None, path_fields: frozenset = frozenset()):
         """``originals``: what the site says (the form's keys), for the Restore button of each field that has one. ``versions``: the names the
         Version dropdown offers (``None``: the form has no such row)."""
         super().__init__()
         self.versions = versions
         self.heading, self.values, self.fields, self.volumes = heading, values, fields, volumes
+        self.path_fields = path_fields  # the fields that decide where a file goes: drawn in colour (`template.form_fields_used`)
         self.originals = originals or {}
         self.restored: set[str] = set()  # fields put back to the site's value (the box still says so when Save is pressed)
 
     def compose(self) -> ComposeResult:
         with Vertical(id="edit"):
             yield Label(Text(self.heading, style="bold"))
+            if self.path_fields:
+                yield Label(panels.path_note(), id="pathnote")
             with VerticalScroll(id="editfields"):  # the fields scroll; Save and Cancel stay at the bottom of the window
                 for key, label, hint in self.fields:
-                    yield Label(Text(f"{label}" + (f"  ({hint})" if hint else ""), style="dim"))
+                    used = key in self.path_fields
+                    yield Label(Text(f"{'⇆ ' if used else ''}{label}", style=panels.PATH_STYLE if used else "dim") + (Text(f"  ({hint})", style="dim") if hint else Text()))
                     with Horizontal(classes="editrow"):
                         yield Input(value=self.values.get(key, ""), id=f"f-{key}")
                         yield Button("Clear", id=f"clear-{key}", classes="emptier")  # the same button as in the form for many files
@@ -1903,7 +1908,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
             return
         values = manual.form_of(self.library, album_id) if album_id is not None else {**manual.guess(row.path), "title": ""}
         versions = self.settings.duplicates.version_labels if album_id is not None else None  # (a file with no album has nothing to be a version of)
-        self.push_screen(EditScreen(f"Metadata of {os.path.basename(row.path)}", values, manual.FIELDS, versions=versions),
+        self.push_screen(EditScreen(f"Metadata of {os.path.basename(row.path)}", values, manual.FIELDS, versions=versions, path_fields=form_fields_used(self.settings.paths)),
                          lambda got: self.save_one(row, album_id, got) if got else None)
 
     def edit_metadata(self, row: batch.Row, album_id: int) -> None:
@@ -1919,7 +1924,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         if in_series:
             heading += " · the series name renames it for all its albums"
         originals = manual.site_form(self.settings, self.library, album_id) or {}
-        self.push_screen(EditScreen(heading, values, fields, originals=originals, versions=self.settings.duplicates.version_labels),
+        self.push_screen(EditScreen(heading, values, fields, originals=originals, versions=self.settings.duplicates.version_labels, path_fields=form_fields_used(self.settings.paths)),
                          lambda got: self.save_metadata(row, album_id, got) if got else None)
 
     def save_metadata(self, row: batch.Row, album_id: int, values: dict) -> None:
@@ -1988,7 +1993,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
             values["series"] = series
         fields = [f for f in manual.FIELDS if f[0] in manual.SHARED]
         heading = f"A series for these {len(rows)} files (one album each, with the volume in its name)"
-        self.push_screen(EditScreen(heading, values, fields, [(p, int(v) if v else None) for p, v in files]),
+        self.push_screen(EditScreen(heading, values, fields, [(p, int(v) if v else None) for p, v in files], path_fields=form_fields_used(self.settings.paths)),
                          lambda got: self.save_series(rows, got) if got else None)
 
     def save_one(self, row: batch.Row, album_id, values: dict) -> None:

@@ -1032,6 +1032,31 @@ def test_choosing_one_shot_greys_out_the_series_name_and_an_emptied_series_asks_
     assert seen["open"] and "one-shot" in seen["problem"]
 
 
+def test_the_form_for_many_files_marks_the_fields_that_decide_where_a_file_goes(env):
+    db, root, paths = env
+    seen = {}
+
+    async def script(app, pilot, lib):
+        from textual.widgets import Label
+
+        app.open_folder("Series/Tintin")
+        await settle(app, pilot)
+        await pilot.press("m")
+        await pilot.press("E")
+        await pilot.pause(0.5)
+        screen = app.screen
+        seen["note"] = str(screen.query_one("#pathnote").render())
+        names = [str(label.render()) for label in screen.query(Label) if "fieldname" in label.classes]
+        seen["marked"] = [n for n in names if n.startswith("⇆")]
+        seen["plain"] = [n for n in names if not n.startswith("⇆")]
+        await pilot.press("escape")
+
+    drive(db, root, script)
+    assert "path templates" in seen["note"] and "where `move` puts the files" in seen["note"]
+    assert any("Kind" in n for n in seen["marked"]) and any("Series" in n for n in seen["marked"]) and any("Language" in n for n in seen["marked"])
+    assert any("Publisher" in n for n in seen["plain"]) and any("Format" in n for n in seen["plain"])  # the default templates do not use them
+
+
 def test_m_marks_the_files_you_already_decided_too(env):
     db, root, paths = env
     seen = {}

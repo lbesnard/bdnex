@@ -139,6 +139,34 @@ FUNCTION = re.compile(r"%(\w+)\{")
 FUNCTIONS = ("upper", "lower", "title", "capitalize", "left", "right", "if", "ifdef", "asciify", "first")
 
 
+# a template variable -> the keys of the edit forms (`manual.FIELDS`, the web page's forms) that give it
+TEMPLATE_TO_FORM = {"kind": ("kind",), "series": ("series",), "title": ("title",), "volume": ("volume",), "special": ("alternate_number",),
+                    "language": ("language",), "year": ("year",), "publisher": ("publisher",), "isbn": ("isbn",), "genre": ("genres",),
+                    "authors": ("writer", "artist"), "writer": ("writer",), "penciller": ("artist",), "colorist": ("colorist",),
+                    "collection": ("collection",), "cycle": ("cycle",), "category": ("category",), "subseries": ("subseries",)}
+QUERY_TO_TEMPLATE = {"author": "authors"}  # a `bdnex ls` term (in a rule's `match`) that is named differently in the templates
+
+
+def form_fields_used(paths) -> frozenset[str]:
+    """The keys of the edit forms that decide where a file goes with ``paths`` (``settings.paths``): what the templates use, what the rules
+    match on, what ``rewrite`` and ``collections`` read. The kind is always one: it chooses between the series and the one-shot template.
+    The forms colour these fields, so a change that moves files is seen before it is saved."""
+    names = {"kind"}
+    for text in [paths.series, paths.oneshot, *(rule.template for rule in paths.rules)]:
+        names |= set(template_fields(text)) | set(re.findall(r"%ifdef\{\s*(\w+)", text))
+    for rule in paths.rules:
+        for term in rule.match:
+            found = re.match(r"^[\^!-]*(\w+):", term)
+            if found:
+                names.add(QUERY_TO_TEMPLATE.get(found.group(1), found.group(1)))
+    for key in [*paths.rewrite, *paths.collections]:  # "FIELD REGEX"
+        names.add(str(key).split(" ", 1)[0])
+    used: set[str] = set()
+    for name in names:
+        used |= set(TEMPLATE_TO_FORM.get(name, ()))
+    return frozenset(used)
+
+
 def unknown_fields(template: str) -> list[str]:
     """The ``$variables`` of a template that bdnex does not know (a typo, usually), and the ``%functions`` too."""
     names = {name for name in template_fields(template) if name not in FIELD_NAMES}

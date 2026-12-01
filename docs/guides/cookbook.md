@@ -334,6 +334,29 @@ bdnex move --copy            # leave the originals alone; the copy is what the l
 The names come from templates (`paths.series`, `paths.oneshot`); an empty author or title is
 handled by `paths.missing_field`. See [Path templates](writing.md#path-templates).
 
+## …put my mangas in a Manga folder, my comics in a Comics folder?
+
+```{how} cli tui web
+```
+
+The site does not say whether an album is a manga, a comic or a BD, and it is not a *genre* (that is polar, humour…). bdnex has a field for it that
+is **yours**: the **category**. You set it on the albums you choose, and the path templates can use it (`$category`).
+
+1. **Set the category.** In the web page: **Library**, choose the folder or the filter (a Series folder, a *Genre*, a publisher), **Tick all**, then
+   **Edit the N ticked…**, type `Manga` in *Category* and **Save**. In the review screen: `space` marks files (`m` marks all the files not decided yet), `E`,
+   *Category*. From the command line: `bdnex edit --set category=Manga 'series:/^(naruto|bleach)$/' -y`. Only the fields you type change: the series, titles,
+   volumes and authors of the albums stay as they are, files that have no album are left alone (and named), and a category never confirms a match.
+   Nothing is written into the comic files and nothing moves yet.
+2. **Say where each category goes.** In the web page, **Paths**: press **Folder by category** (it writes
+   `%ifdef{category,$category,Series}/$series/$series - T$volume:02 - $title`: the category, or `Series` when there is none), and **Add: Comics one-shots**
+   if you also want one-shots of a category in their own folder. The page shows, before you save, where every file of your library would go. In the
+   file: see [Path templates](writing.md#path-templates) and [other templates for some albums](configuration.md#other-templates-for-some-albums-paths-rules).
+3. **Check, then move.** The **Paths** page and `bdnex move -n` show the new paths and move nothing. Then run `move` (web: **Tasks**, preview first, then
+   **Run for real**; or `bdnex move`).
+
+A volume that arrives later is a new album: it has no category yet. The Library filter **to inherit** (*Other*) lists the albums that lack what the rest of their series
+has, and `bdnex edit` or the form puts it on them ([the workflow](workflow.md#new-volumes-and-the-collection-you-set-by-hand)).
+
 ## …fix a wrong or incomplete metadata?
 
 ```{how} cli tui web

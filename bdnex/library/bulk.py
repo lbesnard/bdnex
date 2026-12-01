@@ -30,6 +30,7 @@ class Outcome:
     changed: int = 0  # albums whose fields, volume, series or kind changed
     created: int = 0  # hand-written albums made for files that had none
     marked: int = 0  # files marked reviewed
+    skipped: list[str] = field(default_factory=list)  # files left alone: they have no album, and the form gives no title or series to make one
     problems: list[str] = field(default_factory=list)  # why nothing was written (or what was skipped)
 
     @property
@@ -77,15 +78,17 @@ def _doc(values: dict[str, str]) -> dict[str, Any]:
 
 
 def apply(library, targets: list[Target], values: dict[str, str], kind: Optional[str] = None,
-          volumes: Optional[dict[str, Optional[int]]] = None, mark: bool = True, specials: Optional[dict[str, Optional[str]]] = None,
+          volumes: Optional[dict[str, Optional[int]]] = None, mark: Optional[bool] = None, specials: Optional[dict[str, Optional[str]]] = None,
           restore: Optional[list[str]] = None, site_of=None) -> Outcome:
     """Set ``values`` (only the fields to change; an empty text clears a field) on the albums of ``targets``.
 
     ``kind``: ``"series"`` (the albums join the series named in ``values["series"]``), ``"oneshot"`` (they leave their series) or ``None``
     (as they are; a ``series`` value still moves them to that series). ``volumes``: ``{path: volume}``; ``specials``: ``{path: "HS 1"}``, what the
     site calls a tome that has no number (a hors-série, an intégrale: `alternate_number`; a file is numbered or special, so the screen gives both). A file without album gets a
-    hand-written one when it is asked to become a series album or has a title; otherwise it is reported. ``mark``: the files are
-    marked reviewed. ``restore``: fields to put back to what the site says, for each album its own (``site_of(album_id)``: the form's values read from the
+    hand-written one when it is asked to become a series album or has a title; otherwise it is left alone and named in ``skipped``
+    (the others are still changed: nothing is half done, a refusal happens before anything is written). ``mark``: the files are marked
+    reviewed (their match confirmed); ``None``, the default, marks them only when the form says which album they are (a series, a title, a
+    volume, the kind): a category, a collection or a publisher says nothing about the match, so those edits never confirm anything. ``restore``: fields to put back to what the site says, for each album its own (``site_of(album_id)``: the form's values read from the
     stored page, or ``None``: that album is left alone). Nothing is written when something is refused."""
     from bdnex.ui import edit_cmd
 
@@ -106,7 +109,7 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
         album = library.get_album(target.album_id) if target.album_id is not None else None
         if album is None:
             if not (kind == SERIES or (values.get("title") or "").strip()):
-                out.problems.append(f"{_name(target)}: no album (link it first, or give it a title or a series)")
+                out.skipped.append(_name(target))  # (no album to put the values on: said, and the others go on)
                 continue
             try:
                 manual.check({**{k: v for k, v in values.items() if k not in manual.CREDIT_KEYS or v}, "title": values.get("title", "")},
@@ -136,6 +139,11 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
     if errors:
         out.problems.extend(errors)
         return out
+    if not plan:
+        out.problems.append("none of these files has an album: link them first, or give them a title or a series")
+        return out
+    if mark is None:  # a form that says which album the files are is a review of the match; a category is not
+        mark = bool(volumes or specials or kind or "series" in values or "title" in values or any(album is None for _, album, _ in plan))
     for target, album, changes in plan:
         if album is None:
             volume = volumes.get(target.path)
