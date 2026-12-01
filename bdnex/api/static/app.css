@@ -480,3 +480,10 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
 /* the album form: Clear / Restore under a field */
 .f .tools { display: flex; gap: 6px; margin-top: 3px; } .f .tool { padding: 1px 9px; font-size: 12px; border-radius: 99px; }
 .f input.emptied::placeholder { color: var(--bad); font-weight: 600; } .f input.restoring, .f textarea.restoring { color: var(--ok); font-weight: 600; }
+
+/* the strip at the top of a window that says what is going on (reading a page, searching, linking): a solid bar with a larger wheel, so it is seen from
+   anywhere in the window, and clear of the close button */
+.work { background: var(--accent); color: var(--accent-text); border-bottom: 0; font-size: 14.5px; font-weight: 600; padding: 12px 64px 12px 16px; margin: 0 0 8px;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, .25); }
+.work .spin { width: 20px; height: 20px; border-width: 3px; border-color: rgba(255, 255, 255, .35); border-top-color: currentColor; }
+.work .hint { color: inherit; opacity: .85; font-weight: 400; margin-left: auto; white-space: nowrap; }
