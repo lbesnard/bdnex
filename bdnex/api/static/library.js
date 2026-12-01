@@ -406,7 +406,8 @@ async function drawLibrary(params) {
       section("Search the album list", el("p", { class: "hint" }, "Offline, over every series and album of Bédéthèque: words in any order, a typo is forgiven. A series gives each file its volume; an album is just that one book."),
         el("div", { class: "row" }, el("label", { class: "tick" }, showSeries, " Series"), el("label", { class: "tick" }, showAlbums, " Albums")),
         ...search("series, title…", "/api/albumlist/search", h => hitRow(h, h.type === "series" ? "series" : ""),
-          () => ({ series: showSeries.checked, albums: showAlbums.checked }), [showSeries, showAlbums], guess)),
+          // as words: api() leaves a `false` out, and the server's default for `albums` is on
+          () => ({ series: String(showSeries.checked), albums: String(showAlbums.checked) }), [showSeries, showAlbums], guess)),
       section("An address or a number", el("p", { class: "hint" }, "Bédéthèque: an album's page or number, or a series page (the files get their volumes). bdtheque.com: a series page. Comic Vine: an issue, or a volume (needs `comicvine.api_key`)."),
         el("form", { class: "row", onsubmit: e => { e.preventDefault(); if (address.value.trim()) plan(address.value.trim(), false); } }, address, el("button", { class: "primary", type: "submit" }, "Look it up"))),
       section("Search Comic Vine", el("p", { class: "hint" }, "A volume is a series on Comic Vine; the files are paired with its issues by number."),
