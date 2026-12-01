@@ -1,6 +1,6 @@
 """Find a file by a few letters, as fzf does: ``gun t3`` finds ``Gunnm - T03 - L'ange de la mort``.
 
-Every word of the query must appear, its letters in order but not side by side, in the file's name, its series, its title or its folder. A
+Every word of the query must appear, its letters in order but not side by side, in the file's name, its series, its title, its folder or a name credited on its album. A
 hit scores higher when its letters are together, start a word, or come early; the best come first. The whole library is weighed in memory
 for each keystroke (a few tens of milliseconds for 20 000 files): no index to keep.
 """
@@ -64,13 +64,15 @@ def _rows(library, strong: float) -> list[tuple]:
         key = (str(library.path), strong, *stamps)
     if key is not None and _cache["key"] == key:
         return _cache["rows"]
-    sql = (f"SELECT f.id, f.path, a.title, s.name, a.volume, {browse.level_sql(strong)} {browse.JOINS}")
+    sql = (f"SELECT f.id, f.path, a.title, s.name, a.volume, {browse.level_sql(strong)}, f.album_id {browse.JOINS}")
+    people: dict[int, str] = {row[0]: row[1] for row in library.conn.execute(  # the names credited on each album: "uderzo" finds his files
+        "SELECT c.album_id, group_concat(p.name, ' ') FROM album_credits c JOIN people p ON p.id = c.person_id GROUP BY c.album_id")}
     rows = []
-    for file_id, stored, title, series, volume, level in library.conn.execute(sql):
+    for file_id, stored, title, series, volume, level, album_id in library.conn.execute(sql):
         name, folder = posixpath.basename(stored), posixpath.dirname(stored)
         album = " - ".join(str(p) for p in (series, f"T{int(volume):02d}" if isinstance(volume, (int, float)) and volume == int(volume) else None,
                                               title if title != series else None) if p)
-        rows.append((file_id, name, folder, album, level, fold(f"{name} {album} {folder}")))
+        rows.append((file_id, name, folder, album, level, fold(f"{name} {album} {folder} {people.get(album_id, '')}")))
     _cache["key"], _cache["rows"] = key, rows
     return rows
 
@@ -85,13 +87,13 @@ FOLDERS_MAX = 3000  # the folders of the matches that are sent (a page hides the
 
 
 def search(library, settings, text: str, limit: int = 30) -> tuple[int, list[dict], list[str]]:
-    """:func:`find_files` and the folders (sorted, each once, at most ``FOLDERS_MAX``) that hold a match, for a tree that shows only them."""
+    """:func:`find_files` and the folders (sorted, each once, at most ``FOLDERS_MAX``) that hold the words as they are written, for a tree that shows only them."""
     words = [fold(w) for w in text.split() if w.strip()]
     if not words:
         return 0, [], []
     # the letters in order, anywhere: a compiled pattern rejects most files in C before the (slow, Python) scoring sees them
     patterns = [re.compile(".*".join(re.escape(letter) for letter in word), re.DOTALL) for word in words]
-    scored = []
+    scored, whole = [], set()
     for file_id, name, folder, album, level, haystack in _rows(library, browse.strong_of(settings)):
         if not all(pattern.search(haystack) for pattern in patterns):
             continue
@@ -103,7 +105,11 @@ def search(library, settings, text: str, limit: int = 30) -> tuple[int, list[dic
             total += got
         else:
             scored.append((-total, len(name), file_id, name, folder, album, level))
+            if all(word in haystack for word in words):
+                whole.add(folder)
     scored.sort()
-    folders = sorted({row[4] for row in scored})[:FOLDERS_MAX]
+    # the tree hides folders by the review screen's rule (the words themselves are in the name), not by scattered letters: "uderzo" matches
+    # nearly every long path that way. With no such file, the folders of the best matches shown.
+    folders = sorted(whole or {row[4] for row in scored[:limit]})[:FOLDERS_MAX]
     return len(scored), [{"file_id": fid, "name": name, "folder": folder, "album": album, "level": level}
                          for _, _, fid, name, folder, album, level in scored[:limit]], folders
