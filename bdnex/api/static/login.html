@@ -13,7 +13,7 @@
   <form id="form" class="panel">
     <h1>Log in</h1>
     <label class="f"><span>User name</span><input id="user" type="text" autocomplete="username" autocapitalize="off" required autofocus></label>
-    <label class="f"><span>Password</span><input id="pass" type="password" autocomplete="current-password" required></label>
+    <label class="f"><span>Password</span><span class="pw"><input id="pass" type="password" autocomplete="current-password" required><button type="button" id="show-pass" class="eye" aria-label="Show the password" aria-pressed="false" title="Show the password">&#128065;</button></span></label>
     <label class="tick"><input id="remember" type="checkbox"> Remember me</label>
     <p id="msg" class="hint bad" role="alert"></p>
     <button class="primary" type="submit">Log in</button>

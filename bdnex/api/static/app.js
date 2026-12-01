@@ -800,12 +800,14 @@ async function logout() {
 }
 function drawMode() {
   const o = app.overview;
+  const top = $("#logout-top");
+  if (top) { top.hidden = !(o && o.login_required); top.onclick = logout; }
   $("#mode").replaceChildren(...[o ? el("b", { class: o.allow_changes ? "on" : "" }, o.allow_changes ? "changes allowed" : "read-only") : null,
     o && o.busy ? el("div", {}, "a job is running") : null,
     o && o.watch && o.watch.enabled ? el("div", { title: "Settings: watch.enabled" }, `watching the sources every ${o.watch.every} min`) : null,
     o && "Notification" in window && window.isSecureContext && Notification.permission === "default"
       ? el("div", {}, el("button", { onclick: () => Notification.requestPermission().then(drawMode) }, "Notify me when a question waits")) : null,
-    o && o.login_required ? el("div", {}, el("button", { onclick: logout }, "Log out")) : null].filter(Boolean));
+    null].filter(Boolean));
 }
 async function route() {
   const [path, query] = location.hash.slice(2).split("?");

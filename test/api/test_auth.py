@@ -41,7 +41,7 @@ def test_logging_in_sets_a_session_cookie_that_opens_everything_until_logout(lib
     assert login(web, "me", "nope").status_code == 401
     assert login(web).status_code == 200
     header = web.post("/api/login", json={"username": "me", "password": "s3cret"}, headers=PAGE).headers["set-cookie"].lower()
-    assert "httponly" in header and "samesite=strict" in header and "secure" not in header  # plain http here
+    assert "httponly" in header and "samesite=lax" in header and "max-age=" in header and "secure" not in header  # plain http here; a cookie that lasts, never one "for the session"
     cookie = web.cookies.get(auth.COOKIE)  # the session that is about to be logged out
     assert cookie
     assert web.get("/api/stats").status_code == 200 and "Log in" not in web.get("/", headers=BROWSER).text
@@ -135,14 +135,14 @@ def test_the_login_form_files_are_served_and_the_static_page_has_no_inline_scrip
     assert "<script>" not in index  # the content security policy would block it
 
 
-def test_remember_me_makes_the_session_long_and_without_it_the_cookie_goes_with_the_browser(library):
+def test_remember_me_makes_the_cookie_long_and_without_it_it_lasts_twelve_hours_not_just_the_visit(library):
     web = app_for(library, password="s3cret", username="me")
     body = {"username": "me", "password": "s3cret"}
     kept = web.post("/api/login", json={**body, "remember": True}, headers=PAGE).headers["set-cookie"].lower()
     assert "max-age=" in kept
     web.cookies.clear()
     dropped = web.post("/api/login", json={**body, "remember": False}, headers=PAGE).headers["set-cookie"].lower()
-    assert "max-age" not in dropped and "expires" not in dropped
+    assert "max-age=43200" in dropped  # 12 h, never a cookie "for the session": a home-screen app may drop those
     assert "max-age=" in web.post("/api/login", json=body, headers=PAGE).headers["set-cookie"].lower()  # a script that does not say
 
 
