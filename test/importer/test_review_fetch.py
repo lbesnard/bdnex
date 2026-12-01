@@ -153,6 +153,38 @@ def test_two_files_of_one_album_share_one_cover_download_and_the_import_finds_it
     assert web.calls.count(ALBUM_URL) == 1 or web.calls.count(ALBUM_URL.replace("m.", "www.")) <= 1
 
 
+def test_the_cover_is_requested_while_its_page_downloads_and_kept_when_the_page_agrees():
+    settings = make_settings(cover={"download": True, "check": False})
+    web = FakeWeb()
+    web.pages[COVER_URL] = jpeg(art(1))
+    queue, made = queue_for(settings, web, 2)
+    seen = Recorder()
+    queue.submit(seen.job(ALBUM_URL, "/x/a.cbz"))
+    assert seen.done.wait(20)
+    queue.shutdown(wait=True, cancel_futures=False)
+    assert web.calls.count(COVER_URL) == 1  # and not a second time once the page agreed
+    assert covers.find_cover(settings.cover_path, "bedetheque", "245127")
+
+
+def test_a_guessed_cover_is_dropped_when_the_page_names_another_address():
+    settings = make_settings(cover={"download": True, "check": False})
+    web = FakeWeb()
+    other = "https://www.bedetheque.com/media/Couvertures/BatmanLeSoir_24012005.jpg"
+    page = web.pages[ALBUM_URL]
+    assert COVER_URL.encode() in page
+    web.pages[ALBUM_URL] = page.replace(COVER_URL.encode(), other.encode())
+    web.pages[COVER_URL] = jpeg(art(1))  # what is at the guessed address is not this album's cover
+    web.pages[other] = jpeg(art(2))
+    queue, made = queue_for(settings, web, 2)
+    seen = Recorder()
+    queue.submit(seen.job(ALBUM_URL, "/x/a.cbz"))
+    assert seen.done.wait(20)
+    queue.shutdown(wait=True, cancel_futures=False)
+    assert other in web.calls  # the address the page names was requested
+    saved = covers.find_cover(settings.cover_path, "bedetheque", "245127")
+    assert saved and (settings.cover_path / saved).read_bytes() == web.pages[other]
+
+
 def test_shutting_down_drops_what_is_not_started():
     settings = make_settings(cover={"download": False, "check": False})
     web = FakeWeb()

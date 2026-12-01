@@ -80,7 +80,7 @@ class DetailsQueue:
                 library = Library.for_settings(self.settings)
                 self.source = self.make_source(library)
                 if hasattr(self.source, "page_queue"):
-                    pages = self.source.page_queue(self.workers)
+                    pages = self.source.page_queue(self.workers, self._head_start())
                     covers = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="bdnex-details-cover")
             except Exception as err:  # no parallel fetching: each import fetches for itself, one at a time
                 logger.warning("the pages cannot be fetched in parallel (%s): one file at a time", err)
@@ -94,6 +94,14 @@ class DetailsQueue:
                 covers.shutdown(wait=False, cancel_futures=True)
             if library is not None:
                 library.close()
+
+    def _head_start(self):
+        """Request a cover not saved yet while its page downloads (``None``: covers are not downloaded)."""
+        if not getattr(self.settings.cover, "download", False) or not hasattr(self.source, "guess_cover_url"):
+            return None
+        from bdnex.importer import covers as cover_files
+
+        return lambda album_id: cover_files.find_cover(self.settings.cover_path, self.source.name, album_id) is None
 
     def _loop(self, pages, covers) -> None:
         self._pages, self._covers = pages, covers
@@ -208,7 +216,10 @@ class DetailsQueue:
         """Worker thread: request the cover and keep it as a file (touches no database; the import then finds it saved)."""
         from bdnex.importer import covers as cover_files
 
-        data = self.source.fetch_cover(url)
+        pages = self._pages
+        data = pages.guessed_cover(album_id, url) if pages is not None and hasattr(pages, "guessed_cover") else None
+        if data is None:  # no head start, or the page names another address: request that one
+            data = self.source.fetch_cover(url)
         cover_files.check_cover_image(data)
         cover_files.save_cover(self.settings.cover_path, self.source.name, album_id, data)
 

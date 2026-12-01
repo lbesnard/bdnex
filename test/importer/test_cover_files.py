@@ -105,7 +105,7 @@ def test_a_cover_is_downloaded_in_the_background_as_soon_as_the_album_is_complet
     path = cbz_with_cover(tmp_path, FILE, 1)
     env.session.run([path])
     row = env.lib.get_file(path)
-    assert seen and seen[0].startswith("bdnex-cover")  # not the main thread: nothing waited for it
+    assert seen and all(name.startswith(("bdnex-cover", "bdnex-guess")) for name in seen)  # never the main thread: nothing waited for it
     assert row["cover_score"] is not None and env.lib.get_album(row["album_id"])["cover_file"]
 
 

@@ -39,7 +39,7 @@ class CoverPass:
             if self._cover_pool is None:
                 self._cover_pool = ThreadPoolExecutor(max_workers=self._cover_workers(), thread_name_prefix="bdnex-cover")
             future = self._cover_futures[key] = self._cover_pool.submit(
-                self._save_cover_file, fetch, album["cover_url"], album["source"], album["source_id"])
+                self._save_cover_file, fetch, album["cover_url"], album["source"], album["source_id"], self._early)
         self._cover_jobs.append((result, future))
 
     def _cover_workers(self) -> int:
@@ -47,9 +47,12 @@ class CoverPass:
         machine; every request still waits its own polite delay, so more of them is faster, not more insistent)."""
         return max(2, min(4, int(getattr(self.source, "parallel", 2) or 2)))
 
-    def _save_cover_file(self, fetch, url: str, source: str, source_id: str) -> None:
-        """Worker thread: request the cover and keep it as a file (the library learns of it from the main thread)."""
-        data = fetch(url)
+    def _save_cover_file(self, fetch, url: str, source: str, source_id: str, early=None) -> None:
+        """Worker thread: request the cover and keep it as a file (the library learns of it from the main thread). A cover already
+        requested while its page downloaded is used when the page named that very address."""
+        data = early.guessed_cover(source_id, url) if early is not None else None
+        if data is None:
+            data = fetch(url)
         covers.check_cover_image(data)  # never keep what is not a picture
         covers.save_cover(self.settings.cover_path, source, source_id, data)
 
