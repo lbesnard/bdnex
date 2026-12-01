@@ -212,3 +212,9 @@ def test_the_library_toolbar_stays_in_view_while_a_long_list_scrolls_on_a_big_sc
 def test_the_library_form_has_a_version_of_the_album_row_like_the_review_screens():
     lib = (STATIC / "library.js").read_text()
     assert 'el("label", {}, "Version of the album"), versionPick, versionName' in lib and "version_labels" in lib and "mark: mark.checked, version" in lib
+
+
+def test_the_album_choice_window_shows_a_spinning_wheel_where_the_answer_will_come():
+    lib = (STATIC / "library.js").read_text()
+    assert 'thinking("Looking for the likely albums…")' in lib and 'thinking("Reading the page…")' in lib
+    assert 'list.replaceChildren(thinking(path.includes("comicvine")' in lib
