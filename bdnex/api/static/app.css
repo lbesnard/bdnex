@@ -395,3 +395,6 @@ details.link-sec .link-body { padding: 4px 14px 12px; }
   .lib-table td:nth-child(3) { white-space: normal; max-width: calc(100vw - 130px); overflow-wrap: anywhere; }
   .lib-table .dest-line { color: var(--accent); }
 }
+
+/* a window's buttons (Save, Preview, Link N files…) stay at the bottom of the screen while the form scrolls above them */
+.d-actions { position: sticky; bottom: 0; z-index: 4; background: var(--panel); margin: 12px 0 0; padding: 10px 0 12px; border-top: 1px solid var(--line); }

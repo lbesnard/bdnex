@@ -557,7 +557,7 @@ function editForm(a, dialog, note) {
     note ? el("p", { class: "hint ok" }, note) : null,
     el("div", { class: "fields" }, fields.map(f => f.wrap), el("label", { class: "f wide" }, el("span", {}, "Genres (separated by ;)"), genres)),
     el("h3", {}, "Credits"), roleRows, roleList, el("button", { type: "button", onclick: () => addRole() }, "Add a role"),
-    out, el("div", { class: "row", style: "margin-top:12px" }, el("button", { type: "button", onclick: () => send(true) }, "Preview the changes"),
+    out, el("div", { class: "row d-actions" }, el("button", { type: "button", onclick: () => send(true) }, "Preview the changes"),
       el("button", { class: "primary", type: "submit" }, "Save"), el("button", { type: "button", onclick: () => albumDialog(a.id) }, "Cancel")));
 }
 
@@ -579,7 +579,7 @@ async function bulkEdit(q, count) {
   dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
     el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Change every album of this search"), el("p", { class: "hint" }, rich(`Search: \`${q}\` (${count} album(s)). Each line sets one field on all of them.`)),
       rows, el("div", { class: "row", style: "margin-top:8px" }, el("button", { onclick: addRow }, "Add a field")), out,
-      el("div", { class: "row", style: "margin-top:12px" }, el("button", { onclick: () => send(true) }, "Preview"), el("button", { class: "primary", disabled: !canChange(), onclick: () => confirm(`Change ${count} album(s)?`) && send(false) }, "Save"))));
+      el("div", { class: "row d-actions" }, el("button", { onclick: () => send(true) }, "Preview"), el("button", { class: "primary", disabled: !canChange(), onclick: () => confirm(`Change ${count} album(s)?`) && send(false) }, "Save"))));
   dialog.showModal();
 }
 

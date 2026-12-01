@@ -57,7 +57,7 @@ function actionDialog(action, ids, what, truncated) {
       action.komga ? el("p", { class: "hint" }, "Komga needs ", el("code", {}, "komga.url"), " and an API key: ", el("a", { href: "#/settings", onclick: () => dialog.close() }, "the settings"), ".") : null,
       formats || only || withReview ? el("div", { class: "row" }, formats, only ? el("label", {}, "Send ", only) : null,
         withReview ? el("label", { class: "tick" }, withReview, " also the files whose match waits for a review") : null) : null,
-      el("div", { class: "row", style: "margin-top:10px" },
+      el("div", { class: "row d-actions" },
         el("button", { type: "button", onclick: () => run(true) }, writes ? "Preview" : "Run"), writes ? real : null), out));
   if (!dialog.open) dialog.showModal();
 }
@@ -321,7 +321,7 @@ async function drawLibrary(params) {
           el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => "HS " + (i + 1))) }, "Hors-série HS 1, HS 2…")),
         el("div", { class: "bulk-files" }, form.files.map((f, i) => el("div", { class: "row" }, numbers[i], el("span", {}, f.name, el("small", { class: "hint" }, ` [${f.kind || "no album"}]`))))),
         el("label", { class: "tick" }, mark, " also confirm these files (they were looked at, and set by hand)"),
-        problem, el("div", { class: "row" }, el("button", { class: "primary", type: "button", onclick: save }, "Save"), el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));
+        problem, el("div", { class: "row d-actions" }, el("button", { class: "primary", type: "button", onclick: save }, "Save"), el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));
     if (!dialog.open) dialog.showModal();
   }
 
@@ -438,7 +438,7 @@ async function drawLibrary(params) {
         el("p", { class: "hint" }, "Check each file's album; untick one to leave it as it is. Nothing is linked until you press the button."),
         el("table", { class: "lib-table" }, el("tbody", {}, picks.map(x => el("tr", {}, el("td", {}, x.on), el("td", {}, x.row.name),
           el("td", {}, x.select || (x.row.target ? x.row.target.label : el("span", { class: "hint" }, "no album found")), x.row.target && x.row.target.detail ? el("small", { class: "hint" }, " " + x.row.target.detail) : null))))),
-        problem, el("div", { class: "row" }, go, el("button", { type: "button", onclick: draw }, "Back")));
+        problem, el("div", { class: "row d-actions" }, go, el("button", { type: "button", onclick: draw }, "Back")));
     }
     draw();
     if (!dialog.open) { dialog.replaceChildren(slot, out); dialog.showModal(); } else dialog.replaceChildren(slot, out);

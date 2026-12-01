@@ -127,3 +127,11 @@ def test_a_day_night_button_on_the_page_and_the_login_follows_the_system_until_y
         assert 'id="theme-toggle"' in text and '/static/theme.js' in text
     assert 'ORDER = ["auto", "light", "dark"]' in js and "bdnex.theme" in js
     assert ':root:not([data-theme="light"])' in css and ':root[data-theme="dark"]' in css
+
+
+
+
+def test_a_windows_save_and_preview_buttons_stay_at_the_bottom_while_the_form_scrolls():
+    lib, app, css = (STATIC / "library.js").read_text(), (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text()
+    assert ".d-actions { position: sticky; bottom: 0" in css
+    assert lib.count("row d-actions") >= 3 and app.count("row d-actions") >= 2  # bulk edit, link plan, an action; album edit, albums edit
