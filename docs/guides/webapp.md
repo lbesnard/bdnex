@@ -15,7 +15,8 @@ allowed, **log in**: the page can then change your files, so never open it to a 
 
 The left menu lists them. A link can carry a search (`#/albums?q=series:nains`, `#/series?name=nains`, `#/files?q=format:pdf`), so you
 can bookmark one. The **← →** buttons under the logo are the browser's back and forward (Alt+Left and Alt+Right work too), which helps
-when the page is opened as an app or on a phone.
+when the page is opened as an app or on a phone. The round arrow on the edge of the menu slides it away to give the page
+the whole width (the Library and Review tables gain the most), and brings it back; the page remembers your choice.
 
 | View | What you do there |
 |---|---|

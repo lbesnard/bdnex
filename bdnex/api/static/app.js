@@ -812,6 +812,23 @@ async function route() {
 }
 window.addEventListener("hashchange", route);
 // the browser's own history: the same as its back and forward buttons, for a page opened as an app or on a phone
+// the menu on the left slides away to give the page the whole width; the choice is kept
+(function sideToggle() {
+  const shell = $("#shell"), btn = $("#side-toggle");
+  const set = (hidden) => {
+    shell.classList.toggle("collapsed", hidden);
+    btn.textContent = hidden ? "\u203a" : "\u2039";
+    const label = hidden ? "Show the menu" : "Hide the menu";
+    btn.title = label; btn.setAttribute("aria-label", label); btn.setAttribute("aria-expanded", String(!hidden));
+  };
+  let hidden = false;
+  try { hidden = localStorage.getItem("bdnex.sidehidden") === "1"; } catch (e) { /* storage may be blocked */ }
+  set(hidden);
+  btn.addEventListener("click", () => {
+    hidden = !hidden; set(hidden);
+    try { localStorage.setItem("bdnex.sidehidden", hidden ? "1" : "0"); } catch (e) { /* ignore */ }
+  });
+})();
 $("#go-back").addEventListener("click", () => history.back());
 $("#go-forward").addEventListener("click", () => history.forward());
 (async () => { try { app.overview = await api("/api/overview"); } catch (e) { /* the view shows it */ } drawNav(); drawMode(); route(); })();

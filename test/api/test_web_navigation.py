@@ -14,3 +14,10 @@ def test_the_komga_button_uses_komgas_icon_and_its_license_travels_with_it():
     assert (STATIC / "komga-logo.png").read_bytes()[:4] == b"\x89PNG"
     assert "MIT License" in (STATIC / "komga-logo.LICENSE.txt").read_text()
     assert "/static/komga-logo.png" in (STATIC / "library.js").read_text()
+
+
+def test_the_menu_on_the_left_can_be_slid_away_and_back_and_the_choice_is_kept():
+    page, script, css = (STATIC / "index.html").read_text(), (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text()
+    assert 'id="side-toggle"' in page and 'id="shell"' in page
+    assert "bdnex.sidehidden" in script  # remembered between visits
+    assert ".shell.collapsed" in css
