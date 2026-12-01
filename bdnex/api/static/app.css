@@ -471,7 +471,8 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
    screen (the shadow paints the band above it), under the top bar on a phone */
 .lib-bar { position: sticky; top: 46px; z-index: 8; background: var(--bg); padding: 8px 0; margin: 0 0 6px; border-bottom: 1px solid var(--line); box-shadow: 0 -46px 0 var(--bg); }
 @media (max-width: 900px) {
-  .lib-bar { top: 50px; box-shadow: 0 -6px 0 var(--bg); gap: 6px; padding: 12px 0 6px; }  /* tucked under the top bar (a gap of a pixel or two showed the list scrolling by) */
+  /* tucked under the top bar, and its background is painted upward over whatever gap a phone leaves (a pixel or two of the list showed above the buttons) */
+  .lib-bar { top: 50px; box-shadow: 0 -60px 0 var(--bg); gap: 6px; padding: 12px 0 6px; }
   .lib-bar button, .lib-bar .btn, .lib-bar summary { padding: 6px 10px; font-size: 14px; }
   .lib-bar .hint { display: none; }
   .lib-bar .lib-panel-btn { margin-bottom: 0; padding: 6px 12px; }
