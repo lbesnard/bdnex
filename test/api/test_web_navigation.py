@@ -34,7 +34,7 @@ def test_the_page_gives_its_script_and_style_a_version_so_an_old_cached_copy_is_
     web = client(env[0])
     reply = web.get("/")
     assert reply.headers["cache-control"] == "no-cache"
-    for name in ("app.css", "app.js", "library.js"):
+    for name in ("app.css", "app.js", "library.js", "theme.js"):
         assert f'/static/{name}?v=' in reply.text
     assert web.get("/static/app.css").status_code == 200  # the address without a version still works
 
@@ -125,3 +125,22 @@ def test_the_working_pill_opens_a_list_of_what_the_page_is_waiting_for():
     assert 'id="activity-pill"' in page and 'id="activity-list"' in page
     assert "calls.set(id, { what, since: Date.now() })" in js and "Searching the album list" in js
     assert "#activity-list" in css
+
+
+
+
+def test_a_day_night_button_on_the_page_and_the_login_follows_the_system_until_you_choose():
+    js, css = (STATIC / "theme.js").read_text(), (STATIC / "app.css").read_text()
+    for name in ("index.html", "login.html"):
+        text = (STATIC / name).read_text()
+        assert 'id="theme-toggle"' in text and '/static/theme.js' in text
+    assert 'ORDER = ["auto", "light", "dark"]' in js and "bdnex.theme" in js
+    assert ':root:not([data-theme="light"])' in css and ':root[data-theme="dark"]' in css
+
+
+
+
+def test_a_windows_save_and_preview_buttons_stay_at_the_bottom_while_the_form_scrolls():
+    lib, app, css = (STATIC / "library.js").read_text(), (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text()
+    assert ".d-actions { position: sticky; bottom: 0" in css
+    assert lib.count("row d-actions") >= 3 and app.count("row d-actions") >= 2  # bulk edit, link plan, an action; album edit, albums edit
