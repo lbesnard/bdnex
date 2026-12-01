@@ -80,7 +80,7 @@ def _doc(values: dict[str, str]) -> dict[str, Any]:
 
 def apply(library, targets: list[Target], values: dict[str, str], kind: Optional[str] = None,
           volumes: Optional[dict[str, Optional[int]]] = None, mark: Optional[bool] = None, specials: Optional[dict[str, Optional[str]]] = None,
-          restore: Optional[list[str]] = None, site_of=None) -> Outcome:
+          restore: Optional[list[str]] = None, site_of=None, own: bool = False) -> Outcome:
     """Set ``values`` (only the fields to change; an empty text clears a field) on the albums of ``targets``.
 
     ``kind``: ``"series"`` (the albums join the series named in ``values["series"]``), ``"oneshot"`` (they leave their series) or ``None``
@@ -90,7 +90,9 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
     (the others are still changed: nothing is half done, a refusal happens before anything is written). ``mark``: the files are marked
     reviewed (their match confirmed); ``None``, the default, marks them only when the form says which album they are (a series, a title, a
     volume, the kind): a category, a collection or a publisher says nothing about the match, so those edits never confirm anything. ``restore``: fields to put back to what the site says, for each album its own (``site_of(album_id)``: the form's values read from the
-    stored page, or ``None``: that album is left alone). Nothing is written when something is refused."""
+    stored page, or ``None``: that album is left alone). ``own``: a file that shares its album with files outside the selection gets an album of its
+    own (a copy) first, so only the selection changes; a *number* typed for such a file does it anyway (another number is another book).
+    Nothing is written when something is refused."""
     from bdnex.ui import edit_cmd
 
     out = Outcome()
@@ -106,6 +108,8 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
     doc = _doc(values)
     plan = []  # (target, album or None, changes)
     seen_volume: dict[int, Optional[int]] = {}
+    chosen = {t.path for t in targets}
+    sharing = lambda album: any(f["path"] not in chosen for f in library.files_for_album(album["id"]))  # noqa: E731 (a file of the album is not in the selection)
     splits: dict[str, tuple] = {}  # path -> (volume, special) of a file that shares its album with a file of another number
     for target in targets:
         album = library.get_album(target.album_id) if target.album_id is not None else None
@@ -129,8 +133,9 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
             changes = {**edit_cmd.doc_changes(album, back, problems), **changes} if back else changes
         if target.path in volumes or target.path in specials:
             volume, special = volumes.get(target.path, album.get("volume")), specials.get(target.path, album.get("alternate_number"))
-            if album["id"] in seen_volume and seen_volume[album["id"]] != (volume, special):
-                splits[target.path] = (volume, special)  # two files of one album, two numbers: this one gets an album of its own
+            changes_number = (volume, special or None) != (album.get("volume"), album.get("alternate_number") or None)
+            if (album["id"] in seen_volume and seen_volume[album["id"]] != (volume, special)) or (changes_number and sharing(album)):
+                splits[target.path] = (volume, special)  # two files of one album, two numbers (or other files keep the album): an album of its own
             else:
                 seen_volume[album["id"]] = (volume, special)
                 if volume != album.get("volume"):
@@ -157,6 +162,12 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
             _mark(library, target, out, mark)
             continue
         touched = bool(changes)
+        if own and sharing(album):  # every change below is for the selection only: a copy of the album, with its own number if it has one
+            from bdnex.library import twins
+
+            volume, special = splits.pop(target.path, (album.get("volume"), album.get("alternate_number")))
+            album = library.get_album(twins.own_album(library, target.path, volume, special))
+            target.album_id, out.split, touched = album["id"], out.split + 1, True
         if changes:
             library.edit_album(album["id"], changes)
         if restore and site_of is not None and site_of(album["id"]):

@@ -207,3 +207,25 @@ def test_three_files_of_one_album_can_be_numbered_one_two_three(lib, make_cbz):
     assert all(not lib.get_file(t.path)["spare"] for t in targets)
     with pytest.raises(ValueError):
         twins.own_album(lib, make_cbz("loose.cbz"), 4)  # a file with no album has nothing to copy
+
+
+def test_a_number_for_a_file_whose_album_has_other_files_gives_it_an_album_of_its_own(lib, make_cbz):
+    first = make(lib, make_cbz, 1)
+    other = Target(make_cbz("b.cbz"), first.album_id)
+    lib.add_file(other.path, first.album_id)
+    out = bulk.apply(lib, [other], {}, volumes={other.path: 2})  # only one of the two is in the selection
+    assert out.ok and out.split == 1
+    mine = lib.get_file(other.path)["album_id"]
+    assert mine != first.album_id and lib.get_album(mine)["volume"] == 2 and lib.get_album(first.album_id)["volume"] == 1
+
+
+def test_only_these_files_takes_a_copy_when_the_album_is_shared_and_all_the_fields_change_on_it(lib, make_cbz):
+    first = make(lib, make_cbz, 1)
+    other = Target(make_cbz("b.cbz"), first.album_id)
+    lib.add_file(other.path, first.album_id)
+    shared_edit = bulk.apply(lib, [other], {"publisher": "Dupuis"})  # without `own`: the album is shared, so both change
+    assert shared_edit.ok and lib.get_album(first.album_id)["publisher"] == "Dupuis"
+    out = bulk.apply(lib, [other], {"title": "Scénario", "pages": "12"}, own=True)
+    mine = lib.get_album(lib.get_file(other.path)["album_id"])
+    assert out.ok and out.split == 1 and (mine["title"], mine["pages"], mine["publisher"]) == ("Scénario", 12, "Dupuis")
+    assert lib.get_album(first.album_id)["title"] == "Album 1"  # the other file's album is untouched

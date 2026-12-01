@@ -96,6 +96,7 @@ class BulkChange(Files):
     specials: dict[int, Optional[str]] = {}  # file id -> HS 1, INT...: a tome with no number
     restore: list[str] = []                # fields to put back to what the site says
     mark: Optional[bool] = None            # also confirm the files; left out: only when the form says which album they are (series, title, volume, kind)
+    only_these: bool = False               # a file that shares its album with files outside the selection gets an album of its own first: only these change
     version: str = ""                      # make each file another version of its album with this name (Noir et blanc, Dossier…), as the review screen's form does
 
 
@@ -103,8 +104,11 @@ def _name_of(path: str) -> str:
     return path.rsplit("/", 1)[-1]
 
 
-def form_fields() -> list[tuple[str, str, str]]:
-    """The fields the form offers for many files: what they share, and the few that differ file to file (as the review screen's form)."""
+def form_fields(one_album: bool = False) -> list[tuple[str, str, str]]:
+    """The fields the form offers for many files: what they share, and the few that differ file to file (as the review screen's form).
+    For files of ONE album every field is there (title, ISBN, pages, the date too): a value on many albums would be a mistake, on one it is the edit."""
+    if one_album:
+        return [f for f in manual.FIELDS if f[0] != "volume"]  # (the number has a box of its own for each file)
     return [f for f in manual.FIELDS if f[0] in (*manual.SHARED, "category", "subseries", "cycle", "alternate_number")]
 
 
@@ -189,7 +193,11 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
             number = "" if not album else (str(album["volume"]) if album.get("volume") is not None else (album.get("alternate_number") or ""))
             files.append({"file_id": t.file_id, "name": t.path.rsplit("/", 1)[-1], "number": number, "kind": album["kind"] if album else None})
         folders_of = {t.path.rsplit("/", 2)[-2] for t in targets if "/" in t.path}
-        return {"fields": [{"key": k, "label": label, "hint": hint, "shared": shared.get(k)} for k, label, hint in form_fields()],
+        chosen = {t.path for t in targets}
+        albums = {t.album_id for t in targets}
+        outside = sorted({f["path"] for a in albums if a is not None for f in lib.files_for_album(a) if f["path"] not in chosen})
+        return {"fields": [{"key": k, "label": label, "hint": hint, "shared": shared.get(k)} for k, label, hint in form_fields(len(albums) == 1 and None not in albums)],
+                "shared_with": len(outside),  # files outside the selection linked to the same album(s): a change would reach them too
                 "kind": shared.get("kind"), "files": files, "version_labels": list(settings.duplicates.version_labels), "path_fields": sorted(tpl.form_fields_used(settings.paths)), "series_hint": folders_of.pop() if len(folders_of) == 1 else "",
                 "restorable": any(manual.is_site_album(lib, t.album_id) for t in targets)}
 
@@ -237,7 +245,7 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
                 out = bulk.apply(lib, targets, body.values, body.kind or None,
                                  {path_of[i]: v for i, v in body.volumes.items() if i in path_of},
                                  mark=body.mark, specials={path_of[i]: v for i, v in body.specials.items() if i in path_of},
-                                 restore=body.restore or None, site_of=lambda album_id: manual.site_form(settings, lib, album_id))
+                                 restore=body.restore or None, site_of=lambda album_id: manual.site_form(settings, lib, album_id), own=body.only_these)
             except (ValueError, KeyError) as err:
                 raise HTTPException(400, str(err)) from err
             if not out.ok:

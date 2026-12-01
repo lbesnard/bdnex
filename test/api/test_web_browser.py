@@ -298,3 +298,14 @@ def test_the_form_offers_the_version_names_and_makes_the_files_versions_of_their
         new = lib.get_file(a)["album_id"]
         assert new != first and lib.get_album(new)["title"] == "Fort Navajo (Noir et blanc)"  # its own album, named by the version
         assert lib.get_album(first)["title"] == "Fort Navajo"  # the first one is as it was
+
+
+def test_the_form_of_one_album_shows_every_field_and_counts_the_files_that_share_it(shelf):
+    settings, book, a, b = shelf
+    web = client(settings)
+    ids = ids_of(web, folder="Series/Blueberry")["ids"]
+    one = web.post("/api/browse/bulk/form", json={"file_ids": ids[:1]}).json()
+    keys = [f["key"] for f in one["fields"]]
+    assert {"title", "isbn", "pages", "month", "day"} <= set(keys) and "volume" not in keys and "shared_with" in one
+    many = web.post("/api/browse/bulk/form", json={"file_ids": ids}).json()
+    assert "isbn" not in [f["key"] for f in many["fields"]]  # a value on many albums would be a mistake

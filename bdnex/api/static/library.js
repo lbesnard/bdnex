@@ -367,6 +367,8 @@ async function drawLibrary(params) {
     versionPick.addEventListener("change", () => { versionName.hidden = versionPick.value !== "__other__"; if (!versionName.hidden) versionName.focus(); });
     const chosenVersion = () => versionPick.value === "__other__" ? versionName.value.trim() : versionPick.value;
     const mark = el("input", { type: "checkbox", checked: false });
+    // files of the same album outside the selection: a change would reach them too, so the selection can take an album of its own (a copy) first
+    const only = el("input", { type: "checkbox", checked: form.shared_with > 0 });
     let markTouched = false;
     mark.addEventListener("change", () => { markTouched = true; });
     const refreshMark = () => {
@@ -397,7 +399,7 @@ async function drawLibrary(params) {
       problem.textContent = "";
       try {
         const done = await api("/api/browse/bulk", { method: "POST", body: { file_ids: ids, values, kind, volumes, specials,
-          restore: [...restored].filter(k => !(k in values)), mark: mark.checked, version } });
+          restore: [...restored].filter(k => !(k in values)), mark: mark.checked, version, only_these: form.shared_with > 0 && only.checked } });
         dialog.close(); state.ticked.clear();
         await reloadAll(); refreshBadge();
         status.className = "hint ok"; status.textContent = `${done.changed} album(s) changed, ${done.created} written by hand, ${done.marked} file(s) confirmed`
@@ -418,17 +420,9 @@ async function drawLibrary(params) {
         el("div", { class: "row" }, el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => String(i + 1))) }, "Number them 1, 2, 3…"),
           el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => "HS " + (i + 1))) }, "Hors-série HS 1, HS 2…")),
         el("div", { class: "bulk-files" }, form.files.map((f, i) => el("div", { class: "row" }, numbers[i], el("span", {}, f.name, el("small", { class: "hint" }, ` [${f.kind || "no album"}]`))))),
+        form.shared_with > 0 ? el("label", { class: "tick" }, only, ` Only ${ids.length > 1 ? "these files" : "this file"}: ${form.shared_with} other file(s) share ${ids.length > 1 ? "their" : "its"} album, so a change would reach them. Ticked, ${ids.length > 1 ? "these get" : "it gets"} an album of ${ids.length > 1 ? "their" : "its"} own (a copy: same series, credits and page) and only ${ids.length > 1 ? "they change" : "it changes"}.`) : null,
         el("label", { class: "tick" }, mark, " also confirm these files' matches (ticked for you when you say which album they are: series, title, volume, kind; a category confirms nothing)"),
         problem, el("div", { class: "row d-actions" }, el("button", { class: "primary", type: "button", onclick: save }, "Save"), el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));
-    if (!dialog.open) dialog.showModal();
-  }
-
-  // the album's own form (the one of the Albums page) in a window; the Library is drawn again when it closes, so the card shows the new values
-  async function editAlbum(id, fileId) {
-    const dialog = $("#dialog"), a = await api("/api/albums/" + id);
-    dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
-      el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Edit the album"), editForm(a, dialog, null, fileId)));
-    dialog.addEventListener("close", () => reloadAll(), { once: true });
     if (!dialog.open) dialog.showModal();
   }
 
@@ -614,7 +608,7 @@ async function drawLibrary(params) {
           item.album_id ? el("button", { disabled: !allowed, onclick: () => confirm("Unlink this file from its album? It stays on disk.") && decide("unlink") }, "Unlink") : null,
           el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Match with a different album…" : "Search for its album…"),
           el("button", { title: "Read the file's pages here (it only reads)", onclick: () => readerDialog(item) }, "Read"),
-          item.album_id ? el("button", { disabled: !allowed, title: "Change the album's title, volume, credits, summary…", onclick: () => editAlbum(item.album_id, item.file_id) }, "Edit the album's metadata…") : null,
+          el("button", { disabled: !allowed, title: "Change this file's album: series, volume, title, credits, summary…, and the other versions' name (one form, as for many files)", onclick: () => bulkDialog([item.file_id]) }, "Edit…"),
           item.album_id ? el("button", { disabled: !allowed, title: "This file is another edition of its album (N&B, Scénario, a dossier…): it gets an album of its own, linked to the first as a version", onclick: () => versionDialog(item) }, "Another version…") : null),
         allowed ? null : el("p", { class: "hint" }, "Read-only server: `api.allow_changes` lets you decide here."),
         komgaButton(item.file_id))));
