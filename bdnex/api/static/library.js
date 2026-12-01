@@ -322,12 +322,27 @@ async function drawLibrary(params) {
     if (!dialog.open) dialog.showModal();
   }
 
+  // the album's own form (the one of the Albums page) in a window; the Library is drawn again when it closes, so the card shows the new values
+  async function editAlbum(id) {
+    const dialog = $("#dialog"), a = await api("/api/albums/" + id);
+    dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+      el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Edit the album"), editForm(a, dialog)));
+    dialog.addEventListener("close", () => reloadAll(), { once: true });
+    if (!dialog.open) dialog.showModal();
+  }
+
   // ---------------------------------------------------------------- choose the album of the file(s): search, address, a series, Comic Vine
   function linkDialog(ids) {
     const dialog = $("#dialog"), many = ids.length > 1;
     const out = el("div", { class: "link-form" });
     const close = el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×");
-    const section = (title, ...kids) => el("div", { class: "link-sec" }, el("h3", {}, title), ...kids);
+    // each way of choosing is a folded section (a triangle); opening one folds the others, so only one is in front of you
+    const sections = [];
+    const section = (title, ...kids) => {
+      const d = el("details", { class: "link-sec" }, el("summary", {}, title), el("div", { class: "link-body" }, ...kids));
+      d.addEventListener("toggle", () => { if (d.open) sections.forEach(o => { if (o !== d && o.open) o.open = false; }); });
+      sections.push(d); return d;
+    };
     const problem = el("p", { class: "err" });
     // what is going on, at the top of the window where it is seen: a spinner, what is asked, the seconds so far. The buttons of the window wait.
     const slot = el("div", { class: "work-slot" });
@@ -383,7 +398,7 @@ async function drawLibrary(params) {
     const nameBox = names.length ? el("div", { class: "file-names" }, el("small", { class: "hint" }, names.length > 1 ? "The files:" : "The file:"),
       ...names.slice(0, 8).map(n => el("div", { class: "file-name" }, n)), names.length > 8 ? el("small", { class: "hint" }, `…and ${names.length - 8} more`) : null) : null;
     const address = el("input", { type: "text", placeholder: "an album or series address, an album number, a bdtheque.com or Comic Vine address" });
-    const draw = () => fill(out, close, el("h2", { style: "margin-top:0" }, many ? `${ids.length} files: choose their album` : "Choose the album of this file"), nameBox,
+    const draw = () => { sections.length = 0; fill(out, close, el("h2", { style: "margin-top:0" }, many ? `${ids.length} files: choose their album` : "Choose the album of this file"), nameBox,
       !many ? section("Likely albums", el("p", { class: "hint" }, "What the matcher thinks, best first, with the score."), likely) : null,
       section("Search the album list", el("p", { class: "hint" }, "Offline, over every series and album of Bédéthèque: words in any order, a typo is forgiven. A series gives each file its volume; an album is just that one book."),
         el("div", { class: "row" }, el("label", { class: "tick" }, showSeries, " Series"), el("label", { class: "tick" }, showAlbums, " Albums")),
@@ -394,6 +409,7 @@ async function drawLibrary(params) {
       section("Search Comic Vine", el("p", { class: "hint" }, "A volume is a series on Comic Vine; the files are paired with its issues by number."),
         ...search("a series name, e.g. Batman", "/api/comicvine/volumes", v => hitRow({ label: v.label, url: v.url }, [v.year, v.publisher, v.issues != null ? v.issues + " issues" : null].filter(Boolean).join(" · ")))),
       problem);
+      sections[0].open = true; };
     function showPlan(p) {
       const picks = p.rows.map(r => ({ row: r, on: el("input", { type: "checkbox", checked: !!r.target, disabled: !r.target && !p.choices.length }),
         select: p.choices.length ? el("select", {}, [el("option", { value: "" }, "(left as it is)"), ...p.choices.map(c => el("option", { value: c.id }, c.label))]) : null }));
@@ -463,7 +479,8 @@ async function drawLibrary(params) {
         el("div", { class: "row" },
           el("button", { class: "primary", disabled: !allowed, onclick: () => decide("keep") }, item.album_id ? "Confirm the match" : "Confirm: no album online"),
           item.album_id ? el("button", { disabled: !allowed, onclick: () => confirm("Unlink this file from its album? It stays on disk.") && decide("unlink") }, "Unlink") : null,
-          el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Match with a different album…" : "Search for its album…")),
+          el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Match with a different album…" : "Search for its album…"),
+          item.album_id ? el("button", { disabled: !allowed, title: "Change the album's title, volume, credits, summary…", onclick: () => editAlbum(item.album_id) }, "Edit the album's metadata…") : null),
         allowed ? null : el("p", { class: "hint" }, "Read-only server: `api.allow_changes` lets you decide here."),
         komgaButton(item.file_id))));
   }

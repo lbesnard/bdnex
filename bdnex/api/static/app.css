@@ -371,3 +371,10 @@ button.primary.done::before { color: #fff; }
 .hit-act { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-left: auto; }
 .file-names { margin: 6px 0 4px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 9px; }
 .file-name { font-family: ui-monospace, monospace; font-size: 13px; word-break: break-all; user-select: all; }
+
+/* the ways of choosing an album: folded sections, one open at a time */
+details.link-sec { border: 1px solid var(--line); border-radius: 10px; margin: 8px 0; padding: 0; background: var(--panel); }
+details.link-sec > summary { cursor: pointer; padding: 11px 14px; font-weight: 600; font-size: 15px; border-radius: 10px; }
+details.link-sec > summary:hover { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+details.link-sec[open] > summary { border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0; background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+details.link-sec .link-body { padding: 4px 14px 12px; }
