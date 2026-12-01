@@ -227,6 +227,14 @@ def test_the_album_form_has_clear_and_restore_buttons_under_its_fields():
     assert 'class: "tool"' in app and "restore: [...restored]" in app and "if (restored.has(f.key)) continue;" in app
 
 
+def test_opening_another_file_while_a_card_is_open_replaces_the_step_so_one_cross_closes_it():
+    lib = (STATIC / "library.js").read_text()
+    assert "const openFile = item =>" in lib and "remember(!open)" in lib
+    assert lib.count("openFile(item)") >= 2 and "state.current = item; remember(true);" not in lib  # a row and a tile
+
+
+
+
 def test_the_working_strip_of_a_window_is_a_solid_bar_clear_of_the_close_button():
     css = (STATIC / "app.css").read_text()
     assert ".work { background: var(--accent)" in css and "padding: 12px 64px 12px 16px" in css and ".work .spin { width: 20px" in css
