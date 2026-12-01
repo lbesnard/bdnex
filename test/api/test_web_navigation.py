@@ -50,3 +50,10 @@ def test_the_page_works_on_a_phone_with_panels_that_slide_over_and_windows_with_
     assert "lib-panel-btn" in lib and "panel-open" in css      # the folders and filters are a drawer
     assert "sheet-bar" in lib and "sheet-close" in lib         # a file opens as a sheet, with arrows and a cross
     assert "position: sticky; top: 0; float: right" in css     # a window's cross stays in view
+
+
+def test_back_and_forward_follow_the_steps_inside_the_library():
+    lib, app = (STATIC / "library.js").read_text(), (STATIC / "app.js").read_text()
+    assert "history.pushState({ drawer, sheet }" in lib       # a folder, a filter, a file: a step
+    assert "const restore = p =>" in lib and "libraryRestore(params)" in app  # Back puts it in place, no new draw
+    assert "history.state.sheet" in lib and "history.back()" in lib  # the cross of a file's sheet is a Back
