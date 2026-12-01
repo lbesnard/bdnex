@@ -349,3 +349,11 @@ button.primary.done::before { color: #fff; }
 /* the login form's "Remember me": the box sits next to its words (the full width of the text inputs must not stretch it) */
 .login input[type="checkbox"] { width: 22px; height: 22px; padding: 0; flex: none; margin: 0; }
 .login label.tick { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+
+.login .pw { position: relative; display: block; text-transform: none; }
+.login .pw input { padding-right: 46px; }
+.login .eye { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 40px; height: 36px; border: 0; background: none; font-size: 18px; cursor: pointer; opacity: .6; }
+.login .eye[aria-pressed="true"] { opacity: 1; }
+.logout-top { position: fixed; top: 10px; right: 14px; z-index: 30; padding: 5px 12px; font-size: 13px; }
+.shell:not(.collapsed) main { padding-top: 52px; }
+@media (max-width: 800px) { .logout-top { top: 12px; right: 66px; } .shell:not(.collapsed) main { padding-top: 14px; } }

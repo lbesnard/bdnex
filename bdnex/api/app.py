@@ -294,9 +294,11 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             throttle.failed(who)
             raise HTTPException(401, "wrong user name or password")
         throttle.succeeded(who)
-        # "remember me": a cookie that lasts `api.session_hours`; without it a cookie the browser drops when it closes, and a short session
-        response.set_cookie(auth.COOKIE, sessions.start(body.remember), max_age=int(sessions.ttl) if body.remember else None,
-                            httponly=True, samesite="strict", secure=secure(request), path="/")
+        # "remember me": a cookie that lasts `api.session_hours`; without it a short one. Never a cookie "for the session": a phone's home-screen app
+        # (Dashy's shortcut in Firefox) may drop those, and sends us back to the login. Lax, not strict: opening the page from another app is a
+        # cross-site visit, and a strict cookie would not go with it (a change still needs the header and a same-site Origin)
+        response.set_cookie(auth.COOKIE, sessions.start(body.remember), max_age=int(sessions.ttl if body.remember else min(sessions.ttl, auth.SHORT_SESSION_HOURS * 3600)),
+                            httponly=True, samesite="lax", secure=secure(request), path="/")
         return {"ok": True}
 
     @app.post("/api/logout", include_in_schema=False)

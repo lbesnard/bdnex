@@ -81,3 +81,10 @@ def test_a_tap_on_a_folder_chooses_only_it_and_a_long_press_or_ctrl_click_adds_m
 def test_the_remember_me_box_is_not_stretched_to_the_width_of_the_login_inputs():
     css = (STATIC / "app.css").read_text()
     assert '.login input[type="checkbox"] { width: 22px' in css
+
+
+def test_the_login_has_an_eye_to_show_the_password_and_the_page_a_log_out_at_the_top_right():
+    login, js, page, script = ((STATIC / n).read_text() for n in ("login.html", "login.js", "index.html", "app.js"))
+    assert 'id="show-pass"' in login and 'pass.type = show ? "text" : "password"' in js
+    assert 'id="logout-top"' in page and 'top.hidden = !(o && o.login_required)' in script
+    assert "did not keep the login" in js  # a browser that drops the cookie says so, not a silent return to the form
