@@ -25,7 +25,10 @@
   </aside>
   <main id="view" tabindex="-1"></main>
 </div>
-<div id="activity" role="status" aria-live="polite" hidden><span class="spin" aria-hidden="true"></span> Working…</div>
+<div id="activity" role="status" aria-live="polite" hidden>
+  <button type="button" id="activity-pill" aria-expanded="false" aria-controls="activity-list" title="Click to see what is happening"><span class="spin" aria-hidden="true"></span> Working… &#9662;</button>
+  <ul id="activity-list" hidden></ul>
+</div>
 <dialog id="dialog"></dialog>
 <script src="/static/app.js"></script>
 <script src="/static/library.js"></script>

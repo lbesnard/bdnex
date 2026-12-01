@@ -10,7 +10,7 @@ def read(name):
 
 def test_a_slow_request_or_an_async_button_shows_a_spinner():
     app, page, css = read("app.js"), read("index.html"), read("app.css")
-    assert 'id="activity"' in page and "function activity(" in app and "activity(1)" in app and "activity(-1)" in app
+    assert 'id="activity"' in page and "function activity(" in app and "activity(1, id," in app and "activity(-1, id)" in app
     assert "function spinWhile(" in app and 'k === "onclick" && tag === "button"' in app  # every async click gets one, not only the ones we remembered
     assert "button.spinning::before" in css and "@keyframes spin" in css
 

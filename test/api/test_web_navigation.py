@@ -120,6 +120,15 @@ def test_the_album_list_search_sends_its_tick_boxes_as_words_because_the_api_hel
     assert "albums: String(showAlbums.checked)" in lib and "series: String(showSeries.checked)" in lib
 
 
+def test_the_working_pill_opens_a_list_of_what_the_page_is_waiting_for():
+    page, js, css = (STATIC / "index.html").read_text(), (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text()
+    assert 'id="activity-pill"' in page and 'id="activity-list"' in page
+    assert "calls.set(id, { what, since: Date.now() })" in js and "Searching the album list" in js
+    assert "#activity-list" in css
+
+
+
+
 def test_a_day_night_button_on_the_page_and_the_login_follows_the_system_until_you_choose():
     js, css = (STATIC / "theme.js").read_text(), (STATIC / "app.css").read_text()
     for name in ("index.html", "login.html"):
