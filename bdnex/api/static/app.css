@@ -3,13 +3,20 @@
   --accent: #1d4f91; --accent-text: #ffffff; --red: #d62a25; --ok: #1b7f3b; --warn: #b4540a; --bad: #b3261e;
   --tile: #eef1f7; --shadow: 0 1px 2px rgba(20, 30, 60, .08), 0 4px 14px rgba(20, 30, 60, .06);
 }
+/* the system's choice, unless the top-right button chose (theme.js sets data-theme on <html>; no value = follow the system) */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #12151d; --panel: #1b1f2b; --text: #ecebe7; --muted: #9aa0b3; --line: #2c3243;
     --accent: #6ea4f0; --accent-text: #0b1830; --red: #ff6b66; --ok: #5cc27a; --warn: #f0a35e; --bad: #ff8a80;
     --tile: #232a3b; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 14px rgba(0, 0, 0, .25);
   }
 }
+:root[data-theme="dark"] {
+  --bg: #12151d; --panel: #1b1f2b; --text: #ecebe7; --muted: #9aa0b3; --line: #2c3243;
+  --accent: #6ea4f0; --accent-text: #0b1830; --red: #ff6b66; --ok: #5cc27a; --warn: #f0a35e; --bad: #ff8a80;
+  --tile: #232a3b; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 14px rgba(0, 0, 0, .25);
+}
+:root[data-theme="dark"] { color-scheme: dark; } :root[data-theme="light"] { color-scheme: light; }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -357,9 +364,12 @@ button.primary.done::before { color: #fff; }
 .login .eye .i-hide, .login .eye[aria-pressed="true"] .i-show { display: none; }
 .login .eye[aria-pressed="true"] .i-hide { display: block; }
 .login .eye[aria-pressed="true"] { opacity: 1; }
-.logout-top { position: fixed; top: 10px; right: 14px; z-index: 30; padding: 5px 12px; font-size: 13px; }
+.topright { position: fixed; top: 10px; right: 14px; z-index: 30; display: flex; gap: 8px; align-items: center; }
+.logout-top { padding: 5px 12px; font-size: 13px; } .logout-top[hidden] { display: none; }
+.theme-toggle { width: 34px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; line-height: 1; }
+body > .theme-toggle { position: fixed; top: 10px; right: 14px; z-index: 30; width: 38px; height: 34px; }
 .shell:not(.collapsed) main { padding-top: 52px; }
-@media (max-width: 800px) { .logout-top { top: 12px; right: 66px; } .shell:not(.collapsed) main { padding-top: 14px; } }
+@media (max-width: 800px) { .topright { top: 12px; right: 66px; } .shell:not(.collapsed) main { padding-top: 14px; } }
 
 /* the album choice: each result a card, with its own buttons inside */
 .hits { max-height: 360px; padding: 2px; }
