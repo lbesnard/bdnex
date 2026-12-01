@@ -7,6 +7,7 @@ it runs. Only one job runs at a time, because two writers on one library and one
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import ctypes
 import io
@@ -274,7 +275,7 @@ class Job:
     command: str
     label: str
     argv: list[str]
-    status: str = "running"          # running | done | failed | cancelled
+    status: str = "running"          # queued | running | done | failed | cancelled | interrupted
     started: float = field(default_factory=time.time)
     finished: Optional[float] = None
     exit_code: Optional[int] = None
@@ -285,6 +286,7 @@ class Job:
     interactive: bool = False        # questions are asked on the page (else the run never asks)
     question: Optional[dict] = None  # the question waiting for an answer: {id, kind, message, choices...}
     question_image: Optional[bytes] = field(default=None, repr=False)  # the picture shown with it (a PNG)
+    result: Optional[dict] = None    # what an operation (see `JobManager.submit`) returned, for the page that queued it
     _answer: Optional[dict] = field(default=None, repr=False)
     _answered: threading.Event = field(default_factory=threading.Event, repr=False)
     _question_ids: Any = field(default_factory=lambda: itertools.count(1), repr=False)
@@ -327,7 +329,7 @@ class Job:
         return {"id": self.id, "command": self.command, "label": self.label, "status": self.status,
                 "started": self.started, "finished": self.finished, "exit_code": self.exit_code,
                 "arguments": self.argv, "lines": self.lines[max(0, after - self.dropped):],
-                "next": self.dropped + len(self.lines), "interactive": self.interactive, "question": self.question}
+                "next": self.dropped + len(self.lines), "interactive": self.interactive, "question": self.question, "result": self.result}
 
 
 class _Log(io.TextIOBase):
@@ -373,6 +375,8 @@ class JobManager:
         self.jobs: dict[int, Job] = {}
         self._lock = threading.Lock()      # protects the logs and the table of jobs
         self._running = threading.Lock()   # one job at a time
+        self._queue: collections.deque = collections.deque()  # (job, function) waiting for the slot, first in first out
+        self._qlock = threading.Lock()
         self._store = store or Path(str(settings.library_path) + ".jobs.json")  # beside the library (a volume in Docker)
         self._load()
         self._ids = itertools.count(max(self.jobs, default=0) + 1)
@@ -389,6 +393,9 @@ class JobManager:
                 if job.status == "running":
                     job.status, job.finished = "interrupted", job.finished or time.time()
                     job.lines.append("(the server stopped while this was running: run it again to continue)")
+                elif job.status == "queued":  # its turn never came: nothing of it was done
+                    job.status, job.finished = "cancelled", time.time()
+                    job.lines.append("(the server stopped before this started: ask again)")
                 self.jobs[job.id] = job
         except (OSError, ValueError, KeyError, TypeError):
             self.jobs = {}  # no history, or an unreadable one: start without
@@ -412,7 +419,9 @@ class JobManager:
                 return {"job": job.id, "question": question["id"], "message": question["message"]}
         return None
 
-    def start(self, command: str, options: Optional[dict] = None, allow_changes: bool = False) -> Job:
+    def start(self, command: str, options: Optional[dict] = None, allow_changes: bool = False, queue: bool = False) -> Job:
+        """Start a job. When another one runs: ``Busy`` is raised, or with ``queue=True`` the job waits its turn (status ``queued``) and
+        starts by itself when the ones before it are over."""
         spec = SPECS.get(command)
         if spec is None:
             raise JobError(f"unknown job {command!r}; the jobs are: {', '.join(SPECS)}")
@@ -426,6 +435,8 @@ class JobManager:
             raise PermissionError("changes are disabled: set `api.allow_changes: true` in the configuration")
         function, argv = spec.build(options, self.settings)
         interactive = bool(options.get("interactive")) and not preview and spec.writes
+        if queue:
+            return self._enqueue(Job(0, command, spec.label, argv, interactive=interactive), function)
         if not self._running.acquire(blocking=False):
             raise Busy("another job is running: wait for it to finish, or cancel it")
         with self._lock:
@@ -434,6 +445,45 @@ class JobManager:
         self._save()
         threading.Thread(target=self._run, args=(job, function), daemon=True, name=f"bdnex-job-{job.id}").start()
         return job
+
+    def submit(self, label: str, work: Callable[[Any], Optional[dict]]) -> Job:
+        """Queue a piece of work that is not a command (linking the files you chose, confirming the ticked ones): it runs in a job's slot, after
+        the ones before it, so it never meets a task that writes the library. ``work(log)`` may return a dict: it becomes ``job.result``."""
+        job = Job(0, "operation", label, [])
+
+        def function(log):
+            job.result = work(log)
+            return 0
+        return self._enqueue(job, function)
+
+    def _enqueue(self, job: Job, function: Callable) -> Job:
+        with self._lock:
+            job.id = next(self._ids)
+            job.status = "queued"
+            self.jobs[job.id] = job
+        with self._qlock:
+            self._queue.append((job, function))
+        self._save()
+        self._dispatch()
+        return job
+
+    def _dispatch(self) -> None:
+        """Start the first job of the queue when the slot is free (called when something is queued and whenever a job ends)."""
+        with self._qlock:
+            while self._queue:
+                job, function = self._queue[0]
+                if job.status != "queued":  # cancelled while it waited
+                    self._queue.popleft()
+                    continue
+                if not self._running.acquire(blocking=False):
+                    return
+                self._queue.popleft()
+                job.status, job.started = "running", time.time()
+                threading.Thread(target=self._run, args=(job, function), daemon=True, name=f"bdnex-job-{job.id}").start()
+                return
+
+    def queued(self) -> int:
+        return sum(1 for job in self.jobs.values() if job.status == "queued")
 
     def _run(self, job: Job, function: Callable) -> None:
         log = _Log(job, self._lock)
@@ -481,6 +531,7 @@ class JobManager:
                         self._running.release()
                 job.status = status
                 self._save()
+                self._dispatch()  # the next one in the queue starts now
                 return
             except KeyboardInterrupt:
                 continue
@@ -498,6 +549,13 @@ class JobManager:
     def cancel(self, job_id: int) -> bool:
         """Ask a running job to stop, as Ctrl-C would. What it already did stays done."""
         job = self.jobs.get(job_id)
+        if job is not None and job.status == "queued":  # not started: leave the queue
+            with self._qlock:
+                if job.status == "queued":
+                    job.status, job.finished = "cancelled", time.time()
+                    job.lines.append("(cancelled before it started)")
+                    self._save()
+                    return True
         if job is None or job.status != "running" or job.thread_id is None:
             return False
         with self._lock:  # not once the run is over: the exception would land in its clean-up

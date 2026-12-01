@@ -65,6 +65,7 @@ class JobRequest(BaseModel):
     only: Optional[str] = None   # komga-push / komga-show: `books` or `series`
     fields: list[str] = []       # komga-push / komga-show: only these fields
     with_review: bool = False    # komga-push: also the files whose match waits for a review
+    queue: bool = False          # another job runs: wait for it (status `queued`) instead of being refused
 
 
 class SettingsChange(BaseModel):
@@ -104,6 +105,7 @@ class QuestionAnswer(BaseModel):
 class AlbumEdit(BaseModel):
     preview: bool = True        # a preview shows the changes and stores nothing
     fields: dict[str, Any]      # the album's fields as `bdnex edit` shows them: title, volume, credits {role: [names]}, ...
+    kind: Optional[str] = None  # `oneshot`: the album leaves its series (an emptied series name asks for this); kept across re-imports
 
 
 class BulkEdit(BaseModel):
@@ -403,12 +405,23 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             if album is None:
                 raise HTTPException(404, f"no album {album_id}")
             problems: list[str] = []
-            change = edit_cmd.doc_changes(album, dict(body.fields), problems)
+            if body.kind not in (None, "", "oneshot"):
+                raise HTTPException(400, "`kind` is `oneshot` (or left out)")
+            fields = dict(body.fields)
+            leaves = body.kind == "oneshot" and album["kind"] == "series"
+            if body.kind == "oneshot":
+                fields.pop("series", None)  # a one-shot has no series: its name is not an edit
+            change = edit_cmd.doc_changes(album, fields, problems)
             if problems:
                 raise HTTPException(400, "; ".join(problems))
             lines = edit_cmd.describe_changes({album_id: album}, {album_id: change}) if change else []
+            if leaves:
+                lines.append(f"series: {album.get('series')!r} -> (none): the album leaves its series and becomes a one-shot")
             if change and not body.preview:
                 apply_edits(lib, {album_id: change})
+            if leaves and not body.preview:
+                lib.make_oneshot(album_id)
+            change = change or ({"kind": "oneshot"} if leaves else {})
             return {"changed": bool(change), "stored": bool(change) and not body.preview, "changes": lines,
                     "album": lib.get_album(album_id) if not body.preview else album}
         except (ValueError, KeyError) as err:
@@ -585,7 +598,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             "with_cover": count("SELECT COUNT(*) FROM albums WHERE cover_file IS NOT NULL"),
             "collection": settings.collection_path,
             "sources": [{"name": src.alias, "path": src.folder, "mode": src.mode} for src in settings.import_.sources],
-            "allow_changes": allow_changes, "busy": jobs.busy(), "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
+            "allow_changes": allow_changes, "busy": jobs.busy(), "queued": jobs.queued(), "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
             "watch": {"enabled": settings.watch.enabled, "every": settings.watch.interval, "last": watcher.last_job,
                       "sources": len(settings.import_.sources)},
         }
@@ -843,7 +856,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                        "interactive": body.interactive, "steps": body.steps, "auto": body.auto, "files": body.files, "force": body.force,
                        "formats": body.formats, "older_than": body.older_than, "id": body.id, "place": body.place, "old": body.old, "new": body.new,
                        "album": body.album, "only": body.only, "fields": body.fields, "with_review": body.with_review}
-            job = jobs.start(body.command, options, allow_changes=allow_changes)
+            job = jobs.start(body.command, options, allow_changes=allow_changes, queue=body.queue)
             request.state.detail = {"command": body.command, "arguments": job.argv, "preview": body.preview}
         except JobError as err:
             raise HTTPException(400, str(err)) from err
@@ -903,7 +916,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             raise HTTPException(409, "this question is not being asked (any more)")
         return {"answered": True}
 
-    @app.post("/api/jobs/{job_id}/cancel", dependencies=changing, summary="Ask a running job to stop")
+    @app.post("/api/jobs/{job_id}/cancel", dependencies=changing, summary="Ask a running job to stop, or take a queued one out of the queue")
     def job_cancel(job_id: int):
         if not jobs.cancel(job_id):
             raise HTTPException(404, f"job {job_id} is not running")

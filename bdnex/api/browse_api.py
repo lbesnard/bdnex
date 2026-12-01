@@ -195,18 +195,25 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         can_change(request)
         if body.action not in ("keep", "unlink"):
             raise HTTPException(400, "`action` is `keep` or `unlink`")
-        if jobs.busy():
-            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
-        with Library.for_settings(settings) as lib:
-            targets = targets_of(lib, body.file_ids)
-            done = 0
-            for t in targets:
-                file = lib.file_by_id(t.file_id)
-                row = review_batch.Row(file["path"], "", None, None, None, None, file.get("cover_score"), "ok", [], t.file_id)
-                review_batch.decide(lib, row, body.action)
-                done += 1
-            request.state.detail = {"files": done, "answer": body.action}
-            return {"done": done}
+
+        def decide_all() -> dict[str, int]:
+            with Library.for_settings(settings) as lib:
+                targets = targets_of(lib, body.file_ids)
+                done = 0
+                for t in targets:
+                    file = lib.file_by_id(t.file_id)
+                    row = review_batch.Row(file["path"], "", None, None, None, None, file.get("cover_score"), "ok", [], t.file_id)
+                    review_batch.decide(lib, row, body.action)
+                    done += 1
+                return {"done": done}
+
+        if jobs.busy() or jobs.queued():  # a task is running: this waits its turn behind it
+            job = jobs.submit(f"{'Confirm' if body.action == 'keep' else 'Unlink'} {len(body.file_ids)} file(s)", lambda log: decide_all())
+            request.state.detail = {"queued": True, "job": job.id, "answer": body.action}
+            return {"done": 0, "queued": job.id}
+        result = decide_all()
+        request.state.detail = {"files": result["done"], "answer": body.action}
+        return result
 
     @app.post("/api/browse/bulk", dependencies=guarded,
               summary="**Change:** set what the form changed on every ticked file, as the review screen's `E` (everything is checked first: one refusal writes nothing)")
