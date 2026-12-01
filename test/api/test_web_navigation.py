@@ -251,3 +251,12 @@ def test_the_page_has_undo_and_redo_buttons_always_in_the_top_right_bar():
     assert "function drawUndo(o)" in app and '"/api/undo" : "/api/redo"' in app and "o.undo && o.undo.id" in app  # redrawn when a step appears
     assert ".topright { position: fixed; top: 10px; right: 14px; z-index: 21" in css  # above the phone's top bar (z 20), under the drawer (22)
     assert ".nav-extras" in css and "Theme: " in app  # on a phone the theme switch and Log out are in the menu
+
+
+def test_the_find_box_hides_folders_with_no_match_has_a_red_cross_and_stays_at_the_top():
+    lib = (STATIC / "library.js").read_text()
+    css = (STATIC / "app.css").read_text()
+    assert "state.treeFilter = new Set(data.folders" in lib and "const kept = n =>" in lib and "No folder has a file like that." in lib
+    assert 'class: "find-clear"' in lib and "const endFind" in lib and "endFind()" in lib  # Escape, the cross and an emptied box end the find
+    assert ".find-clear" in css and "background: #d33" in css
+    assert ".lib-side-top { position: sticky" in css and 'el("div", { class: "lib-side-top" }' in lib  # the box and the tabs stay while the folders scroll

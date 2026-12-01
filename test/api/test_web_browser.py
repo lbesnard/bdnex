@@ -196,7 +196,8 @@ def test_find_files_by_a_few_letters(shelf):
     web = client(settings)
     got = web.get("/api/browse/find", params={"q": "blue t2"}).json()
     assert got["count"] >= 1 and got["items"][0]["name"] == "Blueberry - T02.cbz" and got["items"][0]["folder"] == "Series/Blueberry"
-    assert web.get("/api/browse/find", params={"q": "zzzz"}).json() == {"count": 0, "items": []}
+    assert got["folders"] == ["Series/Blueberry"]  # every folder that holds a match: the tree hides the others
+    assert web.get("/api/browse/find", params={"q": "zzzz"}).json() == {"count": 0, "items": [], "folders": []}
     assert web.get("/api/browse/find", params={"q": "x", "limit": 0}).status_code == 422
 
 

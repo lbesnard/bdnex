@@ -77,9 +77,18 @@ def _rows(library, strong: float) -> list[tuple]:
 
 def find_files(library, settings, text: str, limit: int = 30) -> tuple[int, list[dict]]:
     """``(how many files match, the best ``limit`` of them)``: ``{file_id, name, folder, album, level}`` each."""
+    total, items, _ = search(library, settings, text, limit)
+    return total, items
+
+
+FOLDERS_MAX = 3000  # the folders of the matches that are sent (a page hides the other folders of its tree)
+
+
+def search(library, settings, text: str, limit: int = 30) -> tuple[int, list[dict], list[str]]:
+    """:func:`find_files` and the folders (sorted, each once, at most ``FOLDERS_MAX``) that hold a match, for a tree that shows only them."""
     words = [fold(w) for w in text.split() if w.strip()]
     if not words:
-        return 0, []
+        return 0, [], []
     # the letters in order, anywhere: a compiled pattern rejects most files in C before the (slow, Python) scoring sees them
     patterns = [re.compile(".*".join(re.escape(letter) for letter in word), re.DOTALL) for word in words]
     scored = []
@@ -95,5 +104,6 @@ def find_files(library, settings, text: str, limit: int = 30) -> tuple[int, list
         else:
             scored.append((-total, len(name), file_id, name, folder, album, level))
     scored.sort()
+    folders = sorted({row[4] for row in scored})[:FOLDERS_MAX]
     return len(scored), [{"file_id": fid, "name": name, "folder": folder, "album": album, "level": level}
-                         for _, _, fid, name, folder, album, level in scored[:limit]]
+                         for _, _, fid, name, folder, album, level in scored[:limit]], folders

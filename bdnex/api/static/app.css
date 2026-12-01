@@ -275,8 +275,15 @@ button.spinning { pointer-events: none; opacity: .85; }
 button.spinning::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 7px; vertical-align: -1px; border: 2px solid currentColor;
   border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 .find-wrap { position: relative; }
-.find-wrap .lib-find { padding-right: 34px; }
-.find-spin { position: absolute; right: 10px; top: 9px; }
+.find-spin { position: absolute; right: 36px; top: 9px; }
+.find-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
+  background: #d33; color: #fff; font-size: 18px; line-height: 26px; cursor: pointer; }
+.find-clear[hidden] { display: none; }
+.lib-find::-webkit-search-cancel-button { display: none; }  /* the red cross is ours */
+.find-wrap .lib-find { padding-right: 62px; }
+/* the search box and the Folders / Filters tabs stay at the top of the panel while the folders scroll (a long list of folders) */
+.lib-side-top { position: sticky; top: -10px; z-index: 3; background: var(--panel); margin: -10px -10px 6px; padding: 10px 10px 0; }
+.lib-side-top .lib-found { max-height: 40vh; }
 .find-spin[hidden] { display: none; }
 /* the Tasks page: which files, which task, the output */
 .task-step { margin-bottom: 16px; }
@@ -324,7 +331,8 @@ button.spinning::before { content: ""; display: inline-block; width: 11px; heigh
   .lib.panel-open .lib-side { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, .4); }
   .lib.panel-open::after { content: ""; position: fixed; inset: 0; z-index: 25; background: rgba(10, 14, 28, .5); }
   .lib.panel-open .lib-side { z-index: 27; }
-  .lib-side-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 2; background: var(--panel); padding: 10px 0; }
+  .lib-side-head { display: flex; align-items: center; justify-content: space-between; padding: 0 0 8px; }
+  .lib .lib-side .lib-side-top { top: 0; margin: 0 -12px 6px; padding: 10px 12px 0; }
   .lib-side-foot { display: block; position: fixed; bottom: 0; left: 0; width: min(92vw, 380px); padding: 10px 12px; background: var(--panel);
                    border-top: 1px solid var(--line); transform: translateX(-105%); transition: transform .2s ease; z-index: 28; }
   .lib.panel-open .lib-side-foot { transform: none; }
