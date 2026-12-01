@@ -378,3 +378,10 @@ details.link-sec > summary { cursor: pointer; padding: 11px 14px; font-weight: 6
 details.link-sec > summary:hover { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
 details.link-sec[open] > summary { border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0; background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
 details.link-sec .link-body { padding: 4px 14px 12px; }
+
+.lib-table .sub { display: none; }
+@media (max-width: 900px) {
+  .lib-table .sub { display: block; font-size: 12px; color: var(--muted); font-weight: 400; white-space: normal; overflow-wrap: anywhere; margin-top: 2px; }
+  .lib-table td:nth-child(3) { white-space: normal; max-width: calc(100vw - 130px); overflow-wrap: anywhere; }
+  .lib-table .dest-line { color: var(--accent); }
+}
