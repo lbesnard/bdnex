@@ -104,6 +104,26 @@ def small_png(image: bytes, width: int = PICTURE_WIDTH) -> Optional[tuple[bytes,
         return scaled.tobytes("png"), width, height
     except Exception as err:
         logger.debug(f"no thumbnail: {err}")
+        return _opencv_png(image, width)
+
+
+def _opencv_png(image: bytes, width: int) -> Optional[tuple[bytes, int, int]]:
+    """The same picture through OpenCV, for what PyMuPDF cannot decode (a WebP page: many scans are WebP, and Komga reads them). ``None`` when
+    OpenCV is not installed or cannot read it either; the header was checked for a decompression bomb already."""
+    try:
+        from bdnex.importer import covers
+
+        cv2, numpy = covers._opencv()
+        covers.refuse_bomb(image)
+        picture = cv2.imdecode(numpy.frombuffer(image, numpy.uint8), cv2.IMREAD_COLOR)
+        if picture is None:
+            return None
+        height = max(1, round(picture.shape[0] * width / picture.shape[1]))
+        scaled = cv2.resize(picture, (width, height), interpolation=cv2.INTER_AREA)
+        done, png = cv2.imencode(".png", scaled)
+        return (png.tobytes(), width, height) if done else None
+    except Exception as err:  # (no OpenCV, a bomb, a broken picture)
+        logger.debug(f"no thumbnail through OpenCV either: {err}")
         return None
 
 
