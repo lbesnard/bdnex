@@ -88,3 +88,8 @@ def test_the_login_has_an_eye_to_show_the_password_and_the_page_a_log_out_at_the
     assert 'id="show-pass"' in login and 'pass.type = show ? "text" : "password"' in js
     assert 'id="logout-top"' in page and 'top.hidden = !(o && o.login_required)' in script
     assert "did not keep the login" in js  # a browser that drops the cookie says so, not a silent return to the form
+
+
+def test_the_login_button_spins_and_says_so_while_it_waits_for_a_slow_server():
+    js = (STATIC / "login.js").read_text()
+    assert '"Logging in…"' in js and 'classList.toggle("spinning", on)' in js and js.count("waiting(false)") >= 3
