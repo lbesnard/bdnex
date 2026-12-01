@@ -401,8 +401,10 @@ def propose_for_series_address(source, address: str, paths: list[str], found=Non
         raise NoVolumeFound(
             f"{name}: the files are numbered up to {max(numbered)} but the series has {len(by_volume)} volume(s) (up to {max(by_volume)}): "
             "these look like chapters, not volumes. Nothing was linked.")
-    if not proposal.mapping and len(paths) == 1 and len(albums) == 1 and volumes[paths[0]] is None:
-        proposal.mapping[paths[0]] = albums[0]  # a one-shot series (one album, no volume) and one file without a number: that album
+    if not proposal.mapping and len(paths) == 1 and len(albums) == 1 and (volumes[paths[0]] is None or albums[0].volume is None):
+        # a series with one album and no volume number (a one-shot, a collected edition) and one file: that album. A number in the file's
+        # name (`- 03`) cannot match a page that numbers nothing, and the address was given on purpose; the plan is shown before anything is linked.
+        proposal.mapping[paths[0]] = albums[0]
     if not proposal.mapping:
         listed = sorted(by_volume)
         asked = sorted({v for v in volumes.values() if v is not None})

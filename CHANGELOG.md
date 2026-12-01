@@ -7,6 +7,7 @@ command runs, never while an import is fetching).
 ## Unreleased
 
 ### Fixed
+- **A series address whose page has one album and no volume number now takes a single file whatever number its name has.** `2001 Night Stories - 03.cbz` with a series page listing one unnumbered album was refused ("none with a volume number … the files ask for 3"); the album is now proposed (in the web page, the review screen and the import), and nothing is linked until you confirm. Several files still need the page's numbers to tell them apart.
 - **A window's buttons stay in view.** In the edit forms (one album, many albums, many files), the link window's *Link N files* and the Library's action window, *Save* / *Preview* sit at the bottom of the screen while the form scrolls above them, instead of being at the very end of a long form.
 - **Search the album list: unticking *Albums* now really hides the albums.** The page left the unticked box out of the request and the server's default (albums on) applied.
 
