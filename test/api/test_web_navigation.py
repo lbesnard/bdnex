@@ -112,9 +112,6 @@ def test_a_phone_table_shows_the_album_and_the_destination_under_the_name_and_un
     lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
     assert 'class: "sub dest-line"' in lib and ".lib-table .dest-line" in css
     assert '"Unselect all"' in lib and "no file is touched or deleted" in lib
-||||||| 77994ff
-
-
 
 
 def test_the_album_list_search_sends_its_tick_boxes_as_words_because_the_api_helper_drops_a_false():
