@@ -36,7 +36,7 @@ class QueryError(ValueError):
 
 
 # letters that accent-stripping does not decompose: `Cœur` is `Coeur` in an address (without this the word lost its letters: `c ur`)
-LIGATURES = str.maketrans({"œ": "oe", "Œ": "oe", "æ": "ae", "Æ": "ae", "ß": "ss", "ø": "o", "Ø": "o"})
+LIGATURES = str.maketrans({"œ": "oe", "Œ": "oe", "æ": "ae", "Æ": "ae", "ß": "ss", "ø": "o", "Ø": "o", "ł": "l", "Ł": "l", "đ": "d", "Đ": "d", "ð": "d", "Ð": "d", "þ": "th", "Þ": "th"})
 
 
 @lru_cache(maxsize=1 << 17)  # a search folds every title, name and path of the library: the same ones again for the next term

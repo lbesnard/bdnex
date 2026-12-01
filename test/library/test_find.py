@@ -89,3 +89,9 @@ def test_a_credited_name_finds_the_files_of_the_album(lib):
     put(lib, "Series/Astérix/Asterix - T01.cbz", album)
     count, items, folders = find.search(lib, SETTINGS, "uderzo")
     assert items[0]["name"] == "Asterix - T01.cbz" and folders == ["Series/Astérix"]  # (scattered letters elsewhere may follow in the list, not in the tree)
+
+
+def test_a_search_typed_without_accents_or_odd_letters_still_matches(lib):
+    put(lib, "Series/Étrange/Œuvres de Łódź - Straße.cbz")
+    for typed in ("oeuvres lodz strasse", "ŒUVRES łódź", "etrange"):
+        assert any("Œuvres" in i["name"] for i in find.find_files(lib, SETTINGS, typed)[1]), typed
