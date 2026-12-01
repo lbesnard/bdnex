@@ -1190,8 +1190,9 @@ def test_files_numbered_past_the_last_volume_are_chapters_and_are_not_linked_by_
 
     albums = [Candidate(str(n), f"https://www.bedetheque.com/BD-Death-Note-Tome-{n}-{n}.html", "dn", n) for n in range(1, 13)]
     paths = [f"/x/Death Note/Death_Note_-_{n:03d}lq.cbz" for n in range(3, 43)]
-    with pytest.raises(batch.NoVolumeFound, match="chapters"):
-        batch.propose_for_series_address(None, "https://www.bedetheque.com/serie-1-BD-Death-Note.html", paths, found=("1", "Death Note", albums))
+    guarded = batch.propose_for_series_address(None, "https://www.bedetheque.com/serie-1-BD-Death-Note.html", paths, found=("1", "Death Note", albums))
+    assert guarded.mapping == {} and "look like chapters" in guarded.warning  # nothing proposed by number...
+    assert len(guarded.albums) == 12  # ...but each file can be given any album of the page by hand
     ok = batch.propose_for_series_address(None, "x", [f"/x/Death Note/Death Note T{n:02d}.cbz" for n in range(1, 13)],
                                           found=("1", "Death Note", albums))
     assert len(ok.mapping) == 12
@@ -1795,9 +1796,8 @@ def test_a_series_page_whose_volumes_none_of_the_files_ask_for_says_so_in_words_
         batch.propose_for_series_address(source, address, paths)
     assert "the page lists volume(s) 1 to 4; these 5 file(s) ask for 5 to 9" in str(err.value) and "does not have" in str(err.value)
     assert err.value.none_matched and err.value.name == "Bill Baroud"  # the screen offers to write them by hand
-    with pytest.raises(batch.NoVolumeFound) as chapters:  # some files do find their volume: the chapter guard, no such offer
-        batch.propose_for_series_address(source, address, ["/x/Bill Baroud #001.cbr", *paths])
-    assert not chapters.value.none_matched
+    chapters = batch.propose_for_series_address(source, address, ["/x/Bill Baroud #001.cbr", *paths])  # some files do find their volume: the chapter guard
+    assert chapters.mapping == {} and "chapters" in chapters.warning  # no match by number, the person picks by hand
 
 
 def _no_volume_fits(paths, **kw):

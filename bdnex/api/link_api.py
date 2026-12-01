@@ -150,7 +150,11 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
                     result = plan_bedetheque(settings, lib, files, paths, text, body.as_series)
             except HTTPException:
                 raise
-            except (comicvine.ComicvineError, batch.NoVolumeFound, ValueError) as err:
+            except batch.NoVolumeFound as err:
+                way = (f" To keep them as the series “{err.name}” anyway: Edit the {len(files)} ticked… → Kind: Series, the series name, and each file's volume "
+                       "(read from its name, change it if wrong): one album of your own per file.") if err.none_matched and len(files) > 1 else ""
+                raise HTTPException(409, str(err) + way) from err
+            except (comicvine.ComicvineError, ValueError) as err:
                 raise HTTPException(409, str(err)) from err
         request.state.detail = {"files": len(files), "plan": result["source"], "text": text[:120]}
         return result
@@ -251,8 +255,9 @@ def series_plan(files, found) -> dict[str, Any]:
                                f"volume {found.mapping[f['path']].volume}" if found.mapping[f["path"]].volume is not None else "")
                         if f["path"] in found.mapping else None)} for f in files]
     left = sum(1 for r in rows if r["target"] is None)
-    return {"source": "bedetheque", "title": found.name, "choices": [], "rows": rows,
-            "note": f"{len(rows) - left} of {len(rows)} file(s) find their volume" + (f" ({left} left as they are)" if left else "")}
+    choices = [{"id": a.url, "label": label_of(a)} for a in found.albums]  # a file can be given any album of the page by hand
+    note = found.warning or f"{len(rows) - left} of {len(rows)} file(s) find their volume" + (f" ({left} left as they are)" if left else "")
+    return {"source": "bedetheque", "title": found.name, "choices": choices, "rows": rows, "note": note}
 
 
 def plan_bdtheque(settings, files, text: str) -> dict[str, Any]:

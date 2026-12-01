@@ -93,6 +93,8 @@ class SeriesProposal:
     mapping: dict[str, Candidate] = field(default_factory=dict)  # file -> the album of the series for its volume
     with_volume: int = 0  # files that have a volume number
     total: int = 0  # files in the folder
+    albums: list = field(default_factory=list)  # every album of the series page, for a file given one by hand
+    warning: str = ""  # why nothing was matched by number (the numbers look like chapters), said above the plan
 
     @property
     def covered(self) -> int:

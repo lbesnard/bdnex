@@ -190,7 +190,8 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         files = []
         for t in targets:
             album = lib.get_album(t.album_id) if t.album_id is not None else None
-            number = "" if not album else (str(album["volume"]) if album.get("volume") is not None else (album.get("alternate_number") or ""))
+            number = (manual.guess(t.path)["volume"] if not album else  # no album yet: the number in the file's name, to be changed if wrong
+                      str(album["volume"]) if album.get("volume") is not None else (album.get("alternate_number") or ""))
             files.append({"file_id": t.file_id, "name": t.path.rsplit("/", 1)[-1], "number": number, "kind": album["kind"] if album else None})
         folders_of = {t.path.rsplit("/", 2)[-2] for t in targets if "/" in t.path}
         chosen = {t.path for t in targets}
