@@ -89,7 +89,8 @@ const libraryShell = () => libraryShellNode;
 async function drawLibrary(params) {
   const mine = ++drawToken;
   komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
-  const state = { folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
+  const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
+  const state = { treeFilter: null, folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
                   items: [], count: 0, current: null, ticked: new Set(), last: null,
                   view: ["details", "small", "large"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
   let [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets")]);  // (`tree` is replaced when the counts are read again)
@@ -616,20 +617,27 @@ async function drawLibrary(params) {
   }
 
   function drawTree(root) {
+    // a find in use (`state.treeFilter`: the folders that hold a match): only those and the way to them, opened; a folder that holds a match is the answer, so it stays closed
+    const only = state.treeFilter;
+    const kept = n => !only || (!n.group && only.has(n.path)) || n.children.some(kept);
     const node = (n, depth) => {
       const level = STATUS_LEVEL[n.status] || "cyan";
-      const openable = n.children.length > 0, isOpen = state.open.has(n.path + "|" + n.group);
+      const kids = only ? n.children.filter(kept) : n.children;
       const key = n.path + "|" + n.group;
+      const openable = kids.length > 0;
+      const isOpen = only ? openable && (!only.has(n.path) !== treeToggled.has(key)) : state.open.has(key);
+      const flip = () => { const set = only ? treeToggled : state.open; set.has(key) ? set.delete(key) : set.add(key); drawTree(tree); };
       const line = el("div", { class: "node" + (state.folders.has(selectionOf(n)) ? " on" : ""), style: `padding-left:${depth * 14}px` },
-        openable ? el("button", { class: "twist", "aria-label": isOpen ? "collapse" : "expand", onclick: () => { isOpen ? state.open.delete(key) : state.open.add(key); drawTree(tree); } }, isOpen ? "▾" : "▸")
+        openable ? el("button", { class: "twist", "aria-label": isOpen ? "collapse" : "expand", onclick: flip }, isOpen ? "▾" : "▸")
           : el("span", { class: "twist" }),
         dot(level),
         folderButton(n),
         el("span", { class: "count" }, `${n.confirmed}/${n.total}`), n.issues ? el("span", { class: "count bad" }, `!${n.issues}`) : null);
-      return [line, isOpen ? n.children.map(c => node(c, depth + 1)) : null];
+      return [line, isOpen ? kids.map(c => node(c, depth + 1)) : null];
     };
-    treeBox.replaceChildren(...(root.children.length ? root.children.map(c => node(c, 0)).flat(Infinity).filter(Boolean)
-      : [el("p", { class: "hint" }, "The library has no file yet.")]));
+    const top = only ? root.children.filter(kept) : root.children;
+    treeBox.replaceChildren(...(top.length ? top.map(c => node(c, 0)).flat(Infinity).filter(Boolean)
+      : [el("p", { class: "hint" }, only ? "No folder has a file like that." : "The library has no file yet.")]));
   }
 
   // ---------------------------------------------------------------- the filters
@@ -670,41 +678,55 @@ async function drawLibrary(params) {
   const findBox = el("input", { type: "search", class: "lib-find", placeholder: "Find a file… (a few letters: gun t3)", "aria-label": "Find a file", autocomplete: "off" });
   const findList = el("div", { class: "lib-found", hidden: true });
   const finding = el("span", { class: "spin find-spin", hidden: true, "aria-label": "searching" });
-  let findTimer = 0, findSeq = 0;
+  // the red cross: forgets the find (the box, the list and the folders it hid)
+  const clearFind = el("button", { type: "button", class: "find-clear", hidden: true, title: "Clear the search", "aria-label": "Clear the search", onclick: () => { endFind(); findBox.focus(); } }, "\u00d7");
+  const endFind = () => {
+    clearTimeout(findTimer); ++findSeq; findAgain = false;
+    findBox.value = ""; findList.hidden = true; clearFind.hidden = true; finding.hidden = true;
+    if (state.treeFilter) { state.treeFilter = null; treeToggled.clear(); drawTree(tree); }
+  };
+  let findTimer = 0, findSeq = 0, findBusy = false, findAgain = false;
   const openFound = item => {
     state.folders = new Set([item.folder]); state.facets.clear(); state.ticked.clear();
     state.tab = "folders"; pickHint.hidden = false; treeBox.hidden = false; filterBox.hidden = true; tabs.replaceChildren(...tabButtons());
     const parts = item.folder.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|");
-    wanted = item.file_id; findList.hidden = true; findBox.value = "";
+    wanted = item.file_id; endFind();
     shell.classList.remove("panel-open");  // (so the choice is a step of its own)
     changed();
   };
   const runFind = async () => {
+    // one request at a time: typing 13 letters used to queue 13 searches on the server, and the answer you wanted came last
+    if (findBusy) { findAgain = true; return; }
     const text = findBox.value.trim(), mine = ++findSeq;
-    if (!text) { findList.hidden = true; return; }
+    if (!text) { endFind(); return; }
     let data;
-    finding.hidden = false;
-    try { data = await api("/api/browse/find", { params: { q: text, limit: 30 } }); } catch (e) { fill(findList, el("p", { class: "hint err" }, e.message)); findList.hidden = false; finding.hidden = true; return; }
-    if (mine !== findSeq) return;  // a newer keystroke is already asking (it keeps the spinner)
+    finding.hidden = false; findBusy = true;
+    try { data = await api("/api/browse/find", { params: { q: text, limit: 30 } }); } catch (e) { findBusy = false; fill(findList, el("p", { class: "hint err" }, e.message)); findList.hidden = false; finding.hidden = true; return; }
+    findBusy = false;
+    if (findAgain) { findAgain = false; runFind(); return; }  // the box changed meanwhile: ask for what it says now (the spinner stays)
+    if (mine !== findSeq) return;
     finding.hidden = true;
     fill(findList, data.items.length ? data.items.map(item => el("button", { type: "button", class: "found", title: item.folder || "(top folder)", onclick: () => openFound(item) },
         dot(item.level), el("span", { class: "fn" }, item.name), el("small", { class: "hint" }, item.album && item.album !== item.name ? item.album : ""), el("small", { class: "hint dir" }, item.folder)))
       : el("p", { class: "hint" }, "No file looks like that."),
       data.count > data.items.length ? el("p", { class: "hint" }, `${data.count - data.items.length} more: type more letters`) : null);
     findList.hidden = false;
+    state.treeFilter = new Set(data.folders || []); treeToggled.clear();  // the folders hide the ones with no match, as the review screen's find
+    if (state.tab !== "folders") { state.tab = "folders"; pickHint.hidden = false; treeBox.hidden = false; filterBox.hidden = true; tabs.replaceChildren(...tabButtons()); }
+    drawTree(tree);
   };
-  findBox.addEventListener("input", () => { clearTimeout(findTimer); findTimer = setTimeout(runFind, 120); });
+  findBox.addEventListener("input", () => { clearFind.hidden = !findBox.value; clearTimeout(findTimer); findTimer = setTimeout(runFind, 200); });
   findBox.addEventListener("keydown", e => {
     const buttons = [...findList.querySelectorAll("button.found")];
     if (e.key === "Enter" && buttons.length) { e.preventDefault(); buttons[0].click(); }
     else if (e.key === "ArrowDown" && buttons.length) { e.preventDefault(); buttons[0].focus(); }
-    else if (e.key === "Escape") { findBox.value = ""; findList.hidden = true; }
+    else if (e.key === "Escape") endFind();
   });
   findList.addEventListener("keydown", e => {
     const buttons = [...findList.querySelectorAll("button.found")], at = buttons.indexOf(document.activeElement);
     if (e.key === "ArrowDown" && at < buttons.length - 1) { e.preventDefault(); buttons[at + 1].focus(); }
     else if (e.key === "ArrowUp") { e.preventDefault(); (at > 0 ? buttons[at - 1] : findBox).focus(); }
-    else if (e.key === "Escape") { findBox.focus(); findList.hidden = true; }
+    else if (e.key === "Escape") { findBox.focus(); endFind(); }
   });
 
   drawTree(tree); drawFilters(found.groups);
@@ -717,9 +739,10 @@ async function drawLibrary(params) {
   };
   libraryShellNode = shell = el("div", { class: "lib", onclick: e => { if (e.target === shell) setPanel(false); } },
     el("div", { class: "panel lib-side" },
-      el("div", { class: "lib-side-head" }, el("strong", {}, "Folders and filters"),
-        el("button", { type: "button", class: "sheet-close", "aria-label": "close", onclick: () => setPanel(false) }, "\u00d7")),
-      el("div", { class: "find-wrap" }, findBox, finding), findList, tabs,
+      el("div", { class: "lib-side-top" },  // stays at the top of the panel while the folders scroll under it
+        el("div", { class: "lib-side-head" }, el("strong", {}, "Folders and filters"),
+          el("button", { type: "button", class: "sheet-close", "aria-label": "close", onclick: () => setPanel(false) }, "\u00d7")),
+        el("div", { class: "find-wrap" }, findBox, finding, clearFind), findList, tabs),
       pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
     el("div", { class: "lib-main" }, chips, status, bar, detail, table, more));

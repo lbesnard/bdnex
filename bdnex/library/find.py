@@ -8,6 +8,7 @@ for each keystroke (a few tens of milliseconds for 20 000 files): no index to ke
 from __future__ import annotations
 
 import posixpath
+import re
 from typing import Optional
 
 from bdnex.library import browse
@@ -44,20 +45,56 @@ def score(word: str, text: str) -> Optional[int]:
     return best
 
 
-def find_files(library, settings, text: str, limit: int = 30) -> tuple[int, list[dict]]:
-    """``(how many files match, the best ``limit`` of them)``: ``{file_id, name, folder, album, level}`` each."""
-    words = [fold(w) for w in text.split() if w.strip()]
-    if not words:
-        return 0, []
-    strong = browse.strong_of(settings)
+_cache: dict = {"key": None, "rows": []}  # the folded text of every file, kept until the library file changes (a keystroke only scores it)
+
+
+def _rows(library, strong: float) -> list[tuple]:
+    """``(file_id, name, folder, album, level, haystack)`` for every file. Read once, then reused while the library file is unchanged: weighing
+    the whole library from SQL on each keystroke made a search of 13 letters (13 requests) queue up for many seconds on a slow disk."""
+    import os
+
+    key = None
+    if library.path != ":memory:":
+        stamps = []
+        for suffix in ("", "-wal"):
+            try:
+                stamps.append(os.stat(f"{library.path}{suffix}").st_mtime_ns)
+            except OSError:
+                stamps.append(0)
+        key = (str(library.path), strong, *stamps)
+    if key is not None and _cache["key"] == key:
+        return _cache["rows"]
     sql = (f"SELECT f.id, f.path, a.title, s.name, a.volume, {browse.level_sql(strong)} {browse.JOINS}")
-    scored = []
+    rows = []
     for file_id, stored, title, series, volume, level in library.conn.execute(sql):
-        name = posixpath.basename(stored)
-        folder = posixpath.dirname(stored)
+        name, folder = posixpath.basename(stored), posixpath.dirname(stored)
         album = " - ".join(str(p) for p in (series, f"T{int(volume):02d}" if isinstance(volume, (int, float)) and volume == int(volume) else None,
                                               title if title != series else None) if p)
-        haystack = fold(f"{name} {album} {folder}")
+        rows.append((file_id, name, folder, album, level, fold(f"{name} {album} {folder}")))
+    _cache["key"], _cache["rows"] = key, rows
+    return rows
+
+
+def find_files(library, settings, text: str, limit: int = 30) -> tuple[int, list[dict]]:
+    """``(how many files match, the best ``limit`` of them)``: ``{file_id, name, folder, album, level}`` each."""
+    total, items, _ = search(library, settings, text, limit)
+    return total, items
+
+
+FOLDERS_MAX = 3000  # the folders of the matches that are sent (a page hides the other folders of its tree)
+
+
+def search(library, settings, text: str, limit: int = 30) -> tuple[int, list[dict], list[str]]:
+    """:func:`find_files` and the folders (sorted, each once, at most ``FOLDERS_MAX``) that hold a match, for a tree that shows only them."""
+    words = [fold(w) for w in text.split() if w.strip()]
+    if not words:
+        return 0, [], []
+    # the letters in order, anywhere: a compiled pattern rejects most files in C before the (slow, Python) scoring sees them
+    patterns = [re.compile(".*".join(re.escape(letter) for letter in word), re.DOTALL) for word in words]
+    scored = []
+    for file_id, name, folder, album, level, haystack in _rows(library, browse.strong_of(settings)):
+        if not all(pattern.search(haystack) for pattern in patterns):
+            continue
         total = 0
         for word in words:
             got = score(word, haystack)
@@ -67,5 +104,6 @@ def find_files(library, settings, text: str, limit: int = 30) -> tuple[int, list
         else:
             scored.append((-total, len(name), file_id, name, folder, album, level))
     scored.sort()
+    folders = sorted({row[4] for row in scored})[:FOLDERS_MAX]
     return len(scored), [{"file_id": fid, "name": name, "folder": folder, "album": album, "level": level}
-                         for _, _, fid, name, folder, album, level in scored[:limit]]
+                         for _, _, fid, name, folder, album, level in scored[:limit]], folders
