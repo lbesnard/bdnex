@@ -206,7 +206,7 @@ def test_the_forms_colour_the_fields_that_decide_where_a_file_goes_and_say_so_at
 def test_the_library_toolbar_stays_in_view_while_a_long_list_scrolls_on_a_big_screen_and_a_phone():
     lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
     assert "fill(bar, panelButton," in lib and 'el("div", { class: "lib-main" }, chips, status, bar, detail, table, more)' in lib
-    assert ".lib-bar { position: sticky; top: 46px" in css and ".lib-bar { top: 56px" in css
+    assert ".lib-bar { position: sticky; top: 46px" in css and ".lib-bar { top: 50px" in css
 
 
 def test_the_library_form_has_a_version_of_the_album_row_like_the_review_screens():
@@ -218,3 +218,10 @@ def test_the_album_choice_window_shows_a_spinning_wheel_where_the_answer_will_co
     lib = (STATIC / "library.js").read_text()
     assert 'thinking("Looking for the likely albums…")' in lib and 'thinking("Reading the page…")' in lib
     assert 'list.replaceChildren(thinking(path.includes("comicvine")' in lib
+
+
+
+
+def test_the_album_form_has_clear_and_restore_buttons_under_its_fields():
+    app = (STATIC / "app.js").read_text()
+    assert 'class: "tool"' in app and "restore: [...restored]" in app and "if (restored.has(f.key)) continue;" in app
