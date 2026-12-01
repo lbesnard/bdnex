@@ -346,3 +346,6 @@ button.primary.done { background: var(--ok); border-color: var(--ok); color: #ff
 button.primary.done::before { color: #fff; }
 .lib-tree .name { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
 .lib-pick-hint { margin: 2px 2px 8px; font-size: 12.5px; }
+/* the login form's "Remember me": the box sits next to its words (the full width of the text inputs must not stretch it) */
+.login input[type="checkbox"] { width: 22px; height: 22px; padding: 0; flex: none; margin: 0; }
+.login label.tick { display: flex; align-items: center; gap: 10px; cursor: pointer; }
