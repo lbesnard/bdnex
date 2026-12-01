@@ -7,6 +7,7 @@ command runs, never while an import is fetching).
 ## Unreleased
 
 ### Fixed
+- **Library: opening file after file no longer needs a close for each.** Every file you opened added a step to the browser's history, so the cross went back to the previous file instead of closing (fifty files, fifty closes). Opening a file is now one step whichever files you then look at: one cross, or one Back, closes the card.
 - **Comics whose pages are WebP can be read and shown.** PyMuPDF cannot decode WebP, so a page or cover of such a file showed "this page could not be read from the file" (the reader, the covers, the review comparison, the terminal pictures) while Komga displayed it. The thumbnail now falls back to OpenCV (already a dependency; the picture's header is still checked for a decompression bomb first). Without OpenCV nothing changes. The cheap cover hash used to spot duplicates still skips a WebP cover.
 - **Library on a phone: the list no longer shows between the top bar and the toolbar while you scroll.** The toolbar sat a pixel or two below the top bar, so lines of the list scrolled by in the gap; it is now tucked under the top bar.
 - **The form for many files could write some albums and then say "nothing written".** A file with no album in the selection made the answer "nothing written" after the albums with one had been changed. Such files are now left alone and named, and the others are changed (a real refusal still happens before anything is written).
