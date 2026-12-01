@@ -90,6 +90,7 @@ async function apiCall(path, { params = {}, method = "GET", body } = {}) {
   if (token) headers.Authorization = "Bearer " + token;
   if (method !== "GET") { headers["Content-Type"] = "application/json"; headers["X-Requested-With"] = "bdnex"; }
   const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  if (method !== "GET" && res.ok && !path.includes("/undo") && !path.includes("/redo")) setTimeout(() => refreshBadge(), 400);  // a change may have made an undo step
   if (res.status === 401 && res.headers.get("X-Bdnex-Login") === "password") { location.reload(); return new Promise(() => {}); }  // the login form
   if (res.status === 401) { await askToken(); return apiCall(path, { params, method, body }); }
   if (!res.ok) {
@@ -912,7 +913,7 @@ async function followJob(id, box) {
 async function refreshBadge() {
   let overview;
   try { overview = await api("/api/overview"); } catch (e) { return; }
-  const key = o => o && JSON.stringify([o.review, o.busy, o.allow_changes, o.watch && o.watch.enabled]);
+  const key = o => o && JSON.stringify([o.review, o.busy, o.allow_changes, o.watch && o.watch.enabled, o.undo && o.undo.id, o.redo && o.redo.id]);
   const before = key(app.overview);
   app.overview = overview;
   if (before !== key(overview)) { drawNav(); drawMode(); }
@@ -920,8 +921,13 @@ async function refreshBadge() {
 }
 function drawNav() {
   const here = (location.hash.slice(2).split("?")[0] || "overview").split("/")[0];
-  $("#nav").replaceChildren(...Object.entries(VIEWS).map(([id, v]) => el("a", { href: "#/" + id, "aria-current": id === here ? "page" : null },
-    el("span", {}, v.icon), v.name, id === "review" && app.overview && app.overview.review ? el("span", { class: "count" }, app.overview.review) : null)));
+  $("#nav").replaceChildren(el("div", { class: "nav-extras" },
+    el("button", { type: "button", class: "nav-extra", onclick: () => { const t = $("#theme-toggle"); if (t) { t.click(); drawNav(); } } },
+      "◐ Theme: " + ({ light: "day", dark: "night" }[(() => { try { return localStorage.getItem("bdnex.theme"); } catch (e) { return null; } })()] || "system")),
+    ...(app.overview && app.overview.login_required ? [el("button", { type: "button", class: "nav-extra", onclick: logout }, "⎋ Log out")] : [])),
+    ...Object.entries(VIEWS).map(([id, v]) => el("a", { href: "#/" + id, "aria-current": id === here ? "page" : null },
+    el("span", {}, v.icon), v.name, id === "review" && app.overview && app.overview.review ? el("span", { class: "count" }, app.overview.review) : null)),
+  );  // (on a phone the theme switch and Log out are the first line of this menu: the bar keeps undo and redo)
 }
 // A question can wait for hours: say so in the tab title, in a banner on every page, and (if allowed) as a notification.
 let notified = "";
@@ -940,6 +946,47 @@ function drawWaiting() {
 }
 setInterval(() => { if (!document.hidden || (app.overview && app.overview.busy)) refreshBadge(); }, 4000);
 
+// Undo and redo of the library's own edits (never a comic file: `bdnex undo` takes back a write or a move). The overview says what each would do.
+function drawUndo(o) {
+  for (const [id, key, word] of [["#undo-top", "undo", "Undo"], ["#redo-top", "redo", "Redo"]]) {
+    const button = $(id), step = o && o[key];
+    if (!button) continue;
+    button.hidden = !(o && o.allow_changes);
+    button.disabled = !step;
+    button.title = step ? `${word}: ${step.label}` : `Nothing to ${word.toLowerCase()}`;
+    button.setAttribute("aria-label", button.title);
+  }
+}
+let toastTimer = 0;
+function toast(text, undoable) {
+  const box = $("#toast");
+  if (!box) return;
+  box.replaceChildren(text, ...(undoable ? [" ", el("button", { type: "button", class: "linkish", onclick: () => turn(false) }, "Redo")] : []));
+  box.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { box.hidden = true; }, 6000);
+}
+async function turn(back) {
+  try {
+    const done = await api(back ? "/api/undo" : "/api/redo", { method: "POST" });
+    app.overview = { ...app.overview, undo: done.undo, redo: done.redo };
+    drawUndo(app.overview);
+    toast(`${back ? "Undone" : "Done again"}: ${done.label} (${done.rows} row(s))`, back);
+    refreshBadge(); route();  // what is on the page is read again
+  } catch (e) { alert(e.message); return false; }
+}
+document.addEventListener("click", e => {
+  const button = e.target.closest("#undo-top, #redo-top");
+  if (button && !button.disabled) turn(button.id === "undo-top");
+});
+// Ctrl-Z / Ctrl-Y outside a text field (inside one, the field keeps its own undo)
+document.addEventListener("keydown", e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || document.querySelector("dialog[open]") || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName)) return;
+  const key = e.key.toLowerCase();
+  if (key === "z" || key === "y") {
+    const back = key === "z" && !e.shiftKey, button = $(back ? "#undo-top" : "#redo-top");
+    if (button && !button.hidden && !button.disabled) { e.preventDefault(); turn(back); }
+  }
+});
 async function logout() {
   try { await fetch("/api/logout", { method: "POST", headers: { "X-Requested-With": "bdnex" } }); } catch (e) { /* the page reloads anyway */ }
   location.reload();
@@ -948,6 +995,7 @@ function drawMode() {
   const o = app.overview;
   const stamp = $("#build");
   if (stamp && o && o.build) { stamp.textContent = o.build.label; stamp.title = o.build.commit ? `bdnex ${o.build.version}, ${o.build.ahead ? o.build.ahead + " commit(s) after it, " : ""}commit ${o.build.commit}${o.build.dirty ? " (with changes not committed)" : ""}` : `bdnex ${o.build.version}`; }
+  drawUndo(o);
   const top = $("#logout-top");
   if (top) { top.hidden = !(o && o.login_required); top.onclick = logout; }
   $("#mode").replaceChildren(...[o ? el("b", { class: o.allow_changes ? "on" : "" }, o.allow_changes ? "changes allowed" : "read-only") : null,

@@ -1057,6 +1057,36 @@ def test_the_form_for_many_files_marks_the_fields_that_decide_where_a_file_goes(
     assert any("Publisher" in n for n in seen["plain"]) and any("Format" in n for n in seen["plain"])  # the default templates do not use them
 
 
+def test_z_takes_back_the_last_edit_of_the_library_and_shift_z_does_it_again(env):
+    db, root, paths = env
+    seen = {}
+
+    async def script(app, pilot, lib):
+        app.open_folder("Series/Tintin")
+        await settle(app, pilot)
+        ids = [r.album_id for r in app.rows]
+        await pilot.press("m")
+        await pilot.press("E")
+        await pilot.pause(0.5)
+        app.screen.query_one("#b-category").value = "Manga"
+        await pilot.click("#ok")
+        await pilot.pause(0.8)
+        seen["set"] = {lib.get_album(i).get("category") for i in ids}
+        await pilot.press("z")
+        await pilot.pause(0.8)
+        seen["undone"] = {lib.get_album(i).get("category") for i in ids}
+        await pilot.press("Z")
+        await pilot.pause(0.8)
+        seen["redone"] = {lib.get_album(i).get("category") for i in ids}
+        await pilot.press("z")
+        await pilot.press("z")  # nothing more to take back: said, nothing breaks
+        await pilot.pause(0.5)
+        seen["nothing"] = {lib.get_album(i).get("category") for i in ids}
+
+    drive(db, root, script)
+    assert seen["set"] == {"Manga"} and seen["undone"] == {None} and seen["redone"] == {"Manga"} and seen["nothing"] == {None}
+
+
 def test_m_marks_the_files_you_already_decided_too(env):
     db, root, paths = env
     seen = {}

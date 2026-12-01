@@ -51,5 +51,5 @@ contradicts, and a doubtful one is flagged for you, never unlinked by itself.
 
 ## Preview, undo, trash
 
-`-n` (preview) shows what a command would do and changes nothing. A `write`, `move` or `convert` run can be taken back (`bdnex undo`).
+`-n` (preview) shows what a command would do and changes nothing. A `write`, `move` or `convert` run can be taken back (`bdnex undo`), and the edits you make to the library itself (a form, a link, a confirm) with the **↶ ↷** buttons of the web page or `z` / `Z` in the review screen.
 A file that is replaced goes to the trash, not away ([Versions](versions.md#the-trash)). See [Writing](writing.md).

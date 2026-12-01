@@ -7,6 +7,7 @@ command runs, never while an import is fetching).
 ## Unreleased
 
 ### Fixed
+- **The theme switch and Log out were hidden under the top bar on a phone** (their stacking level was lowered for the big-screen drawer in the last release).
 - **Library: opening file after file no longer needs a close for each.** Every file you opened added a step to the browser's history, so the cross went back to the previous file instead of closing (fifty files, fifty closes). Opening a file is now one step whichever files you then look at: one cross, or one Back, closes the card.
 - **Comics whose pages are WebP can be read and shown.** PyMuPDF cannot decode WebP, so a page or cover of such a file showed "this page could not be read from the file" (the reader, the covers, the review comparison, the terminal pictures) while Komga displayed it. The thumbnail now falls back to OpenCV (already a dependency; the picture's header is still checked for a decompression bomb first). Without OpenCV nothing changes. The cheap cover hash used to spot duplicates still skips a WebP cover.
 - **Library on a phone: the list no longer shows between the top bar and the toolbar while you scroll.** The toolbar sat a pixel or two below the top bar, so lines of the list scrolled by in the gap; it is now tucked under the top bar.
@@ -21,6 +22,7 @@ command runs, never while an import is fetching).
 - **Search the album list: unticking *Albums* now really hides the albums.** The page left the unticked box out of the request and the server's default (albums on) applied.
 
 ### Changed
+- **Undo and redo of your edits to the library.** Round **↶ ↷** buttons at the top right of the web page (always in view; on a phone, the theme switch and Log out move into the ☰ menu to make room) and `z` / `Z` in the review screen take back and do again the last edit: a form for one or many files, a link, a confirm or unlink, a kind or a version, a spare mark. The last 50 steps are kept (a new table, `undo_log`: **schema v20, back up the database first**; an older bdnex refuses a v20 library), each noted by temporary SQLite triggers as the rows it changed, so it is exact whatever code made the change, cascades and created or removed albums included. It never touches a comic file (`bdnex undo` takes back a write, a move, a conversion), it waits while a task runs, and it is refused, with the reason, when something else changed the same rows since. `GET /api/undo`, `POST /api/undo`, `POST /api/redo`; `/api/overview` has `undo` and `redo`.
 - **The "file says / album says" table (Library card, Review) shows the size of the file** (KiB, MiB, GiB).
 - **The strip at the top of a window that says what is going on is now a solid bar with a larger wheel**, clear of the close button, so it is seen when you click something far below it (it was pale and half hidden by the ×).
 - **Choosing the album of a file: a spinning wheel where the answer will come** (the likely albums, each search, and the address lookup), not only a strip at the top of the window that may be scrolled out of sight.

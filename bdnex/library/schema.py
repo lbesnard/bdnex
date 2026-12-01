@@ -311,4 +311,17 @@ MIGRATIONS = [
     ALTER TABLE operations ADD COLUMN after BLOB;
     ALTER TABLE operations ADD COLUMN trash_id INTEGER;
     """,
+    # --- version 20 ------------------------------------------------------
+    # `undo_log`: the library's own edits (a form for many files, a link, a confirm...) as the rows they changed, so that the page and the review
+    # screen can take the last one back and do it again (`bdnex/library/journal.py`). `ops`: zlib-compressed JSON, what each changed row was before
+    # and after; `state`: `done` (can be undone) or `undone` (can be redone). The last 50 are kept. Comic files are never part of it.
+    """
+    CREATE TABLE undo_log (
+        id    INTEGER PRIMARY KEY,
+        at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        label TEXT NOT NULL,
+        ops   BLOB NOT NULL,
+        state TEXT NOT NULL DEFAULT 'done' CHECK (state IN ('done', 'undone'))
+    );
+    """,
 ]

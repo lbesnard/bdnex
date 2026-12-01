@@ -368,7 +368,7 @@ button.primary.done::before { color: #fff; }
 .login .eye .i-hide, .login .eye[aria-pressed="true"] .i-show { display: none; }
 .login .eye[aria-pressed="true"] .i-hide { display: block; }
 .login .eye[aria-pressed="true"] { opacity: 1; }
-.topright { position: fixed; top: 10px; right: 14px; z-index: 20; display: flex; gap: 8px; align-items: center; }
+.topright { position: fixed; top: 10px; right: 14px; z-index: 21; display: flex; gap: 8px; align-items: center; }
 .logout-top { padding: 5px 12px; font-size: 13px; } .logout-top[hidden] { display: none; }
 .theme-toggle { width: 34px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; line-height: 1; }
 body > .theme-toggle { position: fixed; top: 10px; right: 14px; z-index: 30; width: 38px; height: 34px; }
@@ -487,3 +487,22 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
   box-shadow: 0 6px 14px rgba(0, 0, 0, .25); }
 .work .spin { width: 20px; height: 20px; border-width: 3px; border-color: rgba(255, 255, 255, .35); border-top-color: currentColor; }
 .work .hint { color: inherit; opacity: .85; font-weight: 400; margin-left: auto; white-space: nowrap; }
+
+/* undo and redo, the theme and Log out: round-ish icon buttons at the top right, always in view */
+.topright .icon-btn, .logout-top { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.topright .icon-btn { width: 34px; height: 30px; padding: 0; border-radius: 50%; } .topright .icon-btn[hidden] { display: none; }
+.topright .icon-btn:disabled { opacity: .35; cursor: default; }
+#toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 60; background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 99px;
+  font-size: 13.5px; box-shadow: 0 6px 20px rgba(0, 0, 0, .3); max-width: 92vw; } #toast[hidden] { display: none; }
+#toast .linkish { background: none; border: 0; color: inherit; text-decoration: underline; padding: 0 4px; cursor: pointer; font: inherit; font-weight: 700; }
+@media (max-width: 800px) { .logout-top .txt { display: none; } .logout-top { width: 34px; height: 30px; padding: 0; border-radius: 50%; } .topright { gap: 5px; } }
+
+/* a phone: undo and redo stay in the top bar; the theme switch and Log out are in the menu */
+.nav-extras { display: none; }
+@media (max-width: 800px) {
+  .topright { right: 60px; }
+  .topright #theme-toggle, .logout-top { display: none !important; }
+  .topright .icon-btn { width: 32px; height: 32px; }
+  body.nav-open #nav .nav-extras { display: flex; gap: 8px; padding: 8px 4px 10px; border-bottom: 1px solid var(--line); }
+  .nav-extra { flex: 1; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; font-size: 15px; cursor: pointer; text-align: left; }
+}

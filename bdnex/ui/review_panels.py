@@ -525,6 +525,10 @@ KEY_SECTIONS = (
         ("delete", "send the file under the cursor (or the marked ones) to the trash, after a yes / no. Nothing is deleted for good"),
         ("U", "undo the last Delete (the files come out of the trash) or the last Move done in this session. Also Actions, Undo"),
     )),
+    ("UNDO AND REDO OF EDITS", (
+        ("z", "undo the last edit of the library: a form (`e`, `E`), a link, a decision. It never touches a comic file (`U` takes back a Delete or a run), and it refuses when something else changed those rows since"),
+        ("Z", "do again what `z` took back"),
+    )),
     ("MARKING AND EDITING", (
         ("space", "mark / unmark this row (a ✔ shows in the file column)"),
         ("Shift+↑ ↓", "mark a list of rows (shift-click too, ctrl-click one)"),

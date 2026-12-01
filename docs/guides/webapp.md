@@ -71,6 +71,12 @@ the whole width (the Library and Review tables gain the most), and brings it bac
 | **Paths** | where `bdnex move` puts your files: the series and one-shot templates and the rules, checked as you type, with **where every file of your library would go** (how many would move, by top folder, with examples) before you save. A button writes the "folder by category" template (Manga, Comics… from the `category` you set). Nothing is moved here |
 | **Settings** | your configuration, checked as a whole before it is saved |
 
+## Undo and redo
+
+The round **↶ ↷** buttons at the top right (always in view, also on a phone) take back and do again the edits you make to the library itself: a form for one or many files, linking files to an album, confirming or unlinking, a kind or a version. The tooltip says what the next press would do (*Undo: Edit 600 file(s): category*), and **Ctrl-Z** / **Ctrl-Y** do the same outside a text field. The last 50 steps are kept, and a new edit ends the redo line.
+
+Two things to know. **A comic file is never touched**: moving, writing and converting files are taken back with [`bdnex undo`](writing.md#taking-a-run-back-bdnex-undo) (Tasks), and the trash is restored from the Trash page. And **an undo is refused when something else changed the same rows since** (an import, a task, the terminal, a page-reading task that ran after a link): the message says so and nothing is changed, so a newer change is never overwritten. It also waits while a task runs.
+
 ## When a task is already running
 
 Tasks run one at a time. What you ask meanwhile **waits its turn**: a task you start on the Tasks page shows *queued* and starts by itself, and in the Library, linking files to an album or confirming or unlinking the ticked files is done when the running task ends (the Library says so, with a link to the queue, and draws itself again when it is done). **Cancel** takes a queued task out of the queue. Editing the fields of the ticked files is not queued: it checks your values first, so it still asks you to wait for the task.
