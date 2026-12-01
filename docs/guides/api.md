@@ -70,7 +70,7 @@ The server listens on this machine only. To reach it from another one (a phone, 
 `--host 0.0.0.0` **and a password or a token**: without one bdnex refuses to start, because the API shows your file
 paths. With a **password** (`api.password`, or `BDNEX_PASSWORD` in the environment, with the user name `api.username`) the
 page shows a **login form** (and a *Log out* button), which works on a phone and with a password manager. A successful login
-sets a session cookie (HttpOnly, SameSite=Strict, Secure over HTTPS) that lasts `api.session_hours` (a week by default) and
+sets a session cookie (HttpOnly, SameSite=Strict, Secure over HTTPS) that lasts `api.session_hours` (a week by default) when you tick **Remember me** on the login form (without it, the cookie goes when the browser closes and the session ends after 12 hours; a script that posts `/api/login` without `remember` gets the long one) and
 ends at once when you log out; restarting the server logs everybody out. Scripts send the same login as HTTP Basic
 (`curl -u name:password`), or the **token** (`Authorization: Bearer ...`); any of them is accepted when several are set.
 Five wrong guesses from one place lock it out for five minutes (`429`, with `Retry-After`). Behind a reverse proxy set

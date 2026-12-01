@@ -91,6 +91,7 @@ class FileTrash(BaseModel):
 class Login(BaseModel):
     username: str
     password: str
+    remember: bool = True  # the login form's "remember me"; a script that does not say keeps the long session
 
 
 class QuestionAnswer(BaseModel):
@@ -293,8 +294,9 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             throttle.failed(who)
             raise HTTPException(401, "wrong user name or password")
         throttle.succeeded(who)
-        response.set_cookie(auth.COOKIE, sessions.start(), max_age=int(sessions.ttl), httponly=True, samesite="strict",
-                            secure=secure(request), path="/")
+        # "remember me": a cookie that lasts `api.session_hours`; without it a cookie the browser drops when it closes, and a short session
+        response.set_cookie(auth.COOKIE, sessions.start(body.remember), max_age=int(sessions.ttl) if body.remember else None,
+                            httponly=True, samesite="strict", secure=secure(request), path="/")
         return {"ok": True}
 
     @app.post("/api/logout", include_in_schema=False)

@@ -54,17 +54,21 @@ class Throttle:
         self._failures.pop(who, None)
 
 
+SHORT_SESSION_HOURS = 12  # a login without "remember me"
+
+
 class Sessions:
     def __init__(self, hours: float, clock=time.time):
         self.ttl = max(0.01, hours) * 3600
         self._clock = clock
         self._until: dict[str, float] = {}
 
-    def start(self) -> str:
+    def start(self, remember: bool = True) -> str:
+        """A new session. Without `remember` it is short (the browser also drops its cookie when it closes)."""
         now = self._clock()
         self._until = {k: v for k, v in self._until.items() if v > now}
         token = secrets.token_urlsafe(32)
-        self._until[token] = now + self.ttl
+        self._until[token] = now + (self.ttl if remember else min(self.ttl, SHORT_SESSION_HOURS * 3600))
         return token
 
     def valid(self, token: Optional[str]) -> bool:

@@ -50,3 +50,9 @@ def test_the_page_works_on_a_phone_with_panels_that_slide_over_and_windows_with_
     assert "lib-panel-btn" in lib and "panel-open" in css      # the folders and filters are a drawer
     assert "sheet-bar" in lib and "sheet-close" in lib         # a file opens as a sheet, with arrows and a cross
     assert "position: sticky; top: 0; float: right" in css     # a window's cross stays in view
+
+
+def test_a_tap_on_a_folder_chooses_only_it_and_a_long_press_or_ctrl_click_adds_more():
+    lib = (STATIC / "library.js").read_text()
+    assert "function folderButton" in lib and "state.folders.clear(); state.folders.add(n.path)" in lib
+    assert "e.ctrlKey || e.metaKey || e.shiftKey" in lib and "setTimeout(() =>" in lib and "oncontextmenu" in lib
