@@ -183,3 +183,27 @@ def test_a_number_typed_in_the_form_is_set_as_a_number(lib, make_cbz):
     got = [lib.get_album(t.album_id) for t in targets]
     assert {(a["year"], a["pages"], a["month"]) for a in got} == {(1965, 48, 6)}
     assert not bulk.apply(lib, targets, {"month": "13"}).ok  # still checked: out of range
+
+
+def test_three_files_of_one_album_can_be_numbered_one_two_three(lib, make_cbz):
+    """Three files linked to one site page (it lists one volume) share an album: numbering them used to be refused, or one number
+    changed all three. The files after the first get a copy of the album of their own."""
+    from bdnex.library import twins
+
+    first = make(lib, make_cbz, 1, collection="Hergé")
+    others = []
+    for name in ("b.cbz", "c.cbz"):
+        path = make_cbz(name)
+        lib.add_file(path, first.album_id)
+        others.append(Target(path, first.album_id))
+    targets = [first, *others]
+    out = bulk.apply(lib, targets, {}, volumes={t.path: n for n, t in enumerate(targets, 1)})
+    assert out.ok and out.split == 2
+    albums = [lib.get_file(t.path)["album_id"] for t in targets]
+    assert len(set(albums)) == 3  # one album each
+    assert [lib.get_album(a)["volume"] for a in albums] == [1, 2, 3]
+    assert {lib.get_album(a)["series"] for a in albums} == {"Tintin"}
+    assert lib.get_album(albums[1])["collection"] == "Hergé"  # the copy has what the first has
+    assert all(not lib.get_file(t.path)["spare"] for t in targets)
+    with pytest.raises(ValueError):
+        twins.own_album(lib, make_cbz("loose.cbz"), 4)  # a file with no album has nothing to copy

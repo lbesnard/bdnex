@@ -29,6 +29,7 @@ class Target:
 class Outcome:
     changed: int = 0  # albums whose fields, volume, series or kind changed
     created: int = 0  # hand-written albums made for files that had none
+    split: int = 0  # files given an album of their own, because they share a site page with a file of another number
     marked: int = 0  # files marked reviewed
     skipped: list[str] = field(default_factory=list)  # files left alone: they have no album, and the form gives no title or series to make one
     problems: list[str] = field(default_factory=list)  # why nothing was written (or what was skipped)
@@ -105,6 +106,7 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
     doc = _doc(values)
     plan = []  # (target, album or None, changes)
     seen_volume: dict[int, Optional[int]] = {}
+    splits: dict[str, tuple] = {}  # path -> (volume, special) of a file that shares its album with a file of another number
     for target in targets:
         album = library.get_album(target.album_id) if target.album_id is not None else None
         if album is None:
@@ -128,12 +130,13 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
         if target.path in volumes or target.path in specials:
             volume, special = volumes.get(target.path, album.get("volume")), specials.get(target.path, album.get("alternate_number"))
             if album["id"] in seen_volume and seen_volume[album["id"]] != (volume, special):
-                problems.append(f"{_name(target)}: two files of one album, two numbers")
-            seen_volume[album["id"]] = (volume, special)
-            if volume != album.get("volume"):
-                changes["volume"] = volume
-            if (special or None) != (album.get("alternate_number") or None):
-                changes["alternate_number"] = special or None
+                splits[target.path] = (volume, special)  # two files of one album, two numbers: this one gets an album of its own
+            else:
+                seen_volume[album["id"]] = (volume, special)
+                if volume != album.get("volume"):
+                    changes["volume"] = volume
+                if (special or None) != (album.get("alternate_number") or None):
+                    changes["alternate_number"] = special or None
         errors.extend(problems)
         plan.append((target, album, changes))
     if errors:
@@ -164,6 +167,12 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
             touched = True
         elif (kind == SERIES or series) and kind != ONESHOT and (album["kind"] != SERIES or album.get("series") != series):
             library.assign_series(album["id"], series)
+            touched = True
+        if target.path in splits:
+            from bdnex.library import twins
+
+            twins.own_album(library, target.path, *splits[target.path])
+            out.split += 1
             touched = True
         out.changed += touched
         _mark(library, target, out, mark)

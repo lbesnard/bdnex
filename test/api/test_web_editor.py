@@ -1,6 +1,7 @@
 """The metadata editor of the web page: the same edits as `bdnex edit`, with the same checks."""
 
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -160,3 +161,24 @@ def test_a_field_is_cleared_by_an_empty_value_and_restore_puts_back_the_sites_va
         assert stored(settings, album)["publisher"] != "Mon éditeur"
     else:  # nothing to go back to: said
         assert web.post(f"/api/albums/{album}/edit", json={"preview": False, "fields": {}, "restore": ["publisher"]}, headers=HEADERS).status_code == 400
+
+
+def test_a_volume_typed_for_one_of_three_files_of_an_album_changes_only_that_file(env):
+    settings, book, album = env
+    web = client(settings, allow_changes=True)
+    with Library.for_settings(settings) as lib:
+        first = lib.files_for_album(album)[0]
+        extra = Path(book).parent / "extra.cbz"
+        extra.write_bytes(Path(book).read_bytes())
+        lib.add_file(str(extra), album)
+        second = lib.get_file(str(extra))
+    body = {"preview": False, "fields": {"volume": 2}, "only_file": second["id"]}
+    seen = web.post(f"/api/albums/{album}/edit", json={**body, "preview": True}, headers=HEADERS).json()
+    assert "album of its own" in seen["changes"][0] and stored(settings, album)["volume"] != 2  # the preview says it and stores nothing
+    assert web.post(f"/api/albums/{album}/edit", json=body, headers=HEADERS).status_code == 200
+    with Library.for_settings(settings, readonly=True) as lib:
+        mine, theirs = lib.get_file(str(extra))["album_id"], lib.get_file(first["path"])["album_id"]
+        assert mine != album and theirs == album  # this file moved to a copy, the other stays
+        assert lib.get_album(mine)["volume"] == 2 and lib.get_album(album)["volume"] != 2
+    wrong = web.post(f"/api/albums/{album}/edit", json={**body, "only_file": 99999}, headers=HEADERS)
+    assert wrong.status_code == 404
