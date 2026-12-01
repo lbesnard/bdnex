@@ -140,3 +140,23 @@ def test_an_emptied_series_is_refused_and_the_kind_takes_an_album_out_of_a_serie
     joined = web.post(f"/api/albums/{album}/edit", json={"preview": False, "fields": {"series": "Ma série"}, "kind": "series"}, headers=HEADERS)
     assert joined.status_code == 200 and stored(settings, album)["kind"] == "series" and stored(settings, album)["series"] == "Ma série"
     assert web.post(f"/api/albums/{album}/edit", json={"preview": True, "fields": {}, "kind": "trilogy"}, headers=HEADERS).status_code == 400
+
+
+def test_a_field_is_cleared_by_an_empty_value_and_restore_puts_back_the_sites_value_and_forgets_the_edit(env):
+    settings, book, album = env
+    web = client(settings, allow_changes=True)
+    shown = web.get(f"/api/albums/{album}").json()
+    assert isinstance(shown["site"], dict) and "in_use" in shown  # what the form's Restore buttons use
+    assert edit(web, album, preview=False, collection="Aventures").status_code == 200
+    assert web.get(f"/api/albums/{album}").json()["in_use"]["collection"] == "Aventures"
+    assert edit(web, album, preview=False, collection=None).status_code == 200  # an empty box clears it
+    assert web.get(f"/api/albums/{album}").json()["in_use"]["collection"] == ""
+    assert edit(web, album, preview=False, publisher="Mon éditeur").status_code == 200
+    asked = web.post(f"/api/albums/{album}/edit", json={"preview": True, "fields": {}, "restore": ["nonsense"]}, headers=HEADERS)
+    assert asked.status_code == 400 and "nonsense" in asked.json()["detail"]
+    if shown["site"]:  # an album from the site with its page stored: back to the site's value
+        back = web.post(f"/api/albums/{album}/edit", json={"preview": False, "fields": {}, "restore": ["publisher"]}, headers=HEADERS)
+        assert back.status_code == 200 and back.json()["stored"] is True and "back to what the site says" in "\n".join(back.json()["changes"])
+        assert stored(settings, album)["publisher"] != "Mon éditeur"
+    else:  # nothing to go back to: said
+        assert web.post(f"/api/albums/{album}/edit", json={"preview": False, "fields": {}, "restore": ["publisher"]}, headers=HEADERS).status_code == 400

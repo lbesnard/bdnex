@@ -539,11 +539,26 @@ function editForm(a, dialog, note) {
   const whole = (text) => text.trim() === "" ? null : /^-?\d+$/.test(text.trim()) ? Number(text.trim()) : text.trim();  // a bad number is sent as text: the server says why
   const inPaths = new Set(a.path_fields || []);  // the fields your path templates use: drawn in colour (what changes where files go)
   const shown = key => a.in_use && key in a.in_use ? a.in_use[key] : a[key];  // collection and cycle: the value in use (yours, else the site's)
+  const site = a.site || {};            // what the site says (offline): the Restore button of a field puts it back
+  const cleared = new Set(), restored = new Set();
   const field = (key, name, opts = {}) => {
     const input = el(opts.area ? "textarea" : "input", { type: opts.area ? null : "text", rows: opts.area ? 5 : null, inputmode: opts.number ? "numeric" : null,
       value: opts.area ? null : (shown(key) ?? ""), "aria-label": name });
     if (opts.area) input.value = shown(key) ?? "";
-    return { key, input, wrap: el("label", { class: "f " + (opts.wide ? "wide" : "") + (inPaths.has(key) ? " in-paths" : ""), title: inPaths.has(key) ? PATH_HINT : null }, el("span", {}, name), input, opts.hint ? el("small", { class: "hint" }, opts.hint) : null), number: opts.number };
+    const original = input.value, placeholder = input.placeholder;
+    const undoMarks = () => { cleared.delete(key); restored.delete(key); input.classList.remove("emptied", "restoring"); input.placeholder = placeholder; };
+    input.addEventListener("input", undoMarks);  // typing is the other choice
+    // Clear empties the field on this album (it is saved as none); Restore puts back what the site says and forgets your edit of it. A second press keeps what it had.
+    const clear = el("button", { type: "button", class: "tool", title: "Empty this field (it is saved as none)", onclick: () => {
+      if (cleared.has(key)) { undoMarks(); input.value = original; clear.textContent = "Clear"; return; }
+      undoMarks(); cleared.add(key); input.value = ""; input.classList.add("emptied"); input.placeholder = "(will be cleared)"; clear.textContent = "Keep"; restore && (restore.textContent = "Restore");
+    } }, "Clear");
+    const restore = key in site ? el("button", { type: "button", class: "tool", title: `Put back what the site says${site[key] ? ": " + String(site[key]).slice(0, 80) : " (nothing)"}`, onclick: () => {
+      if (restored.has(key)) { undoMarks(); input.value = original; restore.textContent = "Restore"; return; }
+      undoMarks(); restored.add(key); input.value = site[key] ?? ""; input.classList.add("restoring"); restore.textContent = "Keep"; clear.textContent = "Clear";
+    } }, "Restore") : null;
+    const tools = key === "series" ? null : el("span", { class: "tools" }, clear, restore);  // (the series name is not emptied: Kind is how a one-shot is made)
+    return { key, input, wrap: el("label", { class: "f " + (opts.wide ? "wide" : "") + (inPaths.has(key) ? " in-paths" : ""), title: inPaths.has(key) ? PATH_HINT : null }, el("span", {}, name), input, tools, opts.hint ? el("small", { class: "hint" }, opts.hint) : null), number: opts.number };
   };
   const fields = [
     field("series", "Series", { hint: a.kind === "series" ? "Renames the series for all its albums." : "The series this album joins, when its kind is Series." }),
@@ -579,7 +594,10 @@ function editForm(a, dialog, note) {
   const asked = () => kindBox.value !== (a.kind === "series" ? "series" : "oneshot") ? kindBox.value : null;  // only a change of kind is sent
   const collect = () => {
     const doc = {};
-    for (const f of fields) doc[f.key] = f.number ? whole(f.input.value) : (f.input.value.trim() === "" ? null : f.input.value.trim());
+    for (const f of fields) {
+      if (restored.has(f.key)) continue;  // sent as a restore, not as an edit
+      doc[f.key] = f.number ? whole(f.input.value) : (f.input.value.trim() === "" ? null : f.input.value.trim());
+    }
     if (kindBox.value === "oneshot" || a.kind !== "series" && !asked()) delete doc.series;  // a one-shot has no series to edit
     doc.genres = splitList(genres.value);
     const credits = {};
@@ -595,7 +613,7 @@ function editForm(a, dialog, note) {
     out.hidden = false; out.textContent = preview ? "Checking…" : "Saving…";
     try {
       if (kindBox.value === "series" && !seriesBox.value.trim()) { out.textContent = "Type the name of the series, or choose One-shot."; return; }
-      const r = await api(`/api/albums/${a.id}/edit`, { method: "POST", body: { preview, fields: collect(), kind: asked() } });
+      const r = await api(`/api/albums/${a.id}/edit`, { method: "POST", body: { preview, fields: collect(), kind: asked(), restore: [...restored] } });
       if (!r.changed) { out.textContent = "Nothing differs from what is stored."; return; }
       if (preview) { out.textContent = r.changes.join("\n") + "\n\nNot saved yet."; return; }
       albumDialog(a.id, "Saved. The files still have their old tags until you write them.");
