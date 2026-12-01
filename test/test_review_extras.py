@@ -997,6 +997,41 @@ def test_the_kind_of_the_form_is_a_field_like_the_others(env):
     assert seen["mixed"] == ("", True)
 
 
+def test_choosing_one_shot_greys_out_the_series_name_and_an_emptied_series_asks_for_a_kind(env):
+    db, root, paths = env
+    seen = {}
+
+    async def script(app, pilot, lib):
+        from textual.widgets import Select
+
+        app.open_folder("Series/Tintin")  # series albums
+        await settle(app, pilot)
+        await pilot.press("m")
+        await pilot.press("E")
+        await pilot.pause(0.5)
+        screen = app.screen
+        seen["start"] = screen.query_one("#b-series").disabled
+        screen.query_one("#bulkkind", Select).value = "oneshot"
+        await pilot.pause(0.3)
+        seen["grey"] = screen.query_one("#b-series").disabled
+        seen["note"] = str(screen.query_one("#bulkkindnote").render())
+        screen.query_one("#bulkkind", Select).value = "series"
+        await pilot.pause(0.3)
+        seen["back"] = screen.query_one("#b-series").disabled
+        seen["note_gone"] = str(screen.query_one("#bulkkindnote").render()).strip()
+        screen.query_one("#b-series").value = "-"  # emptied, and the kind is still series
+        await pilot.click("#ok")
+        await pilot.pause(0.3)
+        seen["open"] = type(app.screen).__name__ == "BulkScreen"
+        seen["problem"] = str(app.screen.query_one("#bulkproblem").render())
+        await pilot.press("escape")
+
+    drive(db, root, script)
+    assert seen["start"] is False and seen["grey"] is True and seen["back"] is False
+    assert "leave their series" in seen["note"] and seen["note_gone"] == ""  # said in words under the choice, and gone when it is back to series
+    assert seen["open"] and "one-shot" in seen["problem"]
+
+
 def test_m_marks_the_files_you_already_decided_too(env):
     db, root, paths = env
     seen = {}

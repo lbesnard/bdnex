@@ -105,7 +105,7 @@ class QuestionAnswer(BaseModel):
 class AlbumEdit(BaseModel):
     preview: bool = True        # a preview shows the changes and stores nothing
     fields: dict[str, Any]      # the album's fields as `bdnex edit` shows them: title, volume, credits {role: [names]}, ...
-    kind: Optional[str] = None  # `oneshot`: the album leaves its series (an emptied series name asks for this); kept across re-imports
+    kind: Optional[str] = None  # `oneshot`: the album leaves its series; `series`: a one-shot joins `fields.series` (kept across re-imports)
 
 
 class BulkEdit(BaseModel):
@@ -405,12 +405,17 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             if album is None:
                 raise HTTPException(404, f"no album {album_id}")
             problems: list[str] = []
-            if body.kind not in (None, "", "oneshot"):
-                raise HTTPException(400, "`kind` is `oneshot` (or left out)")
+            if body.kind not in (None, "", "oneshot", "series"):
+                raise HTTPException(400, "`kind` is `oneshot` or `series` (or left out)")
             fields = dict(body.fields)
             leaves = body.kind == "oneshot" and album["kind"] == "series"
-            if body.kind == "oneshot":
-                fields.pop("series", None)  # a one-shot has no series: its name is not an edit
+            joins = ""
+            if body.kind == "oneshot" or (body.kind == "series" and album["kind"] != "series"):
+                typed = fields.pop("series", None)  # not an edit: a one-shot has no series, and a series to join is not a rename
+                if body.kind == "series":
+                    joins = str(typed or "").strip()
+                    if not joins:
+                        raise HTTPException(400, "type the name of the series the album joins")
             change = edit_cmd.doc_changes(album, fields, problems)
             if problems:
                 raise HTTPException(400, "; ".join(problems))
@@ -419,9 +424,13 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                 lines.append(f"series: {album.get('series')!r} -> (none): the album leaves its series and becomes a one-shot")
             if change and not body.preview:
                 apply_edits(lib, {album_id: change})
+            if joins:
+                lines.append(f"series: (none) -> {joins!r}: the album joins that series")
             if leaves and not body.preview:
                 lib.make_oneshot(album_id)
-            change = change or ({"kind": "oneshot"} if leaves else {})
+            if joins and not body.preview:
+                lib.assign_series(album_id, joins)
+            change = change or ({"kind": "oneshot"} if leaves else {"kind": "series"} if joins else {})
             return {"changed": bool(change), "stored": bool(change) and not body.preview, "changes": lines,
                     "album": lib.get_album(album_id) if not body.preview else album}
         except (ValueError, KeyError) as err:
