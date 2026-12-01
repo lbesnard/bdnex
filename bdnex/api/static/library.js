@@ -454,6 +454,8 @@ async function drawLibrary(params) {
       out.setAttribute("aria-busy", "true"); problem.textContent = "";
       return () => { clearInterval(ticking); fill(slot); out.removeAttribute("aria-busy"); };
     };
+    // a line with a spinning wheel, in the place the answer will come (the strip at the top of the window says it too, but may be scrolled away)
+    const thinking = text => el("p", { class: "hint thinking", role: "status" }, el("span", { class: "spin small", "aria-hidden": "true" }), " ", text);
     const askingAbout = text => /comicvine|comic vine/i.test(text) ? "Asking Comic Vine… (each issue read is one request)"
       : /bdtheque\.com/i.test(text) ? "Reading the bdtheque.com page…"
       : /serie[-s]/i.test(text) ? "Reading the series page and each of its albums on Bédéthèque… (a few seconds: pages come through your page fetcher)"
@@ -478,7 +480,7 @@ async function drawLibrary(params) {
       const list = el("div", { class: "hits" }), input = el("input", { type: "search", placeholder, value: initial || "" });
       const go = async () => {
         if (!input.value.trim()) return;
-        list.replaceChildren();
+        list.replaceChildren(thinking(path.includes("comicvine") ? "Searching Comic Vine…" : "Searching the album list…"));
         const stop = working(path.includes("comicvine") ? "Searching Comic Vine…" : "Searching the album list… (the first search loads the whole list: a few seconds)");
         try { const got = await api(path, { params: { q: input.value.trim(), ...(extra ? extra() : {}) } }); list.replaceChildren(...(got.items.length ? got.items.map(render) : [el("p", { class: "hint" }, "Nothing found.")])); }
         catch (e) { list.replaceChildren(el("p", { class: "err" }, e.message)); } finally { stop(); }
@@ -488,7 +490,7 @@ async function drawLibrary(params) {
     };
     // what the album list search looks in, as the screen's tick boxes: the series (a series gives each file its volume) and the albums (one book)
     const showSeries = el("input", { type: "checkbox", checked: true }), showAlbums = el("input", { type: "checkbox", checked: true });
-    const likely = el("div", { class: "hits" }, el("p", { class: "hint" }, "Looking for the likely albums…"));
+    const likely = el("div", { class: "hits" }, thinking("Looking for the likely albums…"));
     if (!many) api("/api/browse/candidates", { params: { file_id: ids[0] } }).then(got => likely.replaceChildren(...(got.items.length ? got.items.map(c =>
       hitRow({ label: c.album, url: c.url, score: c.score }, [c.verdict, c.year, c.publisher].filter(Boolean).join(" · "))) : [el("p", { class: "hint" }, "No likely album.")])))
       .catch(e => likely.replaceChildren(el("p", { class: "err" }, e.message)));
@@ -497,6 +499,7 @@ async function drawLibrary(params) {
     const guess = names.length === 1 ? names[0].replace(/\.[A-Za-z0-9]{2,4}$/, "").replace(/[_.]+/g, " ").replace(/\s+/g, " ").trim() : "";
     const nameBox = names.length ? el("div", { class: "file-names" }, el("small", { class: "hint" }, names.length > 1 ? "The files:" : "The file:"),
       ...names.slice(0, 8).map(n => el("div", { class: "file-name" }, n)), names.length > 8 ? el("small", { class: "hint" }, `…and ${names.length - 8} more`) : null) : null;
+    const lookupNote = el("div");  // where "Reading the page…" spins under the address box
     const address = el("input", { type: "text", placeholder: "an album or series address, an album number, a bdtheque.com or Comic Vine address" });
     const draw = () => { sections.length = 0; fill(out, close, el("h2", { style: "margin-top:0" }, many ? `${ids.length} files: choose their album` : "Choose the album of this file"), nameBox,
       !many ? section("Likely albums", el("p", { class: "hint" }, "What the matcher thinks, best first, with the score."), likely) : null,
@@ -506,7 +509,7 @@ async function drawLibrary(params) {
           // as words: api() leaves a `false` out, and the server's default for `albums` is on
           () => ({ series: String(showSeries.checked), albums: String(showAlbums.checked) }), [showSeries, showAlbums], guess)),
       section("An address or a number", el("p", { class: "hint" }, "Bédéthèque: an album's page or number, or a series page (the files get their volumes). bdtheque.com: a series page. Comic Vine: an issue, or a volume (needs `comicvine.api_key`)."),
-        el("form", { class: "row", onsubmit: e => { e.preventDefault(); if (address.value.trim()) plan(address.value.trim(), false); } }, address, el("button", { class: "primary", type: "submit" }, "Look it up"))),
+        el("form", { class: "row", onsubmit: async e => { e.preventDefault(); if (!address.value.trim()) return; lookupNote.replaceChildren(thinking("Reading the page…")); try { await plan(address.value.trim(), false); } finally { lookupNote.replaceChildren(); } } }, address, el("button", { class: "primary", type: "submit" }, "Look it up")), lookupNote),
       section("Search Comic Vine", el("p", { class: "hint" }, "A volume is a series on Comic Vine; the files are paired with its issues by number."),
         ...search("a series name, e.g. Batman", "/api/comicvine/volumes", v => hitRow({ label: v.label, url: v.url }, [v.year, v.publisher, v.issues != null ? v.issues + " issues" : null].filter(Boolean).join(" · ")))),
       problem);
