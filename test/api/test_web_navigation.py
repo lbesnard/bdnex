@@ -381,9 +381,6 @@ def test_the_page_never_has_two_overview_requests_on_their_way():
     script = (STATIC / "app.js").read_text()
     body = script[script.index("async function refreshBadge()"):script.index("function drawNav()")]
     assert "if (badgeBusy) return;" in body and "badgeBusy = true" in body and "finally { badgeBusy = false; }" in body
-||||||| 950b8ce
-
-
 
 
 def test_the_page_asks_its_questions_itself_and_never_with_the_browsers_confirm_box():
