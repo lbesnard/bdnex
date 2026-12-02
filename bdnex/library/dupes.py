@@ -119,6 +119,42 @@ def file_json(library, row: dict[str, Any], dest: Optional[str], root: str = "",
             "says": {key: str(embedded[key])[:120] for key in SAYS if embedded.get(key)}}
 
 
+def _plain(value: Any) -> str:
+    """Case, accents and punctuation do not count when two texts are compared."""
+    import re
+
+    from bdnex.library.query import fold
+
+    return re.sub(r"[^a-z0-9]+", " ", fold(str(value))).strip()
+
+
+def tags_disagree(file: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """Is the match right? The fields where a file's own tags (``says``: series, title, number, year, publisher, writer) disagree with the album it is
+    linked to (``album``): ``[(field, what the file says, what the album says)]``. Nothing is said when one side is empty or one contains the other
+    (the same rule as the web page's, and the Review page's table)."""
+    album, says = file.get("album"), file.get("says") or {}
+    if not album:
+        return []
+    pairs = [("Series", says.get("Series"), album.get("series")), ("Title", says.get("Title"), album.get("title")),
+             ("Number", says.get("Number"), album.get("volume")), ("Year", says.get("Year"), album.get("year")),
+             ("Publisher", says.get("Publisher"), album.get("publisher")), ("Writer", says.get("Writer"), album.get("authors"))]
+    found = []
+    for name, mine, theirs in pairs:
+        if mine in (None, "") or theirs in (None, ""):
+            continue
+        a, b = _plain(mine), _plain(theirs)
+        if a and b and a != b and a not in b and b not in a:
+            found.append((name, str(mine), str(theirs)))
+    return found
+
+
+def album_label(album: dict[str, Any]) -> str:
+    """``Series · T01 · Title`` (what a card is called)."""
+    volume = f"T{int(album['volume']):02d}" if album.get("volume") is not None else (album.get("special") or "")
+    title = album.get("title") if album.get("title") and album.get("title") != album.get("series") else ""
+    return " · ".join(part for part in (album.get("series"), volume, title) if part)
+
+
 def common_of(library, rows: list[dict[str, Any]], albums: Optional[dict] = None) -> dict[str, Any]:
     """The metadata the files have in common (series, title, volume, who made it, publisher, year), from their album when they share one, else the first one's."""
     cache = albums if albums is not None else {}

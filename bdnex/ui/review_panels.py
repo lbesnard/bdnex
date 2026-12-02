@@ -520,6 +520,7 @@ KEY_SECTIONS = (
         ("s", "skip for now"),
         ("a", "give the marked files the albums of a series, one number each: pick it, or paste the address of a Bédéthèque series page or a Comic Vine volume"),
         ("D", "the other files of the same album: trash a duplicate, make main, keep as version"),
+        ("G", "every group of duplicates, one at a time (also the ⧉ chip at the top, and the Actions panel): the covers, then answer each file (k keep, s spare, v another version, t trash), Enter resolves; c compares the pages, o e r g work on the file under the cursor"),
     )),
     ("WRITING, MOVING AND REPAIRING", (
         ("W", "Write: `bdnex write` for every file of the view (all its pages): the tags go into the files, where they are. You see what changes first"),
@@ -619,6 +620,20 @@ class PagerChip(Static):
 
     def on_click(self) -> None:
         getattr(self.app, self.action_name)()
+
+
+class DuplicatesChip(Static):
+    """``⧉ Duplicates 87`` at the top: a click opens the duplicates screen (``G`` does too); the number is how many groups wait for a decision."""
+
+    def __init__(self) -> None:
+        super().__init__(Text(" ⧉ Duplicates ", style="bold black on magenta"), id="dupschip")
+        self.tooltip = "Every group of files that look like one book, one at a time: decide each file (key G)."
+
+    def count(self, waiting: Optional[int]) -> None:
+        self.update(Text(f" ⧉ Duplicates{f' {waiting}' if waiting else ''} ", style="bold black on magenta"))
+
+    def on_click(self) -> None:
+        self.app.action_duplicate_groups()
 
 
 class HelpChip(Static):

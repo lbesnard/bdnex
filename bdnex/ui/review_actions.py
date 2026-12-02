@@ -34,6 +34,8 @@ ENTRIES = (
                         ("move:all", "The whole collection", "`bdnex move` for every file of the library."))),
     ("REPAIR the damaged files", (("repair:view", "This view", "`bdnex repair` for the damaged files of the view (key H)."),
                                   ("repair:all", "The whole collection", "`bdnex repair` for every damaged file of the library."))),
+    ("DUPLICATES", (("duplicates", "Decide the duplicates", "The duplicates screen (key G, or the ⧉ chip at the top): every group of files that look like one book, one at a time, with their covers: answer each file, then Enter."),
+                    ("duplicates_covers", "Compare the first pages", "`bdnex duplicates --covers`: reads the first page of every file once (slow on a big library) so that covers that look alike are found as duplicates."))),
     ("CHECK", (("quality", "Measure the quality (dpi)", "`bdnex check --quality`: the files that have no resolution yet. Then the Quality filter finds the low ones."),
                ("matches", "Weigh the matches", "`bdnex check --matches`: every match against its album's page; lists the ones that look wrong. Changes nothing."))),
     ("LIBRARY", (("update", "Read the changed files again", "`bdnex update`: files that another tool changed (size, checksum, pages, damage). A preview first."),
@@ -47,6 +49,9 @@ TASKS = {
                 "You can stop it and run it again: what is measured is kept.", None, ["--quality"], "check_cmd", True),
     "matches": ("Weigh the matches", "Weighs every match against its album's page and lists those that look wrong. Nothing is changed "
                 "(`bdnex check --matches --fix` flags them for review).", None, ["--matches"], "check_cmd", False),
+    "duplicates_covers": ("Compare the first pages", "Reads the first page of every file that has no picture hash yet, several files at once (a big library takes a while), "
+                          "and stores it: the duplicates screen then also lists first pages that look alike. You can stop it and run it again: what is read is kept.",
+                          None, ["--covers"], "duplicates_cmd", True),
     "update": ("Read the changed files again", "Reads the files that changed on disk since they were recorded (another tool changed them). "
                "No file is touched.", ["-n"], [], "update_cmd", True),
     "komga": ("Send the tags to Komga", "Sends the library's title, summary, credits and the rest to the Komga server named in `komga.url`, for the files "
@@ -249,6 +254,8 @@ class ReviewActions:
             self.organise_open(mode, scope)
         elif chosen == "help":
             self.action_help()
+        elif chosen == "duplicates":
+            self.action_duplicate_groups()
         elif chosen == "undo":
             self.action_undo()
         else:

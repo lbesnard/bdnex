@@ -89,7 +89,7 @@ def _batch(args, settings, out) -> int:
             args.query, args.unmatched = list(place.get("terms") or []), bool(place.get("unmatched"))
             args.all, args.again = bool(place.get("everything")), bool(place.get("again"))
         decided = review_tui.run(library, settings, build_source, args.batch, args.query, args.unmatched, args.all, args.again, args.verbose,
-                                  False if args.no_tree else None, place)
+                                  False if args.no_tree else None, place, open_duplicates=args.duplicates)
     on = color.enabled(out)
     total = sum(decided.values())
     parts = ", ".join(f"{n} {what}" for what, n in sorted(decided.items()) if n)
@@ -192,6 +192,9 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
     parser.add_argument("--continue", dest="resume", action="store_true",
                         help="open the review screen where you left it: the folder or filters you were looking at, the page, the sort, the find boxes, "
                              "the ticks and the query (the columns and panes are always kept). Options you type now win over the saved ones")
+    parser.add_argument("--duplicates", action="store_true",
+                        help="open the review screen on its duplicates screen (`G`): every group of files that look like one book, one at a time; "
+                             "answer each file (keep, spare version, another version, trash), then Enter. `bdnex duplicates --review` is the same")
     parser.add_argument("--unmatched", action="store_true", help="in the screen: also the files that have no album")
     parser.add_argument("--no-tree", action="store_true",
                         help="in the screen: start with the left panel hidden (`f` shows it; the screen remembers how you left it)")
@@ -209,7 +212,7 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
     settings = context.settings()
     if settings is None:
         return 1
-    asked = args.unmatched or args.all or args.again or args.no_tree
+    asked = args.unmatched or args.all or args.again or args.no_tree or args.duplicates
     screen = args.batch is not None or args.resume or asked  # the screen is `bdnex` alone; these options ask for it from here
     if screen:  # (`--batch 0` is refused by the screen's own check: it used to be read as 'no batch' and start --auto)
         if args.batch is None:

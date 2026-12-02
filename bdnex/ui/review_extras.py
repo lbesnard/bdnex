@@ -98,6 +98,7 @@ class ReviewExtras:
                 ("Folder: mark it reviewed", "every file of the folder on the screen (R)", self.action_reviewed_folder),
                 ("Folder: fine as it is (or check it again)", "a folder marked ≠ that really holds several series (X)", self.action_fine_folder),
                 ("Duplicates: the other files of this album", "trash, make main, keep as a version (D)", self.action_duplicates),
+                ("Duplicates: every group", "decide the files that look like one book, a group at a time (G)", self.action_duplicate_groups),
                 ("Edit the marked files", "one form: fields, kind, a volume each (E)", self.action_bulk),
                 ("Series or one-shot", "the marked files, or this one (K)", self.action_kind),
                 ("Volume of this file", "type it, Enter goes to the next (V)", self.action_volume),
@@ -549,6 +550,48 @@ class ReviewExtras:
         self.push_screen(AskScreen(f"Mark the {count} file(s) of {folder or 'the collection'} as reviewed?", None), done)
 
     # -- duplicates
+    def action_duplicate_groups(self) -> None:
+        """``G``: every group of files that look like one book, one at a time (the web page's Duplicates view): answers staged, then resolved."""
+        from bdnex.ui.review_duplicates import DuplicatesScreen
+
+        self.push_screen(DuplicatesScreen(), self.duplicates_closed)
+
+    def refresh_duplicates_chip(self) -> None:
+        """How many groups wait for a decision, on the chip at the top (read in a worker with its own read-only library: a hundred milliseconds)."""
+        self.run_worker(self.count_duplicates, thread=True, group="dupchip")
+
+    def count_duplicates(self) -> None:
+        from bdnex.library import Library, dupes
+
+        try:
+            with Library.for_settings(self.settings, readonly=True) as library:
+                waiting = dupes.listing(library, self.settings, "open", "", 0, 1)["counts"]["open"]
+        except Exception as err:  # a help on a chip: never a reason for the screen to fail
+            logger.debug("the duplicates were not counted: %s", err)
+            return
+        with contextlib.suppress(Exception):
+            self.call_from_thread(self.show_duplicates_count, waiting)
+
+    def show_duplicates_count(self, waiting: int) -> None:
+        from bdnex.ui.review_panels import DuplicatesChip
+
+        with contextlib.suppress(Exception):
+            self.query_one(DuplicatesChip).count(waiting)
+
+    def duplicates_closed(self, changes) -> None:
+        """Back from the duplicates screen: the files it trashed and the albums it changed are drawn again here."""
+        self.refresh_duplicates_chip()  # (decided, or not a duplicate: the number moved)
+        if not changes:
+            return
+        for row in self.rows:
+            if row.path in changes["trashed"]:
+                row.status = "trashed"
+        self.refresh_album_rows(set(changes["albums"]))
+        for row in self.rows:
+            self.refresh_dest(row)
+            self.refresh_row(row)
+        self.schedule_counts()
+
     def action_duplicates(self) -> None:
         from bdnex.library import twins
 
