@@ -187,7 +187,7 @@ async function drawDupes() {
     if (!seen.groups) { alert("No group of identical copies under one album waits for you."); return false; }
     const example = seen.examples[0];
     const text = `${seen.groups} group(s) of identical copies: keep the best file of each and move ${seen.to_trash} to the trash (restorable).\n\nFor example, keep:\n${example.keep}\n\nand trash:\n${example.trash.join("\n")}\n\nGo ahead?`;
-    if (!confirm(text)) return false;
+    if (!await askYes(text, "Go ahead", true)) return false;
     const done = await api("/api/dupes/identical", { method: "POST", body: { preview: false } });
     toast(`${done.trashed} file(s) moved to the trash` + (done.failed.length ? `; ${done.failed.length} group(s) left for you` : ""));
     await load(true);

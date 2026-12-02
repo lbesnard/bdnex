@@ -374,3 +374,13 @@ def test_every_reader_shows_a_wheel_over_a_page_that_is_loading_and_has_a_cursor
     review = app[app.index("function compareDialog(item)"):]
     assert "pageInto(frame, mine," in review and "ranger.range" in review  # the Review page's compare (and a slow older page cannot replace a newer one)
     assert 'c.stage.classList.add("loading")' in dup and "ranger.set(page, most)" in dup  # the Duplicates compare: a wheel per pane
+
+
+def test_the_page_asks_its_questions_itself_and_never_with_the_browsers_confirm_box():
+    """A native confirm() looks foreign, can be silenced by the browser, and cannot say what its button does: `askYes` is the one way to ask."""
+    import re
+
+    for script in sorted(STATIC.glob("*.js")):
+        code = re.sub(r"//[^\n]*", "", script.read_text())  # (comments may name it)
+        assert not re.search(r"(?<![\w.])confirm\(", code), f"{script.name} asks with the browser's confirm(): use `await askYes(text, button)`"
+    assert "function askYes(" in (STATIC / "app.js").read_text()
