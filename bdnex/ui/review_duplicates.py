@@ -10,6 +10,8 @@ album, ``r`` reads it; when they are done the group is read again and goes away 
 from __future__ import annotations
 
 import os
+import time
+from functools import partial
 from typing import Any, Optional
 
 from rich.text import Text
@@ -21,6 +23,7 @@ from textual.widgets import Button, Checkbox, DataTable, Input, Label, Select, S
 from bdnex.formatting import human_size
 from bdnex.library import dupes, journal, labels
 from bdnex.ui.review_modal import Modal
+from bdnex.ui.review_tui import Pictures
 
 ANSWERS = {"keep": ("Keep", "green"), "spare": ("Spare version", "cyan"), "version": ("Another version", "magenta"), "trash": ("Trash", "red")}
 RELATION = {"identical": "the very same bytes: a true duplicate", "same book": "same page count and cover: the same book",
@@ -106,6 +109,128 @@ class VersionNameScreen(Modal):
         self.dismiss(None)
 
 
+COVERS_MAX = 4  # covers (and pages, in the compare view) shown side by side
+KOMGA_KEPT = 300  # seconds Komga's list of books is kept (listing them is slow)
+_komga: dict[str, Any] = {"key": None, "at": 0.0, "books": []}
+
+
+def picture_mode(app) -> str:
+    return getattr(getattr(getattr(app, "settings", None), "cover", None), "picture", "symbols")
+
+
+def render_page(path: str, fmt: str, page: int, columns: int, rows: int, how: str = "symbols"):
+    """``(the page as text, how many pages the file has, a real-picture sequence or None)``; the text is ``None`` when the page cannot be read.
+    The same drawing as the page reader (chafa when installed, else half blocks); a real-picture mode (kitty, iTerm2, sixel) gives its sequence too."""
+    from bdnex.importer import covers
+    from bdnex.ui.cover_text import GRAPHICS, graphic, picture
+
+    image, total = covers.page_image(path, fmt, page)
+    if not image:
+        return None, total, None
+    sequence = graphic(image, columns, rows, how) if how in GRAPHICS else None
+    if sequence:
+        return Text("\n".join(" " * columns for _ in range(rows))), total, sequence
+    text, _ = picture(image, columns, rows, use_chafa=how != "blocks")
+    return text, total, None
+
+
+class CompareScreen(Pictures, Modal):
+    """The files of a group open at the same time, side by side, and one control turns the page of all of them (the web page's Compare): ← →, Home, End.
+    A file with fewer pages says *end* while the others go on. Up to four files; the same drawing as the page reader."""
+
+    BINDINGS = [Binding("escape", "close", "Back"), Binding("q", "close", "Back", show=False), Binding("z", "close", "Back", show=False),
+                Binding("right", "turn(1)", "Next page"), Binding("left", "turn(-1)", "Previous page"),
+                Binding("home", "turn(-1000)", "First page", show=False), Binding("end", "turn(1000)", "Last page", show=False),
+                Binding("pagedown", "turn(5)", "5 pages on", show=False), Binding("pageup", "turn(-5)", "5 pages back", show=False)]
+    CSS = """
+    CompareScreen { align: center middle; background: $surface; }
+    #cmpview { width: 100%; height: 100%; }
+    #cmphead, #cmpfoot { height: 1; padding: 0 1; }
+    #cmpgrid { height: 1fr; }
+    .cmppane { width: 1fr; height: 100%; padding: 0 1; }
+    """
+
+    def __init__(self, title: str, files: list[tuple[str, str, str]]) -> None:
+        super().__init__()
+        self.title_text, self.files = title, files[:COVERS_MAX]  # files: (path, format, name)
+        self.page, self.token = 0, 0
+        self.totals: list[Optional[int]] = [None] * len(self.files)  # pages of each file, known once its first page is read
+        self.deletes_kitty = False
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="cmpview"):
+            yield Label(Text("Compare: " + self.title_text, style="bold"), id="cmphead")
+            with Horizontal(id="cmpgrid"):
+                for index, (_, _, name) in enumerate(self.files):
+                    yield Static(Text("reading…", style="dim"), id=f"cmp{index}", classes="cmppane")
+            yield Label("", id="cmpfoot")
+
+    def on_mount(self) -> None:
+        self.deletes_kitty = picture_mode(self.app) == "kitty"
+        self.show()
+
+    def most(self) -> int:
+        return max((t for t in self.totals if t), default=1)
+
+    def action_turn(self, step: int) -> None:
+        self.page = max(0, min(self.page + step, self.most() - 1))
+        self.show()
+
+    def action_close(self) -> None:
+        self.clear_graphic()
+        self.dismiss(None)
+        self.redraw_after()
+
+    def pane_size(self) -> tuple[int, int]:
+        size = self.app.size
+        return max(12, (size.width - 2) // max(1, len(self.files)) - 3), max(8, size.height - 4)
+
+    def show(self) -> None:
+        self.token += 1
+        self.run_worker(partial(self.load, self.token, self.page, *self.pane_size(), picture_mode(self.app)), thread=True, group="compare")
+
+    def load(self, token: int, page: int, columns: int, rows: int, how: str) -> None:
+        shown = []
+        for index, (path, fmt, name) in enumerate(self.files):
+            total = self.totals[index]
+            if total and page >= total:
+                shown.append((index, Text(f"end: {name} has no page {page + 1}", style="dim"), total, None))
+                continue
+            try:
+                text, total, sequence = render_page(path, fmt, page, columns, rows, how)
+                shown.append((index, text or Text("this page could not be read", style="yellow"), total, sequence))
+            except Exception as err:  # a picture is a help: say why, never end the program
+                shown.append((index, Text(f"could not read the picture: {err}", style="yellow"), total, None))
+        try:
+            self.app.call_from_thread(self.shown, token, page, shown)
+        except Exception:
+            pass
+
+    def shown(self, token: int, page: int, shown: list) -> None:
+        if token != self.token or not self.is_attached:
+            return
+        self.clear_graphic()
+        sequences = []
+        for index, text, total, sequence in shown:
+            if total:
+                self.totals[index] = total
+            self.query_one(f"#cmp{index}", Static).update(text)
+            if sequence:
+                sequences.append((index, sequence))
+        if sequences:
+            self.call_after_refresh(self.draw_graphics, sequences)
+        parts = [f"{name}: page {page + 1} of {self.totals[i] or '?'}" if not (self.totals[i] and page >= self.totals[i]) else f"{name}: end"
+                 for i, (_, _, name) in enumerate(self.files)]
+        self.query_one("#cmpfoot", Label).update(Text(f"page {page + 1} of {self.most()}  ·  ← → turn every page  ·  Home End  ·  PgUp PgDn 5 pages  ·  Esc back   —   " + "   ".join(parts), style="dim"))
+
+    def draw_graphics(self, sequences: list) -> None:
+        if not self.is_attached:
+            return
+        for index, sequence in sequences:
+            region = self.query_one(f"#cmp{index}", Static).region
+            self.place(sequence, region.x + 1, region.y)
+
+
 class DuplicatesScreen(Modal):
     """The groups on the left, the files of the open group on the right; the answers are staged until the group is resolved."""
 
@@ -121,6 +246,8 @@ class DuplicatesScreen(Modal):
         Binding("a", "resolved", "Show the resolved"), Binding("o", "match", "Match with an album"), Binding("e", "edit", "Edit"),
         Binding("r", "read", "Read"), Binding("i", "settle", "Settle identical copies"), Binding("f5", "refresh", "Read again", show=False),
         Binding("tab", "swap", "Groups / files", show=False),
+        Binding("c", "compare", "Compare the pages"), Binding("f", "reason", "Filter by reason"), Binding("d", "reopen", "Decide again", show=False),
+        Binding("g", "komga", "Open in Komga", show=False),
     ]
     CSS = """
     DuplicatesScreen { align: center middle; background: $surface; }
@@ -130,6 +257,7 @@ class DuplicatesScreen(Modal):
     #dgroups { width: 44; border-right: tall $accent 40%; }
     #dright { width: 1fr; }
     #dhead { height: auto; padding: 0 1; }
+    #dcovers { height: auto; padding: 0 1; }
     #dfiles { height: auto; max-height: 70%; }
     #dnote { height: auto; min-height: 1; padding: 0 1; }
     #dkeys { height: 2; padding: 0 1; color: $text-muted; }
@@ -145,6 +273,9 @@ class DuplicatesScreen(Modal):
         self.staged: dict[str, dict[int, dict]] = {}  # group key -> file id -> {"action", "note", "remember"}
         self.changes: dict[str, Any] = {"albums": set(), "trashed": set()}  # what the review screen has to draw again when this one closes
         self.loading = False
+        self.why = ""  # the reason the groups are narrowed to (`f` goes through them)
+        self.cover_cache: dict[tuple, Text] = {}  # (file id, columns, rows) -> its first page as text
+        self.cover_token = 0
 
     # ------------------------------------------------------------------ layout
     def compose(self) -> ComposeResult:
@@ -154,10 +285,11 @@ class DuplicatesScreen(Modal):
                 yield DataTable(id="dgroups", cursor_type="row", zebra_stripes=True)
                 with Vertical(id="dright"):
                     yield Static("", id="dhead")
+                    yield Static("", id="dcovers")
                     yield DataTable(id="dfiles", cursor_type="row", zebra_stripes=True)
                     yield Static("", id="dnote")
             yield Static(Text("k keep · s spare version · v another version · t trash · u clear · S the suggestion · Enter resolve · n not a duplicate · "
-                              "[ ] groups · o match with an album · e edit · r read · i settle identical · a resolved · Esc back", style="dim"), id="dkeys")
+                              "[ ] groups · c compare pages · r read · o match with an album · e edit · g Komga · f filter · a resolved · i settle identical · Esc back", style="dim"), id="dkeys")
 
     def on_mount(self) -> None:
         self.query_one("#dgroups", DataTable).add_columns("", "Group")
@@ -176,7 +308,7 @@ class DuplicatesScreen(Modal):
 
     def reload(self, keep_key: Optional[str] = None) -> None:
         """Read the groups again (a hundred milliseconds on a big library) and show the group ``keep_key`` (or the first)."""
-        found = dupes.listing(self.library, self.settings, self.show, "", 0, PAGE)
+        found = dupes.listing(self.library, self.settings, self.show, self.why, 0, PAGE)
         self.groups, self.total, self.counts = found["items"], found["total"], found["counts"]
         index = next((i for i, item in enumerate(self.groups) if item["key"] == keep_key), 0) if keep_key else 0
         self.fill_groups()
@@ -188,7 +320,7 @@ class DuplicatesScreen(Modal):
             return
         self.loading = True
         try:
-            found = dupes.listing(self.library, self.settings, self.show, "", len(self.groups), PAGE)
+            found = dupes.listing(self.library, self.settings, self.show, self.why, len(self.groups), PAGE)
             self.groups += found["items"]
             self.total, self.counts = found["total"], found["counts"]
             self.fill_groups(keep_cursor=True)
@@ -212,6 +344,7 @@ class DuplicatesScreen(Modal):
     def update_top(self) -> None:
         text = f"{self.counts['open']} to decide" + (f" · {self.counts['resolved']} resolved" if self.counts["resolved"] else "")
         text += "   (the resolved ones are shown)" if self.show == "all" else ""
+        text += f"   · only “{self.why}”" if self.why else ""
         self.query_one("#dtop", Static).update(Text("Duplicates: " + text + (f" · showing {len(self.groups)} of {self.total}" if len(self.groups) < self.total else ""), style="bold"))
 
     # ------------------------------------------------------------------ the open group
@@ -269,6 +402,7 @@ class DuplicatesScreen(Modal):
         if item["files"]:
             files.move_cursor(row=min(cursor, len(item["files"]) - 1))
         self.draw_note()
+        self.show_covers()
 
     def draw_note(self) -> None:
         item = self.group()
@@ -448,6 +582,7 @@ class DuplicatesScreen(Modal):
                     self.more()
         elif event.data_table.id == "dfiles":
             self.draw_note()
+            self.show_covers()  # (the cover of the file under the cursor is the one with its name lit)
 
     # ------------------------------------------------------------------ the review screen's tools, on the file under the cursor
     def row_of(self, file: dict):
@@ -521,6 +656,156 @@ class DuplicatesScreen(Modal):
     @staticmethod
     def same_albums(a: dict, b: dict) -> bool:
         return [f.get("album_id") for f in a["files"]] == [f.get("album_id") for f in b["files"]]
+
+    # ------------------------------------------------------------------ the covers
+    def cover_size(self, count: int) -> tuple[int, int]:
+        """The width of each cover (the files share the width of the right pane) and how many rows of text each one may take."""
+        width = self.query_one("#dright").size.width or max(40, self.app.size.width - 46)
+        columns = max(12, min(36, (width - 2 - 2 * (count - 1)) // max(1, count)))
+        rows = max(0, min(18, self.app.size.height - 15 - count))
+        return columns, rows
+
+    def show_covers(self) -> None:
+        """The first page of each file of the group, side by side, as the web page's cards show them (drawn in a worker: a file is opened for each)."""
+        box = self.query_one("#dcovers", Static)
+        item = self.group()
+        if item is None:
+            box.update("")
+            return
+        files = item["files"][:COVERS_MAX]
+        columns, rows = self.cover_size(len(files))
+        if rows < 6:  # a small terminal: the facts are enough, `c` compares the pages full screen
+            box.display = False
+            return
+        box.display = True
+        missing = [f for f in files if (f["file_id"], columns, rows) not in self.cover_cache]
+        if not missing:
+            box.update(self.covers_text(item, columns, rows))
+            return
+        box.update(Text("reading the covers…", style="dim"))
+        self.cover_token += 1
+        self.run_worker(partial(self.load_covers, self.cover_token, [(f["file_id"], f["path"], f["format"]) for f in missing], columns, rows, item["key"],
+                                picture_mode(self.app)), thread=True, group="dcovers")
+
+    def load_covers(self, token: int, specs: list, columns: int, rows: int, key: str, how: str) -> None:
+        found = {}
+        for file_id, path, fmt in specs:
+            try:
+                text, _, _ = render_page(path, fmt, 0, columns, rows, "symbols" if how not in ("blocks", "symbols") else how)  # (text here: a real picture would stay on the terminal)
+                found[file_id] = text or Text("(not a picture)", style="dim")
+            except Exception as err:
+                found[file_id] = Text(f"(cannot read: {err})"[:columns * 2], style="yellow")
+        try:
+            self.app.call_from_thread(self.covers_ready, token, key, columns, rows, found)
+        except Exception:
+            pass
+
+    def covers_ready(self, token: int, key: str, columns: int, rows: int, found: dict) -> None:
+        for file_id, text in found.items():
+            self.cover_cache[(file_id, columns, rows)] = text
+        item = self.group()
+        if token == self.cover_token and self.is_attached and item is not None and item["key"] == key:
+            self.query_one("#dcovers", Static).update(self.covers_text(item, columns, rows))
+
+    def covers_text(self, item: dict, columns: int, rows: int) -> Text:
+        """The covers side by side, each under its file's name and answer (so what is decided shows next to the picture)."""
+        files = item["files"][:COVERS_MAX]
+        cursor = self.query_one("#dfiles", DataTable).cursor_row
+        answers = self.staged_of(item)
+        panes = []
+        for index, file in enumerate(files):
+            star = "★ " if item["suggest"]["file_id"] == file["file_id"] and len(item["files"]) > 1 else ""
+            name = Text((star + file["name"])[:columns].ljust(columns), style="bold reverse" if index == cursor else "bold")
+            answer = answers.get(file["file_id"])
+            label, colour = (ANSWERS[answer["action"]][0], ANSWERS[answer["action"]][1]) if answer else ("no answer yet", "dim")
+            state = Text(label[:columns].ljust(columns), style=f"bold {colour}" if answer else "dim")
+            lines = [name, state]
+            for line in self.cover_cache.get((file["file_id"], columns, rows), Text("")).split("\n"):
+                line.append(" " * max(0, columns - line.cell_len))
+                lines.append(line)
+            panes.append(lines)
+        out = Text()
+        for row in range(max(len(pane) for pane in panes)):
+            for index, pane in enumerate(panes):
+                out.append_text(pane[row] if row < len(pane) else Text(" " * columns))
+                if index < len(panes) - 1:
+                    out.append("  ")
+            out.append("\n")
+        return out
+
+    def on_resize(self, *_) -> None:
+        self.cover_cache.clear()
+        if self.is_attached and self.groups:
+            self.show_covers()
+
+    def action_compare(self) -> None:
+        """``c``: every file of the group, page by page, side by side, one control for all of them (the web page's Compare)."""
+        item = self.group()
+        if item is None:
+            return
+        files = [(f["path"], f["format"], f["name"]) for f in item["files"] if f["exists"]]
+        if len(files) < 2:
+            self.notify("Compare needs two files that are on the disk: `r` reads one.", severity="warning", timeout=4)
+            return
+        self.app.push_screen(CompareScreen(dupes.album_label(item["common"]) or item["files"][0]["name"], files))
+
+    # ------------------------------------------------------------------ narrowing, deciding again, Komga
+    def action_reason(self) -> None:
+        """``f``: only the groups found for one reason (identical bytes, the same album, a similar cover, a spare version…), then the next reason, then all."""
+        reasons = ["", *dupes.WHY]
+        self.why = reasons[(reasons.index(self.why) + 1) % len(reasons)]
+        self.reload()
+        self.notify(f"Only the groups found because of: {self.why}" if self.why else "Every reason.", timeout=3)
+
+    def action_reopen(self) -> None:
+        """``d``: a decided group (shown with ``a``) is listed again, to decide it again."""
+        item = self.group()
+        if item is None or item["resolved"] is None:
+            self.notify("This group is not decided: `a` shows the decided ones.", timeout=3)
+            return
+        dupes.unmark(self.library, item["key"])
+        self.staged.pop(item["key"], None)
+        self.reload(keep_key=item["key"])
+        self.notify("Listed again: answer each file.", timeout=3)
+
+    def action_komga(self) -> None:
+        """``g``: the file's book in Komga, opened in the browser (or its address copied): paired by file name and size, as `bdnex komga show` does."""
+        file = self.file_under_cursor()
+        if file is None:
+            return
+        config = self.settings.komga
+        if not (config.url and (config.api_key or (config.username and config.password))):
+            self.notify("Komga is not set up: put its address in `komga.url` and an API key in `komga.api_key` (`bdnex config --edit`).", severity="warning", timeout=8)
+            return
+        self.notify("Asking Komga…", timeout=3)
+        self.run_worker(partial(self.ask_komga, {"path": file["path"], "size": file["size"]}), thread=True, group="komga")
+
+    def ask_komga(self, file: dict) -> None:
+        from bdnex import komga
+
+        config = self.settings.komga
+        try:
+            key = (config.url, config.api_key, config.username)
+            if _komga["key"] != key or time.monotonic() - _komga["at"] > KOMGA_KEPT:
+                _komga.update(key=key, at=time.monotonic(), books=list(komga.Client(config).books()))
+            found = komga.match([file], _komga["books"])
+        except Exception as err:  # Komga down, a wrong key: said, never a reason for the screen to fail
+            self.app.call_from_thread(self.komga_answer, None, f"Komga: {err}")
+            return
+        if found["pairs"]:
+            _, book, _ = found["pairs"][0]
+            self.app.call_from_thread(self.komga_answer, f"{config.url.rstrip('/')}/book/{book['id']}", "")
+        else:
+            self.app.call_from_thread(self.komga_answer, None, "Several books of Komga look like this file: bdnex does not guess." if found["ambiguous"]
+                                      else "Komga does not have this file (is its library scanned? the file name and size must be the same).")
+
+    def komga_answer(self, url: Optional[str], problem: str) -> None:
+        from bdnex.ui.review_tui import open_in_browser, show_address
+
+        if url is None:
+            self.notify(problem, severity="warning", timeout=8)
+        elif not open_in_browser(url):
+            show_address(self.app, url)
 
     # ------------------------------------------------------------------ many at once
     def action_settle(self) -> None:

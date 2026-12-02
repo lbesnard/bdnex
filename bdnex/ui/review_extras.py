@@ -556,8 +556,31 @@ class ReviewExtras:
 
         self.push_screen(DuplicatesScreen(), self.duplicates_closed)
 
+    def refresh_duplicates_chip(self) -> None:
+        """How many groups wait for a decision, on the chip at the top (read in a worker with its own read-only library: a hundred milliseconds)."""
+        self.run_worker(self.count_duplicates, thread=True, group="dupchip")
+
+    def count_duplicates(self) -> None:
+        from bdnex.library import Library, dupes
+
+        try:
+            with Library.for_settings(self.settings, readonly=True) as library:
+                waiting = dupes.listing(library, self.settings, "open", "", 0, 1)["counts"]["open"]
+        except Exception as err:  # a help on a chip: never a reason for the screen to fail
+            logger.debug("the duplicates were not counted: %s", err)
+            return
+        with contextlib.suppress(Exception):
+            self.call_from_thread(self.show_duplicates_count, waiting)
+
+    def show_duplicates_count(self, waiting: int) -> None:
+        from bdnex.ui.review_panels import DuplicatesChip
+
+        with contextlib.suppress(Exception):
+            self.query_one(DuplicatesChip).count(waiting)
+
     def duplicates_closed(self, changes) -> None:
         """Back from the duplicates screen: the files it trashed and the albums it changed are drawn again here."""
+        self.refresh_duplicates_chip()  # (decided, or not a duplicate: the number moved)
         if not changes:
             return
         for row in self.rows:

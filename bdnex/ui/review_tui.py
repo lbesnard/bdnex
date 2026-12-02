@@ -48,7 +48,7 @@ from bdnex.ui.cover_text import GRAPHICS, graphic
 from bdnex.ui import review_panels as panels
 from bdnex.ui.review_actions import ActionsChip, ReviewActions
 from bdnex.ui.review_comicvine import ReviewComicvine
-from bdnex.ui.review_panels import FacetCommands, HelpChip, PagerChip, Splitter, legend
+from bdnex.ui.review_panels import DuplicatesChip, FacetCommands, HelpChip, PagerChip, Splitter, legend
 
 STATUS_STYLE = {"keep": "green", "linked": "green", "unlinked": "red", "left": "green", "skipped": "yellow"}
 STATUS_WORD = {"keep": "kept", "linked": "linked", "unlinked": "unlinked", "left": "no album online", "skipped": "skipped"}  # what a decision of this session is called
@@ -1034,6 +1034,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
     #topbar Header { dock: none; width: 1fr; }
     #helpchip { width: 8; height: 1; }
     #actionschip { width: 11; height: 1; margin-right: 1; }
+    #dupschip { width: auto; min-width: 14; height: 1; margin-right: 1; }
     #queue-badge { dock: right; width: auto; height: 1; padding: 0 1; background: red; color: white; text-style: bold; display: none; }
     #loading { height: 2fr; min-height: 8; content-align: center middle; text-align: left; }
     #main { height: 1fr; }
@@ -1167,6 +1168,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         with Horizontal(id="topbar"):
             yield Header()
             yield ActionsChip()
+            yield DuplicatesChip()
             yield HelpChip()
         yield Static("", id="queue-badge")
         with Horizontal(id="main"):
@@ -1337,6 +1339,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         self.background_started = True
         self.start_folders()
         self.look_for_repairs()
+        self.refresh_duplicates_chip()
         self.hub.load_list().add_done_callback(self.list_loaded)
         self.remember_place(terms=list(self.terms), unmatched=self.unmatched, everything=self.everything, again=self.again)
         if self.resume:

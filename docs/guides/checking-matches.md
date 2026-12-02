@@ -149,9 +149,9 @@ When you link a file to an album that **already has another file**, it is linked
 
 ### The duplicates screen (`G`)
 
-`G` (or `bdnex review --duplicates`, or `bdnex duplicates --review`) opens every group of files that look like one book: the same bytes, several
+`G` opens it, as does the **⧉ Duplicates** chip at the top, next to *☰ Actions* (it shows how many groups wait), the *Duplicates* entry of the Actions panel (`A`), `bdnex review --duplicates` and `bdnex duplicates --review`. It shows every group of files that look like one book: the same bytes, several
 files for one album, a file kept as a spare version next to its main file (what the `_versions` folder holds), or a spare file with no main file.
-The groups are on the left (`✓` decided, `●` answers staged); the files of the open group are on the right with their format, pages, size, sharpness,
+The groups are on the left (`✓` decided, `●` answers staged); on the right the **covers** of the open group's files side by side (the first page of each, drawn as in the page reader), each under its name and answer, and below them the files with their format, pages, size, sharpness,
 whether **their own tags agree with the album** (`✓`, or `⚠` and the fields that differ: a quick way to spot a bad match) and where `move` would put
 them. The header gives the album's series, title, volume, who made it, publisher and year, and `★` marks the file bdnex would keep.
 
@@ -165,10 +165,16 @@ album, at least one file stays):
 | `Enter` | resolve the group; the next one comes up |
 | `n` | **not a duplicate**: the files are left alone and the group is not listed again |
 | `]` `[`, `Tab` | next / previous group; `Tab` moves between the groups and the files |
-| `o`, `e`, `r` | the review screen's tools on the file under the cursor: **link it to another album**, **edit its album**, **read it**. When you come back the group is read again, and it disappears if its files are not a duplicate any more |
+| `c` | **compare**: the pages of every file of the group side by side (up to four), one control for all of them: `←` `→` turn every page, `Home` `End`, `PgUp` `PgDn` five pages; a file with fewer pages says *end* while the others go on |
+| `o`, `e`, `r` | the review screen's tools on the file under the cursor: **link it to another album**, **edit its album**, **read it** (the page reader). When you come back the group is read again, and it disappears if its files are not a duplicate any more |
+| `g` | the file's **book in Komga**, opened in the browser (or its address copied over SSH): paired by file name and size, as `bdnex komga show` does; needs `komga.url` and `komga.api_key` |
+| `f` | only the groups found for one reason (identical bytes, the same album, a similar cover, a spare version…): press again for the next reason, then all |
+| `d` | a decided group (`a` shows them) is listed again, to decide it again |
 | `a` | show the decided groups too (to look at them again) |
 | `i` | **settle identical copies**: every group of identical files under one album keeps the suggested file and trashes the others (asked first, with an example) |
 | `F5`, `Esc` | read the groups again; back to the review screen (what was trashed or changed is drawn again there) |
+
+First pages that look alike are found once they have been read: the Actions panel's *Compare the first pages* (the `bdnex duplicates --covers` task) reads every file once, which takes a while on a big library. The covers here are text (chafa when it is installed, else half blocks), so they work over SSH and in tmux; `r` and `c` use your `cover.picture` mode.
 
 The same groups, answers and checks as the [web page's Duplicates view](webapp.md): a decision made in one is a decision in the other. Whatever is
 trashed can be restored with `bdnex trash --restore`, and the answers are one step for `z` (undo) apart from the files that went to the trash.

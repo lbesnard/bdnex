@@ -303,3 +303,169 @@ def test_the_command_line_ways_in(env, monkeypatch):
     assert review_cmd.run(["--duplicates"]) == 0 and seen == {"batch": 50, "duplicates": True}  # the screen, with the usual batch size
     seen.clear()
     assert duplicates_cmd.run(["--review"]) == 0 and seen == {"batch": 50, "duplicates": True}  # the same, from `bdnex duplicates`
+
+
+def pick_group(screen, series):
+    screen.show_group(next(i for i, g in enumerate(screen.groups) if g["common"]["series"] == series))
+
+
+async def wait_for(pilot, condition, tries=60):
+    for _ in range(tries):
+        if condition():
+            return True
+        await pilot.pause(0.1)
+    return condition()
+
+
+def test_the_covers_of_the_group_are_drawn_side_by_side_each_under_its_name_and_answer(groups):
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        pick_group(screen, "Dolorès")
+        await settle(app, pilot)
+        assert await wait_for(pilot, lambda: len(screen.cover_cache) >= 2)
+        await settle(app, pilot)
+        seen["before"] = screen.query_one("#dcovers").render().plain
+        await pilot.press("k")
+        await pilot.pause()
+        seen["after"] = screen.query_one("#dcovers").render().plain
+        seen["cached"] = len(screen.cover_cache)
+
+    drive(db, root, script)
+    assert "Dolores T01 bis.cbz" in seen["before"] and "Dolores T01.cbz" in seen["before"] and "no answer yet" in seen["before"]
+    assert "Keep" in seen["after"] and seen["cached"] >= 2  # what is decided shows next to the picture (the pictures are not drawn again)
+
+
+def test_compare_opens_every_file_side_by_side_with_one_control_for_the_pages(groups):
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        pick_group(screen, "Dolorès")
+        await settle(app, pilot)
+        await pilot.press("c")
+        await pilot.pause()
+        compare = app.screen
+        seen["screen"] = type(compare).__name__
+        assert await wait_for(pilot, lambda: all(compare.totals))
+        await settle(app, pilot)
+        seen["totals"] = list(compare.totals)
+        await pilot.press("end")
+        await pilot.pause()
+        await settle(app, pilot)
+        assert await wait_for(pilot, lambda: compare.page == 7)
+        seen["page"] = compare.page
+        seen["panes"] = [compare.query_one(f"#cmp{i}").render().plain.strip()[:30] for i in range(2)]
+        seen["foot"] = str(compare.query_one("#cmpfoot").render())
+        await pilot.press("escape")
+        await settle(app, pilot)
+        seen["back"] = type(app.screen).__name__
+
+    drive(db, root, script)
+    assert seen["screen"] == "CompareScreen" and sorted(seen["totals"]) == [5, 8]
+    assert seen["page"] == 7 and any(pane.startswith("end:") for pane in seen["panes"])  # the file with fewer pages says it ended while the other goes on
+    assert "page 8 of 8" in seen["foot"] and seen["back"] == "DuplicatesScreen"
+
+
+def test_f_narrows_the_groups_to_one_reason_and_d_lists_a_decided_group_again(groups):
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        await pilot.press("f")
+        await settle(app, pilot)
+        seen["why"] = screen.why
+        seen["identical"] = [g["why"] for g in screen.groups]
+        for _ in range(len(dupes.WHY)):
+            await pilot.press("f")
+        await settle(app, pilot)
+        seen["cycled"] = (screen.why, len(screen.groups))
+        pick_group(screen, "Dolorès")
+        await settle(app, pilot)
+        await pilot.press("n", "a")  # not a duplicate, then show the decided ones
+        await settle(app, pilot)
+        pick_group(screen, "Dolorès")
+        await settle(app, pilot)
+        seen["decided"] = (screen.group()["resolved"] or {}).get("how")
+        await pilot.press("d")
+        await settle(app, pilot)
+        seen["again"] = [(g["common"]["series"], g["resolved"]) for g in screen.groups if g["common"]["series"] == "Dolorès"]
+
+    drive(db, root, script)
+    assert seen["why"] == "identical content" and set(seen["identical"]) == {"identical content"}
+    assert seen["cycled"] == ("", 3)  # every reason again
+    assert seen["decided"] == "not a duplicate" and seen["again"] == [("Dolorès", None)]
+
+
+def test_g_opens_the_files_book_in_komga_paired_by_name_and_size(groups, monkeypatch):
+    from bdnex import komga
+    from bdnex.ui import review_tui
+
+    db, root, paths = groups
+    seen = {"opened": []}
+
+    class FakeClient:
+        def __init__(self, config, session=None):
+            pass
+
+        def books(self):
+            size = os.path.getsize(paths["Dolores T01.cbz"])
+            return [{"id": "book-42", "url": "/komga/Dolores/Dolores T01.cbz", "sizeBytes": size}]
+
+    monkeypatch.setattr(komga, "Client", FakeClient)
+    monkeypatch.setattr(review_tui, "open_in_browser", lambda url: seen["opened"].append(url) or True)
+    review_duplicates._komga.update(key=None, at=0.0, books=[])
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        pick_group(screen, "Dolorès")
+        await settle(app, pilot)
+        await pilot.press("down", "g")  # (the second file, Dolores T01.cbz): Komga is not set up yet
+        await settle(app, pilot)
+        seen["unset"] = list(seen["opened"])
+        app.settings.komga.url, app.settings.komga.api_key = "http://komga.test", "key"
+        await pilot.press("g")
+        await settle(app, pilot)
+
+    drive(db, root, script)
+    assert seen["unset"] == [] and seen["opened"] == ["http://komga.test/book/book-42"]
+
+
+def test_the_duplicates_are_easy_to_find_a_chip_with_the_count_and_two_entries_in_the_actions_panel(groups):
+    from bdnex.ui import review_actions
+    from bdnex.ui.review_panels import DuplicatesChip
+
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        assert await wait_for(pilot, lambda: "Duplicates 3" in app.query_one(DuplicatesChip).render().plain)
+        seen["chip"] = app.query_one(DuplicatesChip).render().plain.strip()
+        await pilot.click("#dupschip")
+        await settle(app, pilot)
+        seen["click"] = type(app.screen).__name__
+        await pilot.press("escape")
+        await settle(app, pilot)
+        await pilot.press("A")
+        await pilot.pause()
+        seen["panel"] = type(app.screen).__name__
+        await pilot.press("escape")
+        await pilot.pause()
+        app.actions_chosen("duplicates")
+        await settle(app, pilot)
+        seen["chosen"] = type(app.screen).__name__
+        await pilot.press("escape")
+        await settle(app, pilot)
+        app.actions_chosen("duplicates_covers")
+        await pilot.pause()
+        seen["task"] = type(app.screen).__name__
+
+    drive(db, root, script)
+    assert seen["chip"] == "⧉ Duplicates 3" and seen["click"] == "DuplicatesScreen" and seen["panel"] == "ActionsScreen"
+    assert seen["chosen"] == "DuplicatesScreen" and seen["task"] == "TaskScreen"  # "Compare the first pages" is a task like the others
+    groups_of_entries = {entry[0] for _, entries in review_actions.ENTRIES for entry in entries}
+    assert {"duplicates", "duplicates_covers"} <= groups_of_entries and "duplicates_covers" in review_actions.TASKS
