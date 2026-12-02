@@ -25,7 +25,8 @@ A source whose `mode` is `copy` is read-only: nothing ever writes, moves, conver
    change a file. Improve the matching from the library afterwards (`bdnex ls --unmatched`, `bdnex edit`), and
    only then write tags or move files.
 3. **Back up the library.** It is one file (`bdnex config --defaults | grep library`). Copy it while no bdnex command
-   runs, before anything that rewrites many records. `bdnex reset` makes its own copy first.
+   runs, before anything that rewrites many records (a `bdnex serve` that is running counts: stop it, or make the copy with
+   `sqlite3 bdnex.sqlite ".backup copy.sqlite"`, which is safe at any time). `bdnex reset` makes its own copy first.
 4. **Know the way back.** A `write`, `move` or `convert` run is taken back with `bdnex undo`. A file that was replaced (converted, repaired, a
    spare version) waits in the trash: `bdnex trash`, `bdnex trash --restore ID`. A first import never needs a way
    back, because it changes no file.

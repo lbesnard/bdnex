@@ -981,9 +981,12 @@ async function followJob(id, box) {
 }
 
 // ------------------------------------------------------------------ navigation
+let badgeBusy = false;
 async function refreshBadge() {
+  if (badgeBusy) return;  // the last one is still on its way (a busy library): another one now would only queue behind it
+  badgeBusy = true;
   let overview;
-  try { overview = await api("/api/overview"); } catch (e) { return; }
+  try { overview = await api("/api/overview"); } catch (e) { return; } finally { badgeBusy = false; }
   const key = o => o && JSON.stringify([o.review, o.busy, o.allow_changes, o.watch && o.watch.enabled, o.undo && o.undo.id, o.redo && o.redo.id]);
   const before = key(app.overview);
   app.overview = overview;

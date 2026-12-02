@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from typing import Any, Optional
 
 from fastapi import Depends, HTTPException, Query, Request
@@ -38,12 +39,18 @@ class CheckCache:
     worked out in a thread of its own, once per state of the library file; the tree is answered at once with what is known and says ``checking`` until
     the new answer is in (the page asks again). The folders you marked fine are not part of it (they are read at each answer: marking one needs no new plan)."""
 
-    def __init__(self) -> None:
+    MIN_GAP = 5.0   # seconds between the end of one recompute and the start of the next, at least
+    WAIT_FACTOR = 4  # ... and this many times what the last one took: the server spends at most a fifth of its time on it, on any machine
+
+    def __init__(self, clock=time.monotonic) -> None:
         self.lock = threading.Lock()
+        self.clock = clock
         self.stamp: Optional[tuple] = None
         self.checks: dict[str, dict] = {}
         self.known = False
         self.running = False
+        self.finished = -self.MIN_GAP  # (when the last one ended: the first one may start at once)
+        self.took = 0.0  # seconds the last one took
 
     @staticmethod
     def stamp_of(settings) -> Optional[tuple]:
@@ -59,6 +66,7 @@ class CheckCache:
         return (str(settings.library_path), *stamps)
 
     def work(self, settings, stamp) -> None:
+        began = self.clock()
         try:
             with Library.for_settings(settings, readonly=True) as lib:
                 found = folders.to_check(lib, browse.plan(lib, settings))
@@ -69,14 +77,23 @@ class CheckCache:
         finally:
             with self.lock:
                 self.running = False
+                self.finished = self.clock()
+                self.took = self.finished - began
 
-    def get(self, settings, wait: bool = False) -> tuple[dict[str, dict], bool]:
-        """``(the folders to check, whether that is up to date)``. ``wait``: work it out now instead of in the background (tests)."""
+    def get(self, settings, wait: bool = False, refresh: bool = True) -> tuple[dict[str, dict], bool]:
+        """``(the folders to check, whether that is up to date)``. ``wait``: work it out now instead of in the background (tests).
+
+        The answer is out of date at every commit of the library, and an import commits all the time: working it out afresh each time (two
+        seconds of CPU for 17,000 files, much more on a small machine) kept a server busy with nothing else. So a new answer waits until the last
+        one ended ``MIN_GAP`` seconds ago and ``WAIT_FACTOR`` times as long as it took (a slow host is left alone longer), and is only worked out
+        when someone asks for it (``refresh``): the front page's count (``refresh=False``) is content with the last answer, and asks for the
+        first one only when there is none."""
         stamp = self.stamp_of(settings)
         with self.lock:
             if self.known and self.stamp == stamp:
                 return self.checks, True
-            start = not self.running
+            too_soon = self.known and (not refresh or self.clock() - self.finished < max(self.MIN_GAP, self.WAIT_FACTOR * self.took)) and not wait
+            start = not self.running and not too_soon
             if start:
                 self.running = True
         if start:

@@ -332,8 +332,11 @@ def find_node(node, path):
     return None
 
 
-def test_a_folder_holding_two_series_is_marked_to_check_with_its_reason_and_can_be_said_fine(shelf):
+def test_a_folder_holding_two_series_is_marked_to_check_with_its_reason_and_can_be_said_fine(shelf, monkeypatch):
     from api.test_web_features import HEADERS, client as make_client
+    from bdnex.api.browse_api import CheckCache
+
+    monkeypatch.setattr(CheckCache, "MIN_GAP", 0.0)  # (the wait between two answers is tested on its own: here the next one is wanted at once)
 
     settings, book, a, b = shelf
     with Library.for_settings(settings) as lib:
@@ -410,3 +413,51 @@ def test_a_files_card_says_what_it_is_linked_to_from_both_sides(shelf, make_cbz)
     spare = web.get(f"/api/browse/file/{ids['spare']}").json()["same_album"]
     assert [f["current"] for f in spare["files"]] == [False, True]  # the way back, from the spare file
     assert web.get(f"/api/browse/file/{ids['alone']}").json()["same_album"]["files"][0]["current"] is True  # alone: the page shows nothing (no other file, no link)
+
+
+# ------------------------------------------------------------------ the folders to check are not worked out afresh at every commit
+def test_the_folders_to_check_wait_after_the_last_answer_in_proportion_to_its_cost_and_the_front_page_never_asks(tmp_path):
+    from bdnex.api.browse_api import CheckCache
+    from bdnex.config import build_settings
+
+    settings = build_settings({"config_version": 2, "collection_path": str(tmp_path / "c"), "library": str(tmp_path / "lib.sqlite")})[0]
+    now, worked = [1000.0], []
+    cache = CheckCache(clock=lambda: now[0])
+
+    def work(_settings, stamp):  # (what it works out is tested elsewhere: here only when it is asked to)
+        worked.append(stamp)
+        cache.known, cache.stamp, cache.running, cache.finished = True, stamp, False, now[0]
+
+    cache.work = work
+    library = tmp_path / "lib.sqlite"
+    library.write_bytes(b"1")
+    cache.get(settings, wait=True)
+    assert len(worked) == 1 and cache.get(settings)[1] is True  # nothing changed since: the answer stands
+    library.write_bytes(b"22")  # an import commits
+    now[0] += 2
+    assert cache.get(settings)[1] is False and len(worked) == 1  # two seconds later: the last answer is served, nothing is started
+    now[0] += 10
+    assert cache.get(settings, refresh=False)[1] is False and len(worked) == 1  # the front page never asks for a new one
+    cache.took = 20.0  # a slow host: the last answer cost 20 s, so the next waits four times as long
+    now[0] += 60
+    assert cache.get(settings)[1] is False and len(worked) == 1
+    now[0] += 30  # 90 s since the last one ended: over 4 x 20
+    cache.get(settings, wait=True)  # the Library tree, after the wait
+    assert len(worked) == 2 and cache.get(settings)[1] is True
+
+
+def test_the_front_page_asks_for_the_first_answer_but_never_for_another(tmp_path):
+    from bdnex.api.browse_api import CheckCache
+    from bdnex.config import build_settings
+
+    settings = build_settings({"config_version": 2, "collection_path": str(tmp_path / "c"), "library": str(tmp_path / "lib.sqlite")})[0]
+    cache, worked = CheckCache(), []
+    cache.work = lambda s, stamp: (worked.append(stamp), setattr(cache, "running", False))
+    (tmp_path / "lib.sqlite").write_bytes(b"1")
+    cache.get(settings, refresh=False)  # nothing is known yet: this one starts (in its own thread)
+    import threading
+
+    for thread in threading.enumerate():
+        if thread.name == "bdnex-to-check":
+            thread.join(2)
+    assert len(worked) == 1

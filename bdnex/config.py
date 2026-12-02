@@ -363,6 +363,7 @@ class Settings(_Section):
     config_version: int = Field(ge=0)
     collection_path: str
     library: str
+    library_wal: bool = True
     match: Match
     # "import" is a Python keyword
     import_: Import = Field(alias="import")

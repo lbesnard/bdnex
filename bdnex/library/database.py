@@ -72,7 +72,7 @@ class Library:
         from bdnex.config import PLACEHOLDER_COLLECTION
 
         root = settings.collection_path if settings.collection_path not in ("", PLACEHOLDER_COLLECTION) else None
-        library = cls(":memory:" if ephemeral else settings.library_path, root=root, readonly=readonly)
+        library = cls(":memory:" if ephemeral else settings.library_path, root=root, readonly=readonly, wal=settings.library_wal)
         from bdnex import quality
 
         quality.configure(settings.quality.page_height_in)  # the page a new file's pictures are measured against
@@ -81,8 +81,9 @@ class Library:
                 print(f"warning: {problem}", file=sys.stderr)
         return library
 
-    def __init__(self, path=":memory:", root=None, readonly=False):
-        """``readonly``: open the file read-only, changing nothing (no migration, no path rewriting); for servers."""
+    def __init__(self, path=":memory:", root=None, readonly=False, wal=True):
+        """``readonly``: open the file read-only, changing nothing (no migration, no path rewriting); for servers.
+        ``wal``: keep the file in write-ahead-log mode, where readers and the writer do not wait for each other (``library_wal``)."""
         if path != ":memory:":
             path = os.path.expanduser(str(path))
             if not readonly:
@@ -115,6 +116,8 @@ class Library:
             self._load_roots()
             return
         self._migrate()
+        if path != ":memory:":  # after the upgrade and its copy: switching the mode changes the file, and a refused upgrade leaves it as it was
+            self.journal_mode = self._set_journal_mode(wal)
         self._load_roots()
         self._adopt_root()
 
@@ -226,6 +229,17 @@ class Library:
             raise BackupError(f"could not keep a copy of {self.path} before upgrading it ({err}); nothing was changed") from err
         print(f"bdnex: your library (schema v{version}) is being upgraded to v{SCHEMA_VERSION}; the old one is kept "
               f"as {target}", file=sys.stderr)
+
+    def _set_journal_mode(self, wal: bool) -> str:
+        """The default mode makes a writer that waits to commit stop every new reader, and a slow reader stop the writer: the web page (one
+        request every few seconds) and an import then wait on each other for the 30 s of the timeout and fail with "database is locked". In
+        write-ahead-log mode readers read the last committed state while the writer writes. It needs a disk SQLite can map memory on (not a
+        network share): when the file cannot be switched, it stays as it is and everything works as before. Returns the mode in force."""
+        try:
+            return str(self.conn.execute(f"PRAGMA journal_mode = {'WAL' if wal else 'DELETE'}").fetchone()[0]).lower()
+        except sqlite3.OperationalError:  # another connection holds the file right now, or the disk cannot do it
+            logging.getLogger(__name__).info("%s: the journal mode was left as it is", self.path)
+            return "unchanged"
 
     @staticmethod
     def _backup_is_good(target: str, version: int) -> bool:

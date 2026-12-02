@@ -32,6 +32,32 @@ Keep `/data` and `/config` in volumes: they are your library (the saved pages of
 your comics folder). If one of the three folders is missing or not yours, the container says so at start and stops. The container runs as `PUID:PGID`, so the files it
 writes in your comics folder belong to you, not to root.
 
+## Limits: keep one container from taking the machine
+
+`compose.yaml` gives the container `cpus: 2` and `mem_limit: 2g`. Without a limit a container may use every CPU and all the memory of the
+host: a runaway task (a long import on a small machine) then slows everything, even your ssh session. With the limit, bdnex slows down or is
+restarted (`restart: unless-stopped`) and the machine stays yours.
+
+To change them, edit the two lines in `compose.yaml` and apply them with `docker compose up -d` (no rebuild; the container is recreated). Check
+what is in force, and what it uses now:
+
+```bash
+docker inspect bdnex --format 'cpus={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}}'   # 2000000000 and 2147483648
+docker stats bdnex                                                                              # CPU %, memory, I/O (Ctrl-C to leave)
+```
+
+A library of tens of thousands of files needs about 0.5 GB for the page; raise `mem_limit` (`3g`, `4g`) if you write PDFs of hundreds of MB with
+`write.workers` above 1, since each file is held whole in memory. If the container is killed for memory, `docker inspect bdnex --format
+'{{.State.OOMKilled}}'` says `true`.
+
+## The library file and Docker volumes
+
+The library (`/data/bdnex.sqlite`) is kept in SQLite's write-ahead-log mode (`library_wal: true`): the page's reads and a task's writes do not
+wait for each other, and you will see `bdnex.sqlite-wal` and `bdnex.sqlite-shm` beside the file while bdnex runs (they go when the last
+connection closes). It needs `/data` on a **local disk**. On a network share (NFS, SMB) set `library_wal: false` in `/config/bdnex.yaml`: the
+file is then switched back at the next start. To copy the library while bdnex runs, use `sqlite3 bdnex.sqlite ".backup copy.sqlite"`
+or stop the container first; copying only the `.sqlite` file of a running bdnex can miss what is still in the `-wal` file.
+
 ## Host folders, volumes and the configuration file
 
 Inside the container bdnex only sees four folders. Each one is **your folder on the host, mounted at a fixed place**

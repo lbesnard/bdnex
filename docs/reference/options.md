@@ -7,6 +7,7 @@ Every option with its default and what it does. How the file is found, edited an
 ```yaml
 collection_path: ~/comics                 # your collection (required); file paths are stored relative to it
 library: ~/.local/share/bdnex/bdnex.sqlite
+library_wal: true                       # readers and writers of the library do not wait for each other (needs a local disk: false on a network share)
 
 match:
   use_embedded: true                     # a file's own ComicInfo.xml (its album's web address, series and number) helps to match it

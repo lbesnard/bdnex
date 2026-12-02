@@ -240,7 +240,10 @@ def test_main_dispatches_repair(monkeypatch, tmp_path):
 
 # ---------------------------------------------------------------------------------- the preview
 def tree(root):
-    return sorted((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in root.rglob("*") if p.is_file())
+    """Every file with its time and size. Not the `-wal`/`-shm` files: a reader of a library in write-ahead-log mode makes them (empty, and
+    they go when the last connection closes); the library file itself, and every comic, is in the list."""
+    return sorted((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in root.rglob("*")
+                  if p.is_file() and not p.name.endswith(("-wal", "-shm")))
 
 
 @pytest.mark.parametrize("command", ["write", "move"])

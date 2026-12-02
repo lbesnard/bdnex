@@ -374,3 +374,10 @@ def test_every_reader_shows_a_wheel_over_a_page_that_is_loading_and_has_a_cursor
     review = app[app.index("function compareDialog(item)"):]
     assert "pageInto(frame, mine," in review and "ranger.range" in review  # the Review page's compare (and a slow older page cannot replace a newer one)
     assert 'c.stage.classList.add("loading")' in dup and "ranger.set(page, most)" in dup  # the Duplicates compare: a wheel per pane
+
+
+def test_the_page_never_has_two_overview_requests_on_their_way():
+    """It asks every 4 s: on a busy library one answer can take longer, and the next request would only queue behind it, then the next..."""
+    script = (STATIC / "app.js").read_text()
+    body = script[script.index("async function refreshBadge()"):script.index("function drawNav()")]
+    assert "if (badgeBusy) return;" in body and "badgeBusy = true" in body and "finally { badgeBusy = false; }" in body
