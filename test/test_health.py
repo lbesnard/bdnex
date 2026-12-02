@@ -336,3 +336,14 @@ def test_covers_bdnex_cached_are_no_news_and_files_it_did_not_make_are(env, tmp_
     with Library(db) as lib:
         orphans = next(f for f in check(lib, settings) if f.key == "cover-orphans")
     assert sorted(orphans.items) == ["bedetheque/100/out.bin", "bedetheque/100056/tmux-client-1401554.log"] and "not covers bdnex keeps" in orphans.problem
+
+
+# ------------------------------------------------------------------ found by mutation testing: the "disk is not mounted" guard
+def test_most_of_the_files_gone_means_an_absent_disk_but_a_few_lost_files_do_not():
+    from bdnex.library import health
+
+    most = health.MOST_GONE
+    assert health._mostly_gone(gone=int(10 * most) + 1, total=10) is True
+    assert health._mostly_gone(gone=int(10 * most), total=10) is False  # exactly the limit is not "more than"
+    assert health._mostly_gone(gone=9, total=9) is False  # under ten files, one cannot tell a disk from a few lost files
+    assert health._mostly_gone(gone=10, total=10) is True and health._mostly_gone(gone=0, total=500) is False

@@ -88,3 +88,29 @@ def test_a_poor_candidate_is_no_vote_for_its_series():
 def test_a_strong_threshold_below_the_medium_one_is_refused():
     with pytest.raises(ConfigError, match="strong_threshold"):
         build_settings({"config_version": 2, "match": {"strong_threshold": 50, "medium_threshold": 70}})
+
+
+# ------------------------------------------------------------------ found by mutation testing: caps and margins that no test pinned
+def test_an_album_without_a_volume_is_capped_and_says_why_when_the_file_has_one():
+    named_like_the_series = Candidate("9", BASE + "BD-Nains-9.html", "nains", None)
+    (match,) = matching.rerank("nains 2", [(named_like_the_series, 97.0)], [2], None)
+    assert match.score == matching.NO_VOLUME_CAP and match.ceiling == matching.NO_VOLUME_CAP
+    assert any("the album has none" in part for part in match.parts)
+    (low,) = matching.rerank("nains 2", [(named_like_the_series, 60.0)], [2], None)
+    assert low.score == 60.0 and not low.parts  # under the cap: nothing to say
+
+
+def test_a_close_second_makes_the_first_choice_doubtful_and_a_clear_gap_does_not():
+    source = SimpleNamespace(min_margin=10.0)
+    first, second = matching.Match(cand(1, 1), 95.0, 95.0), matching.Match(cand(2, 2), 88.0, 88.0)
+    (doubted, *_) = matching._doubts(source, "/x/n.cbz", [first, second], None, None)
+    assert "7 point(s) behind" in doubted.doubt  # the gap is first minus second, never the sum
+    clear = matching.Match(cand(2, 2), 70.0, 70.0)
+    assert matching._doubts(source, "/x/n.cbz", [first, clear], None, None)[0].doubt == ""
+    assert matching._doubts(SimpleNamespace(min_margin=0), "/x/n.cbz", [first, second], None, None)[0].doubt == ""  # margin 0 switches it off
+
+
+def test_a_recommendation_is_strong_medium_or_none_by_its_two_thresholds():
+    r = matching.recommend
+    assert r(90, 90, 70) is matching.Recommendation.STRONG and r(89.9, 90, 70) is matching.Recommendation.MEDIUM
+    assert r(70, 90, 70) is matching.Recommendation.MEDIUM and r(69.9, 90, 70) is matching.Recommendation.NONE

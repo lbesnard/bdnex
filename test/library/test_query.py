@@ -225,3 +225,17 @@ def test_the_last_import_of_every_path_in_one_query_is_the_one_asked_file_by_fil
     lib.log_import(path, "tagged", 90.0)
     last = lib.last_imports()
     assert last[path]["outcome"] == "tagged" and last[path] == lib.last_import(path)
+
+
+def test_a_regex_between_slashes_is_the_same_as_a_double_colon(lib):
+    assert titles(lib.query(["title:/^bran/"])) == titles(lib.query(["title::^bran"])) == ["Bran de Pierre"]
+    assert titles(lib.query(["title:/zzz/"])) == []
+
+
+def test_an_attr_with_a_value_matches_that_value_only(lib):
+    ids = {r["title"]: r["id"] for r in lib.query([])}
+    lib.conn.execute("INSERT INTO album_attrs (album_id, key, value) VALUES (?, 'shelf', 'Salon')", (ids["Bran de Pierre"],))
+    lib.conn.execute("INSERT INTO album_attrs (album_id, key, value) VALUES (?, 'shelf', 'Cave')", (ids["Vide"],))
+    assert titles(lib.query(["attr:shelf"])) == ["Bran de Pierre", "Vide"]
+    assert titles(lib.query(["attr:shelf=salon"])) == ["Bran de Pierre"]
+    assert titles(lib.query(["attr:shelf=nowhere"])) == []

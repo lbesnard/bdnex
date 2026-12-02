@@ -229,3 +229,20 @@ def test_only_these_files_takes_a_copy_when_the_album_is_shared_and_all_the_fiel
     mine = lib.get_album(lib.get_file(other.path)["album_id"])
     assert out.ok and out.split == 1 and (mine["title"], mine["pages"], mine["publisher"]) == ("Scénario", 12, "Dupuis")
     assert lib.get_album(first.album_id)["title"] == "Album 1"  # the other file's album is untouched
+
+
+def test_an_unknown_kind_is_refused_and_names_the_kind(lib, make_cbz):
+    targets = [make(lib, make_cbz, 1)]
+    out = bulk.apply(lib, targets, {"collection": "Mine"}, kind="trilogy")
+    assert not out.ok and out.changed == 0 and "trilogy" in out.problems[0]
+    assert lib.get_album(targets[0].album_id)["collection"] is None
+
+
+def test_a_file_without_album_whose_new_album_is_refused_is_named_with_the_reason_and_nothing_is_written(lib, make_cbz):
+    good = make(lib, make_cbz, 1)
+    loose = bulk.Target(make_cbz("Loose.cbz", pages=2), None)
+    lib.add_file(loose.path)
+    out = bulk.apply(lib, [good, loose], {"title": "New", "year": "twenty", "collection": "Mine"})
+    assert not out.ok and out.changed == 0
+    assert any("Loose.cbz" in problem for problem in out.problems)
+    assert lib.get_album(good.album_id)["collection"] is None

@@ -1465,3 +1465,32 @@ def test_category_is_a_path_field_and_a_version_album_goes_to_the_versions_folde
     spare = organizer._destination(path, "cbz", version, MOVE)
     assert "_versions" in spare or organizer.settings.duplicates.versions_dir in spare
     assert spare.endswith("Manga/Naruto/Naruto - T01 - Naruto 1 N&B.cbz"), spare
+
+
+# ------------------------------------------------------------------ found by mutation testing: when a lone spare is promoted
+def test_a_lone_spare_is_promoted_only_when_nothing_else_is_or_would_be_the_main_file(lib, make_cbz, tmp_path):
+    org = Organizer(lib, settings_for(tmp_path), FakePrompter())
+    album = add_series_album(lib)
+    only = registered(lib, make_cbz("only.cbz", pages=3), album)
+    free = str(tmp_path / "nowhere" / "main.cbz")
+    assert org._lone_spare(only["path"], album, free) is True  # the only file of its album and the place is free
+    other = registered(lib, make_cbz("other.cbz", pages=4), album)  # a main file of the same album
+    assert org._lone_spare(only["path"], album, free) is False
+    lib.set_file_fields(other["path"], spare=1)  # ... which is a spare itself: no main file left
+    assert org._lone_spare(only["path"], album, free) is True
+    occupied = make_cbz("occupied.cbz", pages=5)  # a file already sits where the main file would go (unknown to the library)
+    assert org._lone_spare(only["path"], album, occupied) is False
+    assert org._lone_spare(only["path"], album, only["path"]) is True  # that place is its own
+
+
+def test_the_pdf_xmp_carries_every_field_the_site_gives():
+    xmp = archive.pdf_xmp({"Title": "Redwin", "Writer": "Jarry, Nicolas", "Summary": "Un nain", "Publisher": "Soleil", "Genre": "Fantasy",
+                           "LanguageISO": "fr", "Year": 2015, "Series": "Nains", "Number": 1})
+    for expected in ("<dc:creator><rdf:Seq><rdf:li>Jarry</rdf:li><rdf:li>Nicolas</rdf:li></rdf:Seq></dc:creator>",
+                     "<dc:publisher><rdf:Bag><rdf:li>Soleil</rdf:li></rdf:Bag></dc:publisher>",
+                     "<dc:subject><rdf:Bag><rdf:li>Fantasy</rdf:li></rdf:Bag></dc:subject>",
+                     "<dc:language><rdf:Bag><rdf:li>fr</rdf:li></rdf:Bag></dc:language>",
+                     "<rdf:li>2015</rdf:li>", "Un nain", "<rdf:value>Nains</rdf:value>", "<calibreSI:series_index>1</calibreSI:series_index>"):
+        assert expected in xmp, expected
+    bare = archive.pdf_xmp({"Title": "Redwin"})
+    assert "dc:creator" not in bare and "dc:publisher" not in bare and "dc:language" not in bare and "calibre:series" not in bare

@@ -213,7 +213,8 @@ def test_a_task_streams_its_output_as_events(env):
     job = web.post("/api/jobs", json={"command": "check"}).json()
     stream = web.get(f"/api/jobs/{job['id']}/events")
     assert stream.headers["content-type"].startswith("text/event-stream")
-    assert "event: end" in stream.text and '"status": "done"' in stream.text or '"status": "failed"' in stream.text
+    # `check` exits 1 when it finds something to look at (the library of this test has one doubtful match): that is its normal answer
+    assert "1 thing(s) to look at." in stream.text and 'event: end\ndata: {"status": "failed", "exit_code": 1' in stream.text
     assert web.get("/api/jobs/999/events").status_code == 404
 
 

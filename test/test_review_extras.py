@@ -1705,8 +1705,8 @@ def test_the_rating_column_shows_the_sites_score(env):
         seen["cells"] = sorted(app.cells(1, row)[-1].plain for row in app.rows)
 
     drive(db, root, script)
-    assert "4.2" in "".join(seen["cells"]) or "4.3" in "".join(seen["cells"])  # (one decimal), the others have none: "-"
-    assert "-" in seen["cells"]
+    assert [c for c in seen["cells"] if c != "-"] and len([c for c in seen["cells"] if c != "-"]) == 1  # (one decimal), the others have none: "-"
+    assert [c for c in seen["cells"] if c != "-"][0] in ("4.2", "4.3")  # 4.25 rounds either way, never to anything else
 
 
 async def organise_through(app, pilot, key):
