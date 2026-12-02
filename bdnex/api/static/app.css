@@ -568,3 +568,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
 .ver-control select, .ver-control input[type=text] { width: 100%; box-sizing: border-box; }
 .ver-preview:empty, .ver-control .row:empty { display: none; } .ver-preview { font-style: italic; overflow-wrap: anywhere; }
 .ver-control [hidden] { display: none !important; }  /* (a class that sets `display` would otherwise show what the page hides) */
+
+.dup-meta { font-size: 14px; margin: 0 0 2px; overflow-wrap: anywhere; }
+.dup-album { font-size: 13px; overflow-wrap: anywhere; }
+.dup-says { font-size: 12.5px; overflow-wrap: anywhere; } .dup-says.ok { color: var(--ok); } .dup-says.bad { color: var(--warn); font-weight: 600; }

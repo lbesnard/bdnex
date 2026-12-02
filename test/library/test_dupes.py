@@ -158,3 +158,24 @@ def test_one_group_is_found_again_by_its_key_and_is_gone_when_its_files_are_not_
     gone = dupes.one(library, settings, item["key"])
     assert gone is None  # (the two that moved are a group of their own, under another key)
     assert {tuple(f["file_id"] for f in i["files"]) for i in dupes.listing(library, settings)["items"]} == {(ids[1], ids[2])}
+
+
+def test_a_card_says_who_made_the_book_and_whether_each_file_s_own_tags_agree_with_its_album(tmp_path, make_cbz):
+    import json
+
+    root = tmp_path / "comics"
+    root.mkdir()
+    settings = build_settings({"config_version": 2, "collection_path": str(root), "library": str(tmp_path / "l.sqlite")})[0]
+    library = Library.for_settings(settings)
+    album = library.add_album(AlbumInfo("b", "1", "Dolorès", series=SeriesInfo("b", "s", "Dolorès"), volume=1, year=1999, publisher="Dargaud",
+                                        credits={"Writer": ["Dupont"], "Penciller": ["Martin"]}))
+    for name, says in (("a.cbz", {"Series": "Dolorès", "Writer": "Dupont"}), ("b.cbz", {"Series": "Autre série", "Writer": "Quelqu'un"})):
+        shutil.copy(make_cbz(name, pages=3 if name == "a.cbz" else 5), root / name)
+        library.add_file(str(root / name), album)
+        library.conn.execute("UPDATE files SET embedded = ? WHERE path = ?", (json.dumps(says), library._store(str(root / name))))
+    library.conn.commit()
+    (item,) = dupes.listing(library, settings)["items"]
+    assert item["common"]["authors"] == "Writer: Dupont · Penciller: Martin" and item["common"]["publisher"] == "Dargaud" and item["common"]["year"] == 1999
+    by = {f["name"]: f for f in item["files"]}
+    assert by["a.cbz"]["says"] == {"Series": "Dolorès", "Writer": "Dupont"} and by["b.cbz"]["says"]["Series"] == "Autre série"  # what the file's own tags say
+    assert by["a.cbz"]["album"]["series"] == "Dolorès" and by["a.cbz"]["album"]["authors"] == "Writer: Dupont · Penciller: Martin"

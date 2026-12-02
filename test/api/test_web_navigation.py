@@ -328,3 +328,10 @@ def test_a_second_press_on_an_answer_takes_it_back():
     dup = (STATIC / "dupes.js").read_text()
     assert "function toggle(file, action)" in dup and "onclick: () => toggle(file, action)" in dup  # a click on a button
     assert "pick(f, f.file_id === item.suggest.file_id" in dup  # ...but 'Use the suggestion' sets the answers, it never toggles them off
+
+
+def test_the_duplicates_card_shows_the_album_s_makers_and_whether_each_file_s_tags_agree_with_it():
+    dup, css = (STATIC / "dupes.js").read_text(), (STATIC / "app.css").read_text()
+    assert "function tagsDisagree(file)" in dup and "its own tags say:" in dup and "its own tags agree with the album" in dup
+    assert 'common.authors, common.publisher, common.year' in dup and "Linked to different albums" in dup  # who made it; files linked to different albums say their own
+    assert ".dup-says.bad" in css and ".dup-meta" in css

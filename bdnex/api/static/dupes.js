@@ -85,6 +85,18 @@ function compareDialog(files, title) {
   draw();
 }
 
+// Is the match right? The fields where a file's own tags (ComicInfo: series, title, number, year, publisher, writer) disagree with the album it is linked to:
+// [[field, what the file says, what the album says]]. The same rule as the Review page's table (nothing is said when one side is empty, or one contains the other).
+const dupPlain = v => String(v ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+function tagsDisagree(file) {
+  const says = file.says || {}, a = file.album;
+  if (!a) return [];
+  return [["Series", says.Series, a.series], ["Title", says.Title, a.title], ["Number", says.Number, a.volume], ["Year", says.Year, a.year], ["Publisher", says.Publisher, a.publisher], ["Writer", says.Writer, a.authors]]
+    .filter(([, mine, theirs]) => mine != null && mine !== "" && theirs != null && theirs !== "" && dupPlain(mine) !== dupPlain(theirs)
+      && !dupPlain(theirs).includes(dupPlain(mine)) && !dupPlain(mine).includes(dupPlain(theirs)));
+}
+const dupAlbumLabel = a => [a.series, a.volume != null ? "T" + String(a.volume).padStart(2, "0") : a.special, a.title && a.title !== a.series ? a.title : ""].filter(Boolean).join(" · ");
+
 async function drawDupes() {
   const mine = ++drawToken;
   if (typeof komgaStatus === "function") komgaStatus();  // starts the background reading of Komga's books, so each file's button answers at once
@@ -184,7 +196,9 @@ async function drawDupes() {
     const files = item.files;
     const alone = files.length === 1;  // a spare file nothing else holds the album of
     const common = item.common;
-    const title = [common.series, common.volume != null ? "T" + String(common.volume).padStart(2, "0") : common.special, common.title && common.title !== common.series ? common.title : ""].filter(Boolean).join(" · ") || files[0].name;
+    const different = common.album_id != null && !common.same_album;  // linked to different albums: each file says its own below
+    const title = different ? "Linked to different albums" : (dupAlbumLabel(common) || files[0].name);
+    const metaLine = !different ? [common.authors, common.publisher, common.year].filter(Boolean).join(" · ") : "";
     const note = el("div", { class: "dup-status hint" });
     const fail = e => { note.className = "dup-status err"; note.textContent = e.message; return false; };
     const resolve = el("button", { type: "button", class: "primary", disabled: true, busy: "Resolving…", onclick: async () => {
@@ -256,6 +270,13 @@ async function drawDupes() {
           file.damaged ? el("span", { class: "tag bad" }, "damaged") : null, file.spare ? el("span", { class: "tag" }, "spare now") : null,
           !file.exists ? el("span", { class: "tag bad" }, "not on the disk") : null),
         el("div", { class: "dup-name" }, file.name),
+        different && file.album ? el("div", { class: "dup-album" }, el("b", {}, "album "), dupAlbumLabel(file.album), file.album.authors ? el("div", { class: "hint" }, file.album.authors) : null) : null,
+        (() => {  // is this file really this album? what its own tags say, against the album
+          const bad = tagsDisagree(file);
+          if (bad.length) return el("div", { class: "dup-says bad", title: "The tags written inside the file disagree with the album it is linked to: check the match" },
+            "⚠ its own tags say: " + bad.map(([name, mine, theirs]) => `${name} “${mine}” (the album: ${theirs})`).join(" · "));
+          return file.album && Object.keys(file.says || {}).length ? el("div", { class: "dup-says ok", title: "What the file's own tags say matches the album" }, "✓ its own tags agree with the album") : null;
+        })(),
         el("div", { class: "dup-facts" }, [file.format.toUpperCase(), file.pages != null ? file.pages + " pages" : "pages ?", size(file.size), file.quality].filter(Boolean).join(" · ")),
         el("div", { class: "dup-path", title: file.path }, el("b", {}, "now "), file.where),
         file.dest ? el("div", { class: "dup-path", title: file.dest }, el("b", {}, "goes to "), file.dest) : null,
@@ -268,7 +289,7 @@ async function drawDupes() {
     const relationText = alone ? "marked as a spare version, but no other file holds this album: `move` would put the only copy in the spare versions folder" : (DUP_RELATION[item.relation] || "");
     const card = el("section", { class: "panel dup-card" + (item.resolved ? " done" : ""), id: "dup-" + item.key },
       el("header", { class: "dup-head" },
-        el("div", {}, el("h2", {}, title), el("div", { class: "hint" }, rich(`${item.reasons.join(" + ")} — ${relationText}`))),
+        el("div", {}, el("h2", {}, title), metaLine ? el("div", { class: "dup-meta" }, metaLine) : null, el("div", { class: "hint" }, rich(`${item.reasons.join(" + ")} — ${relationText}`))),
         el("div", { class: "dup-head-tools" }, files.length > 1 ? el("button", { type: "button", class: "dup-compare", title: "Open the files side by side, one control turns the page of all of them",
           onclick: () => compareDialog(files, title) }, el("span", { "aria-hidden": "true" }, "📖"), " Compare") : null,
           item.resolved ? el("span", { class: "tag ok" }, "resolved: " + item.resolved.how) : null)),

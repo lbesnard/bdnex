@@ -91,22 +91,44 @@ def short(path: str, root: str) -> str:
     return path[len(prefix):] if root and path.startswith(prefix) else path
 
 
-def file_json(library, row: dict[str, Any], dest: Optional[str], root: str = "") -> dict[str, Any]:
+def album_json(library, album_id: Optional[int], cache: dict) -> Optional[dict[str, Any]]:
+    """What the album says, to check a match by eye: series, title, volume, who made it, publisher, year (read once per album)."""
+    from bdnex.ui.describe import credits_line
+
+    if album_id is None:
+        return None
+    if album_id not in cache:
+        album = library.get_album(album_id)
+        cache[album_id] = None if album is None else {
+            "id": album_id, "series": album.get("series") or "", "title": album.get("title") or "", "volume": album.get("volume"),
+            "special": album.get("alternate_number") or "", "authors": credits_line(album), "publisher": album.get("publisher") or "",
+            "year": album.get("year")}
+    return cache[album_id]
+
+
+SAYS = ("Series", "Title", "Number", "Year", "Publisher", "Writer")  # what a file's own tags (ComicInfo) can say about the book
+
+
+def file_json(library, row: dict[str, Any], dest: Optional[str], root: str = "", albums: Optional[dict] = None) -> dict[str, Any]:
     facts = facts_of(row)
+    embedded = row.get("embedded") or {}
     return {"file_id": row["id"], "path": row["path"], "where": short(row["path"], root), "name": facts.name, "dest": dest, "format": facts.format, "size": facts.size,
             "pages": facts.pages, "dpi": facts.dpi, "quality": versions.quality_text(facts), "damaged": facts.corrupted,
             "spare": bool(row.get("spare")), "album_id": row.get("album_id"), "exists": os.path.exists(row["path"]),
-            "md5": (facts.md5 or "")[:8]}
+            "md5": (facts.md5 or "")[:8], "album": album_json(library, row.get("album_id"), albums if albums is not None else {}),
+            "says": {key: str(embedded[key])[:120] for key in SAYS if embedded.get(key)}}
 
 
-def common_of(library, rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """The metadata the files have in common (series, title, volume), from their album when they share one, else the first one's."""
-    albums = {row["album_id"] for row in rows if row.get("album_id") is not None}
-    album = library.get_album(sorted(albums)[0]) if albums else None
-    shared = len(albums) <= 1
-    return {"album_id": sorted(albums)[0] if albums else None, "same_album": shared and len(albums) == 1,
-            "series": (album or {}).get("series") or "", "title": (album or {}).get("title") or "", "volume": (album or {}).get("volume"),
-            "special": (album or {}).get("alternate_number") or "", "year": (album or {}).get("year")}
+def common_of(library, rows: list[dict[str, Any]], albums: Optional[dict] = None) -> dict[str, Any]:
+    """The metadata the files have in common (series, title, volume, who made it, publisher, year), from their album when they share one, else the first one's."""
+    cache = albums if albums is not None else {}
+    ids = {row["album_id"] for row in rows if row.get("album_id") is not None}
+    first = album_json(library, sorted(ids)[0], cache) if ids else None
+    shared = len(ids) == 1
+    return {"album_id": sorted(ids)[0] if ids else None, "same_album": shared,
+            "series": (first or {}).get("series") or "", "title": (first or {}).get("title") or "", "volume": (first or {}).get("volume"),
+            "special": (first or {}).get("special") or "", "year": (first or {}).get("year"), "authors": (first or {}).get("authors") or "",
+            "publisher": (first or {}).get("publisher") or ""}
 
 
 _groups_cache: dict = {}
@@ -192,9 +214,10 @@ def raw_groups(library) -> list[dict[str, Any]]:
 def item_of(library, settings, group: dict[str, Any], key: str, marks: dict, planned: dict, root: str) -> dict[str, Any]:
     rows = [library.file_by_id(row["id"]) or row for row in group["files"]]
     keep, reason = suggest(library, settings, rows)
-    return {"key": key, "why": group["why"], "reasons": group["reasons"], "resolved": marks.get(key), "common": common_of(library, rows),
+    albums: dict = {}  # (each album is read once for the card)
+    return {"key": key, "why": group["why"], "reasons": group["reasons"], "resolved": marks.get(key), "common": common_of(library, rows, albums),
             "relation": relation_of(library, settings, rows), "suggest": {"file_id": keep, "reason": reason},
-            "files": [file_json(library, row, planned.get(row["id"]), root) for row in rows]}
+            "files": [file_json(library, row, planned.get(row["id"]), root, albums) for row in rows]}
 
 
 def planned_for(library, settings, ids: list[int]) -> dict[int, str]:
