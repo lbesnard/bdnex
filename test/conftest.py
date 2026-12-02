@@ -33,6 +33,11 @@ def no_automatic_cover_check(monkeypatch):
     monkeypatch.setattr("bdnex.importer.covers.opencv_installed", lambda: False)
 
 
+def _fixed(name):
+    """A zip entry with a fixed date: two files built the same must have the same bytes, whatever second each was written in (the clock made the duplicates tests flaky)."""
+    return zipfile.ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0))
+
+
 @pytest.fixture
 def make_cbz(tmp_path):
     """Factory creating a fake CBZ with N pages (and optional ComicInfo.xml)."""
@@ -43,9 +48,9 @@ def make_cbz(tmp_path):
         path = os.path.join(directory, name)
         with zipfile.ZipFile(path, "w") as zf:
             for i in range(pages):
-                zf.writestr(f"page{i:03d}.png", make_image_bytes(color=(10 * i, 50, 90)))
+                zf.writestr(_fixed(f"page{i:03d}.png"), make_image_bytes(color=(10 * i, 50, 90)))
             if comicinfo:
-                zf.writestr("ComicInfo.xml", "<ComicInfo><Title>x</Title></ComicInfo>")
+                zf.writestr(_fixed("ComicInfo.xml"), "<ComicInfo><Title>x</Title></ComicInfo>")
         return str(path)
 
     return _make
