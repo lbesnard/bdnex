@@ -14,7 +14,7 @@ from typing import Any, Optional
 from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from bdnex.library import Library, browse, bulk, folders, journal, manual
+from bdnex.library import Library, browse, bulk, folders, journal, labels, manual
 from bdnex.organizer import template as tpl
 
 MAX_TICKED = 2000  # files one form may change (a bulk edit is checked first, then written in one go)
@@ -158,6 +158,10 @@ class BulkDecision(Files):
     action: str = "keep"                    # keep (confirm the match) | unlink
 
 
+class VersionLabel(BaseModel):
+    name: str
+
+
 class FolderFine(BaseModel):
     folder: str
     fine: bool = True
@@ -204,6 +208,27 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
     def browse_tree(lib: Library = Depends(library_dep)):
         checks, ready = CHECKS.get(settings)
         return tree(lib, strong, checks, ready)
+
+    @app.post("/api/version-labels", dependencies=guarded,
+              summary="**Change:** remember a name for \"another version of this album\" (it is offered next time, here and in the review screen)")
+    def version_label_remember(body: VersionLabel, request: Request):
+        can_change(request)
+        with Library.for_settings(settings) as lib:
+            try:
+                added = labels.remember(lib, body.name)
+            except ValueError as err:
+                raise HTTPException(400, str(err)) from err
+            request.state.detail = {"name": labels.clean(body.name), "added": added}
+            return {"added": added, "labels": labels.version_labels(settings, lib), "remembered": labels.remembered(lib)}
+
+    @app.post("/api/version-labels/forget", dependencies=guarded,
+              summary="**Change:** stop offering a name you had remembered (the names of the configuration are changed in the settings)")
+    def version_label_forget(body: VersionLabel, request: Request):
+        can_change(request)
+        with Library.for_settings(settings) as lib:
+            gone = labels.forget(lib, body.name)
+            request.state.detail = {"name": labels.clean(body.name), "forgotten": gone}
+            return {"forgotten": gone, "labels": labels.version_labels(settings, lib), "remembered": labels.remembered(lib)}
 
     @app.post("/api/browse/folder-fine", dependencies=guarded,
               summary="**Change:** say that a folder the tree marks *to check* is fine as it is (or look at it again)")
@@ -282,7 +307,7 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         outside = sorted({f["path"] for a in albums if a is not None for f in lib.files_for_album(a) if f["path"] not in chosen})
         return {"fields": [{"key": k, "label": label, "hint": hint, "shared": shared.get(k)} for k, label, hint in form_fields(len(albums) == 1 and None not in albums)],
                 "shared_with": len(outside),  # files outside the selection linked to the same album(s): a change would reach them too
-                "kind": shared.get("kind"), "files": files, "version_labels": list(settings.duplicates.version_labels), "path_fields": sorted(tpl.form_fields_used(settings.paths)), "series_hint": folders_of.pop() if len(folders_of) == 1 else "",
+                "kind": shared.get("kind"), "files": files, "version_labels": labels.version_labels(settings, lib), "version_labels_remembered": labels.remembered(lib), "path_fields": sorted(tpl.form_fields_used(settings.paths)), "series_hint": folders_of.pop() if len(folders_of) == 1 else "",
                 "restorable": any(manual.is_site_album(lib, t.album_id) for t in targets)}
 
     @app.post("/api/browse/decide", dependencies=guarded,

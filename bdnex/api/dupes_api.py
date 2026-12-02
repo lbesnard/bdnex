@@ -9,7 +9,7 @@ from __future__ import annotations
 from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from bdnex.library import Library, dupes, journal
+from bdnex.library import Library, dupes, journal, labels
 
 MAX_PAGE = 50
 DISMISSALS = ("not a duplicate", "kept as they are")
@@ -64,7 +64,8 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
         found = dupes.listing(lib, settings, state, why, offset, limit)
         found["covers_scanned"] = bool(lib.conn.execute("SELECT 1 FROM files WHERE cover_hash IS NOT NULL LIMIT 1").fetchone())
         found["reasons"] = list(dupes.WHY)
-        found["version_labels"] = list(settings.duplicates.version_labels)
+        found["version_labels"] = labels.version_labels(settings, lib)
+        found["version_labels_remembered"] = labels.remembered(lib)
         return found
 
     @app.get("/api/dupes/group", dependencies=guarded,

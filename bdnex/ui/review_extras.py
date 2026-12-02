@@ -582,6 +582,8 @@ class ReviewExtras:
             elif action in ("version", "child"):
                 new = twins.keep_as_version(self.library, path, action, note)
                 message = f"{os.path.basename(path)} has an album of its own now (album {new}), a {action} of the first"
+                if action == "version" and note.strip():
+                    self.offer_to_remember(note.strip())
                 for other in self.rows:
                     if other.path == path:
                         batch.record_manual(self.library, other, new)
@@ -606,6 +608,7 @@ class ReviewExtras:
     # -- many files, one form
     def action_bulk(self) -> None:
         from bdnex.library import bulk, manual
+        from bdnex.library import labels
 
         rows = [r for r in self.rows if id(r) in self.marked and not r.busy] or ([self.current()] if self.current() else [])
         if not rows:
@@ -621,7 +624,7 @@ class ReviewExtras:
         folders = {os.path.basename(os.path.dirname(r.path)) for r in rows}
         hints = {"series": folders.pop()} if len(folders) == 1 else {}  # (grey: the folder's name, only a suggestion for files with no series)
         restorable = any(manual.is_site_album(self.library, r.album_id) for r in rows)
-        self.push_screen(panels.BulkScreen(heading, shared, fields, files, hints, restorable, self.settings.duplicates.version_labels,
+        self.push_screen(panels.BulkScreen(heading, shared, fields, files, hints, restorable, labels.version_labels(self.settings, self.library),
                                                  path_fields=form_fields_used(self.settings.paths)), lambda got: self.apply_bulk(rows, got) if got else None)
 
     def apply_bulk(self, rows, got: dict) -> None:
@@ -707,6 +710,26 @@ class ReviewExtras:
             self.notify("Not a version: " + "; ".join(failed[:3]), severity="warning", timeout=8)
         if done:
             self.notify(f"{done} file(s) are now a version ({label}) of their album: each has an album of its own, linked to the first", timeout=7)
+            self.offer_to_remember(label)
+
+    def offer_to_remember(self, name: str) -> None:
+        """A name for a version that is not in the list yet: offer to keep it (in the library, one list for this screen and the web page)."""
+        from bdnex.library import labels
+
+        if not labels.is_new(self.settings, self.library, name):
+            return
+        from bdnex.ui.review_tui import AskScreen
+
+        def done(yes) -> None:
+            if not yes:
+                return
+            try:
+                labels.remember(self.library, name)
+                self.notify(f"“{name}” will be offered next time (here and on the web page)", timeout=5)
+            except ValueError as err:
+                self.notify(str(err), severity="error", timeout=6)
+
+        self.push_screen(AskScreen(f"Remember “{name}” in the list of versions, to pick it next time?", None), done)
 
     def action_kind(self) -> None:
         """Series or one-shot for the marked files (or the one under the cursor): a one-shot becomes a series (asked for its name), a series

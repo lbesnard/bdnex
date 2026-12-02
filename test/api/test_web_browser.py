@@ -357,3 +357,23 @@ def test_a_folder_holding_two_series_is_marked_to_check_with_its_reason_and_can_
     after = wait_for_checks(web)
     assert find_node(after, "Mixed")["fine"] is True and after["to_check"] == 0  # still marked, no longer counted
     assert web.get("/api/overview").json()["to_check"] == 0
+
+
+def test_a_version_name_can_be_remembered_listed_in_the_forms_and_forgotten(shelf):
+    from api.test_web_features import HEADERS, client as make_client
+
+    settings, book, a, b = shelf
+    web = make_client(settings, allow_changes=True)
+    ids = [web.get("/api/browse/files", params={"folder": "Series/Blueberry"}).json()["items"][0]["file_id"]]
+    form = web.post("/api/browse/bulk/form", json={"file_ids": ids}).json()
+    assert "Autres couleurs" in form["version_labels"] and form["version_labels_remembered"] == []  # the default list has colours now
+    assert make_client(settings).post("/api/version-labels", json={"name": "Édition 2012"}, headers=HEADERS).status_code == 403
+    assert web.post("/api/version-labels", json={"name": "   "}, headers=HEADERS).status_code == 400
+    got = web.post("/api/version-labels", json={"name": "Édition 2012"}, headers=HEADERS).json()
+    assert got["added"] is True and got["labels"][-1] == "Édition 2012" and got["remembered"] == ["Édition 2012"]
+    assert web.post("/api/version-labels", json={"name": "édition 2012"}, headers=HEADERS).json()["added"] is False
+    again = web.post("/api/browse/bulk/form", json={"file_ids": ids}).json()
+    assert again["version_labels"][-1] == "Édition 2012" and again["version_labels_remembered"] == ["Édition 2012"]
+    assert web.get("/api/dupes").json()["version_labels_remembered"] == ["Édition 2012"]
+    assert web.post("/api/version-labels/forget", json={"name": "Édition 2012"}, headers=HEADERS).json()["forgotten"] is True
+    assert web.post("/api/version-labels/forget", json={"name": "Dossier"}, headers=HEADERS).json()["forgotten"] is False

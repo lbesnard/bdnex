@@ -1559,7 +1559,7 @@ def test_the_form_for_many_files_makes_them_versions_with_a_name_from_the_dropdo
         seen["albums"] = [lib.get_album(r.album_id) for r in app.rows]
 
     drive(db, root, script)
-    assert seen["choices"][1:5] == ["Dossier", "Cahier", "Noir et blanc", "Croquis"]  # the first is "not a version", the last "another name"
+    assert seen["choices"][1:3] == ["Noir et blanc", "Autres couleurs"] and seen["choices"][-4:-1] == ["Dossier", "Cahier", "Croquis"]  # the first is "not a version", the last "another name"
     assert seen["albums"] and all(a["relation"] == "version" and a["title"].endswith("(Dossier)") for a in seen["albums"])
     assert all(a["id"] not in seen["before"] for a in seen["albums"])  # each file has an album of its own
 
@@ -1619,7 +1619,7 @@ def test_a_new_config_file_starts_with_the_collection_and_cycle_templates():
     settings, _, _ = config.build_settings(yaml.safe_load(text))
     assert settings.paths.series.startswith("Series/%ifdef{collection,$collection}/$series%ifdef{cycle, - Cycle $cycle:02}/")
     assert settings.paths.oneshot == "OneShot/$title ($authors) [$year]/$title ($authors) [$year]"
-    assert settings.duplicates.versions_place == "top" and settings.duplicates.version_labels[0] == "Dossier"
+    assert settings.duplicates.versions_place == "top" and settings.duplicates.version_labels[:2] == ["Noir et blanc", "Autres couleurs"]
 
 
 def test_continue_opens_the_screen_where_it_was_left(env):
@@ -2270,3 +2270,50 @@ def test_a_folder_whose_files_would_not_land_in_one_folder_is_marked_and_can_be_
     assert seen["root"].endswith("≠1")  # the collection says how many folders to check are below it
     assert seen["fine"] is True and seen["bad_after"] == {} and any("≠" in label for label in seen["label_fine"])  # dim, not counted, still shown
     assert seen["again"] is False
+
+
+def test_a_new_version_name_is_offered_to_be_remembered_and_then_listed_next_time(env):
+    db, root, paths = env
+    seen = {}
+
+    async def script(app, pilot, lib):
+        app.open_folder("Series/Klezmer")
+        await settle(app, pilot)
+        await pilot.press("D")
+        await pilot.pause()
+        await pilot.press("down", "v")
+        await pilot.pause()
+        app.screen.query_one("#dupnote").value = "Autres couleurs 2021"
+        await pilot.press("enter")
+        await settle(app, pilot)
+        seen["asked"] = type(app.screen).__name__
+        seen["question"] = app.screen.question if seen["asked"] == "AskScreen" else ""
+        await pilot.press("y")
+        await settle(app, pilot)
+        seen["labels"] = labels.version_labels(app.settings, lib)
+
+    from bdnex.library import labels
+
+    drive(db, root, script)
+    assert seen["asked"] == "AskScreen" and "Autres couleurs 2021" in seen["question"]
+    assert seen["labels"][-1] == "Autres couleurs 2021" and seen["labels"][0] == "Noir et blanc"  # the configuration's names first, then the remembered one
+
+
+def test_a_name_already_in_the_list_is_not_offered_again(env):
+    db, root, paths = env
+    seen = {}
+
+    async def script(app, pilot, lib):
+        app.open_folder("Series/Klezmer")
+        await settle(app, pilot)
+        await pilot.press("D")
+        await pilot.pause()
+        await pilot.press("down", "v")
+        await pilot.pause()
+        app.screen.query_one("#dupnote").value = "noir et blanc"  # (its case does not matter)
+        await pilot.press("enter")
+        await settle(app, pilot)
+        seen["screen"] = type(app.screen).__name__
+
+    drive(db, root, script)
+    assert seen["screen"] != "AskScreen"

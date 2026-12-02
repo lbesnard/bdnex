@@ -211,7 +211,7 @@ def test_the_library_toolbar_stays_in_view_while_a_long_list_scrolls_on_a_big_sc
 
 def test_the_library_form_has_a_version_of_the_album_row_like_the_review_screens():
     lib = (STATIC / "library.js").read_text()
-    assert 'el("label", {}, "Version of the album"), versionPick, versionName' in lib and "version_labels" in lib and "mark: mark.checked, version" in lib
+    assert 'el("label", {}, "Version of the album"), versions.node' in lib and "version_labels" in lib and "mark: mark.checked, version" in lib
 
 
 def test_the_album_choice_window_shows_a_spinning_wheel_where_the_answer_will_come():
@@ -307,3 +307,12 @@ def test_the_library_tree_marks_the_folders_to_check_with_a_filter_a_reason_and_
     assert "/api/browse/folder-fine" in lib and "Edit the files of this folder…" in lib and "It is fine as it is" in lib and "bulkDialog([...state.ticked])" in lib
     assert "watchChecks(root)" in lib and "root.checking" in lib  # the destinations are worked out in the background: the page asks again
     assert "to_check != null" in app and "#/library?check=1" in app and ".chk" in css
+
+
+def test_the_name_of_a_version_is_chosen_the_same_way_everywhere_and_a_new_one_can_be_remembered():
+    lib, dup, css = ((STATIC / n).read_text() for n in ("library.js", "dupes.js", "app.css"))
+    assert "function versionControl({" in lib and "/api/version-labels/forget" in lib and "/api/version-labels" in lib and "Remember this name for next time" in lib
+    assert "The title will read:" in lib and 'placeholder: "the name, e.g. Autres couleurs"' in lib
+    assert lib.count("versionControl({") >= 3  # the form for files, "another version", and the Duplicates page uses it too
+    assert "versionControl({ labels: state.labels, remembered: state.remembered" in dup and "await versionOf[f.file_id].keep()" in dup
+    assert "datalist" not in dup and ".ver-control" in css

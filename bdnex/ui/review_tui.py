@@ -38,7 +38,7 @@ from bdnex.ui.review_modal import Modal
 from textual.widgets import TabbedContent, TabPane, Button, Checkbox, DataTable, Footer, Header, Input, Label, OptionList, RichLog, Select, Static, TextArea
 from textual.widgets.option_list import Option
 
-from bdnex.library import browse, journal, review_batch as batch
+from bdnex.library import browse, journal, labels, review_batch as batch
 from bdnex.organizer.template import form_fields_used
 from bdnex.ui import color
 from bdnex.ui.review_extras import ReviewExtras
@@ -1916,7 +1916,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
             self.edit_metadata(row, album_id)  # an album of the site: its fields can be changed (kept when it is read again), not rebuilt
             return
         values = manual.form_of(self.library, album_id) if album_id is not None else {**manual.guess(row.path), "title": ""}
-        versions = self.settings.duplicates.version_labels if album_id is not None else None  # (a file with no album has nothing to be a version of)
+        versions = labels.version_labels(self.settings, self.library) if album_id is not None else None  # (a file with no album has nothing to be a version of)
         self.push_screen(EditScreen(f"Metadata of {os.path.basename(row.path)}", values, manual.FIELDS, versions=versions, path_fields=form_fields_used(self.settings.paths)),
                          lambda got: self.save_one(row, album_id, got) if got else None)
 
@@ -1933,7 +1933,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         if in_series:
             heading += " · the series name renames it for all its albums"
         originals = manual.site_form(self.settings, self.library, album_id) or {}
-        self.push_screen(EditScreen(heading, values, fields, originals=originals, versions=self.settings.duplicates.version_labels, path_fields=form_fields_used(self.settings.paths)),
+        self.push_screen(EditScreen(heading, values, fields, originals=originals, versions=labels.version_labels(self.settings, self.library), path_fields=form_fields_used(self.settings.paths)),
                          lambda got: self.save_metadata(row, album_id, got) if got else None)
 
     def save_metadata(self, row: batch.Row, album_id: int, values: dict) -> None:

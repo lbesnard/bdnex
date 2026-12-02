@@ -83,6 +83,60 @@ const fill = (node, ...kids) => node.replaceChildren(...kids.flat(Infinity).filt
 const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_HINT[level] || level });
 
 // route() asks this first when the address is the Library's: the open page puts a Back / Forward step in place (see `restore`)
+// The choice of the name of a version ("Noir et blanc", "Autres couleurs"…), the same in every place that makes one: the names of the list (the
+// configuration's, and the ones people chose to remember: marked ★), "another name…", what the title will read, and, for a name that is not in the
+// list, a box to remember it for next time (the review screen offers the same list). `none`: the label of a first choice that means "not a version".
+function versionControl({ labels = [], remembered = [], base = "", none = null }) {
+  let known = new Set(), kept = new Set();
+  const select = el("select", { "aria-label": "Version of the album" });
+  // (re)build the list: the names, ★ on the remembered ones, then "another name…"; what was chosen stays chosen when it is still there
+  const fillOptions = (names, rememberedNames) => {
+    const was = select.value;
+    known = new Set(names.map(l => l.toLowerCase())); kept = new Set(rememberedNames);
+    select.replaceChildren(...(none ? [el("option", { value: "" }, none)] : []), ...names.map(l => el("option", { value: l }, l + (kept.has(l) ? " ★" : ""))),
+      el("option", { value: "__other__" }, "another name…"));
+    select.value = [...select.options].some(o => o.value === was) ? was : select.options[0].value;
+  };
+  fillOptions(labels, remembered);
+  const name = el("input", { type: "text", placeholder: "the name, e.g. Autres couleurs", hidden: true, maxlength: "60", "aria-label": "name of the version" });
+  const preview = el("div", { class: "hint ver-preview" });
+  const remember = el("input", { type: "checkbox", checked: true });
+  const rememberRow = el("label", { class: "tick ver-remember", hidden: true }, remember, " Remember this name for next time");
+  const forgetNote = el("span", { class: "hint" });
+  const tell = got => document.dispatchEvent(new CustomEvent("bdnex:version-labels", { detail: got }));  // every choice on the page (and the page's own list) follows
+  const forget = el("button", { type: "button", class: "linkish", hidden: true, title: "Stop offering this remembered name", onclick: async () => {
+    const gone = select.value;
+    try {
+      const got = await api("/api/version-labels/forget", { method: "POST", body: { name: gone } });
+      forgetNote.textContent = `“${gone}” is no longer offered.`;
+      select.value = none !== null ? "" : select.options[0].value;
+      tell(got);
+    } catch (e) { forgetNote.textContent = e.message; return false; }
+  } }, "Forget this name");
+  const value = () => (select.value === "__other__" ? name.value : select.value).trim().replace(/\s+/g, " ");
+  const isNew = () => !!value() && !known.has(value().toLowerCase());
+  function refresh() {
+    name.hidden = select.value !== "__other__";
+    const v = value();
+    preview.textContent = v ? `The title will read: ${base || "Title"} (${v})` : "";
+    rememberRow.hidden = !isNew();
+    forget.hidden = !(select.value && kept.has(select.value));
+  }
+  select.addEventListener("change", () => { forgetNote.textContent = ""; refresh(); if (!name.hidden) name.focus(); });
+  name.addEventListener("input", refresh);
+  const node = el("div", { class: "ver-control" }, el("div", { class: "row" }, select, name), preview, rememberRow, el("div", { class: "row" }, forget, forgetNote));
+  const follow = e => {  // the list changed somewhere on the page (a name remembered or forgotten)
+    if (!node.isConnected) { document.removeEventListener("bdnex:version-labels", follow); return; }
+    const typed = name.value;
+    fillOptions(e.detail.labels, e.detail.remembered); name.value = typed; refresh();
+  };
+  document.addEventListener("bdnex:version-labels", follow);
+  refresh();
+  return { node, select, name, value, isNew, wantsRemember: () => isNew() && remember.checked,
+    // after the version was made: keep a new name for next time when asked (a failure here never undoes what was done)
+    async keep() { if (isNew() && remember.checked) { try { tell(await api("/api/version-labels", { method: "POST", body: { name: value() } })); } catch (e) { /* the version is made: only the list misses it */ } } } };
+}
+
 // The dialogs of the Library that change files: the form for ticked files, "another version" and "choose the album". `host` is what they need of
 // the page that opens them: `state` (`items` to name the files, `ticked`), `status` (a line to say what was done), `reloadAll` (called after a change),
 // `drawTable` / `drawBar` (the Library's own redraws; nothing for another page), `followOperation(job, text)` (follows a queued change) and
@@ -137,11 +191,10 @@ function libraryDialogs(host) {
     // another version of the album (a black and white edition, a dossier, sketches…): each file gets an album of its own, titled `Title (Noir et blanc)`,
     // linked to the first as its version; `move` puts its file in the spare versions folder. The names are `duplicates.version_labels`; one can be typed.
     const VERSION_HINT = "Makes each file another version of its album (a black and white edition, a dossier, sketches…): it gets an album of its own, titled “Title (name)”, linked to the first, and its file goes to the spare versions folder. Leave it on the first choice to change nothing.";
-    const versionPick = el("select", { "aria-label": "Version of the album" }, [el("option", { value: "" }, "(not a version: leave as it is)"),
-      ...(form.version_labels || []).map(l => el("option", { value: l }, l)), el("option", { value: "__other__" }, "another name…")]);
-    const versionName = el("input", { type: "text", placeholder: "the name", hidden: true, "aria-label": "name of the version" });
-    versionPick.addEventListener("change", () => { versionName.hidden = versionPick.value !== "__other__"; if (!versionName.hidden) versionName.focus(); });
-    const chosenVersion = () => versionPick.value === "__other__" ? versionName.value.trim() : versionPick.value;
+    const titleField = form.fields.find(f => f.key === "title");
+    const versions = versionControl({ labels: form.version_labels || [], remembered: form.version_labels_remembered || [], none: "(not a version: leave as it is)",
+      base: titleField && titleField.shared ? titleField.shared : "" });
+    const chosenVersion = () => versions.value();
     const mark = el("input", { type: "checkbox", checked: false });
     // files of the same album outside the selection: a change would reach them too, so the selection can take an album of its own (a copy) first
     const only = el("input", { type: "checkbox", checked: form.shared_with > 0 });
@@ -169,7 +222,7 @@ function libraryDialogs(host) {
       const kind = kindBox.value && kindBox.value !== (form.kind || "") ? kindBox.value : null;
       if (values.series === "" && kindBox.value !== "oneshot") { problem.textContent = "A series needs a name: type it, or choose the kind One-shot."; inputs.series.focus(); return; }
       if (kind === "series" && !(values.series || "").trim()) { problem.textContent = "Type the name of the series, or choose another kind."; inputs.series.focus(); return; }
-      if (versionPick.value === "__other__" && !chosenVersion()) { problem.textContent = "Type the name of the version, or choose another one."; versionName.focus(); return; }
+      if (versions.select.value === "__other__" && !chosenVersion()) { problem.textContent = "Type the name of the version, or choose another one."; versions.name.focus(); return; }
       const version = chosenVersion();
       if (version && !confirm(`Make the ${ids.length} file(s) another version of their album, “${version}”? Each gets an album of its own (titled “Title (${version})”), linked to the first, and goes to the spare versions folder when you move.`)) return false;
       problem.textContent = "";
@@ -177,6 +230,7 @@ function libraryDialogs(host) {
         const done = await api("/api/browse/bulk", { method: "POST", body: { file_ids: ids, values, kind, volumes, specials,
           restore: [...restored].filter(k => !(k in values)), mark: mark.checked, version, only_these: form.shared_with > 0 && only.checked } });
         dialog.close(); state.ticked.clear();
+        if (version) await versions.keep();  // a new name: kept for next time when the box was ticked
         await reloadAll(); refreshBadge();
         status.className = "hint ok"; status.textContent = `${done.changed} album(s) changed, ${done.created} written by hand, ${done.marked} file(s) confirmed`
           + (version ? `, ${done.versions} made “${version}” versions` + (done.version_failed.length ? ` (not: ${done.version_failed.join("; ")})` : "") : "")
@@ -189,7 +243,7 @@ function libraryDialogs(host) {
         el("p", { class: "hint" }, "A field you leave as it is stays as it is on every file; one you type is set on all of them (`-` or Clear empties it). Grey: what they all have; orange: they differ. Everything is checked first: one refused value writes nothing."),
         pathNote((form.path_fields || []).length),
         el("div", { class: "bulk-row in-paths", title: PATH_HINT }, el("label", {}, "Kind"), kindBox), ...rows,
-        el("div", { class: "bulk-row", title: VERSION_HINT }, el("label", {}, "Version of the album"), versionPick, versionName),
+        el("div", { class: "bulk-row", title: VERSION_HINT }, el("label", {}, "Version of the album"), versions.node),
         el("small", { class: "hint" }, VERSION_HINT),
         el("h3", {}, "Volume of each file"),
         el("p", { class: "hint" }, "Its number in the series (5), or a word for a book with no number (HS 1 = hors-série, INT = intégrale)."),
@@ -207,23 +261,23 @@ function libraryDialogs(host) {
     const dialog = $("#dialog");
     let form;
     try { form = await api("/api/browse/bulk/form", { method: "POST", body: { file_ids: [item.file_id] } }); } catch (e) { alert(e.message); return; }
-    const pick = el("select", { "aria-label": "Version of the album" }, [...(form.version_labels || []).map(l => el("option", { value: l }, l)), el("option", { value: "__other__" }, "another name…")]);
-    const name = el("input", { type: "text", placeholder: "the name, e.g. N&B or Scénario", hidden: !!(form.version_labels || []).length, "aria-label": "name of the version" });
-    pick.addEventListener("change", () => { name.hidden = pick.value !== "__other__"; if (!name.hidden) name.focus(); });
+    const titleField = form.fields.find(f => f.key === "title");
+    const choice = versionControl({ labels: form.version_labels || [], remembered: form.version_labels_remembered || [], none: "(choose the name of the version)", base: titleField && titleField.shared ? titleField.shared : "" });
     const problem = el("p", { class: "err" }), out = el("p", { class: "hint" });
     const save = async () => {
-      const version = (pick.value === "__other__" || name.value.trim() && !name.hidden ? name.value : pick.value).trim();
-      if (!version) { problem.textContent = "Type the name of the version."; name.focus(); return; }
+      const version = choice.value();
+      if (!version) { problem.textContent = "Choose or type the name of the version."; return; }
       problem.textContent = ""; out.textContent = "Saving…";
       try {
         await api("/api/browse/bulk", { method: "POST", body: { file_ids: [item.file_id], values: {}, version } });
+        await choice.keep();  // a new name: kept for next time when the box was ticked
         dialog.close();
       } catch (e) { out.textContent = ""; problem.textContent = e.message; }
     };
     dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
       el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Another version of the album"),
         el("p", { class: "hint" }, `“${item.name || item.path.split("/").pop()}” and the other file(s) of this album are the same book, but this one is an edition of its own (black and white, scenario, a dossier…). It gets an album of its own, titled “Title (name)”, linked to the first as its version, and goes to the spare versions folder when you move. The other files keep the album.`),
-        el("div", { class: "row" }, pick, name), problem, out,
+        choice.node, problem, out,
         el("div", { class: "row d-actions" }, el("button", { class: "primary", type: "button", onclick: save }, "Make it a version"), el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));
     dialog.addEventListener("close", () => reloadAll(), { once: true });
     if (!dialog.open) dialog.showModal();

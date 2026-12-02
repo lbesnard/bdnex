@@ -88,12 +88,16 @@ function compareDialog(files, title) {
 async function drawDupes() {
   const mine = ++drawToken;
   if (typeof komgaStatus === "function") komgaStatus();  // starts the background reading of Komga's books, so each file's button answers at once
-  const state = { show: "open", why: "", items: [], total: 0, counts: { open: 0, resolved: 0 }, labels: [], scanned: true, loading: false };
+  const state = { show: "open", why: "", items: [], total: 0, counts: { open: 0, resolved: 0 }, labels: [], remembered: [], scanned: true, loading: false };
   const list = el("div", { class: "dup-list" });
   const bar = el("div", { class: "dup-bar" });
   const more = el("div", { class: "more" });
   autoLoad(more);
   const status = el("p", { class: "hint dup-note-top" });
+  document.addEventListener("bdnex:version-labels", function follow(e) {  // a name remembered or forgotten: the cards built from now on offer it too
+    if (!list.isConnected) { document.removeEventListener("bdnex:version-labels", follow); return; }
+    state.labels = e.detail.labels; state.remembered = e.detail.remembered;
+  });
   const nodes = new Map();  // item -> its card (a card is replaced or removed alone: the answers staged on the others stay)
   let asked = null;         // the group a Library dialog was opened for
 
@@ -138,7 +142,7 @@ async function drawDupes() {
       if (mine !== drawToken) return;
       const before = state.items.length;
       state.items = reset ? got.items : [...state.items, ...got.items];
-      Object.assign(state, { total: got.total, counts: got.counts, labels: got.version_labels, scanned: got.covers_scanned, reasons: got.reasons });
+      Object.assign(state, { total: got.total, counts: got.counts, labels: got.version_labels, remembered: got.version_labels_remembered || [], scanned: got.covers_scanned, reasons: got.reasons });
       if (!reset && before) {  // "show more": the new cards are added, the answers staged on the ones above stay
         got.items.forEach((item, i) => list.append(groupCard(item, before + i)));
         drawBar();
@@ -176,7 +180,7 @@ async function drawDupes() {
   // ---------------------------------------------------------------- one card
   function groupCard(item, at) {
     const choice = {};  // file id -> { action }
-    const noteBox = {}; // file id -> the box for the note of a version
+    const versionOf = {}; // file id -> the choice of the name of its version (shown when the answer is "Another version…")
     const files = item.files;
     const alone = files.length === 1;  // a spare file nothing else holds the album of
     const common = item.common;
@@ -184,9 +188,10 @@ async function drawDupes() {
     const note = el("div", { class: "dup-status hint" });
     const fail = e => { note.className = "dup-status err"; note.textContent = e.message; return false; };
     const resolve = el("button", { type: "button", class: "primary", disabled: true, busy: "Resolving…", onclick: async () => {
-      const body = { key: item.key, choices: files.map(f => ({ file_id: f.file_id, action: choice[f.file_id].action, note: (noteBox[f.file_id] && noteBox[f.file_id].value || "").trim() })) };
+      const body = { key: item.key, choices: files.map(f => ({ file_id: f.file_id, action: choice[f.file_id].action, note: choice[f.file_id].action === "version" ? versionOf[f.file_id].value() : "" })) };
       try {
         const done = await api("/api/dupes/resolve", { method: "POST", body });
+        for (const f of files) if (choice[f.file_id].action === "version") await versionOf[f.file_id].keep();  // a new name: kept for next time when asked
         finish(item, `Resolved: ${[done.trashed ? done.trashed + " trashed" : "", done.main ? "1 kept" : "", done.spare ? done.spare + " spare" : "", done.versions ? done.versions + " version(s)" : ""].filter(Boolean).join(", ")}`);
       } catch (e) { return fail(e); }
     } }, alone ? "Make it the main file" : "Resolve");
@@ -205,6 +210,7 @@ async function drawDupes() {
           if (actions.filter(a => a === "keep").length !== 1) why = "the files that stay on one album need exactly one main file (Keep); the others are spare versions";
         }
         if (!why && files.some(f => choice[f.file_id].action === "version" && f.album_id == null)) why = "a file with no album cannot be a version: match it with an album first";
+        if (!why && files.some(f => choice[f.file_id].action === "version" && !versionOf[f.file_id].value())) why = "name the version (choose a name, or type another)";
       }
       resolve.disabled = !!why || !canChange() || item.resolved != null;
       note.className = "dup-status hint";
@@ -215,7 +221,7 @@ async function drawDupes() {
     function pick(file, action) {
       choice[file.file_id] = { action };
       for (const [a, b] of Object.entries(buttons[file.file_id])) { b.classList.toggle("on", a === action); b.setAttribute("aria-pressed", String(a === action)); }
-      if (noteBox[file.file_id]) noteBox[file.file_id].hidden = action !== "version";
+      if (versionOf[file.file_id]) versionOf[file.file_id].node.hidden = action !== "version";
       check();
     }
     const column = file => {
@@ -226,7 +232,10 @@ async function drawDupes() {
         buttons[file.file_id][action] = b;
         return b;
       }));
-      noteBox[file.file_id] = el("input", { type: "text", class: "dup-note", hidden: true, placeholder: "N&B, Scénario…", list: "dup-labels-" + at, "aria-label": "what sets it apart" });
+      const control = versionControl({ labels: state.labels, remembered: state.remembered, none: "(choose the name of the version)", base: common.title || common.series || "" });
+      control.node.hidden = true;
+      control.select.addEventListener("change", check); control.name.addEventListener("input", check);
+      versionOf[file.file_id] = control;
       const best = item.suggest.file_id === file.file_id;
       return el("div", { class: "dup-file" + (best && files.length > 1 ? " best" : "") },
         el("div", { class: "thumb" }, cover(`/api/files/${file.file_id}/cover?width=360`, file.name),
@@ -242,7 +251,7 @@ async function drawDupes() {
         el("div", { class: "dup-tools" }, komgaButton(file.file_id),
           el("button", { type: "button", disabled: !canChange(), title: "The Library's dialog to choose this file's album, on top of this page", onclick: () => openDialog(item, file, "linkDialog") }, "Match with an album…"),
           el("button", { type: "button", disabled: !canChange(), title: "The Library's form for this file: every field, kind, volume", onclick: () => openDialog(item, file, "bulkDialog") }, "Edit…")),
-        choices, noteBox[file.file_id]);
+        choices, versionOf[file.file_id].node);
     };
 
     const relationText = alone ? "marked as a spare version, but no other file holds this album: `move` would put the only copy in the spare versions folder" : (DUP_RELATION[item.relation] || "");
@@ -252,7 +261,6 @@ async function drawDupes() {
         el("div", { class: "dup-head-tools" }, files.length > 1 ? el("button", { type: "button", class: "dup-compare", title: "Open the files side by side, one control turns the page of all of them",
           onclick: () => compareDialog(files, title) }, el("span", { "aria-hidden": "true" }, "📖"), " Compare") : null,
           item.resolved ? el("span", { class: "tag ok" }, "resolved: " + item.resolved.how) : null)),
-      el("datalist", { id: "dup-labels-" + at }, state.labels.map(l => el("option", { value: l }))),
       el("div", { class: "dup-files", style: `--n:${files.length}` }, files.map(column)),
       item.resolved ? el("div", { class: "dup-foot" },
         el("button", { type: "button", disabled: !canChange(), onclick: async () => { await api("/api/dupes/reopen", { method: "POST", body: { key: item.key } }); await load(true); } }, "Decide again"))

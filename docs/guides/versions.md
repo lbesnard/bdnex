@@ -76,7 +76,7 @@ reader then has to skip a `_versions` folder at every level (Komga has a setting
 A file that is another *edition* of the album (a dossier, a cahier, a black and white scan, sketches) is made a version in
 `bdnex` or on the web page. On the web page: **Library**, tick the files, **Edit the N ticked…**, and choose the name in **Version of the album**
 (it asks before it does it). In `bdnex`: mark one or many files, press `e`, and choose the name in **Version of the album** (the names are
-`duplicates.version_labels`; "another name" lets you type one). Each file gets an album of its own, titled `Title (Dossier)`,
+`duplicates.version_labels`, and the names you chose to remember; "another name" lets you type one: bdnex then offers to keep it for next time, in the web page and the review screen alike, and shows what the title will read). Each file gets an album of its own, titled `Title (Dossier)`,
 linked to the first as its *version*, and its file goes to the spare versions folder.
 
 So a reader such as Komga, pointed at your library folder minus `_versions`, sees one book. Spare
@@ -132,7 +132,7 @@ duplicates:
   prefer: [cbz, cbr, pdf]      # the format suggested first when the files are the same book
   versions_dir: _versions      # spare versions, inside `collection_path`
   versions_place: top          # top: `_versions/<the album's path>`; beside: `_versions` inside the album's own folder
-  version_labels: [Dossier, Cahier, Noir et blanc, Croquis]  # the names the review screen offers for a version of an album
+  version_labels: [Noir et blanc, Autres couleurs, Nouvelle édition, Édition originale, Édition spéciale, Tirage de tête, Version numérique, Dossier, Cahier, Croquis]  # the names offered for "another version of this album"
 
 trash:
   dir: .bdnex-trash            # replaced files, inside `collection_path`
