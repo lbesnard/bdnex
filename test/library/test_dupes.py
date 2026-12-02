@@ -116,3 +116,13 @@ def test_the_bulk_answer_keeps_the_suggested_file_of_identical_copies(tmp_path, 
     assert sorted(c["action"] for c in choices.values()) == ["keep", "trash"]
     dupes.apply(library, settings, rows, choices, key)
     assert len(library.files_for_album(album)) == 1
+
+
+def test_a_main_file_with_a_spare_version_is_a_pair_to_look_at(env):
+    settings, library, album, paths, ids = env
+    library.set_file_fields(paths[0], spare=1)  # what the spare versions folder holds: settled by bdnex, but never looked at by a person
+    library.set_file_fields(paths[2], spare=1)
+    (item,) = dupes.listing(library, settings)["items"]
+    assert "spare version" in item["reasons"] and len(item["files"]) == 3
+    assert [f["spare"] for f in item["files"]].count(True) == 2
+    assert dupes.listing(library, settings, why="similar cover")["items"] == []

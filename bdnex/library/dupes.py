@@ -19,7 +19,7 @@ from bdnex.library import health, twins
 
 RESOLVED_KEY = "dupes.resolved"
 ACTIONS = ("keep", "spare", "version", "trash")
-WHY = ("identical content", "same album", "similar cover")
+WHY = ("identical content", "same album", "similar cover", "spare version")
 
 
 class Refused(ValueError):
@@ -125,6 +125,18 @@ def _stamp(library) -> Optional[tuple]:
     return (str(library.path), *stamps)
 
 
+def spare_groups(library) -> list[dict[str, Any]]:
+    """The albums that have a spare version next to their main file (what the spare versions folder holds). ``health.duplicates`` leaves them out
+    (a file marked spare is already settled), but each is a pair to look at: a true duplicate to trash, or a version to name."""
+    rows = [library._file_row(r) for r in library.conn.execute(
+        "SELECT id, path, album_id, md5, size, format, page_count, spare, cover_hash, dpi, corrupted FROM files WHERE album_id IN "
+        "(SELECT album_id FROM files WHERE spare = 1 AND album_id IS NOT NULL)")]
+    by_album: dict[int, list] = {}
+    for row in rows:
+        by_album.setdefault(row["album_id"], []).append(row)
+    return [{"why": "spare version", "files": sorted(files, key=lambda f: f["path"])} for files in by_album.values() if len(files) > 1]
+
+
 def merged(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Groups that share a file are one (two copies of the bytes that are also two files of one album are one question, not two):
     ``why`` is the strongest reason, ``reasons`` all of them."""
@@ -159,9 +171,9 @@ def raw_groups(library) -> list[dict[str, Any]]:
     should not search 17,000 files again)."""
     stamp = _stamp(library)
     if stamp is None:
-        return merged(health.duplicates(library))
+        return merged(health.duplicates(library) + spare_groups(library))
     if _groups_cache.get("stamp") != stamp:
-        _groups_cache["groups"] = merged(health.duplicates(library))
+        _groups_cache["groups"] = merged(health.duplicates(library) + spare_groups(library))
         _groups_cache["stamp"] = stamp
     return _groups_cache["groups"]
 
