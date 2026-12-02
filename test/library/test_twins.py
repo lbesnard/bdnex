@@ -1,5 +1,6 @@
 """Files of one album: compare them, trash a true duplicate, swap main and spare, keep one as a version of its own."""
 
+import os
 import shutil
 
 import pytest
@@ -75,3 +76,61 @@ def test_the_first_album_can_be_the_child(env):
     new = twins.keep_as_version(library, spare, "child", "", other_is_parent=False)
     assert library.get_album(album)["parent_id"] == new and library.get_album(album)["relation"] == "child"
     assert library.get_album(new)["title"] == "Kishinev-des-fous (version)"
+
+
+# ----------------------------------------------------------------------------------------------- the main file leaves an album
+def test_relinking_the_main_file_makes_the_spare_version_the_main_one(env):
+    """What happened to `Barbe Rouge - 03 - Le Jeune Capitaine`: a wrong file held album T20, so the right one was linked as its spare version; the wrong one was then
+    linked to its real album and the right one stayed spare, alone on its album: `move` sent the only copy to the spare versions folder."""
+    settings, library, album, main, spare = env
+    other = library.add_album(AlbumInfo("b", "2", "Autre", series=SeriesInfo("b", "s", "Klezmer"), volume=6))
+    library.set_file_album(main, other)  # the main file goes to its real album
+    assert library.get_file(spare)["spare"] == 0  # the one left is the main file of its album now
+    assert library.get_file(main)["album_id"] == other
+
+
+def test_unlinking_or_forgetting_the_main_file_does_the_same_and_a_spare_leaving_changes_nothing(env):
+    settings, library, album, main, spare = env
+    library.set_file_album(spare, None)  # a spare version goes: the main file stays main
+    assert library.get_file(main)["spare"] == 0 and library.get_file(spare)["spare"] == 1  # (it keeps its flag: it has no album now)
+    library.set_file_album(spare, album)
+    library.set_file_fields(spare, spare=1)
+    library.remove_file(main)  # the main file is gone (not on the disk any more)
+    assert library.get_file(spare)["spare"] == 0
+
+
+def test_when_several_spare_files_are_left_the_best_one_becomes_the_main_file(env, make_cbz):
+    settings, library, album, main, spare = env
+    third = os.path.join(str(settings.collection_path), "Klezmer", "T05 ter.cbz")
+    shutil.copy(make_cbz("c.cbz", pages=12), third)
+    library.add_file(third, album)
+    library.set_file_fields(third, spare=1)
+    library.set_file_fields(spare, spare=1)
+    library.set_file_album(main, None)  # no main file left: 7 pages and 12 pages
+    assert (library.get_file(third)["spare"], library.get_file(spare)["spare"]) == (0, 1)  # the file with the most pages
+
+
+def test_an_older_library_with_spare_files_alone_on_their_album_is_found_and_repaired_by_check(env):
+    from bdnex.library import health
+
+    settings, library, album, main, spare = env
+    library.conn.execute("DELETE FROM files WHERE path = ?", (library._store(main),))  # (what an older bdnex did: the main file went, nothing promoted the spare)
+    library.conn.commit()
+    assert [o["path"] for o in library.orphan_spares()] == [spare] and library.get_file(spare)["spare"] == 1
+    found = [f for f in health.check(library, settings) if f.key == "spare-orphans"]
+    assert len(found) == 1 and found[0].fixable and "no other file holds their album" in found[0].problem
+    assert any("made 1 spare file(s) the main file" in line for line in health.fix(library, settings, found))
+    assert library.get_file(spare)["spare"] == 0 and library.orphan_spares() == []
+    assert not [f for f in health.check(library, settings) if f.key == "spare-orphans"]  # nothing left to say
+
+
+def test_linking_through_the_review_screens_code_promotes_the_spare_too(env):
+    from bdnex.library import review_batch as batch
+
+    settings, library, album, main, spare = env
+    other = library.add_album(AlbumInfo("b", "7", "Le vrai", series=SeriesInfo("b", "s", "Klezmer"), volume=7))
+    info = AlbumInfo("b", "7", "Le vrai", series=SeriesInfo("b", "s", "Klezmer"), volume=7)
+    row = batch.Row(main, "Klezmer", None, None, None, None, None, "ok", [], library.get_file(main)["id"])
+    batch.link_info(library, row, info)  # the main file is linked to the album it really is
+    assert library.get_file(main)["album_id"] == other and library.get_file(main)["spare"] == 0
+    assert library.get_file(spare)["spare"] == 0  # and the file it left behind is not stranded in the spare versions folder
