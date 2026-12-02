@@ -377,3 +377,17 @@ def test_a_version_name_can_be_remembered_listed_in_the_forms_and_forgotten(shel
     assert web.get("/api/dupes").json()["version_labels_remembered"] == ["Édition 2012"]
     assert web.post("/api/version-labels/forget", json={"name": "Édition 2012"}, headers=HEADERS).json()["forgotten"] is True
     assert web.post("/api/version-labels/forget", json={"name": "Dossier"}, headers=HEADERS).json()["forgotten"] is False
+
+
+def test_a_series_page_plan_lets_each_file_be_given_any_album_by_hand_even_when_the_guard_matched_none():
+    """Files numbered like a magazine's issues (up to 89) against a page of 15 volumes: nothing is matched by number, but every album of the page is a choice."""
+    from bdnex.api import link_api
+    from bdnex.importer.bedetheque import Candidate
+    from bdnex.importer.folders import SeriesProposal
+
+    albums = [Candidate(str(n), f"https://www.bedetheque.com/BD-Cahiers-Tome-{n}-{n}.html", "Cahiers", n) for n in range(1, 4)]
+    found = SeriesProposal("Cahiers", "1", albums=albums, warning="Cahiers: these look like chapters, not volumes, so no file is matched by its number.")
+    files = [{"file_id": 1, "name": "Cahiers - 084.cbz", "path": "/x/Cahiers - 084.cbz"}]
+    plan = link_api.series_plan(files, found)
+    assert plan["rows"][0]["target"] is None and "chapters" in plan["note"]
+    assert [c["id"] for c in plan["choices"]] == [a.url for a in albums]  # the page's select offers every album

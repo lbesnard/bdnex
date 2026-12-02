@@ -2235,7 +2235,8 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
             return
         pairs = [(r, found.mapping[r.path]) for r in chosen if r.path in found.mapping]
         left = len(chosen) - len(pairs)
-        question = (f"{found.name}: {len(pairs)} of {len(chosen)} file(s) find their volume"
+        question = (found.warning + "\nPick each file's album with Enter, then y." if found.warning else
+                    f"{found.name}: {len(pairs)} of {len(chosen)} file(s) find their volume"
                     + (f" ({left} left as they are)" if left else "") + ". Check each album; change one with Enter.")
         every = [(r, found.mapping.get(r.path)) for r in chosen]  # the files with no volume are listed too: they can be matched by hand
         self.ask_later(f"link {len(pairs)} file(s) to {found.name}?", lambda: VolumesScreen(question, every, self.hub, found.name),
