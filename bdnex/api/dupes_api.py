@@ -1,0 +1,125 @@
+"""The duplicates page: the groups of files that look like one book, and deciding them (the logic is ``library/dupes.py``).
+
+Reading is free; deciding follows the rules of every change (``allow_changes``, the token, no task running). A decision names every file of
+the group; it is checked first and nothing is changed when one answer is refused.
+"""
+
+from __future__ import annotations
+
+from fastapi import Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from bdnex.library import Library, dupes, journal
+
+MAX_PAGE = 50
+DISMISSALS = ("not a duplicate", "kept as they are")
+
+
+class Choice(BaseModel):
+    file_id: int
+    action: str = Field(description="`keep` (the main file), `spare` (a spare version of the same album), `version` (an album of its own) or `trash`")
+    note: str = Field("", description="for `version`: what sets it apart (`N&B`, `Scénario`)")
+
+
+class Decision(BaseModel):
+    key: str
+    choices: list[Choice]
+
+
+class Dismissal(BaseModel):
+    key: str
+    how: str = "not a duplicate"
+
+
+class KeyOnly(BaseModel):
+    key: str
+
+
+class Everything(BaseModel):
+    preview: bool = True
+    limit: int = Field(500, ge=1, le=2000)
+
+
+def rows_of(library: Library, key: str) -> list[dict]:
+    try:
+        ids = [int(part) for part in key.split("-")]
+    except ValueError as err:
+        raise HTTPException(400, "not a group") from err
+    rows = [library.file_by_id(i) for i in ids]
+    if any(row is None for row in rows) or len(rows) < 2:
+        raise HTTPException(404, "this group is out of date (a file is gone): the page shows the current ones")
+    return rows
+
+
+def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
+    def allowed(request: Request) -> None:
+        can_change(request)
+        if jobs.busy():
+            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
+
+    @app.get("/api/dupes", dependencies=guarded,
+             summary="The files that look like one book, in groups: facts, where each would go, the file to keep (open ones, resolved ones, or both)")
+    def dupes_list(state: str = Query("open", pattern="^(open|resolved|all)$"), why: str = Query("", description="one reason: `identical content`, `same album` or `similar cover`"),
+                   offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=MAX_PAGE), lib: Library = Depends(library_dep)):
+        found = dupes.listing(lib, settings, state, why, offset, limit)
+        found["covers_scanned"] = bool(lib.conn.execute("SELECT 1 FROM files WHERE cover_hash IS NOT NULL LIMIT 1").fetchone())
+        found["reasons"] = list(dupes.WHY)
+        found["version_labels"] = list(settings.duplicates.version_labels)
+        return found
+
+    @app.post("/api/dupes/resolve", dependencies=guarded,
+              summary="**Change:** decide one group: which file stays, which are spare versions or versions of their own, which go to the trash (checked first)")
+    def dupes_resolve(body: Decision, request: Request):
+        allowed(request)
+        with Library.for_settings(settings) as lib, journal.record(lib, "Decide a duplicate pair"):
+            rows = rows_of(lib, body.key)
+            if dupes.key_of(rows) != body.key:
+                raise HTTPException(409, "this group changed: the page shows the current ones")
+            choices = {c.file_id: {"action": c.action, "note": c.note} for c in body.choices}
+            try:
+                done = dupes.apply(lib, settings, rows, choices, body.key)
+            except dupes.Refused as err:
+                raise HTTPException(400, str(err)) from err
+            except (OSError, ValueError) as err:
+                raise HTTPException(409, str(err)) from err
+            request.state.detail = {"group": body.key, **done}
+            return {"resolved": True, **done}
+
+    @app.post("/api/dupes/dismiss", dependencies=guarded, summary="**Change:** these files are not duplicates (or are kept as they are): they are not listed again")
+    def dupes_dismiss(body: Dismissal, request: Request):
+        allowed(request)
+        if body.how not in DISMISSALS:
+            raise HTTPException(400, f"how is one of: {', '.join(DISMISSALS)}")
+        with Library.for_settings(settings) as lib:
+            rows_of(lib, body.key)
+            dupes.mark(lib, body.key, body.how)
+        request.state.detail = {"group": body.key, "how": body.how}
+        return {"resolved": True}
+
+    @app.post("/api/dupes/reopen", dependencies=guarded, summary="**Change:** list a resolved group again")
+    def dupes_reopen(body: KeyOnly, request: Request):
+        allowed(request)
+        with Library.for_settings(settings) as lib:
+            return {"reopened": dupes.unmark(lib, body.key)}
+
+    @app.post("/api/dupes/identical", dependencies=guarded,
+              summary="**Change:** for every group of identical files under one album: keep the suggested file and trash the others (`preview` says what it would do)")
+    def dupes_identical(body: Everything, request: Request):
+        with Library.for_settings(settings) as lib:
+            found = dupes.best_of_identical(lib, settings, body.limit)
+            summary = {"groups": len(found), "to_trash": sum(1 for _, _, ch in found for c in ch.values() if c["action"] == "trash"),
+                       "examples": [{"keep": next(r["path"] for r in rows if ch[r["id"]]["action"] == "keep"),
+                                     "trash": [r["path"] for r in rows if ch[r["id"]]["action"] == "trash"]} for _, rows, ch in found[:3]]}
+            if body.preview:
+                return {"preview": True, **summary}
+            allowed(request)
+            done = {"trashed": 0}
+            failed: list[str] = []
+            with journal.record(lib, f"Trash the copies of {len(found)} identical pair(s)"):
+                for key, rows, choices in found:
+                    try:
+                        done["trashed"] += dupes.apply(lib, settings, rows, choices, key)["trashed"]
+                    except (dupes.Refused, OSError, ValueError) as err:  # (one group that cannot: said, the others go on)
+                        failed.append(f"{key}: {err}")
+            request.state.detail = {"groups": len(found), **done}
+            return {"preview": False, **summary, **done, "failed": failed[:5]}

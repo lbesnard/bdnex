@@ -192,6 +192,8 @@ const VIEWS = {
 
   library: { name: "Library", icon: "▥", async draw(params) { await drawLibrary(params || new URLSearchParams()); } },
 
+  dupes: { name: "Duplicates", icon: "⧉", async draw() { await drawDupes(); } },
+
   albums: { name: "Albums", icon: "▦", async draw(q = "", offset = 0, previous = []) {
     const mine = ++drawToken;
     const data = await api("/api/albums", { params: { q, limit: 60, offset } });

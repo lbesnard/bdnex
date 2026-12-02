@@ -34,7 +34,7 @@ def test_the_page_gives_its_script_and_style_a_version_so_an_old_cached_copy_is_
     web = client(env[0])
     reply = web.get("/")
     assert reply.headers["cache-control"] == "no-cache"
-    for name in ("app.css", "app.js", "library.js", "paths.js", "theme.js"):
+    for name in ("app.css", "app.js", "library.js", "dupes.js", "paths.js", "theme.js"):
         assert f'/static/{name}?v=' in reply.text
     assert web.get("/static/app.css").status_code == 200  # the address without a version still works
 
@@ -266,3 +266,12 @@ def test_a_files_card_has_a_button_to_make_it_another_version_of_its_album():
     lib = (STATIC / "library.js").read_text()
     assert "async function versionDialog" in lib and "onclick: () => versionDialog(item)" in lib and '"Another version…"' in lib
     assert 'body: { file_ids: [item.file_id], values: {}, version }' in lib  # the form for many files' own call: one place that makes versions
+
+
+def test_the_duplicates_view_is_in_the_menu_and_draws_a_card_per_group_that_is_only_resolved_when_every_file_has_an_answer():
+    app, dup, page, css = ((STATIC / n).read_text() for n in ("app.js", "dupes.js", "index.html", "app.css"))
+    assert "/static/dupes.js" in page and 'dupes: { name: "Duplicates"' in app and "drawDupes()" in app
+    assert '"/api/dupes/resolve"' in dup and '"/api/dupes/dismiss"' in dup and '"/api/dupes/reopen"' in dup and '"/api/dupes/identical"' in dup
+    assert "komgaButton(file.file_id)" in dup and "readerDialog(" in dup and "Use the suggestion" in dup and "Show the resolved ones" in dup
+    assert "resolve.disabled = !!why" in dup and "at least one file has to stay" in dup  # Resolve waits for the answers
+    assert "innerHTML" not in dup and ".dup-files" in css and "--n" in css  # never innerHTML; a column per file

@@ -1,0 +1,118 @@
+"""The duplicates page's logic: the groups with facts and a suggestion, the decision checked first and applied, the resolved mark."""
+
+import shutil
+
+import pytest
+
+from bdnex.config import build_settings
+from bdnex.library import AlbumInfo, Library, SeriesInfo, dupes
+
+
+@pytest.fixture
+def env(tmp_path, make_cbz):
+    root = tmp_path / "comics"
+    (root / "Klezmer").mkdir(parents=True)
+    settings = build_settings({"config_version": 2, "collection_path": str(root), "library": str(tmp_path / "l.sqlite")})[0]
+    library = Library.for_settings(settings)
+    album = library.add_album(AlbumInfo("b", "1", "Kishinev-des-fous", series=SeriesInfo("b", "s", "Klezmer"), volume=5, year=2012))
+    paths = []
+    for name, pages in (("T05.cbz", 4), ("T05 bis.cbz", 7), ("T05 ter.cbz", 7)):
+        path = str(root / "Klezmer" / name)
+        shutil.copy(make_cbz(name, pages=pages), path)
+        library.add_file(path, album)
+        paths.append(path)
+    ids = [library.get_file(p)["id"] for p in paths]
+    return settings, library, album, paths, ids
+
+
+def group(library):
+    (found,) = dupes.raw_groups(library)
+    return found
+
+
+def test_a_group_has_the_common_metadata_the_facts_of_each_file_and_the_best_to_keep(env):
+    settings, library, album, paths, ids = env
+    page = dupes.listing(library, settings)
+    (item,) = page["items"]
+    assert page["counts"] == {"open": 1, "resolved": 0} and item["why"] == "identical content" and item["reasons"] == ["identical content", "same album"] and len(item["files"]) == 3  # one group, not two
+    assert item["common"]["series"] == "Klezmer" and item["common"]["title"] == "Kishinev-des-fous" and item["common"]["volume"] == 5
+    assert {f["name"] for f in item["files"]} == {"T05.cbz", "T05 bis.cbz", "T05 ter.cbz"}
+    assert all(f["size"] and f["format"] == "cbz" for f in item["files"])
+    # the best of the first two, then that one against the third: 7 pages beat 4, and a tie keeps the one already ahead
+    assert item["suggest"]["file_id"] == ids[1]  # 7 pages beat 4; the third is a tie with it, and a tie keeps the one already ahead
+
+
+def test_the_answers_are_checked_before_anything_is_changed(env):
+    settings, library, album, paths, ids = env
+    rows = [library.file_by_id(i) for i in ids]
+    keep, spare, trash = ({"action": a} for a in ("keep", "spare", "trash"))
+    with pytest.raises(dupes.Refused, match="every file"):
+        dupes.check(library, rows, {ids[0]: keep})
+    with pytest.raises(dupes.Refused, match="at least one"):
+        dupes.check(library, rows, {i: trash for i in ids})
+    with pytest.raises(dupes.Refused, match="exactly one main"):
+        dupes.check(library, rows, {ids[0]: keep, ids[1]: keep, ids[2]: trash})
+    with pytest.raises(dupes.Refused, match="exactly one main"):
+        dupes.check(library, rows, {ids[0]: spare, ids[1]: spare, ids[2]: trash})
+    with pytest.raises(dupes.Refused, match="unknown answer"):
+        dupes.check(library, rows, {ids[0]: keep, ids[1]: {"action": "delete"}, ids[2]: trash})
+    dupes.check(library, rows, {ids[0]: keep, ids[1]: spare, ids[2]: trash})  # fine
+    assert all(library.get_file(p) for p in paths)  # nothing happened
+
+
+def test_deciding_trashes_one_keeps_one_main_and_one_spare_and_the_pair_is_resolved(env):
+    settings, library, album, paths, ids = env
+    key = dupes.key_of([library.file_by_id(i) for i in ids])
+    rows = [library.file_by_id(i) for i in ids]
+    done = dupes.apply(library, settings, rows, {ids[0]: {"action": "trash"}, ids[1]: {"action": "keep"}, ids[2]: {"action": "spare"}}, key)
+    assert done == {"trashed": 1, "versions": 0, "spare": 1, "main": 1}
+    assert library.get_file(paths[0]) is None  # in the trash, restorable
+    assert library.get_file(paths[1])["spare"] == 0 and library.get_file(paths[2])["spare"] == 1
+    assert len(library.trash_entries()) == 1
+    assert dupes.listing(library, settings)["items"] == []  # not listed again
+    shown = dupes.listing(library, settings, state="all")  # what stays (the two files, still the same bytes) was decided too
+    assert [i["resolved"] for i in shown["items"]] == [{"how": "decided"}]
+
+
+def test_one_file_can_become_a_version_of_its_own_with_a_note(env):
+    settings, library, album, paths, ids = env
+    key = dupes.key_of([library.file_by_id(i) for i in ids])
+    rows = [library.file_by_id(i) for i in ids]
+    dupes.apply(library, settings, rows, {ids[0]: {"action": "keep"}, ids[1]: {"action": "version", "note": "N&B"}, ids[2]: {"action": "spare"}}, key)
+    new = library.get_file(paths[1])["album_id"]
+    assert new != album and library.get_album(new)["title"] == "Kishinev-des-fous (N&B)"
+    assert library.get_file(paths[2])["spare"] == 1 and library.get_file(paths[0])["spare"] == 0
+
+
+def test_a_pair_kept_as_it_is_is_remembered_and_can_be_listed_again(tmp_path, make_cbz):
+    root = tmp_path / "comics"
+    root.mkdir()
+    settings = build_settings({"config_version": 2, "collection_path": str(root), "library": str(tmp_path / "l.sqlite")})[0]
+    library = Library.for_settings(settings)
+    first, second = library.add_album(AlbumInfo("b", "1", "A", volume=1)), library.add_album(AlbumInfo("b", "2", "B", volume=1))
+    for name, album in (("a.cbz", first), ("b.cbz", second)):
+        shutil.copy(make_cbz(name, pages=3), root / name)
+        library.add_file(str(root / name), album)
+    (item,) = dupes.listing(library, settings)["items"]  # the same bytes under two albums
+    assert item["why"] == "identical content" and item["common"]["same_album"] is False
+    dupes.mark(library, item["key"], "not a duplicate")
+    assert dupes.listing(library, settings)["items"] == []
+    (again,) = dupes.listing(library, settings, state="resolved")["items"]
+    assert again["resolved"] == {"how": "not a duplicate"}
+    assert dupes.unmark(library, item["key"]) and dupes.listing(library, settings)["counts"] == {"open": 1, "resolved": 0}
+    assert dupes.best_of_identical(library, settings) == []  # two albums: a person looks, never the bulk answer
+
+
+def test_the_bulk_answer_keeps_the_suggested_file_of_identical_copies(tmp_path, make_cbz):
+    root = tmp_path / "comics"
+    root.mkdir()
+    settings = build_settings({"config_version": 2, "collection_path": str(root), "library": str(tmp_path / "l.sqlite")})[0]
+    library = Library.for_settings(settings)
+    album = library.add_album(AlbumInfo("b", "1", "A", volume=1))
+    for name in ("a.cbz", "copy.cbz"):
+        shutil.copy(make_cbz("x.cbz", pages=3), root / name)
+        library.add_file(str(root / name), album)
+    ((key, rows, choices),) = dupes.best_of_identical(library, settings)
+    assert sorted(c["action"] for c in choices.values()) == ["keep", "trash"]
+    dupes.apply(library, settings, rows, choices, key)
+    assert len(library.files_for_album(album)) == 1

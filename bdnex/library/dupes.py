@@ -1,0 +1,271 @@
+"""The duplicates page: the groups of files that look like one book, each with the facts to decide, a suggestion, and the decision applied.
+
+The groups are ``health.duplicates`` (same bytes, same album, similar cover). This module adds what a person needs to choose: each file's
+facts (size, pages, sharpness, damaged), where ``move`` would put it, the album they share, and which file to keep (``suggest``: the best of
+the first two, then that one against the third, and so on). A decision is staged by the page and applied here in one go, checked first.
+
+A group is *resolved* once it was decided; the mark is kept in the library's ``meta`` (one JSON value, no schema change) so the group is
+not listed again, until someone asks to see the resolved ones. A mark is made for the exact set of files: when a third file joins, the group is new.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from typing import Any, Optional
+
+from bdnex import trash, versions
+from bdnex.library import health, twins
+
+RESOLVED_KEY = "dupes.resolved"
+ACTIONS = ("keep", "spare", "version", "trash")
+WHY = ("identical content", "same album", "similar cover")
+
+
+class Refused(ValueError):
+    """The decision cannot be applied, and why (nothing was changed)."""
+
+
+def key_of(rows: list[dict[str, Any]]) -> str:
+    """A group is named by the ids of its files."""
+    return "-".join(str(i) for i in sorted(row["id"] for row in rows))
+
+
+def resolved_marks(library) -> dict[str, dict[str, str]]:
+    try:
+        marks = json.loads(library.get_meta(RESOLVED_KEY) or "{}")
+    except ValueError:
+        return {}
+    return marks if isinstance(marks, dict) else {}
+
+
+def mark(library, key: str, how: str) -> None:
+    marks = resolved_marks(library)
+    marks[key] = {"how": how}
+    library.set_meta(RESOLVED_KEY, json.dumps(marks))
+
+
+def unmark(library, key: str) -> bool:
+    marks = resolved_marks(library)
+    if marks.pop(key, None) is None:
+        return False
+    library.set_meta(RESOLVED_KEY, json.dumps(marks))
+    return True
+
+
+def facts_of(row: dict[str, Any]) -> versions.FileFacts:
+    """A file's facts from its library row alone: nothing is read or worked out (the page only reads the library, and a cover hash that is not
+    stored yet is simply not compared)."""
+    from bdnex.importer import covers
+
+    cover = covers.parse_hash(row["cover_hash"]) if row.get("cover_hash") else None
+    return versions.FileFacts(row["path"], row["format"], row["size"], row.get("page_count"), bool(row.get("corrupted")), row.get("md5"),
+                              cover, bool(row.get("spare")), row.get("dpi"))
+
+
+def suggest(library, settings, rows: list[dict[str, Any]]) -> tuple[int, str]:
+    """``(file id to keep, why)``: the best of the first two, then that one against the third... (a tie keeps the first, the one in the library)."""
+    prefer = list(settings.duplicates.prefer)
+    facts = {row["id"]: facts_of(row) for row in rows}
+    best, reason = rows[0], "the only file"
+    for other in rows[1:]:
+        verdict = versions.compare([facts[best["id"]]], facts[other["id"]], prefer)
+        if verdict.suggestion == versions.KEEP_NEW:
+            best, reason = other, verdict.reason
+        else:
+            reason = verdict.reason
+    return best["id"], reason
+
+
+def relation_of(library, settings, rows: list[dict[str, Any]]) -> str:
+    """What the files are to each other, by the worst case among them: identical bytes, the same book, or perhaps not."""
+    order = [versions.IDENTICAL, versions.SAME_BOOK, versions.PROBABLY_SAME, versions.DIFFERENT]
+    facts = [facts_of(row) for row in rows]
+    worst = max((order.index(versions.relation(facts[0], other)) for other in facts[1:]), default=0)
+    return order[worst]
+
+
+def short(path: str, root: str) -> str:
+    """The path below the collection when it is inside it (the page shows what a person recognises), else the whole path."""
+    prefix = root.rstrip("/") + "/"
+    return path[len(prefix):] if root and path.startswith(prefix) else path
+
+
+def file_json(library, row: dict[str, Any], dest: Optional[str], root: str = "") -> dict[str, Any]:
+    facts = facts_of(row)
+    return {"file_id": row["id"], "path": row["path"], "where": short(row["path"], root), "name": facts.name, "dest": dest, "format": facts.format, "size": facts.size,
+            "pages": facts.pages, "dpi": facts.dpi, "quality": versions.quality_text(facts), "damaged": facts.corrupted,
+            "spare": bool(row.get("spare")), "album_id": row.get("album_id"), "exists": os.path.exists(row["path"]),
+            "md5": (facts.md5 or "")[:8]}
+
+
+def common_of(library, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The metadata the files have in common (series, title, volume), from their album when they share one, else the first one's."""
+    albums = {row["album_id"] for row in rows if row.get("album_id") is not None}
+    album = library.get_album(sorted(albums)[0]) if albums else None
+    shared = len(albums) <= 1
+    return {"album_id": sorted(albums)[0] if albums else None, "same_album": shared and len(albums) == 1,
+            "series": (album or {}).get("series") or "", "title": (album or {}).get("title") or "", "volume": (album or {}).get("volume"),
+            "special": (album or {}).get("alternate_number") or "", "year": (album or {}).get("year")}
+
+
+_groups_cache: dict = {}
+
+
+def _stamp(library) -> Optional[tuple]:
+    """Changes whenever the library file does (``None``: an in-memory library, never kept)."""
+    stamps = []
+    for suffix in ("", "-wal"):
+        try:
+            stamps.append(os.stat(f"{library.path}{suffix}").st_mtime_ns)
+        except OSError:
+            if not suffix:
+                return None
+            stamps.append(0)
+    return (str(library.path), *stamps)
+
+
+def merged(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Groups that share a file are one (two copies of the bytes that are also two files of one album are one question, not two):
+    ``why`` is the strongest reason, ``reasons`` all of them."""
+    parent: dict[int, int] = {}
+
+    def find(i: int) -> int:
+        while parent.setdefault(i, i) != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for group in groups:
+        ids = [row["id"] for row in group["files"]]
+        for other in ids[1:]:
+            parent[find(other)] = find(ids[0])
+    joined: dict[int, dict[str, Any]] = {}
+    for group in groups:
+        root = find(group["files"][0]["id"])
+        into = joined.setdefault(root, {"why": group["why"], "reasons": [], "files": {}})
+        into["reasons"].append(group["why"])
+        for row in group["files"]:
+            into["files"][row["id"]] = row
+    out = []
+    for into in joined.values():
+        reasons = sorted(set(into["reasons"]), key=lambda w: WHY.index(w) if w in WHY else len(WHY))
+        out.append({"why": reasons[0], "reasons": reasons, "files": sorted(into["files"].values(), key=lambda r: r["path"])})
+    return out
+
+
+def raw_groups(library) -> list[dict[str, Any]]:
+    """``health.duplicates`` of the library as it is now, overlapping groups merged (kept until the library file changes: a page of 20 groups
+    should not search 17,000 files again)."""
+    stamp = _stamp(library)
+    if stamp is None:
+        return merged(health.duplicates(library))
+    if _groups_cache.get("stamp") != stamp:
+        _groups_cache["groups"] = merged(health.duplicates(library))
+        _groups_cache["stamp"] = stamp
+    return _groups_cache["groups"]
+
+
+def listing(library, settings, state: str = "open", why: str = "", offset: int = 0, limit: int = 20) -> dict[str, Any]:
+    """The groups to show: ``state`` ``open`` (not decided yet), ``resolved`` or ``all``; ``why`` narrows to one reason. Only the page asked for is worked out in full."""
+    from bdnex.library import browse
+
+    marks = resolved_marks(library)
+    everything = [(g, key_of(g["files"])) for g in raw_groups(library)]
+    # the safest first: identical bytes, then the same album, then the covers that only look alike
+    everything.sort(key=lambda pair: (WHY.index(pair[0]["why"]) if pair[0]["why"] in WHY else len(WHY), pair[1]))
+    counts = {"open": sum(1 for _, k in everything if k not in marks), "resolved": sum(1 for _, k in everything if k in marks)}
+    chosen = [(g, k) for g, k in everything
+              if (not why or g["why"] == why) and (state == "all" or (state == "resolved") == (k in marks))]
+    page = chosen[offset:offset + limit]
+    wanted = [row["id"] for g, _ in page for row in g["files"]]
+    try:
+        planned = browse.plan(library, settings, files=wanted) if wanted else {}
+    except Exception:  # (a template that cannot say: the destination is left out, the rest shows)
+        planned = {}
+    root = str(settings.collection_path or "")
+    items = []
+    for group, key in page:
+        rows = [library.file_by_id(row["id"]) or row for row in group["files"]]
+        keep, reason = suggest(library, settings, rows)
+        items.append({"key": key, "why": group["why"], "reasons": group["reasons"], "resolved": marks.get(key), "common": common_of(library, rows),
+                      "relation": relation_of(library, settings, rows), "suggest": {"file_id": keep, "reason": reason},
+                      "files": [file_json(library, row, planned.get(row["id"]), root) for row in rows]})
+    return {"total": len(chosen), "counts": counts, "offset": offset, "items": items}
+
+
+def check(library, rows: list[dict[str, Any]], choices: dict[int, dict[str, Any]]) -> None:
+    """Refuse a decision that makes no sense, before anything is changed."""
+    ids = {row["id"] for row in rows}
+    if set(choices) != ids:
+        raise Refused("every file of the pair needs an answer")
+    for file_id, choice in choices.items():
+        if choice.get("action") not in ACTIONS:
+            raise Refused(f"unknown answer {choice.get('action')!r}")
+    if all(c["action"] == "trash" for c in choices.values()):
+        raise Refused("at least one file has to stay")
+    by_album: dict[Any, list[int]] = {}
+    for row in rows:
+        if choices[row["id"]]["action"] in ("keep", "spare"):
+            by_album.setdefault(row.get("album_id"), []).append(row["id"])
+    for album_id, members in by_album.items():
+        if album_id is None:
+            if any(choices[i]["action"] == "spare" for i in members):
+                raise Refused("a file with no album cannot be a spare version of one")
+            continue
+        kept = [i for i in members if choices[i]["action"] == "keep"]
+        if len(kept) != 1:
+            raise Refused("the files that stay on one album need exactly one main file (the others are spare versions)")
+    for row in rows:
+        if choices[row["id"]]["action"] == "version" and row.get("album_id") is None:
+            raise Refused("a file with no album cannot be a version of one: link it to an album first")
+
+
+def apply(library, settings, rows: list[dict[str, Any]], choices: dict[int, dict[str, Any]], key: str) -> dict[str, Any]:
+    """Do what was chosen for each file: trash, a version of its own, the main file and the spare ones. Returns what was done."""
+    check(library, rows, choices)
+    path_of = {row["id"]: row["path"] for row in rows}
+    for row in rows:
+        source = settings.source_for(row["path"])
+        if choices[row["id"]]["action"] == "trash" and source is not None and source.mode == "copy":
+            raise Refused(f"{os.path.basename(row['path'])} is under a source that is only copied from: it is never changed")
+    done = {"trashed": 0, "versions": 0, "spare": 0, "main": 0}
+    # the ones that leave or get an album of their own first; then the flags of the files that stay on the shared album
+    for row in rows:
+        choice = choices[row["id"]]
+        if choice["action"] == "version":
+            twins.keep_as_version(library, path_of[row["id"]], "version", str(choice.get("note") or "").strip())
+            done["versions"] += 1
+    for row in rows:
+        if choices[row["id"]]["action"] == "trash":
+            trash.move_to_trash(library, settings, path_of[row["id"]], "a duplicate (the duplicates page)", row=library.file_by_id(row["id"]))
+            done["trashed"] += 1
+    for row in rows:
+        choice = choices[row["id"]]
+        if choice["action"] in ("keep", "spare") and row.get("album_id") is not None:
+            library.set_file_fields(path_of[row["id"]], spare=int(choice["action"] == "spare"))
+            done["main" if choice["action"] == "keep" else "spare"] += 1
+    mark(library, key, "decided")
+    left = [row for row in rows if choices[row["id"]]["action"] != "trash"]
+    if len(left) > 1 and key_of(left) != key:
+        mark(library, key_of(left), "decided")  # the files that stay may still be the same bytes: that pair was just decided too
+    return done
+
+
+def best_of_identical(library, settings, limit: Optional[int] = None) -> list[tuple[str, list[dict[str, Any]], dict[int, dict[str, Any]]]]:
+    """The open groups of identical files with the answers that keep the suggested one and trash the others: ``[(key, rows, choices)]``.
+    Only identical bytes: nothing to weigh, a true duplicate."""
+    marks = resolved_marks(library)
+    found = []
+    for group in raw_groups(library):
+        key = key_of(group["files"])
+        if group["why"] != "identical content" or key in marks:
+            continue
+        rows = [library.file_by_id(row["id"]) or row for row in group["files"]]
+        if len({row.get("album_id") for row in rows}) > 1:
+            continue  # the same bytes under two albums: one of them is wrong, a person looks
+        keep, _ = suggest(library, settings, rows)
+        found.append((key, rows, {row["id"]: {"action": "keep" if row["id"] == keep else "trash"} for row in rows}))
+        if limit and len(found) >= limit:
+            break
+    return found
