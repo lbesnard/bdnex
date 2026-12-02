@@ -38,8 +38,16 @@ def node_label(node: "folders.FolderNode", ticked: bool = False) -> Text:
     """``☐ ● Tintin  41/60`` in the colour of what it needs (red: files to look at; orange: partly reviewed; yellow: matched, not reviewed
     yet; green: reviewed); ``!3`` when 3 files wait for a look (no album, or a doubtful match). The box is the tick (space, or ctrl-click)."""
     issues = f"  !{node.below_issues}" if node.below_issues else ""
-    return Text(f"{'☑' if ticked else '☐'} {STATUS_MARK[node.status]} {node.name or 'collection'}  {node.below_checked}/{node.total}{issues}",
-                style=STATUS_STYLE[node.status])
+    label = Text(f"{'☑' if ticked else '☐'} {STATUS_MARK[node.status]} {node.name or 'collection'}  {node.below_checked}/{node.total}{issues}",
+                 style=STATUS_STYLE[node.status])
+    # to check by hand (its files do not say one series, or would not land in one folder): a magenta ≠ (dim when you said it is fine); a folder that holds
+    # such folders says how many below it. A colour of its own, the status colours say how sure the matches are.
+    below = node.below_check - (1 if node.check and not node.fine else 0)
+    if node.check:
+        label.append("  ≠", style="dim magenta" if node.fine else "bold magenta")
+    if below > 0:
+        label.append(f"  ≠{below}", style="magenta")
+    return label
 
 
 class Splitter(Static):
@@ -538,6 +546,7 @@ KEY_SECTIONS = (
         ("K", "series or one-shot (the marked files)"),
         ("V", "volume: a number, or `HS 2` for a hors-série"),
         ("R", "the folder on the screen is all reviewed: confirm every file in it"),
+        ("X", "the folder on the screen is fine as it is (a folder marked ≠ that really holds several series); again: check it again"),
     )),
     ("IN A FORM OR A POPUP", (
         ("Tab  Shift+Tab", "next / previous field or button"),

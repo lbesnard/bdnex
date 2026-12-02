@@ -353,7 +353,7 @@ async function drawLibrary(params) {
   const mine = ++drawToken;
   komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
   const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
-  const state = { treeFilter: null, folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
+  const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
                   items: [], count: 0, current: null, ticked: new Set(), last: null,
                   view: ["details", "small", "large"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
   let [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets")]);  // (`tree` is replaced when the counts are read again)
@@ -485,8 +485,30 @@ async function drawLibrary(params) {
       .concat([...state.facets].map(f => ({ text: f.replace(":", ": "), drop: () => state.facets.delete(f) })));
     chips.replaceChildren(...parts.map(p => el("button", { class: "chip", title: "Stop listing this one (nothing is deleted)", onclick: () => { p.drop(); changed(); } }, p.text, " ×")),
       ...(parts.length ? [el("button", { title: "Only unselects the folders and filters: no file is touched or deleted", onclick: () => { state.folders.clear(); state.facets.clear(); changed(); } }, "Unselect all")] : []));
+    drawCheckNote();
     status.className = "hint";
     status.textContent = `${state.count} file(s)` + (parts.length ? "" : " in the whole library") + (state.count > state.items.length ? `, ${state.items.length} shown` : "");
+  }
+
+  // Why the folder you opened is to check, and what to do about it: the Library's own form for its files, or "it is fine as it is" (a folder that really holds several series)
+  const checkNote = el("div", { class: "panel lib-checknote", hidden: true });
+  function drawCheckNote() {
+    const find = (n, path) => n.path === path && !n.group ? n : n.children.map(c => find(c, path)).find(Boolean);
+    const one = state.folders.size === 1 ? [...state.folders][0] : null;
+    const node = one !== null && !one.includes(GROUP_SEP) ? find(tree, one) : null;
+    if (!node || !node.check) { checkNote.hidden = true; return; }
+    const say = async fine => {
+      try { await api("/api/browse/folder-fine", { method: "POST", body: { folder: node.path, fine } }); tree = await api("/api/browse/tree"); drawTree(tree); drawCheckNote(); }
+      catch (e) { alert(e.message); return false; }
+    };
+    checkNote.hidden = false;
+    fill(checkNote, el("div", { class: "row" }, el("span", { class: "chk" }, "\u2260 "), el("strong", {}, node.fine ? "You said this folder is fine: " : "To check by hand: "), node.check),
+      node.series && node.series.length > 1 ? el("div", { class: "hint" }, "Series: " + node.series.join(" · ")) : null,
+      node.dests && node.dests.length > 1 ? el("div", { class: "hint" }, "Would go to: " + node.dests.join(" · ")) : null,
+      el("div", { class: "row" },
+        el("button", { type: "button", disabled: !(app.overview && app.overview.allow_changes), title: "Ticks the files of this folder and opens the form for them: set the series (or the collection, the publisher…) they should share",
+          onclick: async () => { state.ticked.clear(); await tickAll(); if (state.ticked.size) bulkDialog([...state.ticked]); } }, "Edit the files of this folder…"),
+        el("button", { type: "button", disabled: !(app.overview && app.overview.allow_changes), busy: "Saving…", onclick: () => say(!node.fine) }, node.fine ? "Check it again" : "It is fine as it is")));
   }
 
   // a "Read" button over a cover, as Komga does: it shows when the mouse is over the cover; a touch screen has no hover, so there it is a small
@@ -660,7 +682,10 @@ async function drawLibrary(params) {
 
   function drawTree(root) {
     // a find in use (`state.treeFilter`: the folders that hold a match): only those and the way to them, opened; a folder that holds a match is the answer, so it stays closed
-    const only = state.treeFilter;
+    // the folders to check by hand (their files do not say one series, or would not land in one folder): the toggle at the top shows only those
+    const flagged = new Set();
+    (function walk(n) { if (n.check && !n.fine && !n.group) flagged.add(n.path); n.children.forEach(walk); })(root);
+    const only = state.treeFilter || (state.onlyCheck ? flagged : null);
     const kept = n => !only || (!n.group && only.has(n.path)) || n.children.some(kept);
     const node = (n, depth) => {
       const level = STATUS_LEVEL[n.status] || "cyan";
@@ -674,12 +699,34 @@ async function drawLibrary(params) {
           : el("span", { class: "twist" }),
         dot(level),
         folderButton(n),
+        (n.below_check - (n.check && !n.fine ? 1 : 0)) > 0 ? el("span", { class: "chk sub", title: `${n.below_check - (n.check && !n.fine ? 1 : 0)} folder(s) to check below`, "aria-label": "folders to check below" }, "\u2260" + (n.below_check - (n.check && !n.fine ? 1 : 0))) : null,
+        n.check ? el("span", { class: "chk" + (n.fine ? " fine" : ""), title: n.check + (n.fine ? " (you said it is fine)" : " — to check by hand"), "aria-label": "to check: " + n.check }, "\u2260") : null,
         el("span", { class: "count" }, `${n.confirmed}/${n.total}`), n.issues ? el("span", { class: "count bad" }, `!${n.issues}`) : null);
       return [line, isOpen ? kids.map(c => node(c, depth + 1)) : null];
     };
     const top = only ? root.children.filter(kept) : root.children;
-    treeBox.replaceChildren(...(top.length ? top.map(c => node(c, 0)).flat(Infinity).filter(Boolean)
-      : [el("p", { class: "hint" }, only ? "No folder has a file like that." : "The library has no file yet.")]));
+    const toggle = root.to_check || root.checking || state.onlyCheck
+      ? el("label", { class: "lib-check-toggle", title: "A folder that holds books should hold one series, and all of them should land in the same folder when you move" },
+          el("input", { type: "checkbox", checked: state.onlyCheck, onchange: e => { state.onlyCheck = e.target.checked; drawTree(tree); } }),
+          el("span", { class: "chk" }, " \u2260"), ` Only the folders to check (${root.to_check || 0})`, root.checking ? el("span", { class: "hint" }, " · working out…") : null)
+      : null;
+    treeBox.replaceChildren(toggle, ...(top.length ? top.map(c => node(c, 0)).flat(Infinity).filter(Boolean)
+      : [el("p", { class: "hint" }, state.treeFilter ? "No folder has a file like that." : state.onlyCheck ? "No folder to check." : "The library has no file yet.")]));
+    watchChecks(root);
+  }
+  // The folders to check are worked out in the background (about two seconds for a big library, after each change): ask again until they are
+  let watching = false;
+  async function watchChecks(root) {
+    if (!root.checking || watching) return;
+    watching = true;
+    try {
+      for (let tries = 0; tries < 20 && shell && shell.isConnected; tries++) {
+        await new Promise(r => setTimeout(r, 2500));
+        tree = await api("/api/browse/tree");
+        if (!tree.checking) break;
+      }
+    } catch (e) { /* the marks stay as they were */ } finally { watching = false; }
+    if (shell && shell.isConnected) { drawTree(tree); drawCheckNote(); }
   }
 
   // ---------------------------------------------------------------- the filters
@@ -787,7 +834,7 @@ async function drawLibrary(params) {
         el("div", { class: "find-wrap" }, findBox, finding, clearFind), findList, tabs),
       pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
-    el("div", { class: "lib-main" }, chips, status, bar, detail, table, more));
+    el("div", { class: "lib-main" }, chips, checkNote, status, bar, detail, table, more));
   render(...header("Library", "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), shell);
   await load(false);
 }

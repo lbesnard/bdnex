@@ -555,3 +555,10 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
 .cmp-state { text-align: center; }
 .dup-head-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .dup-compare { padding: 6px 12px; }
 @media (max-width: 800px) { .cmp-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); } .cmp-stage { max-height: calc(100dvh - 260px); } .cmp-stage .reader-page { max-height: calc(100dvh - 270px); } }
+
+/* folders to check by hand: a purple "≠" (cyan is taken: it says a match is automatic) */
+.chk { color: #8e44ad; font-weight: 700; } .chk.fine { opacity: .45; }
+@media (prefers-color-scheme: dark) { .chk { color: #c39bd3; } }
+:root[data-theme="dark"] .chk { color: #c39bd3; } :root[data-theme="light"] .chk { color: #8e44ad; }
+.lib-check-toggle { display: flex; align-items: center; gap: 4px; font-size: 13px; padding: 4px 4px 6px; cursor: pointer; }
+.lib-checknote { margin-bottom: 8px; display: grid; gap: 6px; } .lib-checknote[hidden] { display: none; }

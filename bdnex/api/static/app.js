@@ -195,6 +195,7 @@ const VIEWS = {
         tile(o.albums, "albums", "#/albums"), tile(o.series, "series", "#/series"), tile(o.files, "files", "#/files"),
         tile(o.oneshots, "one-shots", "#/albums"),
         tile(o.review, "to review", "#/review", true), tile(o.corrupted, "damaged files", "#/health", true),
+        ...(o.to_check != null ? [tile(o.to_check, "folders to check", "#/library?check=1", true)] : []),
         tile(o.untagged, "files without an album", "#/files", true), tile(o.partial, "albums to fetch", "#/tasks", true)),
       el("div", { class: "cols" },
         el("div", { class: "panel" }, el("h3", {}, "Files by format"), bars(o.formats)),

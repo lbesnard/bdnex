@@ -1098,6 +1098,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         Binding("F", "find_folder", "Find a folder or file"),
         Binding("S", "find_filter", "Find a filter"),
         Binding("R", "reviewed_folder", "Folder reviewed"),
+        Binding("X", "fine_folder", "Folder ≠ fine / check again", show=False),
         Binding("T", "show_ticked", "Show the ticked"),
         Binding("D", "duplicates", "Duplicates"),
         Binding("E", "bulk", "Edit the marked files"),

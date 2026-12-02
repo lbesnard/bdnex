@@ -205,7 +205,7 @@ def test_the_forms_colour_the_fields_that_decide_where_a_file_goes_and_say_so_at
 
 def test_the_library_toolbar_stays_in_view_while_a_long_list_scrolls_on_a_big_screen_and_a_phone():
     lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
-    assert "fill(bar, panelButton," in lib and 'el("div", { class: "lib-main" }, chips, status, bar, detail, table, more)' in lib
+    assert "fill(bar, panelButton," in lib and 'el("div", { class: "lib-main" }, chips, checkNote, status, bar, detail, table, more)' in lib
     assert ".lib-bar { position: sticky; top: 46px" in css and ".lib-bar { top: 50px; box-shadow: 0 -60px 0 var(--bg)" in css
 
 
@@ -299,3 +299,11 @@ def test_the_lists_that_say_show_more_fill_themselves_as_the_end_comes_near():
     assert "autoLoad(more);" in lib and "autoLoad(more);" in dup and "autoLoad(more);" in app  # the Library, the Duplicates page and the Review page
     assert "if (append && appending) return;" in lib  # one page at a time: two at once would add the same rows twice
     assert "REVIEW_CHUNK = 20" in app  # the Review page used to draw every waiting match at once (1,500 cards: a page a million pixels tall)
+
+
+def test_the_library_tree_marks_the_folders_to_check_with_a_filter_a_reason_and_a_way_to_fix_them():
+    lib, app, css = ((STATIC / n).read_text() for n in ("library.js", "app.js", "app.css"))
+    assert "n.check ? el(\"span\", { class: \"chk\"" in lib and "chk sub" in lib and "Only the folders to check" in lib  # the mark, the count on a parent, the filter
+    assert "/api/browse/folder-fine" in lib and "Edit the files of this folder…" in lib and "It is fine as it is" in lib and "bulkDialog([...state.ticked])" in lib
+    assert "watchChecks(root)" in lib and "root.checking" in lib  # the destinations are worked out in the background: the page asks again
+    assert "to_check != null" in app and "#/library?check=1" in app and ".chk" in css

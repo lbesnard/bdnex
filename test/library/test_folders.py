@@ -117,3 +117,64 @@ def test_red_is_a_file_to_look_at_and_confirming_it_turns_it_green_even_without_
     assert fo.find(root, "Series/Unlinked").status == fo.PROBLEM
     assert fo.find(root, "Series").status == fo.PROBLEM and fo.find(root, "Series").below_issues == 3
     assert fo.find(root, "Series/Loose").label() == "Loose  0/1  !1"
+
+
+def plan_of(lib, **dests):
+    """A made-up `move` plan: file name -> where it would go."""
+    return {row["id"]: dests[row["path"].rsplit("/", 1)[-1]] for row in lib.conn.execute("SELECT id, path FROM files") if row["path"].rsplit("/", 1)[-1] in dests}
+
+
+def test_a_folder_of_one_series_that_would_land_in_two_folders_is_to_check(lib):
+    a, b = album(lib, 1, "Fell"), album(lib, 2, "Fell")
+    put(lib, "Comics/fell/1.cbz", a)
+    put(lib, "Comics/fell/2.cbz", b)
+    plan = plan_of(lib, **{"1.cbz": "Series/Fell/Fell - T01.cbz", "2.cbz": "Series/Fell (2005)/Fell - T02.cbz"})
+    found = fo.to_check(lib, plan)
+    assert found == {"Comics/fell": {"reason": "2 destination folders", "series": ["Fell"], "dests": ["Series/Fell", "Series/Fell (2005)"], "fine": False}}
+    same = plan_of(lib, **{"1.cbz": "Series/Fell/Fell - T01.cbz", "2.cbz": "Series/Fell/Fell - T02.cbz"})
+    assert fo.to_check(lib, same) == {}  # one series, one destination: nothing to say
+
+
+def test_several_series_names_and_series_mixed_with_one_shots_are_said_too(lib):
+    put(lib, "Batman/1.cbz", album(lib, 1, "Batman A"))
+    put(lib, "Batman/2.cbz", album(lib, 2, "Batman B"))
+    put(lib, "Mixed/1.cbz", album(lib, 3, "Tintin"))
+    put(lib, "Mixed/2.cbz", album(lib, 4, None, title="Un seul tome"))
+    put(lib, "Mixed/3.cbz", album(lib, 5, "Tintin"))
+    plan = plan_of(lib, **{"1.cbz": "S/x/1.cbz", "2.cbz": "S/x/2.cbz", "3.cbz": "S/x/3.cbz"})
+    found = fo.to_check(lib, plan)
+    assert found["Batman"]["reason"] == "2 series names" and found["Batman"]["series"] == ["Batman A", "Batman B"]
+    assert found["Mixed"]["reason"] == "series and one-shots mixed"
+
+
+def test_spare_versions_and_versions_of_another_album_are_left_out_and_so_are_one_shots_alone(lib):
+    main, child = album(lib, 1, "Bleach"), album(lib, 2, "Bleach")
+    put(lib, "Manga/Bleach/1.cbz", main)
+    put(lib, "Manga/Bleach/1 N&B.cbz", child)
+    lib.set_relation(main, child, "version")  # goes to the spare versions folder by design
+    spare = put(lib, "Manga/Bleach/1 bis.cbz", main)
+    lib.conn.execute("UPDATE files SET spare = 1 WHERE id = ?", (spare,))
+    lib.conn.commit()
+    put(lib, "OneShot/a.cbz", album(lib, 3, None, title="A"))
+    put(lib, "OneShot/b.cbz", album(lib, 4, None, title="B"))
+    plan = plan_of(lib, **{"1.cbz": "Series/Bleach/1.cbz", "1 N&B.cbz": "_versions/Series/Bleach/1.cbz", "1 bis.cbz": "_versions/Series/Bleach/1 bis.cbz",
+                           "a.cbz": "OneShot/A.cbz", "b.cbz": "OneShot/B.cbz"})
+    assert fo.to_check(lib, plan) == {}  # the spare and the version go where they should; two one-shots in a folder are each their own folder
+
+
+def test_a_folder_marked_fine_stays_listed_but_does_not_count_and_the_tree_carries_the_counts(lib):
+    put(lib, "A/1.cbz", album(lib, 1, "X"))
+    put(lib, "A/2.cbz", album(lib, 2, "Y"))
+    put(lib, "B/1.cbz", album(lib, 3, "Z"))
+    put(lib, "B/2.cbz", album(lib, 4, "W"))
+    plan = plan_of(lib, **{"1.cbz": "S/1.cbz", "2.cbz": "S/2.cbz"})
+    fo.set_fine(lib, "A", True)
+    assert fo.fine_folders(lib) == {"A"}
+    found = fo.to_check(lib, plan, fo.fine_folders(lib))
+    assert found["A"]["fine"] is True and found["B"]["fine"] is False
+    root = fo.build(fo.progress(lib))
+    assert fo.annotate(root, found) == 1  # only B needs a look
+    assert root.children["A"].check == "2 series names" and root.children["A"].fine and root.children["A"].below_check == 0
+    assert root.children["B"].below_check == 1 and root.below_check == 1
+    fo.set_fine(lib, "A", False)
+    assert fo.fine_folders(lib) == set()

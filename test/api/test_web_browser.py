@@ -309,3 +309,51 @@ def test_the_form_of_one_album_shows_every_field_and_counts_the_files_that_share
     assert {"title", "isbn", "pages", "month", "day"} <= set(keys) and "volume" not in keys and "shared_with" in one
     many = web.post("/api/browse/bulk/form", json={"file_ids": ids}).json()
     assert "isbn" not in [f["key"] for f in many["fields"]]  # a value on many albums would be a mistake
+
+
+def wait_for_checks(web):
+    import time
+
+    for _ in range(100):
+        got = web.get("/api/browse/tree").json()
+        if not got["checking"]:
+            return got
+        time.sleep(0.05)
+    raise AssertionError("the folders to check were not worked out")
+
+
+def find_node(node, path):
+    if node["path"] == path and not node["group"]:
+        return node
+    for child in node["children"]:
+        found = find_node(child, path)
+        if found:
+            return found
+    return None
+
+
+def test_a_folder_holding_two_series_is_marked_to_check_with_its_reason_and_can_be_said_fine(shelf):
+    from api.test_web_features import HEADERS, client as make_client
+
+    settings, book, a, b = shelf
+    with Library.for_settings(settings) as lib:
+        one = lib.add_album(AlbumInfo("bedetheque", "51", "Un", series=SeriesInfo("bedetheque", "s-x", "Série X"), volume=1))
+        two = lib.add_album(AlbumInfo("bedetheque", "52", "Deux", series=SeriesInfo("bedetheque", "s-y", "Série Y"), volume=1))
+        folder = f"{settings.collection_path}/Mixed"
+        os.makedirs(folder)
+        for name, album in (("x1.cbz", one), ("y1.cbz", two)):
+            open(f"{folder}/{name}", "wb").write(b"x")
+            lib.add_file(f"{folder}/{name}", album)
+    web = make_client(settings, allow_changes=True)
+    first = web.get("/api/browse/tree").json()
+    assert "checking" in first  # answered at once; the destinations are worked out in the background
+    got = wait_for_checks(web)
+    node = find_node(got, "Mixed")
+    assert node["check"].startswith("2 series names") and node["series"] == ["Série X", "Série Y"] and node["fine"] is False
+    assert got["to_check"] == 1 and node["below_check"] == 1 and find_node(got, "Series/Blueberry")["check"] == ""
+    assert web.get("/api/overview").json()["to_check"] == 1
+    assert make_client(settings).post("/api/browse/folder-fine", json={"folder": "Mixed", "fine": True}, headers=HEADERS).status_code == 403
+    assert web.post("/api/browse/folder-fine", json={"folder": "Mixed", "fine": True}, headers=HEADERS).json() == {"folder": "Mixed", "fine": True}
+    after = wait_for_checks(web)
+    assert find_node(after, "Mixed")["fine"] is True and after["to_check"] == 0  # still marked, no longer counted
+    assert web.get("/api/overview").json()["to_check"] == 0

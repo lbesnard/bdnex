@@ -646,11 +646,23 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         return {"count": len(rows), "items": rows, "folder": str(settings.trash_path)}
 
     # ------------------------------------------------------------------ more to look at
+    def to_check_count(lib):
+        """Folders to check by hand (``None`` until they are worked out: that is done in the background, the first time)."""
+        from bdnex.api import browse_api
+        from bdnex.library import folders
+
+        checks, _ = browse_api.CHECKS.get(settings)
+        if not browse_api.CHECKS.known:
+            return None
+        fine = folders.fine_folders(lib)
+        return sum(1 for folder in checks if folder not in fine)
+
     @app.get("/api/overview", dependencies=guarded, summary="Counts and the state of the library, for the front page")
     def overview(lib: Library = Depends(library)):
         count = lambda sql: lib.conn.execute(sql).fetchone()[0]  # noqa: E731
         return {
             **lib.stats(),
+            "to_check": to_check_count(lib),
             "formats": {r[0]: r[1] for r in lib.conn.execute("SELECT format, COUNT(*) FROM files GROUP BY format ORDER BY 2 DESC")},
             "decades": {str(r[0]) + "s": r[1] for r in lib.conn.execute(
                 "SELECT (year / 10) * 10 AS decade, COUNT(*) FROM albums WHERE year IS NOT NULL GROUP BY decade ORDER BY decade")},
