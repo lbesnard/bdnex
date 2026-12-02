@@ -83,7 +83,7 @@
     function later() { clearTimeout(timer); timer = setTimeout(check, 700); }
 
     const save = async () => {
-      if (!confirm("Save these paths into your configuration file? No file is moved: `bdnex move` does that, with the new paths. The old file is kept as a .bak.")) return false;
+      if (!await askYes("Save these paths into your configuration file? No file is moved: `bdnex move` does that, with the new paths. The old file is kept as a .bak.", "Save the paths")) return false;
       try { await api("/api/paths", { method: "POST", body: body() }); note.className = "hint ok"; note.textContent = "Saved. The new paths apply now (bdnex move and the Library's “would go to”)."; }
       catch (e) { note.className = "hint err"; note.textContent = e.message; return false; }
     };

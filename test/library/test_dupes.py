@@ -179,3 +179,64 @@ def test_a_card_says_who_made_the_book_and_whether_each_file_s_own_tags_agree_wi
     by = {f["name"]: f for f in item["files"]}
     assert by["a.cbz"]["says"] == {"Series": "Dolorès", "Writer": "Dupont"} and by["b.cbz"]["says"]["Series"] == "Autre série"  # what the file's own tags say
     assert by["a.cbz"]["album"]["series"] == "Dolorès" and by["a.cbz"]["album"]["authors"] == "Writer: Dupont · Penciller: Martin"
+
+
+# ------------------------------------------------------------------ found by mutation testing: what a decision refuses, counts and remembers
+def loose_pair(tmp_path, make_cbz, same_bytes=True):
+    """Two files with no album (the same bytes, so they are a group), in a collection."""
+    root = tmp_path / "comics"
+    root.mkdir()
+    settings = build_settings({"config_version": 2, "collection_path": str(root), "library": str(tmp_path / "l.sqlite")})[0]
+    library = Library.for_settings(settings)
+    for name in ("a.cbz", "b.cbz"):
+        shutil.copy(make_cbz("x.cbz", pages=3), root / name)
+        library.add_file(str(root / name))
+    return settings, library, [library.get_file(str(root / n))["id"] for n in ("a.cbz", "b.cbz")]
+
+
+def test_a_file_with_no_album_can_stay_but_is_neither_a_spare_version_nor_a_version_of_one(tmp_path, make_cbz):
+    settings, library, ids = loose_pair(tmp_path, make_cbz)
+    rows = [library.file_by_id(i) for i in ids]
+    keep, spare, version, trash = ({"action": a} for a in ("keep", "spare", "version", "trash"))
+    dupes.check(library, rows, {ids[0]: keep, ids[1]: trash})  # fine
+    dupes.check(library, rows, {ids[0]: keep, ids[1]: keep})  # no album: two files may stay, nothing to be the main file of
+    with pytest.raises(dupes.Refused, match="no album cannot be a spare"):
+        dupes.check(library, rows, {ids[0]: keep, ids[1]: spare})
+    with pytest.raises(dupes.Refused, match="no album cannot be a version"):
+        dupes.check(library, rows, {ids[0]: keep, ids[1]: version})
+
+
+def test_a_decision_says_exactly_what_it_did_and_a_version_is_counted(env):
+    settings, library, album, paths, ids = env
+    key = dupes.key_of([library.file_by_id(i) for i in ids])
+    rows = [library.file_by_id(i) for i in ids]
+    done = dupes.apply(library, settings, rows, {ids[0]: {"action": "keep"}, ids[1]: {"action": "version", "note": "N&B"}, ids[2]: {"action": "trash"}}, key)
+    assert done == {"trashed": 1, "versions": 1, "spare": 0, "main": 1}
+
+
+def test_files_with_no_album_that_stay_are_not_counted_as_main_or_spare_and_keep_their_flags(tmp_path, make_cbz):
+    settings, library, ids = loose_pair(tmp_path, make_cbz)
+    rows = [library.file_by_id(i) for i in ids]
+    key = dupes.key_of(rows)
+    done = dupes.apply(library, settings, rows, {ids[0]: {"action": "keep"}, ids[1]: {"action": "trash"}}, key)
+    assert done == {"trashed": 1, "versions": 0, "spare": 0, "main": 1}
+    assert dupes.resolved_marks(library)[key] == {"how": "decided"} and dupes.listing(library, settings, state="all")["items"] == []  # (one file left: no group)
+
+
+def test_the_bulk_answer_leaves_identical_files_under_two_albums_to_a_person_and_stops_at_the_limit(tmp_path, make_cbz):
+    root = tmp_path / "comics"
+    root.mkdir()
+    settings = build_settings({"config_version": 2, "collection_path": str(root), "library": str(tmp_path / "l.sqlite")})[0]
+    library = Library.for_settings(settings)
+    one, two = (library.add_album(AlbumInfo("b", str(n), f"A{n}", volume=n)) for n in (1, 2))
+    for n, (album, name) in enumerate([(one, "a.cbz"), (two, "b.cbz")]):  # the same bytes under two albums: one of them is wrong
+        shutil.copy(make_cbz("x.cbz", pages=3), root / name)
+        library.add_file(str(root / name), album)
+    assert dupes.best_of_identical(library, settings) == []
+    for pages, count in ((5, 2), (6, 2)):  # two more groups of identical copies, each under one album
+        album = library.add_album(AlbumInfo("b", f"g{pages}", f"G{pages}", volume=pages))
+        for name in range(count):
+            shutil.copy(make_cbz(f"y{pages}.cbz", pages=pages), root / f"g{pages}-{name}.cbz")
+            library.add_file(str(root / f"g{pages}-{name}.cbz"), album)
+    assert len(dupes.best_of_identical(library, settings)) == 2
+    assert len(dupes.best_of_identical(library, settings, limit=1)) == 1

@@ -381,3 +381,16 @@ def test_the_page_never_has_two_overview_requests_on_their_way():
     script = (STATIC / "app.js").read_text()
     body = script[script.index("async function refreshBadge()"):script.index("function drawNav()")]
     assert "if (badgeBusy) return;" in body and "badgeBusy = true" in body and "finally { badgeBusy = false; }" in body
+||||||| 950b8ce
+
+
+
+
+def test_the_page_asks_its_questions_itself_and_never_with_the_browsers_confirm_box():
+    """A native confirm() looks foreign, can be silenced by the browser, and cannot say what its button does: `askYes` is the one way to ask."""
+    import re
+
+    for script in sorted(STATIC.glob("*.js")):
+        code = re.sub(r"//[^\n]*", "", script.read_text())  # (comments may name it)
+        assert not re.search(r"(?<![\w.])confirm\(", code), f"{script.name} asks with the browser's confirm(): use `await askYes(text, button)`"
+    assert "function askYes(" in (STATIC / "app.js").read_text()

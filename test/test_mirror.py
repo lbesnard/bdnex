@@ -239,16 +239,17 @@ def test_a_limited_run_says_how_many_it_takes_and_what_failed(world):
     assert library.stats()["albums"] <= 2  # (the fake web has the page of one album only: the others are the failures)
 
 
-def test_a_run_that_fails_and_stops_lists_ten_failures_says_how_many_more_and_exits_1(world):
+def test_a_run_that_fails_and_stops_lists_ten_failures_says_how_many_more_and_exits_1(world, monkeypatch):
     from bdnex.ui import mirror_cmd
 
     web, library, source, settings = world
+    monkeypatch.setattr(mirror, "STOP_AFTER_FAILURES", 15)  # it stops after this many in a row, and requests already on their way may add more: always over ten
     out = io.StringIO()
     code = mirror_cmd.mirror_albums(mirror_args("--no-covers", "--workers", "1"), settings, library, source, out=out, bar_stream=io.StringIO())
     text = out.getvalue()
     assert code == 1  # it stopped on failures: a script must know
     assert text.count("  failed: ") == 10 and "... and " in text and "more (`-vv` says all)" in text
-    assert "failures in a row" in text and "left for the next run" in text
+    assert "stopped after 15 failures in a row" in text and "left for the next run" in text
 
 
 def test_covers_only_and_no_covers_cancel_each_other(capsys):

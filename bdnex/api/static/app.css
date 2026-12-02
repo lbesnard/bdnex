@@ -589,3 +589,8 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
   border: 4px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: spin .9s linear infinite; pointer-events: none; }
 .reader-range { flex: 1 1 140px; min-width: 100px; accent-color: var(--accent); } .reader-rangenum { min-width: 2.5em; }
 .reader-thumb.pic-frame.loading::after { width: 22px; height: 22px; margin: -11px 0 0 -11px; border-width: 3px; }
+
+/* the page's own question (askYes): small on every screen, over any dialog that is open */
+dialog.ask { width: min(460px, 92vw); max-width: 92vw; height: fit-content; max-height: 80dvh; margin: auto; border: 1px solid var(--line); border-radius: 14px; padding: 18px; overflow-y: auto; }
+dialog.ask .ask-text { margin: 0 0 14px; white-space: pre-line; overflow-wrap: anywhere; }
+dialog.ask .ask-actions { justify-content: flex-end; }
