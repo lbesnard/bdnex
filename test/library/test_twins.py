@@ -134,3 +134,35 @@ def test_linking_through_the_review_screens_code_promotes_the_spare_too(env):
     batch.link_info(library, row, info)  # the main file is linked to the album it really is
     assert library.get_file(main)["album_id"] == other and library.get_file(main)["spare"] == 0
     assert library.get_file(spare)["spare"] == 0  # and the file it left behind is not stranded in the spare versions folder
+
+
+def test_merging_an_album_into_another_leaves_the_merged_album_with_a_main_file(env, make_cbz):
+    settings, library, album, main, spare = env
+    stub = library.add_album(AlbumInfo("b", "9", "Stub", series=SeriesInfo("b", "s", "Klezmer"), volume=5))
+    lone = os.path.join(str(settings.collection_path), "Klezmer", "stub.cbz")
+    shutil.copy(make_cbz("stub.cbz", pages=9), lone)
+    library.add_file(lone, stub)
+    library.set_file_fields(lone, spare=1)  # (a stub whose only file is flagged spare)
+    library.conn.execute("DELETE FROM files WHERE path = ? OR path = ?", (library._store(main), library._store(spare)))  # the target album is empty
+    library.conn.commit()
+    library.merge_into(stub, album)
+    assert library.get_file(lone)["album_id"] == album and library.get_file(lone)["spare"] == 0  # it holds the album: it is the main file
+
+
+def test_a_move_never_sends_the_only_file_of_an_album_to_the_spare_versions_folder_even_when_the_flag_is_stale(env):
+    """A library that an older bdnex left with a spare file alone on its album, before `bdnex check --fix` has settled it."""
+    from bdnex.library import browse
+
+    settings, library, album, main, spare = env
+    library.conn.execute("DELETE FROM files WHERE path = ?", (library._store(main),))
+    library.conn.commit()
+    row = library.get_file(spare)
+    assert row["spare"] == 1  # still marked
+    planned = browse.plan(library, settings, files=[row["id"]])[row["id"]]
+    assert not planned.startswith("_versions/") and planned.startswith("Series/Klezmer/")  # it goes with its album: it is the only copy
+    again = os.path.join(str(settings.collection_path), "Klezmer", "again.cbz")
+    shutil.copy(spare, again)
+    library.add_file(again, album)
+    library.set_file_fields(again, spare=1)  # now another file holds the album as its main one: this one really is an extra version
+    library.set_file_fields(spare, spare=0)
+    assert browse.plan(library, settings, files=[library.get_file(again)["id"]])[library.get_file(again)["id"]].startswith("_versions/")

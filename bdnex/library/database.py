@@ -568,6 +568,7 @@ class Library:
                               (album_id, has_main, stub_id))
             self.conn.execute("UPDATE file_attrs SET value = ? WHERE key = 'checked' AND value = ?", (f"other:{album_id}", f"other:{stub_id}"))
             self.conn.execute("UPDATE albums SET parent_id = ? WHERE parent_id = ?", (album_id, stub_id))
+        self.settle_spare(album_id)  # (the stub's files may all have been spare ones: the album needs a main file)
         self.delete_album_if_unused(stub_id)
         self.delete_series_if_unused(stub_series)
 
