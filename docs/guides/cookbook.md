@@ -610,7 +610,8 @@ fills the missing data and leaves the titles alone. Step by step: [Komga](komga.
 ```
 
 Copy the database file (`bdnex config --defaults | grep library`, by default
-`~/.local/share/bdnex/bdnex.sqlite`) while no bdnex command is running; `bdnex reset` also makes
+`~/.local/share/bdnex/bdnex.sqlite`) while no bdnex command is running (or make the copy with `sqlite3 bdnex.sqlite ".backup copy.sqlite"`, safe
+at any time: while bdnex runs the library has `-wal` and `-shm` files beside it that a plain copy would miss); `bdnex reset` also makes
 a copy by itself before it deletes anything. It holds your albums,
 links, edits and every stored album page; the sitemaps inside it (most of its size) can be
 downloaded again.

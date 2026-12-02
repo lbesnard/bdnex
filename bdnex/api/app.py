@@ -11,12 +11,13 @@ from __future__ import annotations
 import contextlib
 import os
 import shlex
+import sqlite3
 from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from bdnex.api import auth, settings_api
@@ -320,6 +321,13 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         sessions.end(request.cookies.get(auth.COOKIE))
         response.delete_cookie(auth.COOKIE, path="/")
         return {"ok": True}
+
+    @app.exception_handler(sqlite3.OperationalError)
+    async def library_busy(request: Request, err: sqlite3.OperationalError):
+        """The library is held by a long write (an import, a write of tags): say so and ask to try again, instead of a 500 with a traceback in the log."""
+        if "locked" not in str(err) and "busy" not in str(err):
+            raise err
+        return JSONResponse({"detail": "the library is busy (a task is writing to it): try again in a moment"}, status_code=503, headers={"Retry-After": "5"})
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -659,7 +667,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         from bdnex.api import browse_api
         from bdnex.library import folders
 
-        checks, _ = browse_api.CHECKS.get(settings)
+        checks, _ = browse_api.CHECKS.get(settings, refresh=False)  # the last answer will do here: the Library tree asks for a fresh one
         if not browse_api.CHECKS.known:
             return None
         fine = folders.fine_folders(lib)

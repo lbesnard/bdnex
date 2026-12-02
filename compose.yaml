@@ -12,6 +12,11 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"          # the owner of the files it writes: `id -u` and `id -g`
     ports:
       - "${BDNEX_PORT:-8765}:8765"
+    # A limit, so that a runaway task can slow bdnex down but never the machine (without one a container may take all of its CPUs and memory).
+    # 2 CPUs and 2 GB suit a library of tens of thousands of files; raise `mem_limit` (3g, 4g) if you write PDFs of hundreds of MB with
+    # `write.workers` above 1: each file is held whole in memory. Watch it with `docker stats bdnex`.
+    cpus: 2
+    mem_limit: 2g
     environment:
       # Both come from .env (next to this file); you do not edit these two lines.
       BDNEX_USER: "${BDNEX_USER:-bdnex}"

@@ -179,3 +179,24 @@ def test_every_writing_route_refuses_while_changes_are_off(tmp_path):
     assert seen >= 25
     forgot = {path: code for path, code in answers.items() if code != 403 and path not in NOT_REFUSED_FOR_CHANGES}
     assert not forgot, f"these writing routes did not refuse while changes are off (a missing `can_change`?): {forgot}"
+
+
+# ------------------------------------------------------------------------------------------------ a busy library
+def test_a_locked_library_answers_busy_and_try_again_not_a_server_error(tmp_path, monkeypatch):
+    import sqlite3
+
+    from bdnex.library import Library
+
+    settings = settings_for(tmp_path)
+    Library.for_settings(settings).close()
+    web = TestClient(create_app(settings), base_url="http://localhost")
+
+    def locked(self):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(Library, "stats", locked)
+    answer = web.get("/api/overview")
+    assert answer.status_code == 503 and "busy" in answer.json()["detail"] and answer.headers["retry-after"] == "5"
+    monkeypatch.setattr(Library, "stats", lambda self: (_ for _ in ()).throw(sqlite3.OperationalError("no such table: nothing")))
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):  # any other database error is still an error, never hidden as "busy"
+        web.get("/api/overview")

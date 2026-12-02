@@ -3,6 +3,7 @@ config_version: 2
 
 collection_path: /path/to/comics/library   # your collection: the folder bdnex organises (placeholder)
 library: ~/.local/share/bdnex/bdnex.sqlite
+library_wal: true                       # readers and writers of the library do not wait for each other (needs a local disk: false on a network share)
 
 match:
   use_embedded: true                    # a file's own ComicInfo.xml (its album's web address, series and number) helps to match it
