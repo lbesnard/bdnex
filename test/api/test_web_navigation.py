@@ -316,3 +316,15 @@ def test_the_name_of_a_version_is_chosen_the_same_way_everywhere_and_a_new_one_c
     assert lib.count("versionControl({") >= 3  # the form for files, "another version", and the Duplicates page uses it too
     assert "versionControl({ labels: state.labels, remembered: state.remembered" in dup and "await versionOf[f.file_id].keep()" in dup
     assert "datalist" not in dup and ".ver-control" in css
+
+
+def test_pressing_keep_on_a_second_file_of_the_same_album_lets_go_of_the_first():
+    dup = (STATIC / "dupes.js").read_text()
+    assert "pressing Keep on another file of the same album lets go of the first" in dup
+    assert 'other.album_id === file.album_id && choice[other.file_id] && choice[other.file_id].action === "keep"' in dup and "delete choice[other.file_id]; show(other, null)" in dup
+
+
+def test_a_second_press_on_an_answer_takes_it_back():
+    dup = (STATIC / "dupes.js").read_text()
+    assert "function toggle(file, action)" in dup and "onclick: () => toggle(file, action)" in dup  # a click on a button
+    assert "pick(f, f.file_id === item.suggest.file_id" in dup  # ...but 'Use the suggestion' sets the answers, it never toggles them off

@@ -218,17 +218,28 @@ async function drawDupes() {
     }
 
     const buttons = {};
-    function pick(file, action) {
-      choice[file.file_id] = { action };
+    const show = (file, action) => {  // which button of the file is pressed (none: it has no answer yet)
       for (const [a, b] of Object.entries(buttons[file.file_id])) { b.classList.toggle("on", a === action); b.setAttribute("aria-pressed", String(a === action)); }
       if (versionOf[file.file_id]) versionOf[file.file_id].node.hidden = action !== "version";
+    };
+    function pick(file, action) {
+      choice[file.file_id] = { action };
+      // one main file per album: pressing Keep on another file of the same album lets go of the first (it needs a new answer)
+      if (action === "keep" && file.album_id != null) {
+        for (const other of files) if (other !== file && other.album_id === file.album_id && choice[other.file_id] && choice[other.file_id].action === "keep") { delete choice[other.file_id]; show(other, null); }
+      }
+      show(file, action);
       check();
+    }
+    // a second press on the button that is pressed takes the answer back (the file has no answer again)
+    function toggle(file, action) {
+      if (choice[file.file_id] && choice[file.file_id].action === action) { delete choice[file.file_id]; show(file, null); check(); } else pick(file, action);
     }
     const column = file => {
       buttons[file.file_id] = {};
       const offered = alone ? [["keep", "Make it the main file", "It is the only file of its album: it goes with the album, not in the spare versions folder"]] : DUP_ACTIONS;
       const choices = el("div", { class: "dup-choices", role: "group", "aria-label": "what is " + file.name }, offered.map(([action, text, help]) => {
-        const b = el("button", { type: "button", class: "dup-choice " + action, title: help, "aria-pressed": "false", disabled: item.resolved != null, onclick: () => pick(file, action) }, text);
+        const b = el("button", { type: "button", class: "dup-choice " + action, title: help, "aria-pressed": "false", disabled: item.resolved != null, onclick: () => toggle(file, action) }, text);
         buttons[file.file_id][action] = b;
         return b;
       }));
