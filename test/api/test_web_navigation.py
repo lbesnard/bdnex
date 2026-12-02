@@ -288,7 +288,7 @@ def test_the_library_dialogs_are_a_factory_that_the_library_and_the_duplicates_p
 
 def test_the_duplicates_page_has_a_compare_reader_that_turns_the_page_of_every_file_of_a_group_at_once():
     dup, css = (STATIC / "dupes.js").read_text(), (STATIC / "app.css").read_text()
-    assert "function compareDialog(files, title)" in dup and "COMPARE_MAX = 4" in dup and "files.length > 1 ? el(\"button\", { type: \"button\", class: \"dup-compare\"" in dup
+    assert "function compareFilesDialog(files, title)" in dup and "COMPARE_MAX = 4" in dup and "files.length > 1 ? el(\"button\", { type: \"button\", class: \"dup-compare\"" in dup
     assert "/api/files/${file.file_id}/page/${n}?width=" in dup and "end: this file has no page here" in dup  # the reader's own route; a shorter file says so
     assert "#dialog.compare" in css and ".cmp-grid" in css and "--n" in css
 
@@ -349,3 +349,28 @@ def test_the_files_card_has_a_same_album_section_with_open_buttons_and_the_link_
     assert "const sameAlbumPanel = info =>" in lib and "Same album: ${info.files.length} files" in lib and "onclick: () => openFound(f)" in lib  # every file of the album, a click away
     assert "This album is a ${info.version_of.relation} of" in lib and "A ${v.relation} of this album:" in lib  # the version links, both ways
     assert "x.row.target.warn ? \" warn\" : \"\"" in lib and ".sa-row" in css  # the plan's warning
+
+
+def test_no_two_scripts_of_the_page_define_a_function_with_the_same_name():
+    """The page's scripts share one global scope: the later definition silently replaces the earlier one (the Duplicates compare once hid the Review page's)."""
+    import re
+    from collections import Counter
+
+    names = Counter()
+    where = {}
+    for script in sorted(STATIC.glob("*.js")):
+        for name in re.findall(r"^(?:async )?function\s+([A-Za-z_$][\w$]*)", script.read_text(), re.M):
+            names[name] += 1
+            where.setdefault(name, []).append(script.name)
+    assert {name: where[name] for name, count in names.items() if count > 1} == {}
+
+
+def test_every_reader_shows_a_wheel_over_a_page_that_is_loading_and_has_a_cursor_to_move_to_a_page():
+    app, dup, css = ((STATIC / n).read_text() for n in ("app.js", "dupes.js", "app.css"))
+    assert "function pageInto(frame, img, path, then)" in app and "function pageRange(go)" in app  # the two shared pieces
+    assert ".pic-frame.loading::after" in css and ".reader-range" in css  # the wheel (over the dimmed page), the cursor
+    reader = app[app.index("function readerDialog(file)"):app.index("function compareDialog(item)")]
+    assert 'frame.classList.add("loading")' in reader and "ranger.set(page, total)" in reader and "asked.catch(() => cache.delete(key))" in reader  # the main reader (a failed page can be asked again)
+    review = app[app.index("function compareDialog(item)"):]
+    assert "pageInto(frame, mine," in review and "ranger.range" in review  # the Review page's compare (and a slow older page cannot replace a newer one)
+    assert 'c.stage.classList.add("loading")' in dup and "ranger.set(page, most)" in dup  # the Duplicates compare: a wheel per pane

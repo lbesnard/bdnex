@@ -101,6 +101,8 @@ Ticks belong to the view you see: choosing another folder or filter clears them,
 
 A file's card in Library has a **Read** button (and each cover shows one when the mouse is over it, or as a small ▶ badge on a touch screen): the pages one at a time, with ← → or Space, a tap on the left or right side, a swipe on a phone, or a page number. **Pages** shows the first pages as a grid, which is the quick way to check the credits; **Zoom** enlarges the picture for small print. It only reads: for the whole comic, the **Komga** button opens it there ([Komga](komga.md)).
 
+In every reader (this one, the Review page's *Compare closely…* and the Duplicates page's *Compare*) a page that is still loading shows a **spinning wheel** over the page that was there, dimmed: a PDF or a CBR can take a while to open on the server, and the page number has already moved. A **cursor** under the page goes quickly to a page: the number follows it as you drag, and the page opens when you let go (in *Compare* it turns every file's page at once).
+
 ## Three ways to look at the files
 
 The three buttons at the right of the Library toolbar choose how the files of a selection are shown, and the page remembers the choice: **details** (the table), **small icons** and **large icons** (the first page of each file, with its colour and a tick box; a click opens its card). The card shows the file's tags next to the album's values (a different value in red), the album's summary, and the buttons to confirm, unlink or choose another album.
