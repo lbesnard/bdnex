@@ -284,3 +284,10 @@ def test_the_library_dialogs_are_a_factory_that_the_library_and_the_duplicates_p
     assert lib.index("function libraryDialogs(host)") < lib.index("async function drawLibrary")  # (not inside it any more)
     assert "libraryDialogs({" in dup and 'openDialog(item, file, "linkDialog")' in dup and 'openDialog(item, file, "bulkDialog")' in dup
     assert "/api/dupes/group" in dup and "No longer a duplicate" in dup and "replaceWith(fresh)" in dup  # only the card the dialog was opened for changes
+
+
+def test_the_duplicates_page_has_a_compare_reader_that_turns_the_page_of_every_file_of_a_group_at_once():
+    dup, css = (STATIC / "dupes.js").read_text(), (STATIC / "app.css").read_text()
+    assert "function compareDialog(files, title)" in dup and "COMPARE_MAX = 4" in dup and "files.length > 1 ? el(\"button\", { type: \"button\", class: \"dup-compare\"" in dup
+    assert "/api/files/${file.file_id}/page/${n}?width=" in dup and "end: this file has no page here" in dup  # the reader's own route; a shorter file says so
+    assert "#dialog.compare" in css and ".cmp-grid" in css and "--n" in css
