@@ -78,6 +78,29 @@ function actionDialog(action, ids, what, truncated) {
   if (!dialog.open) dialog.showModal();
 }
 
+// What the symbols of the folder tree mean (a phone has no hover text: this is the same explanations, in one place)
+function legendDialog() {
+  const dialog = $("#dialog");
+  const row = (symbol, text) => el("div", { class: "legend-row" }, el("span", { class: "legend-sym" }, symbol), el("span", {}, text));
+  dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+    el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "What the folder tree says"),
+      el("p", { class: "hint" }, "A folder takes the colour of its worst file that is not confirmed yet, and counts everything below it."),
+      el("h3", {}, "The dot: how sure the matches are"),
+      row(dot("green"), "confirmed: you kept the match, linked the file, or said it has no album online"),
+      row(dot("cyan"), "auto matched: a strong match, nothing against it (or an album you wrote by hand), not confirmed yet"),
+      row(dot("orange"), "a medium match: bdnex was not sure"),
+      row(dot("red"), "doubtful, or no album: something contradicts the match, or the file has no album"),
+      el("h3", {}, "The numbers"),
+      row(el("span", { class: "count" }, "1398/14551"), "files confirmed out of all the files in this folder and below"),
+      row(el("span", { class: "count bad" }, "!2859"), "files that need a look: no album, or a doubtful match"),
+      el("h3", {}, "To check by hand"),
+      row(el("span", { class: "chk" }, "\u2260"), "this folder's files are of more than one series, or would land in more than one folder when you move them (the same series with a collection or a publisher written two ways), or series and one-shots are mixed. Open it to see why"),
+      row(el("span", { class: "chk sub" }, "\u2260598"), "this many folders below need that check (it is the folder's total: open it to find them, or use the toggle above the tree)"),
+      row(el("span", { class: "chk fine" }, "\u2260"), "dimmed: you said this folder is fine as it is (a folder that really holds several series), so it is not counted"),
+      el("div", { class: "row d-actions" }, el("button", { type: "button", onclick: () => dialog.close() }, "Close"))));
+  if (!dialog.open) dialog.showModal();
+}
+
 // `replaceChildren` does not skip null (the `el` helper does): children that may be absent go through here
 const fill = (node, ...kids) => node.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false));
 const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_HINT[level] || level });
@@ -753,9 +776,10 @@ async function drawLibrary(params) {
           : el("span", { class: "twist" }),
         dot(level),
         folderButton(n),
-        (n.below_check - (n.check && !n.fine ? 1 : 0)) > 0 ? el("span", { class: "chk sub", title: `${n.below_check - (n.check && !n.fine ? 1 : 0)} folder(s) to check below`, "aria-label": "folders to check below" }, "\u2260" + (n.below_check - (n.check && !n.fine ? 1 : 0))) : null,
+        (n.below_check - (n.check && !n.fine ? 1 : 0)) > 0 ? el("span", { class: "chk sub", title: `${n.below_check - (n.check && !n.fine ? 1 : 0)} folder(s) below this one to check by hand: their files are of more than one series, or would not land in the same folder when you move them. Open it to see which.`, "aria-label": "folders to check below" }, "\u2260" + (n.below_check - (n.check && !n.fine ? 1 : 0))) : null,
         n.check ? el("span", { class: "chk" + (n.fine ? " fine" : ""), title: n.check + (n.fine ? " (you said it is fine)" : " — to check by hand"), "aria-label": "to check: " + n.check }, "\u2260") : null,
-        el("span", { class: "count" }, `${n.confirmed}/${n.total}`), n.issues ? el("span", { class: "count bad" }, `!${n.issues}`) : null);
+        el("span", { class: "count", title: `${n.confirmed} of the ${n.total} file(s) in this folder and below are confirmed (you kept their match, or linked them)` }, `${n.confirmed}/${n.total}`),
+        n.issues ? el("span", { class: "count bad", title: `${n.issues} file(s) in this folder and below need a look: no album, or a doubtful match` }, `!${n.issues}`) : null);
       return [line, isOpen ? kids.map(c => node(c, depth + 1)) : null];
     };
     const top = only ? root.children.filter(kept) : root.children;
@@ -815,7 +839,8 @@ async function drawLibrary(params) {
     state.tab = id; pickHint.hidden = id !== "folders"; treeBox.hidden = id !== "folders"; filterBox.hidden = id !== "filters"; tabs.replaceChildren(...tabButtons()); } }, text);
   const tabButtons = () => [tab("folders", "Folders"), tab("filters", "Filters")];
   const tabs = el("div", { class: "row lib-tabs" }, tabButtons());
-  const pickHint = el("p", { class: "hint lib-pick-hint", hidden: state.tab !== "folders" }, "Tap a folder to see only it. To add more, press and hold (Ctrl-click on a computer).");
+  const pickHint = el("p", { class: "hint lib-pick-hint", hidden: state.tab !== "folders" }, "Tap a folder to see only it. To add more, press and hold (Ctrl-click on a computer). ",
+    el("button", { type: "button", class: "linkish legend-btn", title: "What the dots, the numbers and the ≠ of the tree mean", onclick: legendDialog }, "What do these mean?"));
 
   // ---------------------------------------------------------------- find a file by a few letters (fzf style)
   const findBox = el("input", { type: "search", class: "lib-find", placeholder: "Find a file… (a few letters: gun t3)", "aria-label": "Find a file", autocomplete: "off" });
