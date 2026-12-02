@@ -15,10 +15,10 @@ const DUP_PAGE = 20;
 const DUP_RELATION = { identical: "the very same bytes: a true duplicate", "same book": "same page count and cover: the same book",
   "probably the same book": "same page count (covers not compared)", different: "different page count or cover: perhaps another version, or not a duplicate" };
 
-// Compare: the files of one group open at the same time, side by side, and one control turns the page of all of them (as the reader does for one
+// Compare (`compareFilesDialog`: the Review page has its own `compareDialog`): the files of one group open at the same time, side by side, and one control turns the page of all of them (as the reader does for one
 // file). A file with fewer pages shows "end" once the others go on. Up to four files; a phone shows two across, the rest below.
 const COMPARE_MAX = 4;
-function compareDialog(files, title) {
+function compareFilesDialog(files, title) {
   const dialog = $("#dialog");
   const shown = files.slice(0, COMPARE_MAX);
   let page = 1, token_ = 0;
@@ -32,6 +32,7 @@ function compareDialog(files, title) {
         if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch (e) { /* not JSON */ } throw new Error(m); }
         return { url: URL.createObjectURL(await r.blob()), total: Number(r.headers.get("X-Page-Count")) || file.pages || 0 };
       }));
+      cache.get(key).catch(() => cache.delete(key));  // (a page that failed is asked again the next time)
       if (cache.size > 60) { const old = cache.keys().next().value; cache.get(old).then(v => URL.revokeObjectURL(v.url), () => 0); cache.delete(old); }
     }
     return cache.get(key);
@@ -39,29 +40,32 @@ function compareDialog(files, title) {
   const most = Math.max(...shown.map(f => f.pages || 0), 1);
   const message = el("p", { class: "err", role: "alert" });
   const number = el("input", { type: "number", min: "1", value: "1", "aria-label": "page number", class: "reader-n", onchange: () => go(Number(number.value) || 1) });
+  const ranger = pageRange(n => go(n));
   const prev = el("button", { type: "button", "aria-label": "previous page", onclick: () => go(page - 1) }, "◀");
   const next = el("button", { type: "button", "aria-label": "next page", onclick: () => go(page + 1) }, "▶");
   const columns = shown.map(file => {
     const img = el("img", { class: "reader-page", alt: "page of " + file.name, draggable: "false" });
     const end = el("div", { class: "cmp-end hint", hidden: true }, "end: this file has no page here");
     const state = el("div", { class: "cmp-state hint" });
-    return { file, img, end, state, node: el("div", { class: "cmp-col" },
+    const stage = el("div", { class: "cmp-stage reader-stage pic-frame" }, img, end);  // (a frame: it shows a wheel while this file's page loads)
+    return { file, img, end, state, stage, node: el("div", { class: "cmp-col" },
       el("div", { class: "cmp-name", title: file.path }, file.name),
       el("div", { class: "hint" }, [file.pages != null ? file.pages + " pages" : "", size(file.size), file.quality].filter(Boolean).join(" · ")),
-      el("div", { class: "cmp-stage reader-stage" }, img, end), state) };
+      stage, state) };
   });
   const go = n => { page = Math.max(1, Math.min(most, n)); draw(); };
   const draw = () => {
     const mine = ++token_;
-    number.value = String(page); prev.disabled = page <= 1; next.disabled = page >= most;
+    number.value = String(page); prev.disabled = page <= 1; next.disabled = page >= most; ranger.set(page, most);
     message.textContent = "";
     for (const c of columns) {
       const total = c.file.pages || 0;
       const past = total && page > total;
       c.end.hidden = !past; c.img.hidden = !!past; c.state.textContent = past ? "" : `page ${page} of ${total || "?"}`;
-      if (past) continue;
-      load(c.file, page).then(v => { if (mine === token_) { c.img.src = v.url; c.img.hidden = false; } },
-        e => { if (mine === token_) { c.img.removeAttribute("src"); message.textContent = `${c.file.name}: ${e.message}`; } });
+      if (past) { c.stage.classList.remove("loading"); continue; }
+      c.stage.classList.add("loading");  // the wheel, over the page that was there, until this file's new page is drawn
+      load(c.file, page).then(async v => { if (mine === token_) { c.img.src = v.url; c.img.hidden = false; await c.img.decode().catch(() => 0); if (mine === token_) c.stage.classList.remove("loading"); } },
+        e => { if (mine === token_) { c.stage.classList.remove("loading"); c.img.removeAttribute("src"); message.textContent = `${c.file.name}: ${e.message}`; } });
       if (page < (total || most)) load(c.file, page + 1).catch(() => 0);  // the next page is ready when you turn
     }
   };
@@ -70,7 +74,7 @@ function compareDialog(files, title) {
   touch.addEventListener("touchstart", e => { startX = e.touches[0].clientX; }, { passive: true });
   touch.addEventListener("touchend", e => { if (startX == null) return; const dx = e.changedTouches[0].clientX - startX; startX = null; if (Math.abs(dx) > 60) go(page + (dx < 0 ? 1 : -1)); });
   const keys = e => {
-    if (e.target === number) return;
+    if (e.target === number || e.target === ranger.range) return;
     if (e.key === "ArrowLeft") go(page - 1); else if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); go(page + 1); }
     else if (e.key === "Home") go(1); else if (e.key === "End") go(most);
   };
@@ -79,7 +83,7 @@ function compareDialog(files, title) {
   dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
     el("div", { class: "reader-box", tabindex: "-1", id: "reader-box", onkeydown: keys },
       el("h2", { class: "reader-title" }, "Compare: " + title + (files.length > shown.length ? ` (the first ${shown.length} of ${files.length} files)` : "")), message, touch,
-      el("div", { class: "row d-actions reader-bar" }, prev, number, el("span", { class: "hint" }, `of ${most}`), next)));
+      el("div", { class: "row d-actions reader-bar" }, prev, number, el("span", { class: "hint" }, `of ${most}`), next, ranger.range, ranger.label)));
   if (!dialog.open) dialog.showModal();
   $("#reader-box").focus();
   draw();
@@ -291,7 +295,7 @@ async function drawDupes() {
       el("header", { class: "dup-head" },
         el("div", {}, el("h2", {}, title), metaLine ? el("div", { class: "dup-meta" }, metaLine) : null, el("div", { class: "hint" }, rich(`${item.reasons.join(" + ")} — ${relationText}`))),
         el("div", { class: "dup-head-tools" }, files.length > 1 ? el("button", { type: "button", class: "dup-compare", title: "Open the files side by side, one control turns the page of all of them",
-          onclick: () => compareDialog(files, title) }, el("span", { "aria-hidden": "true" }, "📖"), " Compare") : null,
+          onclick: () => compareFilesDialog(files, title) }, el("span", { "aria-hidden": "true" }, "📖"), " Compare") : null,
           item.resolved ? el("span", { class: "tag ok" }, "resolved: " + item.resolved.how) : null)),
       el("div", { class: "dup-files", style: `--n:${files.length}` }, files.map(column)),
       item.resolved ? el("div", { class: "dup-foot" },

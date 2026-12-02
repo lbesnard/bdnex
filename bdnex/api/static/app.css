@@ -581,3 +581,11 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
 .sa-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0; } .sa-row.current .sa-name { font-weight: 700; }
 .sa-name { overflow-wrap: anywhere; min-width: 0; } .sa-open { padding: 3px 10px; font-size: 13px; margin-left: auto; }
 .sa-linked { margin: 8px 0 4px; padding-left: 10px; border-left: 2px solid var(--line); }
+
+/* a page that is loading: a wheel over the picture (dimmed), in every reader */
+.pic-frame { position: relative; }
+.pic-frame.loading img { opacity: .35; transition: opacity .15s; }
+.pic-frame.loading::after { content: ""; position: absolute; left: 50%; top: 50%; width: 38px; height: 38px; margin: -19px 0 0 -19px; z-index: 4; border-radius: 50%;
+  border: 4px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: spin .9s linear infinite; pointer-events: none; }
+.reader-range { flex: 1 1 140px; min-width: 100px; accent-color: var(--accent); } .reader-rangenum { min-width: 2.5em; }
+.reader-thumb.pic-frame.loading::after { width: 22px; height: 22px; margin: -11px 0 0 -11px; border-width: 3px; }

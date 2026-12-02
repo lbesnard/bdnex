@@ -122,6 +122,31 @@ function picture(img, path) {
     .catch(() => img.dispatchEvent(new Event("error")));
 }
 
+// A page of a book can take a long time (a PDF or a CBR is opened and the page drawn on the server): while it loads, its frame (a `.pic-frame`) shows a
+// spinning wheel over the old picture, dimmed, and a slow answer to an older page never replaces a newer one. `then(ok)` is called when this page is in.
+function pageInto(frame, img, path, then) {
+  const mine = (img._seq = (img._seq || 0) + 1);
+  frame.classList.add("loading");
+  const finish = ok => { if (img._seq !== mine) return; frame.classList.remove("loading"); if (then) then(ok); };
+  img.addEventListener("load", () => finish(true), { once: true });
+  img.addEventListener("error", () => finish(false), { once: true });
+  if (!token) { img.src = path; return; }  // (the browser drops the request of an older page when the address changes)
+  fetch(path, { headers: { Authorization: "Bearer " + token, "X-Bdnex-Page": "1" } })
+    .then(r => r.ok ? r.blob() : Promise.reject(new Error(r.statusText)))
+    .then(b => { if (img._seq !== mine) return; const url = URL.createObjectURL(b); img.addEventListener("load", () => URL.revokeObjectURL(url), { once: true }); img.src = url; })
+    .catch(() => { if (img._seq === mine) img.dispatchEvent(new Event("error")); });
+}
+
+// A horizontal cursor to move quickly to a page: the number follows the cursor as it moves, the page loads when it is let go (a cursor that loaded every
+// page it passed would ask the server for hundreds). `go(n)` is what the reader does for a page number.
+function pageRange(go) {
+  const range = el("input", { type: "range", class: "reader-range", min: "1", max: "1", value: "1", step: "1", disabled: true, "aria-label": "go to a page", title: "Drag to a page; it opens when you let go" });
+  const label = el("span", { class: "hint reader-rangenum" });
+  range.addEventListener("input", () => { label.textContent = range.value; });
+  range.addEventListener("change", () => { label.textContent = ""; go(Number(range.value)); });
+  return { range, label, set(page, total) { range.max = String(Math.max(1, total || 1)); range.value = String(page); range.disabled = !total || total < 2; label.textContent = ""; } };
+}
+
 // An endless list: when the box that holds a "Show more" button scrolls near the screen, its button is pressed for you (the button stays, for a
 // keyboard and for a browser that cannot watch scrolling). The watch starts again each time the box gets a new button, so a short page goes on filling.
 function autoLoad(box) {
@@ -751,17 +776,19 @@ function readerDialog(file) {
   const load = (n, width) => {
     const key = n + "@" + width;
     if (!cache.has(key)) {
-      cache.set(key, fetch(`/api/files/${file.file_id}/page/${n}?width=${width}`, { headers: headers() }).then(async r => {
+      const asked = fetch(`/api/files/${file.file_id}/page/${n}?width=${width}`, { headers: headers() }).then(async r => {
         if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch (e) { /* not JSON */ } throw new Error(m); }
         total = Number(r.headers.get("X-Page-Count")) || total;
         return URL.createObjectURL(await r.blob());
-      }));
+      });
+      cache.set(key, asked);
+      asked.catch(() => cache.delete(key));  // a page that failed (a busy server, a timeout) is asked again the next time, not remembered as failed
       if (cache.size > 40) { const old = cache.keys().next().value; cache.get(old).then(URL.revokeObjectURL, () => 0); cache.delete(old); }
     }
     return cache.get(key);
   };
   const img = el("img", { class: "reader-page", alt: "a page of the file", draggable: "false" });
-  const stage = el("div", { class: "reader-stage" }, img);
+  const stage = el("div", { class: "reader-stage" }, img), frame = el("div", { class: "pic-frame" }, stage);  // (the frame shows the wheel while a page loads)
   const message = el("p", { class: "err", role: "alert" });
   const number = el("input", { type: "number", min: "1", value: "1", "aria-label": "page number", class: "reader-n",
     onchange: () => go(Number(number.value) || 1) });
@@ -769,6 +796,7 @@ function readerDialog(file) {
   const gridBox = el("div", { class: "reader-grid", hidden: true });
   const prev = el("button", { type: "button", "aria-label": "previous page", onclick: () => go(page - 1) }, "◀");
   const next = el("button", { type: "button", "aria-label": "next page", onclick: () => go(page + 1) }, "▶");
+  const ranger = pageRange(n => go(n));
   const gridBtn = el("button", { type: "button", title: "The first pages as a grid (G)", onclick: () => { grid = !grid; draw(); } }, "Pages");
   const zoomBtn = el("button", { type: "button", title: "Larger picture, to read small print (Z)", onclick: () => { big = !big; draw(); } }, "Zoom");
   const go = n => { page = Math.max(1, total ? Math.min(total, n) : n); grid = false; draw(); };
@@ -779,20 +807,25 @@ function readerDialog(file) {
     gridBtn.classList.toggle("on", grid); zoomBtn.classList.toggle("on", big);
     stage.classList.toggle("big", big);
     message.textContent = "";
-    if (grid) { drawGrid(); return; }
+    ranger.set(page, total);
+    if (grid) { frame.classList.remove("loading"); drawGrid(); return; }
+    frame.classList.add("loading");  // the wheel, over the page that was there, until the new one is drawn (it can take a long time)
     try {
       const url = await load(page, big ? 1600 : 1000);
       if (mine !== token_) return;
-      img.src = url; of.textContent = `of ${total}`; next.disabled = page >= total; stage.scrollTop = 0;
+      img.src = url; of.textContent = `of ${total}`; next.disabled = page >= total; stage.scrollTop = 0; ranger.set(page, total);
+      await img.decode().catch(() => 0);
+      if (mine === token_) frame.classList.remove("loading");
       if (page < total) load(page + 1, big ? 1600 : 1000).catch(() => 0);  // the next one is ready when you turn
-    } catch (e) { if (mine === token_) { message.textContent = e.message; img.removeAttribute("src"); } }
+    } catch (e) { if (mine === token_) { frame.classList.remove("loading"); message.textContent = e.message; img.removeAttribute("src"); } }
   };
   const drawGrid = () => {
     const last = Math.min(total || shown, shown);
     gridBox.replaceChildren(...Array.from({ length: last }, (_, i) => {
       const thumb = el("img", { alt: `page ${i + 1}`, loading: "lazy" });
-      load(i + 1, 300).then(u => { thumb.src = u; }, () => thumb.remove());
-      return el("button", { type: "button", class: "reader-thumb", title: `page ${i + 1}`, onclick: () => go(i + 1) }, thumb, el("small", {}, String(i + 1)));
+      const cell = el("button", { type: "button", class: "reader-thumb pic-frame loading", title: `page ${i + 1}`, onclick: () => go(i + 1) }, thumb, el("small", {}, String(i + 1)));
+      load(i + 1, 300).then(u => { thumb.src = u; cell.classList.remove("loading"); }, () => { thumb.remove(); cell.classList.remove("loading"); });
+      return cell;
     }), total > last ? el("button", { type: "button", class: "reader-more", onclick: () => { shown += 12; drawGrid(); } }, `Show more (${total - last} left)`) : null);
   };
   // taps on the left or right side turn the page; a swipe does too (a phone)
@@ -801,7 +834,7 @@ function readerDialog(file) {
   stage.addEventListener("touchstart", e => { startX = e.touches[0].clientX; }, { passive: true });
   stage.addEventListener("touchend", e => { if (startX == null) return; const dx = e.changedTouches[0].clientX - startX; startX = null; if (Math.abs(dx) > 60) { e.preventDefault(); go(page + (dx < 0 ? 1 : -1)); } });
   const keys = e => {
-    if (e.target === number) return;
+    if (e.target === number || e.target === ranger.range) return;  // (a box and a cursor take their own arrows)
     if (e.key === "ArrowLeft") go(page - 1); else if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); go(page + 1); }
     else if (e.key === "Home") go(1); else if (e.key === "End" && total) go(total);
     else if (e.key.toLowerCase() === "g") { grid = !grid; draw(); } else if (e.key.toLowerCase() === "z") { big = !big; draw(); }
@@ -810,8 +843,8 @@ function readerDialog(file) {
   dialog.addEventListener("close", () => { dialog.classList.remove("reader"); for (const p of cache.values()) p.then(URL.revokeObjectURL, () => 0); cache.clear(); }, { once: true });
   dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
     el("div", { class: "reader-box", tabindex: "-1", id: "reader-box", onkeydown: keys },
-      el("h2", { class: "reader-title" }, file.name || "the file"), message, stage, gridBox,
-      el("div", { class: "row d-actions reader-bar" }, prev, number, of, next, gridBtn, zoomBtn)));
+      el("h2", { class: "reader-title" }, file.name || "the file"), message, frame, gridBox,
+      el("div", { class: "row d-actions reader-bar" }, prev, number, of, next, ranger.range, ranger.label, gridBtn, zoomBtn)));
   if (!dialog.open) dialog.showModal();
   $("#reader-box").focus();
   load(1, 300).catch(() => 0);
@@ -822,17 +855,21 @@ function readerDialog(file) {
 function compareDialog(item) {
   const dialog = $("#dialog"), total = (item.file && item.file.pages) || 1;
   let page = 1;
-  const mine = el("img", { class: "big", alt: "a page of the file" }), count = el("span", { class: "hint" });
-  const show = () => { picture(mine, `/api/files/${item.file_id}/page/${page}?width=1000`); count.textContent = `page ${page} of ${total}`; };
+  const mine = el("img", { class: "big", alt: "a page of the file" }), frame = el("div", { class: "pic-frame" }, mine), count = el("span", { class: "hint" });
+  const ranger = pageRange(n => { page = Math.min(total, Math.max(1, n)); show(); });
+  const show = () => {  // (the wheel is over the page that was there until the new one is in; a slow older page never replaces a newer one)
+    pageInto(frame, mine, `/api/files/${item.file_id}/page/${page}?width=1000`);
+    count.textContent = `page ${page} of ${total}`; ranger.set(page, total);
+  };
   const step = by => () => { page = Math.min(total, Math.max(1, page + by)); show(); };
   const theirs = item.album.has_cover ? el("img", { class: "big", alt: "the album's cover" }) : null;
   if (theirs) picture(theirs, `/api/albums/${item.album.id}/cover`);
   dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
-    el("div", { style: "padding:18px", tabindex: "-1", id: "cmp-box", onkeydown: e => { if (e.key === "ArrowLeft") step(-1)(); else if (e.key === "ArrowRight") step(1)(); } },
+    el("div", { style: "padding:18px", tabindex: "-1", id: "cmp-box", onkeydown: e => { if (e.target === ranger.range) return; if (e.key === "ArrowLeft") step(-1)(); else if (e.key === "ArrowRight") step(1)(); } },
       el("h2", { style: "margin-top:0" }, label(item.album)), el("p", { class: "warn" }, item.reason),
       el("div", { class: "cmp" },
-        el("div", {}, mine, el("div", { class: "row" }, el("button", { type: "button", onclick: step(-1) }, "◀"), count, el("button", { type: "button", onclick: step(1) }, "▶"),
-          el("small", { class: "hint" }, "the file"))),
+        el("div", {}, frame, el("div", { class: "row" }, el("button", { type: "button", onclick: step(-1) }, "◀"), count, el("button", { type: "button", onclick: step(1) }, "▶"),
+          ranger.range, ranger.label, el("small", { class: "hint" }, "the file"))),
         el("div", {}, theirs || el("p", { class: "hint" }, "The album's cover is not downloaded yet."), el("small", { class: "hint" }, "the album on the site"))),
       factsTable(item)));
   show();
