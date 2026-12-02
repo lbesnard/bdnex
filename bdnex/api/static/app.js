@@ -318,7 +318,7 @@ const VIEWS = {
           el("p", { class: "path" }, item.path),
           el("div", { class: "row" },
             el("button", { class: "primary", disabled: !canChange(), onclick: () => answer("keep") }, "Keep the match"),
-            el("button", { disabled: !canChange(), onclick: () => confirm("Unlink this file from the album? It stays on disk.") && answer("unlink") }, "Unlink"),
+            el("button", { disabled: !canChange(), onclick: async () => (await askYes("Unlink this file from the album? It stays on disk.", "Unlink", true)) && answer("unlink") }, "Unlink"),
             el("button", { onclick: open }, "Compare closely…"),
             item.album.id ? el("button", { onclick: () => albumDialog(item.album.id) }, "The album's details") : null,
             safeUrl(item.album.url) ? el("a", { class: "btn", href: safeUrl(item.album.url), target: "_blank", rel: "noopener noreferrer" }, "The album's page ↗") : null)));
@@ -351,7 +351,7 @@ const VIEWS = {
       f.advice ? el("div", { class: "hint" }, rich(f.advice)) : null, f.items.length ? el("ul", {}, f.items.map(i => el("li", {}, i))) : null));
     out.push(list);
     if (data.items.some(f => f.fixable)) out.push(el("p", {}, el("button", { class: "primary", disabled: !canChange(),
-      onclick: () => confirm("Settle what is safe: remove empty series, forget missing cover files, dead trash records and temporary files?") && startJob("check-fix", { preview: false }) }, "Fix what is safe")));
+      onclick: async () => (await askYes("Settle what is safe: remove empty series, forget missing cover files, dead trash records and temporary files?", "Fix what is safe")) && startJob("check-fix", { preview: false }) }, "Fix what is safe")));
     out.push(el("h2", {}, "The same book twice"));
     if (!dups.items.length) out.push(el("div", { class: "panel" }, "No duplicates found."));
     for (const g of dups.items) out.push(el("div", { class: "panel", style: "margin-bottom:10px" }, el("strong", {}, g.why),
@@ -468,7 +468,7 @@ const VIEWS = {
       const scope = onFiles ? el("p", { class: "hint" }, "On ", el("b", {}, scopeText())) : null;
       const preview = j.preview ? el("button", { onclick: () => run(j.command, { ...opts(), preview: true }) }, j.writes ? "Preview" : "Run") : null;
       const real = j.writes ? el("button", { class: "danger", disabled: !available.allow_changes,
-        onclick: () => confirm(scary ? `“${j.label}” cannot be taken back. Go on?` : `Run “${j.label}”${onFiles ? " on " + scopeText() : ""} for real? It changes your files or your library.`) && run(j.command, { ...opts(), preview: false }) }, "Run for real") : null;
+        onclick: async () => (await askYes(scary ? `“${j.label}” cannot be taken back. Go on?` : `Run “${j.label}”${onFiles ? " on " + scopeText() : ""} for real? It changes your files or your library.`, "Run for real", true)) && run(j.command, { ...opts(), preview: false }) }, "Run for real") : null;
       if (onFiles) watchers.push(() => {
         scope.replaceChildren("On ", el("b", {}, scopeText()));
         const none = pick.ids !== null && pick.ids.size === 0;
@@ -508,8 +508,8 @@ const VIEWS = {
       f.corrupted ? el("button", { onclick: () => run("repair", f) }, "Repair") : null,
       el("button", { title: "Choose its album again", onclick: () => startJob("import", { paths: [f.path], steps: ["match"], force: true, files: "no_move", preview: false, interactive: true }) }, "Rematch"),
       f.id ? el("button", { onclick: () => post(f, "spare", { spare: !f.spare }) }, f.spare ? "Not a spare version" : "Mark as spare version") : null,
-      f.id ? el("button", { onclick: () => confirm(`Forget which album ${f.path} belongs to?`) && post(f, "unlink") }, "Unlink from its album") : null,
-      el("button", { class: "danger", onclick: () => confirm(`Move ${f.path} to the trash? (Restore it from the Trash page.)`) && post(f, "trash", { reason: "moved to the trash from the Files page" }) }, "Move to the trash")));
+      f.id ? el("button", { onclick: async () => (await askYes(`Forget which album ${f.path} belongs to?`, "Unlink", true)) && post(f, "unlink") }, "Unlink from its album") : null,
+      el("button", { class: "danger", onclick: async () => (await askYes(`Move ${f.path} to the trash? (Restore it from the Trash page.)`, "Move to the trash", true)) && post(f, "trash", { reason: "moved to the trash from the Files page" }) }, "Move to the trash")));
     const rows = data.items.map(f => el("tr", {}, el("td", {}, f.path), el("td", {}, f.format), el("td", {}, size(f.size)),
       el("td", {}, f.corrupted ? el("span", { class: "tag bad" }, "damaged") : "", f.spare ? el("span", { class: "tag" }, "spare") : "", f.review ? el("span", { class: "tag warn" }, "to review") : ""),
       el("td", {}, actions(f))));
@@ -524,7 +524,7 @@ const VIEWS = {
     const mine = ++drawToken;
     const data = await api("/api/trash");
     if (mine !== drawToken) return;
-    const restore = (t, place) => confirm(`Put ${t.path} back${place ? " and move it where its album belongs" : ""}?`) &&
+    const restore = async (t, place) => (await askYes(`Put ${t.path} back${place ? " and move it where its album belongs" : ""}?`, "Put it back")) &&
       startJob("trash-restore", { id: t.id, place, preview: false, interactive: true });
     const gone = data.items.filter(t => !t.in_trash).length;
     render(...header("Trash", "Files that were replaced wait here, in " + data.folder + ". Empty them from the Tasks page."),
@@ -701,13 +701,18 @@ async function bulkEdit(q, count) {
     try {
       const r = await api("/api/edit", { method: "POST", body: { q, set: items(), preview } });
       out.textContent = `${r.matched} album(s) found, ${r.changed} would change${r.skipped ? `, ${r.skipped} skipped (one-shots have no series)` : ""}.\n\n` + r.changes.join("\n") +
-        (preview ? "\n\nNot saved yet." : r.stored ? "\n\nSaved. Write the tags into the files from the Tasks page." : "\n\nNothing to save.");
+        (preview ? "\n\nNot saved yet." : r.stored ? "\n\nSaved." : "\n\nNothing to save.");
+      if (!preview && r.stored) {  // done: the dialog goes, the result is said where the page is
+        dialog.close();
+        toast(`${r.changed} album(s) changed. The files keep their old tags until you write them (Tasks page).`);
+        route();
+      }
     } catch (e) { out.textContent = e.message; }
   };
   dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
     el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Change every album of this search"), el("p", { class: "hint" }, rich(`Search: \`${q}\` (${count} album(s)). Each line sets one field on all of them.`)),
       rows, el("div", { class: "row", style: "margin-top:8px" }, el("button", { onclick: addRow }, "Add a field")), out,
-      el("div", { class: "row d-actions" }, el("button", { onclick: () => send(true) }, "Preview"), el("button", { class: "primary", disabled: !canChange(), onclick: () => confirm(`Change ${count} album(s)?`) && send(false) }, "Save"))));
+      el("div", { class: "row d-actions" }, el("button", { onclick: () => send(true) }, "Preview"), el("button", { class: "primary", disabled: !canChange(), onclick: async () => (await askYes(`Change ${count} album(s)?`, "Change them", true)) && send(false) }, "Save"))));
   dialog.showModal();
 }
 
@@ -1029,6 +1034,18 @@ function drawUndo(o) {
   }
 }
 let toastTimer = 0;
+// A question in the page, instead of the browser's own confirm() box: the same look as the rest, never blocked by a browser setting, and it
+// says what the button does. Resolves true on the button, false on Cancel / Escape. Cancel has the focus: Enter never confirms by accident.
+function askYes(text, yes = "Yes", danger = false) {
+  return new Promise(resolve => {
+    const box = el("dialog", { class: "ask", "aria-label": "Question" }, el("p", { class: "ask-text" }, text),
+      el("div", { class: "row ask-actions" }, el("button", { type: "button", class: danger ? "danger" : "primary", onclick: () => box.close("yes") }, yes),
+        el("button", { type: "button", autofocus: true, onclick: () => box.close("no") }, "Cancel")));
+    box.addEventListener("close", () => { box.remove(); resolve(box.returnValue === "yes"); });
+    document.body.append(box);
+    box.showModal();
+  });
+}
 function toast(text, undoable) {
   const box = $("#toast");
   if (!box) return;

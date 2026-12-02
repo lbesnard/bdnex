@@ -65,7 +65,7 @@ function actionDialog(action, ids, what, truncated) {
   };
   let previewed = false;
   const real = el("button", { class: "danger", type: "button", disabled: true, title: canChange() ? "Run it for real: preview first" : "Read-only server: `api.allow_changes` lets you run for real",
-    onclick: () => { if (previewed && confirm(`${action.label}: ${ids.length} file(s), for real? It changes your files or your library.`)) run(false); } }, "Run for real");
+    onclick: async () => { if (previewed && await askYes(`${action.label}: ${ids.length} file(s), for real? It changes your files or your library.`, "Run for real", true)) run(false); } }, "Run for real");
   dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
     el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, action.label),
       el("p", {}, `For ${what}.`), el("p", { class: "hint" }, ...rich(action.help)),
@@ -247,7 +247,7 @@ function libraryDialogs(host) {
       if (kind === "series" && !(values.series || "").trim()) { problem.textContent = "Type the name of the series, or choose another kind."; inputs.series.focus(); return; }
       if (versions.select.value === "__other__" && !chosenVersion()) { problem.textContent = "Type the name of the version, or choose another one."; versions.name.focus(); return; }
       const version = chosenVersion();
-      if (version && !confirm(`Make the ${ids.length} file(s) another version of their album, “${version}”? Each gets an album of its own (titled “Title (${version})”), linked to the first, and goes to the spare versions folder when you move.`)) return false;
+      if (version && !await askYes(`Make the ${ids.length} file(s) another version of their album, “${version}”? Each gets an album of its own (titled “Title (${version})”), linked to the first, and goes to the spare versions folder when you move.`, "Make them versions")) return false;
       problem.textContent = "";
       try {
         const done = await api("/api/browse/bulk", { method: "POST", body: { file_ids: ids, values, kind, volumes, specials,
@@ -671,7 +671,7 @@ async function drawLibrary(params) {
       n ? el("button", { disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green, as the review screen's k on marked files",
         onclick: () => decideTicked("keep") }, `Confirm the ${n} ticked`) : null,
       n ? el("button", { disabled: !canChange(), title: "Unlink the ticked files from their albums (they stay on disk)",
-        onclick: () => confirm(`Unlink the ${n} ticked file(s) from their albums? They stay on disk.`) && decideTicked("unlink") }, `Unlink the ${n} ticked`) : null,
+        onclick: async () => (await askYes(`Unlink the ${n} ticked file(s) from their albums? They stay on disk.`, "Unlink", true)) && decideTicked("unlink") }, `Unlink the ${n} ticked`) : null,
       el("button", { class: "primary", disabled: !target.length || !canChange(),
         title: canChange() ? "Set fields on the ticked files together (or on the file you are looking at, when none is ticked)" : "Read-only server: `api.allow_changes` lets you edit here",
         onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"),
@@ -740,7 +740,7 @@ async function drawLibrary(params) {
           safeUrl(item.album_url) ? [" · ", el("a", { href: safeUrl(item.album_url), target: "_blank", rel: "noopener" }, "its page ↗")] : null) : null,
         el("div", { class: "row" },
           el("button", { class: "primary", disabled: !allowed, onclick: () => decide("keep") }, item.album_id ? "Confirm the match" : "Confirm: no album online"),
-          item.album_id ? el("button", { disabled: !allowed, onclick: () => confirm("Unlink this file from its album? It stays on disk.") && decide("unlink") }, "Unlink") : null,
+          item.album_id ? el("button", { disabled: !allowed, onclick: async () => (await askYes("Unlink this file from its album? It stays on disk.", "Unlink", true)) && decide("unlink") }, "Unlink") : null,
           el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Match with a different album…" : "Search for its album…"),
           el("button", { title: "Read the file's pages here (it only reads)", onclick: () => readerDialog(item) }, "Read"),
           el("button", { disabled: !allowed, title: "Change this file's album: series, volume, title, credits, summary…, and the other versions' name (one form, as for many files)", onclick: () => bulkDialog([item.file_id]) }, "Edit…"),
