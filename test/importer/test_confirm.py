@@ -213,3 +213,10 @@ def test_a_doubtful_strong_match_is_not_applied_unasked(make_cbz):
     best = Match(Candidate("1", "u", "n", 1), 97.0, 97.0, doubt="another album is only 2 point(s) behind")
     assert env.session._select("/c/x.cbz", [best]) == (None, None)  # no prompter: not applied
     assert env.session._select("/c/x.cbz", [replace(best, doubt="")])[0] is not None
+
+
+def test_the_folders_opinion_makes_a_confirmed_match_doubtful_and_is_kept_in_the_reasons():
+    confirmed = confirm.judge("/c/Tiger Joe - T08 (Dupont) [1985].cbz", album())
+    assert confirmed.verdict == CONFIRMED
+    doubted = confirm.judge("/c/Tiger Joe - T08 (Dupont) [1985].cbz", album(), outlier="the other files of the folder are another series")
+    assert doubted.verdict == confirm.DOUBTFUL and "another series" in " ".join(doubted.weak)
