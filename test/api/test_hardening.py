@@ -127,3 +127,55 @@ def test_the_settings_editor_keeps_the_mode_of_the_file_and_gives_its_copy_the_s
     for path in (conf, conf.with_name(conf.name + ".bak")):
         assert stat.S_IMODE(os.stat(path).st_mode) == 0o600, path
     assert not conf.with_name(conf.name + ".tmp").exists()
+
+
+# ------------------------------------------------------------------------------------------------ no writing route forgets the change guard
+def _minimal_body(route):
+    """A body that has every required field, so that the request gets past validation to the handler (and its guard)."""
+    import typing
+
+    field = getattr(route, "body_field", None)
+    if field is None:
+        return None
+    model = getattr(field, "type_", None) or field.field_info.annotation
+    body = {}
+    for name, info in model.model_fields.items():
+        if not info.is_required():
+            continue
+        kind = typing.get_origin(info.annotation) or info.annotation
+        if kind is typing.Union or str(kind).endswith("UnionType"):
+            kind = (lambda a: typing.get_origin(a[0]) or a[0])([a for a in typing.get_args(info.annotation) if a is not type(None)])
+        body[name] = {str: "x", int: 1, bool: False, float: 1.0, list: [], dict: {}}.get(kind, "x")
+    return body
+
+
+# What may answer something else than 403 with changes off: previews (they change nothing, so they need no permission) and requests that
+# a handler refuses for their content before it comes to the guard. Everything else is a change and must say 403.
+NOT_REFUSED_FOR_CHANGES = {"/api/albums/{album_id}/edit", "/api/edit", "/api/settings", "/api/paths/preview", "/api/browse/link/plan",
+                           "/api/browse/link/apply", "/api/marks", "/api/browse/bulk/form", "/api/browse/decide", "/api/browse/bulk",
+                           "/api/dupes/identical", "/api/jobs"}
+
+
+def test_every_writing_route_refuses_while_changes_are_off(tmp_path):
+    """The guard is asked by each handler (a preview skips it), so a new POST route that forgets would be open to any page that reaches the
+    server. This calls every one with a body that validates and changes switched off: it must be 403, except the listed previews."""
+    import re
+
+    from bdnex.library import Library
+
+    settings = settings_for(tmp_path)
+    Library.for_settings(settings).close()  # a library that exists, so that a handler gets as far as its guard
+    app = create_app(settings, allow_changes=False)
+    web = TestClient(app, base_url="http://localhost")
+    answers, seen = {}, 0
+    for route in app.routes:
+        methods = (getattr(route, "methods", None) or set()) - {"GET", "HEAD", "OPTIONS"}
+        if not methods or not hasattr(route, "dependant") or route.path in ("/api/login", "/api/logout"):
+            continue
+        seen += 1
+        path = re.sub(r"\{[^}]+\}", "1", route.path)
+        for method in methods:
+            answers[route.path] = web.request(method, path, headers={"X-Requested-With": "bdnex"}, json=_minimal_body(route)).status_code
+    assert seen >= 25
+    forgot = {path: code for path, code in answers.items() if code != 403 and path not in NOT_REFUSED_FOR_CHANGES}
+    assert not forgot, f"these writing routes did not refuse while changes are off (a missing `can_change`?): {forgot}"
