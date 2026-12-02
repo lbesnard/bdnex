@@ -88,6 +88,7 @@ A button that starts something shows a **spinner** while it works, and sometimes
 
 ## Fixing things
 
+- **What a file is linked to**: a file's card in the Library has a **Same album** section when the album has other files or version links: every file of the album (this one marked, **main** or **spare**, with format, pages and size), what the album is a version of and its own versions, each with an **Open** button that goes to that file wherever it is. Before you link a file to an album that already has a main file, the link dialog warns that the file would become its spare version (and go to `_versions`).
 - **One album's metadata**: Albums, click the cover, **Edit**. Only what you change is saved, and a later import keeps it ([Editing](maintaining.md#editing-an-album-or-a-series)). In the **Library**, a file's card has **Edit…** (the form for the ticked files, for one file) and **Another version…** (N&B, Scénario, a dossier: the file gets an album of its own, linked to the first as its version). When other files share the album (three files linked to one site page), the form has a box **Only this file**: ticked, the file gets an album of its own and nothing changes for the others; a new volume does it anyway.
 - **Many albums**: in Library, tick the files and press **Edit the N ticked…**; or type a search in Albums, then **Edit these N albums**.
 - **A folder, a filter or the files you ticked**: in Library, **Actions ▾**: write, move, repair, convert, send to Komga ([below](#doing-something-to-a-view-or-to-the-files-you-ticked)).

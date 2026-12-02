@@ -74,6 +74,17 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
     if broken:
         found.append(Finding("references", f"{len(broken)} link(s) between tables point nowhere", broken[:SHOWN]))
 
+    orphans = library.orphan_spares()
+    if orphans:
+        with_album = [o for o in orphans if o["album_id"] is not None]
+        found.append(Finding(
+            "spare-orphans", f"{len(orphans)} file(s) are marked as spare versions but no other file holds their album",
+            [o["path"] for o in orphans[:SHOWN]],
+            "`bdnex move` would put each of them in the spare versions folder, though it is the only copy of its book (the main file of the album "
+            "went away: it was linked elsewhere, unlinked or trashed). `bdnex check --fix` makes each one the main file of its album" +
+            (f"; {len(orphans) - len(with_album)} have no album: link them first" if len(orphans) > len(with_album) else ""),
+            fixable=bool(with_album), data=sorted({o["album_id"] for o in with_album})))
+
     rows = [library._file_row(r) for r in conn.execute("SELECT * FROM files")]
     missing = [r["path"] for r in rows if not os.path.exists(r["path"])]
     if missing:
@@ -265,6 +276,11 @@ def fix(library: Library, settings, findings: list[Finding]) -> list[str]:
     """Settle the findings that are safe to settle. Returns what was done, in words."""
     done = []
     keys = {f.key for f in findings if f.fixable}
+    if "spare-orphans" in keys:
+        albums = [finding.data for finding in findings if finding.key == "spare-orphans"][0]
+        with library.conn:
+            promoted = [path for album in albums if (path := library.settle_spare(album))]
+        done.append(f"made {len(promoted)} spare file(s) the main file of their album (they were alone: `bdnex move` no longer sends them to the spare versions folder)")
     if "empty-series" in keys:
         done.append(f"removed {library.prune_orphan_series()} empty series")
     if "album-address" in keys:

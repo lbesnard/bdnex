@@ -556,11 +556,13 @@ class ReviewExtras:
         if row is None:
             return
         found = twins.twins_of(self.library, row.path)
+        info = twins.same_album(self.library, self.library.get_file(row.path) or {})
+        links = [line for line in twins.same_album_lines(info) if not line.startswith("Same album")]  # (the files of the album are listed below)
         if not found:
-            self.notify("This file is the only one of its album.", timeout=3)
+            self.notify("This file is the only one of its album." + ("\n" + "\n".join(links) if links else ""), timeout=10 if links else 3)
             return
         lines = twins.describe(found, self.settings.duplicates.prefer)[len(found) * 2:]
-        screen = panels.DuplicateScreen(row.album or "this album", found, [line for line in lines if line])
+        screen = panels.DuplicateScreen(row.album or "this album", found, [line for line in [*lines, "", *links] if line is not None])
         self.push_screen(screen, lambda answer: self.resolve_duplicate(row, answer) if answer else None)
 
     def resolve_duplicate(self, row, answer) -> None:
@@ -576,6 +578,13 @@ class ReviewExtras:
                     if other.path == path:
                         other.status = "trashed"
                         self.refresh_row(other)
+            elif action == "goto":  # the file's folder, opened in the table
+                from bdnex.library import folders
+
+                folder = folders.folder_of_stored(self.library._store(path))
+                self.open_folder(folder)
+                self.notify(f"{folder or 'the collection'}: {os.path.basename(path)}", timeout=5)
+                return
             elif action == "main":
                 twins.make_main(self.library, path)
                 message = f"{os.path.basename(path)} is the main file now"

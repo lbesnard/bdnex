@@ -690,7 +690,8 @@ class DuplicateScreen(Modal):
     BINDINGS = [Binding("escape", "close", "Close"), Binding("q", "close", "Close", show=False),
                 Binding("t", "choose('trash')", "Trash this file"), Binding("m", "choose('main')", "Make it the main file"),
                 Binding("v", "choose('version')", "A different version"), Binding("c", "choose('child')", "A child of the album"),
-                Binding("r", "choose('relink')", "Wrong album: link elsewhere"), Binding("b", "close", "Keep both as they are"),
+                Binding("r", "choose('relink')", "Wrong album: link elsewhere"), Binding("g", "choose('goto')", "Go to this file's folder"),
+                Binding("b", "close", "Keep both as they are"),
                 Binding("down", "step(1)", show=False, priority=True), Binding("up", "step(-1)", show=False, priority=True)]
     CSS = """
     DuplicateScreen { align: center middle; }
@@ -712,7 +713,7 @@ class DuplicateScreen(Modal):
             yield Label(Text("Note for a version (N&B, 1st edition...), then Enter:", style="dim"), id="dupask")
             yield Input(value="", id="dupnote", placeholder="N&B")
             yield Label(Text("↑↓ pick a file · [T]rash it (restorable) · [M]ake it the main file · [V]ersion: it keeps its own album · "
-                             "[C]hild · [R] wrong album: link it elsewhere · [B]oth stay · Esc closes", style="dim"))
+                             "[C]hild · [R] wrong album: link it elsewhere · [G]o to its folder · [B]oth stay · Esc closes", style="dim"))
 
     def on_mount(self) -> None:
         self.query_one("#dupask").display = False
