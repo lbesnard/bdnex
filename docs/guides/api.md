@@ -71,7 +71,7 @@ The server listens on this machine only. To reach it from another one (a phone, 
 paths. With a **password** (`api.password`, or `BDNEX_PASSWORD` in the environment, with the user name `api.username`) the
 page shows a **login form** (and a *Log out* button), which works on a phone and with a password manager. A successful login
 sets a session cookie (HttpOnly, SameSite=Strict, Secure over HTTPS) that lasts `api.session_hours` (a week by default) when you tick **Remember me** on the login form (without it, the cookie goes when the browser closes and the session ends after 12 hours; a script that posts `/api/login` without `remember` gets the long one) and
-ends at once when you log out; restarting the server logs everybody out. Scripts send the same login as HTTP Basic
+ends at once when you log out; a restart of the server (or of the Docker container) does not: the sessions are kept, as hashes, in `<library>.sessions.json` beside the library (a volume in Docker; delete the file to log everybody out). Scripts send the same login as HTTP Basic
 (`curl -u name:password`), or the **token** (`Authorization: Bearer ...`); any of them is accepted when several are set.
 Five wrong guesses from one place lock it out for five minutes (`429`, with `Retry-After`). Behind a reverse proxy set
 `api.behind_proxy: true` so that the place is the client the proxy forwards: the **last** `X-Forwarded-For` address, the one

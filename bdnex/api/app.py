@@ -153,7 +153,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     app.router.on_startup.append(watcher.start)  # looks at the import sources when `watch.enabled` (not for a test client)
     app.router.on_shutdown.append(watcher.stop)
 
-    throttle, sessions = auth.Throttle(), auth.Sessions(settings.api.session_hours)
+    throttle, sessions = auth.Throttle(), auth.Sessions(settings.api.session_hours, path=Path(str(settings.library_path) + ".sessions.json") if password else None)  # beside the library (a volume in Docker): a restart keeps the logins
 
     def client(request: Request) -> str:
         """Who is asking, for the limit on wrong guesses. Behind a proxy that is the LAST address it forwarded (`api.behind_proxy`): a

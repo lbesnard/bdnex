@@ -160,3 +160,37 @@ def test_the_login_form_has_a_remember_me_box_that_the_script_sends():
     static = Path(__file__).resolve().parents[2] / "bdnex" / "api" / "static"
     assert 'id="remember"' in (static / "login.html").read_text()
     assert "remember:" in (static / "login.js").read_text()
+
+
+def test_a_login_survives_a_restart_of_the_server_and_logging_out_still_ends_it(library):
+    first = app_for(library, password="s3cret", username="me")
+    cookie = login(first).cookies.get(auth.COOKIE)
+    assert cookie
+    restarted = app_for(library, password="s3cret", username="me")  # a new process: nothing kept in memory
+    restarted.cookies.set(auth.COOKIE, cookie)
+    assert restarted.get("/api/stats", headers=PAGE).status_code == 200  # still logged in
+    restarted.post("/api/logout", headers=PAGE)
+    again = app_for(library, password="s3cret", username="me")
+    again.cookies.set(auth.COOKIE, cookie)
+    assert again.get("/api/stats", headers=PAGE).status_code == 401  # logging out ended it for good
+
+
+def test_the_sessions_file_holds_only_hashes_is_private_and_forgets_what_ended(tmp_path):
+    path, now = tmp_path / "l.sqlite.sessions.json", [1000.0]
+    sessions = auth.Sessions(1, clock=lambda: now[0], path=path)
+    token = sessions.start()
+    text = path.read_text()
+    assert token not in text and oct(path.stat().st_mode & 0o777) == "0o600"  # a copy of the file cannot be used to log in
+    assert auth.Sessions(1, clock=lambda: now[0], path=path).valid(token)  # the next process knows it
+    now[0] += 3601
+    assert not auth.Sessions(1, clock=lambda: now[0], path=path).valid(token)  # ended while the server was down: not loaded
+
+
+def test_a_damaged_or_unwritable_sessions_file_only_means_a_new_login(tmp_path, caplog):
+    path = tmp_path / "s.json"
+    path.write_text("{not json")
+    sessions = auth.Sessions(1, path=path)  # starts empty, says why
+    assert "could not be read" in caplog.text
+    assert sessions.valid(sessions.start())  # and works: the file is written over
+    blocked = auth.Sessions(1, path=tmp_path / "no" / "such" / "folder.json")
+    assert blocked.valid(blocked.start()) and "could not be saved" in caplog.text  # kept in memory, as before
