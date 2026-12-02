@@ -572,3 +572,6 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
 .dup-meta { font-size: 14px; margin: 0 0 2px; overflow-wrap: anywhere; }
 .dup-album { font-size: 13px; overflow-wrap: anywhere; }
 .dup-says { font-size: 12.5px; overflow-wrap: anywhere; } .dup-says.ok { color: var(--ok); } .dup-says.bad { color: var(--warn); font-weight: 600; }
+
+.legend-btn { background: none; border: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; font-size: 13px; padding: 0; }
+.legend-row { display: flex; gap: 10px; align-items: baseline; margin: 6px 0; } .legend-row .legend-sym { flex: 0 0 90px; display: inline-flex; align-items: center; }

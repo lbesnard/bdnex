@@ -335,3 +335,10 @@ def test_the_duplicates_card_shows_the_album_s_makers_and_whether_each_file_s_ta
     assert "function tagsDisagree(file)" in dup and "its own tags say:" in dup and "its own tags agree with the album" in dup
     assert 'common.authors, common.publisher, common.year' in dup and "Linked to different albums" in dup  # who made it; files linked to different albums say their own
     assert ".dup-says.bad" in css and ".dup-meta" in css
+
+
+def test_the_folder_tree_explains_its_dots_numbers_and_marks_on_hover_and_in_a_legend():
+    lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
+    assert "function legendDialog()" in lib and "What the folder tree says" in lib and "onclick: legendDialog" in lib  # for a phone, which has no hover
+    assert "of the ${n.total} file(s) in this folder and below are confirmed" in lib and "need a look: no album, or a doubtful match" in lib  # the two counts say what they count
+    assert "folder(s) below this one to check by hand" in lib and ".legend-row" in css
