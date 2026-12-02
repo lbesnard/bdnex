@@ -273,15 +273,14 @@ when it is back; the report says it kept them.
 ```bash
 bdnex duplicates            # identical files, and albums with several (non-spare) files
 bdnex duplicates --covers   # also files whose first pages look alike (reads each file once, several at a time)
+bdnex duplicates --review   # decide them in the terminal: the review screen's duplicates screen (`G`), one group at a time
 ```
 
 It only reports, in groups: *identical content* (same checksum at several paths, with the space they waste), *same
 album* (several files linked to one album that are not marked as spare versions) and, with `--covers`, *similar
 cover* (spare versions are left out of it, as they share their album's cover on purpose, and so are blank or uniform first pages). `--workers N` sets how many files are read at once with `--covers` (default `import.workers`; `1` is one by one);
-the hashes are stored, so the next run only reads new files. Deciding is done by [`bdnex import`](versions.md), which compares the files and asks, and by
+the hashes are stored, so the next run only reads new files. Deciding is done on the web page's Duplicates view, in the terminal with `bdnex duplicates --review` ([the duplicates screen](checking-matches.md#the-duplicates-screen-g): answer each file, then Enter), by [`bdnex import`](versions.md), which compares the files and asks, and by
 `bdnex trash` for what was replaced.
-
-||||||| 9f8bd96
 
 `bdnex check --inherit` is a different check: it lists the albums that lack the collection, cycle or category you set by hand on the rest of their series, and the series whose albums disagree ([the workflow](workflow.md#new-volumes-and-the-collection-you-set-by-hand)).
 

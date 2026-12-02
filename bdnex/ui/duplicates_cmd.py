@@ -17,11 +17,18 @@ def run(argv: list[str], out=sys.stdout) -> int:
         prog="bdnex duplicates", description=__doc__,
         epilog="Groups files with the same content, several files for one album (not marked as spare versions), and "
                "files whose first page looks alike. It only reports: `bdnex import` asks what to do about a duplicate "
-               "when it meets one, and `bdnex trash` holds what was replaced.")
+               "when it meets one, and `bdnex trash` holds what was replaced. `--review` is the screen to decide them.")
     parser.add_argument("--covers", action="store_true",
                         help="also compare the first pages of every file (reads each file once; slow on a big library)")
     add_workers(parser, "files read with --covers")
+    parser.add_argument("--review", action="store_true",
+                        help="decide them in the terminal: opens the review screen on its duplicates screen (`G`), one group at a time "
+                             "(the same as `bdnex review --duplicates`)")
     args = parser.parse_args(argv)
+    if args.review:
+        from bdnex.ui import review_cmd
+
+        return review_cmd.run(["--duplicates"])
     settings = context.settings()
     if settings is None:
         return 1

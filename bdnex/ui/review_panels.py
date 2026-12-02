@@ -520,6 +520,7 @@ KEY_SECTIONS = (
         ("s", "skip for now"),
         ("a", "give the marked files the albums of a series, one number each: pick it, or paste the address of a Bédéthèque series page or a Comic Vine volume"),
         ("D", "the other files of the same album: trash a duplicate, make main, keep as version"),
+        ("G", "every group of duplicates, one at a time: answer each file (k keep, s spare, v another version, t trash), Enter resolves; o, e, r work on the file under the cursor"),
     )),
     ("WRITING, MOVING AND REPAIRING", (
         ("W", "Write: `bdnex write` for every file of the view (all its pages): the tags go into the files, where they are. You see what changes first"),

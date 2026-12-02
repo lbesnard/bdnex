@@ -1,0 +1,305 @@
+"""The duplicates screen of the review screen (`G`): the groups, an answer for each file, Enter resolves, and the Library's tools on the file under the cursor."""
+
+import json
+import os
+import shutil
+
+import pytest
+
+pytest.importorskip("textual")
+
+from bdnex.library import AlbumInfo, Library, SeriesInfo, dupes, labels  # noqa: E402
+from bdnex.ui import review_duplicates  # noqa: E402
+
+from test_review_extras import drive, env  # noqa: E402,F401  (the library the other review screen tests use)
+from test_review_tui import settle  # noqa: E402
+
+
+@pytest.fixture
+def groups(env, make_cbz):
+    """Klezmer (a main file and a spare one: the spare versions folder) plus Dolorès: two files of one album, 5 and 8 pages."""
+    db, root, paths = env
+    with Library(db, root=root) as lib:
+        (root / "Series" / "Dolores").mkdir(parents=True)
+        album = lib.add_album(AlbumInfo("b", "d1", "Dolorès", series=SeriesInfo("b", "dol", "Dolorès"), volume=1, year=1999, publisher="Dargaud",
+                                        credits={"Writer": ["Dupont"], "Penciller": ["Martin"]}))
+        for name, pages in (("Dolores T01.cbz", 5), ("Dolores T01 bis.cbz", 8)):
+            path = str(root / "Series" / "Dolores" / name)
+            shutil.copy(make_cbz(name, pages=pages), path)
+            lib.add_file(path, album)
+            lib.log_import(path, "tagged", 95.0, album)
+            paths[name] = path
+        paths["dolores_album"] = album
+    return db, root, paths
+
+
+def open_screen(app, pilot):
+    async def go():
+        await pilot.press("G")
+        await settle(app, pilot)
+        assert isinstance(app.screen, review_duplicates.DuplicatesScreen)
+        return app.screen
+    return go()
+
+
+def cells(screen):
+    table = screen.query_one("#dfiles")
+    return [[str(cell) for cell in table.get_row_at(i)] for i in range(table.row_count)]
+
+
+def test_g_opens_every_group_with_its_files_the_makers_and_the_best_file(groups):
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        seen["groups"] = [(g["why"], len(g["files"])) for g in screen.groups]
+        seen["counts"] = dict(screen.counts)
+        index = next(i for i, g in enumerate(screen.groups) if g["common"]["series"] == "Dolorès")
+        screen.show_group(index)
+        await settle(app, pilot)
+        seen["head"] = str(screen.query_one("#dhead").render())
+        seen["rows"] = cells(screen)
+        seen["suggest"] = screen.groups[index]["suggest"]["file_id"] == lib.get_file(paths["Dolores T01 bis.cbz"])["id"]
+
+    drive(db, root, script)
+    assert ("same album", 2) in seen["groups"] and ("spare version", 2) in seen["groups"] and ("identical content", 3) in seen["groups"] and seen["counts"]["open"] == 3  # (the Tintin fixtures: three identical files under three albums)
+    assert "Dolorès · T01" in seen["head"] and "Writer: Dupont · Penciller: Martin" in seen["head"] and "Dargaud" in seen["head"] and "1999" in seen["head"]
+    assert [row[1].lstrip("★ ") for row in seen["rows"]] == ["Dolores T01 bis.cbz", "Dolores T01.cbz"] and seen["rows"][0][3] == "8" and seen["suggest"]
+    assert seen["rows"][0][1].startswith("★")  # the file to keep is starred
+
+
+def test_every_file_needs_an_answer_before_enter_resolves_and_the_group_then_goes(groups):
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        screen.show_group(next(i for i, g in enumerate(screen.groups) if g["common"]["series"] == "Dolorès"))
+        await settle(app, pilot)
+        await pilot.press("k")  # the first file (the 8 pages): keep
+        seen["one"] = screen.state_of(screen.group())
+        await pilot.press("enter")  # refused: the other file has no answer
+        await settle(app, pilot)
+        seen["still"] = screen.group()["common"]["series"]
+        await pilot.press("down", "t")  # the second: trash
+        seen["ready"] = screen.state_of(screen.group())
+        await pilot.press("enter")
+        await settle(app, pilot)
+        seen["left"] = [g["common"]["series"] for g in screen.groups]
+        seen["files"] = [os.path.exists(paths["Dolores T01 bis.cbz"]), os.path.exists(paths["Dolores T01.cbz"])]
+        seen["main"] = lib.get_file(paths["Dolores T01 bis.cbz"])["spare"]
+
+    drive(db, root, script)
+    assert seen["one"][0] is False and "still need an answer" in seen["one"][1] and seen["still"] == "Dolorès"  # nothing changed
+    assert seen["ready"] == (True, "")
+    assert "Dolorès" not in seen["left"] and seen["files"] == [True, False]  # the worse one went to the trash (restorable)
+    assert seen["main"] == 0
+
+
+def test_keep_on_a_second_file_of_the_same_album_lets_go_of_the_first_and_a_second_press_takes_an_answer_back(groups):
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        screen.show_group(next(i for i, g in enumerate(screen.groups) if g["common"]["series"] == "Dolorès"))
+        await settle(app, pilot)
+        await pilot.press("k", "down", "k")
+        seen["both"] = [row[0] for row in cells(screen)]
+        await pilot.press("k")  # again: takes it back
+        seen["back"] = [row[0] for row in cells(screen)]
+        await pilot.press("s", "u")  # a spare answer, then cleared
+        seen["cleared"] = [row[0] for row in cells(screen)]
+
+    drive(db, root, script)
+    assert seen["both"] == ["·", "Keep"] and seen["back"] == ["·", "·"] and seen["cleared"] == ["·", "·"]
+
+
+def test_another_version_asks_for_a_name_shows_the_title_and_can_remember_a_new_one(groups):
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        screen.show_group(next(i for i, g in enumerate(screen.groups) if g["common"]["series"] == "Dolorès"))
+        await settle(app, pilot)
+        await pilot.press("k", "down", "v")
+        await pilot.pause()
+        popup = app.screen
+        assert isinstance(popup, review_duplicates.VersionNameScreen)
+        seen["options"] = [str(label) for label, _ in popup.query_one("#vpick")._options]
+        popup.query_one("#vpick").value = review_duplicates.OTHER
+        await pilot.pause()
+        popup.query_one("#vname").value = "Couleurs 2021"
+        await pilot.pause()
+        seen["preview"] = str(popup.query_one("#vpreview").render())
+        seen["remember_shown"] = popup.query_one("#vremember").display
+        await pilot.click("#vok")
+        await settle(app, pilot)
+        seen["answers"] = [row[0] for row in cells(screen)]
+        await pilot.press("enter")
+        await settle(app, pilot)
+        seen["labels"] = labels.version_labels(app.settings, lib)
+        seen["title"] = lib.get_album(lib.get_file(paths["Dolores T01.cbz"])["album_id"])["title"]
+
+    drive(db, root, script)
+    assert seen["options"][0] == "(choose the name of the version)" and "Autres couleurs" in seen["options"] and seen["options"][-1] == "another name…"
+    assert seen["preview"].strip() == "The title will read: Dolorès · T01 (Couleurs 2021)" and seen["remember_shown"] is True
+    assert seen["answers"][0] == "Keep" and seen["answers"][1].startswith("Another version “Couleurs 2021”")
+    assert seen["title"] == "Dolorès (Couleurs 2021)" and seen["labels"][-1] == "Couleurs 2021"  # the new name is kept for next time (the box was ticked)
+
+
+def test_not_a_duplicate_leaves_the_files_and_the_resolved_ones_can_be_shown_again(groups):
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        screen.show_group(next(i for i, g in enumerate(screen.groups) if g["common"]["series"] == "Dolorès"))
+        await settle(app, pilot)
+        await pilot.press("n")
+        await settle(app, pilot)
+        seen["open"] = [g["common"]["series"] for g in screen.groups]
+        await pilot.press("a")
+        await settle(app, pilot)
+        seen["all"] = [(g["common"]["series"], (g["resolved"] or {}).get("how")) for g in screen.groups]
+        seen["exist"] = [os.path.exists(paths["Dolores T01.cbz"]), os.path.exists(paths["Dolores T01 bis.cbz"])]
+
+    drive(db, root, script)
+    assert "Dolorès" not in seen["open"] and ("Dolorès", "not a duplicate") in seen["all"] and seen["exist"] == [True, True]
+
+
+def test_a_file_whose_own_tags_disagree_with_its_album_is_warned_about(groups):
+    db, root, paths = groups
+    with Library(db, root=root) as lib:
+        lib.conn.execute("UPDATE files SET embedded = ? WHERE path = ?", (json.dumps({"Series": "Autre série", "Writer": "Quelqu'un"}), lib._store(paths["Dolores T01.cbz"])))
+        lib.conn.execute("UPDATE files SET embedded = ? WHERE path = ?", (json.dumps({"Series": "Dolorès", "Writer": "Dupont"}), lib._store(paths["Dolores T01 bis.cbz"])))
+        lib.conn.commit()
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        screen.show_group(next(i for i, g in enumerate(screen.groups) if g["common"]["series"] == "Dolorès"))
+        await settle(app, pilot)
+        seen["tags"] = [row[6] for row in cells(screen)]
+        await pilot.press("down")  # the file that disagrees
+        await pilot.pause()
+        seen["note"] = str(screen.query_one("#dnote").render())
+
+    drive(db, root, script)
+    assert seen["tags"] == ["✓", "⚠ Series, Writer"]
+    assert "its own tags say: Series “Autre série” (the album: Dolorès)" in seen["note"]
+
+
+def test_the_reviews_tools_work_on_the_file_under_the_cursor_and_the_group_follows_what_they_did(groups):
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        screen.show_group(next(i for i, g in enumerate(screen.groups) if g["common"]["series"] == "Dolorès"))
+        await settle(app, pilot)
+        await pilot.press("o")
+        await pilot.pause()
+        seen["o"] = type(app.screen).__name__
+        await pilot.press("escape")
+        await settle(app, pilot)
+        await pilot.press("e")
+        await pilot.pause()
+        seen["e"] = type(app.screen).__name__
+        await pilot.press("escape")
+        await settle(app, pilot)
+        # the second file is linked to another album behind the screen's back (what `o` or `e` can end in): the group is not a duplicate any more
+        other = lib.add_album(AlbumInfo("b", "d2", "Autre", volume=2))
+        lib.conn.execute("UPDATE files SET album_id = ? WHERE path = ?", (other, lib._store(paths["Dolores T01.cbz"])))
+        lib.conn.commit()
+        dupes._groups_cache.clear()
+        screen.on_screen_resume()
+        await settle(app, pilot)
+        seen["after"] = [g["common"]["series"] for g in screen.groups]
+
+    drive(db, root, script)
+    assert seen["o"] == "FuzzyScreen" and seen["e"] == "EditScreen"
+    assert "Dolorès" not in seen["after"]  # (the one left on its album is alone: not a group)
+
+
+def test_settle_identical_keeps_the_suggested_copy_after_asking(env, make_cbz):
+    db, root, paths = env
+    with Library(db, root=root) as lib:
+        (root / "Series" / "Same").mkdir(parents=True)
+        album = lib.add_album(AlbumInfo("b", "s1", "Pareil", series=SeriesInfo("b", "par", "Pareil"), volume=1))
+        for name in ("a.cbz", "a copy.cbz"):
+            path = str(root / "Series" / "Same" / name)
+            shutil.copy(make_cbz("same.cbz", pages=6), path)
+            lib.add_file(path, album)
+            paths[name] = path
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        await pilot.press("i")
+        await pilot.pause()
+        seen["asked"] = type(app.screen).__name__
+        await pilot.press("y")
+        await settle(app, pilot)
+        seen["left"] = [os.path.exists(paths["a.cbz"]), os.path.exists(paths["a copy.cbz"])]
+
+    drive(db, root, script)
+    assert seen["asked"] == "AskScreen" and sorted(seen["left"]) == [False, True]  # one copy kept, one in the trash
+
+
+def test_the_review_screen_can_start_on_the_duplicates_screen(groups):
+    import asyncio
+
+    from bdnex.config import load_config
+    from bdnex.ui import review_tui
+
+    from test_review_tui import FakeSource
+
+    db, root, paths = groups
+    seen = {}
+
+    async def go():
+        with Library(db, root=root) as lib:
+            app = review_tui.ReviewApp(lib, load_config().settings, FakeSource(), 50, (), True, False, tree=True, resume=None)
+            app.open_duplicates = True  # `bdnex review --duplicates`
+            async with app.run_test(size=(180, 50)) as pilot:
+                await settle(app, pilot)
+                seen["first"] = type(app.screen).__name__
+                await pilot.press("escape")
+                await settle(app, pilot)
+                seen["back"] = type(app.screen).__name__
+
+    asyncio.run(go())
+    assert seen["first"] == "DuplicatesScreen" and seen["back"] != "DuplicatesScreen"  # it is the first thing seen, and Esc goes back to the review screen
+
+
+def test_closing_the_screen_draws_again_what_it_trashed_in_the_review_screen(groups):
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        screen.show_group(next(i for i, g in enumerate(screen.groups) if g["common"]["series"] == "Dolorès"))
+        await settle(app, pilot)
+        await pilot.press("S")  # the suggestion: keep the 8 pages, the 5 pages go to the spare versions folder (not identical)
+        await pilot.press("enter")
+        await settle(app, pilot)
+        seen["changes"] = {"albums": set(screen.changes["albums"]), "trashed": set(screen.changes["trashed"])}
+        await pilot.press("escape")
+        await settle(app, pilot)
+        seen["screen"] = type(app.screen).__name__
+
+    drive(db, root, script)
+    assert seen["changes"]["albums"] and seen["screen"] != "DuplicatesScreen"
+
+
+def test_the_command_line_ways_in(env, monkeypatch):
+    from bdnex.ui import duplicates_cmd, review_cmd
+
+    seen = {}
+    monkeypatch.setattr(review_cmd, "_batch", lambda args, settings, out: seen.update(batch=args.batch, duplicates=args.duplicates) or 0)
+    assert review_cmd.run(["--duplicates"]) == 0 and seen == {"batch": 50, "duplicates": True}  # the screen, with the usual batch size
+    seen.clear()
+    assert duplicates_cmd.run(["--review"]) == 0 and seen == {"batch": 50, "duplicates": True}  # the same, from `bdnex duplicates`
