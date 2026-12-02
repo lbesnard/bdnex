@@ -566,6 +566,12 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     @app.post("/api/files/{file_id}/spare", dependencies=guarded, summary="**Change:** mark a file as a spare version of its album (or not)")
     def file_spare(file_id: int, body: FileSpare, request: Request):
         def act(lib, row):
+            if body.spare:  # a spare version needs a main file: the only file of an album is never an extra version of it
+                if row.get("album_id") is None:
+                    raise HTTPException(409, "this file has no album: link it to one first (a spare version is an extra file of an album)")
+                if not [f for f in lib.files_for_album(row["album_id"]) if f["path"] != row["path"] and not f["spare"]]:
+                    raise HTTPException(409, "this is the main file of its album and no other file holds it: make another file the main one first "
+                                             "(a spare version needs a main file, or `move` would send the only copy to the spare versions folder)")
             lib.set_file_fields(row["path"], spare=int(body.spare))
             return {"spare": body.spare, "note": "`move` puts it in the spare versions folder" if body.spare else "`move` puts it with its album"}
         return file_change(request, file_id, act, "Spare version" if body.spare else "Not a spare version")

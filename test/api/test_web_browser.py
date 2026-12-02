@@ -391,3 +391,22 @@ def test_a_series_page_plan_lets_each_file_be_given_any_album_by_hand_even_when_
     plan = link_api.series_plan(files, found)
     assert plan["rows"][0]["target"] is None and "chapters" in plan["note"]
     assert [c["id"] for c in plan["choices"]] == [a.url for a in albums]  # the page's select offers every album
+
+
+def test_a_files_card_says_what_it_is_linked_to_from_both_sides(shelf, make_cbz):
+    from api.test_web_features import client as make_client
+
+    settings, book, a, b = shelf
+    web = make_client(settings)
+    with Library.for_settings(settings) as lib:
+        album = lib.get_file(a)["album_id"]
+        extra = make_cbz("Blueberry - T01 scan.cbz", pages=5, directory=os.path.dirname(a))
+        lib.add_file(extra, album)
+        lib.set_file_fields(extra, spare=1)  # a spare version of the same album
+        ids = {"main": lib.get_file(a)["id"], "spare": lib.get_file(extra)["id"], "alone": lib.get_file(b)["id"]}
+    main = web.get(f"/api/browse/file/{ids['main']}").json()["same_album"]
+    assert [(f["name"], f["spare"], f["current"]) for f in main["files"]] == [("Blueberry - T01.cbz", False, True), ("Blueberry - T01 scan.cbz", True, False)]
+    assert main["album"]["id"] == album and main["files"][1]["folder"] == "Series/Blueberry" and main["files"][1]["file_id"] == ids["spare"]  # what "Open" needs
+    spare = web.get(f"/api/browse/file/{ids['spare']}").json()["same_album"]
+    assert [f["current"] for f in spare["files"]] == [False, True]  # the way back, from the spare file
+    assert web.get(f"/api/browse/file/{ids['alone']}").json()["same_album"]["files"][0]["current"] is True  # alone: the page shows nothing (no other file, no link)

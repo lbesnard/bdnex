@@ -469,3 +469,26 @@ def test_the_duplicates_are_easy_to_find_a_chip_with_the_count_and_two_entries_i
     assert seen["chosen"] == "DuplicatesScreen" and seen["task"] == "TaskScreen"  # "Compare the first pages" is a task like the others
     groups_of_entries = {entry[0] for _, entries in review_actions.ENTRIES for entry in entries}
     assert {"duplicates", "duplicates_covers"} <= groups_of_entries and "duplicates_covers" in review_actions.TASKS
+
+
+def test_the_note_says_what_the_file_under_the_cursor_is_a_version_of_and_its_versions(groups, make_cbz):
+    from bdnex.library import twins
+
+    db, root, paths = groups
+    with Library(db, root=root) as lib:
+        third = str(root / "Series" / "Dolores" / "Dolores T01 ter.cbz")
+        shutil.copy(make_cbz("ter.cbz", pages=6), third)
+        lib.add_file(third, paths["dolores_album"])
+        lib.set_file_fields(third, spare=1)  # the album now holds a main file and a spare one: a group
+        twins.keep_as_version(lib, paths["Dolores T01.cbz"], "version", "Couleurs")  # and an edition of its own, linked to the album
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        await settle(app, pilot)
+        screen.show_group(next(i for i, g in enumerate(screen.groups) if any(f["name"] == "Dolores T01 ter.cbz" for f in g["files"])))
+        await settle(app, pilot)
+        seen["note"] = screen.query_one("#dnote").render().plain
+
+    drive(db, root, script)
+    assert "A version of this album" in seen["note"] and "Dolores T01.cbz" in seen["note"]  # the version it has, and its file: the way to it

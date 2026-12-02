@@ -217,3 +217,21 @@ def test_warming_up_never_fails_when_there_is_no_album_list_or_no_library(tmp_pa
 
     settings = build_settings({"config_version": 2, "collection_path": str(tmp_path), "library": str(tmp_path / "none.sqlite")})[0]
     link_api.warm(settings)  # no library file: nothing to do, nothing raised
+
+
+def test_the_plan_warns_before_a_file_would_become_the_spare_version_of_an_album_that_already_has_a_file(env, make_cbz):
+    from bdnex.library import AlbumInfo, SeriesInfo
+
+    settings, path, album = env
+    web = client(settings, allow_changes=True)
+    fid = file_id(settings, path)
+    free = web.post("/api/browse/link/plan", json={"file_ids": [fid], "text": NAINS}, headers=HEADERS).json()["rows"][0]["target"]
+    assert free["warn"] is False and free["detail"] == ""  # nobody holds the album yet
+    with Library.for_settings(settings) as lib:  # another file already holds it
+        held = lib.add_album(AlbumInfo("bedetheque", "245127", "Redwin de la forge", series=SeriesInfo("bedetheque", "47467", "Nains"), volume=1))
+        holder = make_cbz("holder.cbz", pages=4, directory=str(settings.collection_path))
+        lib.add_file(holder, held)
+    warned = web.post("/api/browse/link/plan", json={"file_ids": [fid], "text": NAINS}, headers=HEADERS).json()["rows"][0]["target"]
+    assert warned["warn"] is True and "already has holder.cbz" in warned["detail"] and "spare version" in warned["detail"]
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_file(path)["album_id"] == album  # (a plan changes nothing)

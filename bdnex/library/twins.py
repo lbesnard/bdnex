@@ -15,6 +15,7 @@ for the two files asked about.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -91,12 +92,8 @@ def trash_file(library, settings, path: str, reason: str = "a true duplicate (re
     file = library.get_file(path)
     if file is None:
         raise KeyError(f"{path} is not in the library")
-    was_main = not file.get("spare")
-    others = [r for r in library.files_for_album(file["album_id"]) if r["path"] != path] if file.get("album_id") else []
-    entry = trash.move_to_trash(library, settings, path, reason, row=file)
-    if was_main and others:  # the main file left: the next one takes its place
-        make_main(library, others[0]["path"])
-    return entry
+    # (the main file leaving its album is settled by the library itself: `Library.remove_file` makes the best spare file the main one)
+    return trash.move_to_trash(library, settings, path, reason, row=file)
 
 
 def keep_as_version(library, path: str, relation: str = "version", note: str = "", other_is_parent: bool = True) -> int:
@@ -158,6 +155,55 @@ def describe(twins: list[Twin], prefer: list[str], root: Optional[str] = None) -
     if verdicts:
         lines.append("")
         lines.extend(verdicts)
+    return lines
+
+
+def _file_ref(library, row: dict[str, Any]) -> dict[str, Any]:
+    """A file as a link to it: the screens open it by its folder and id."""
+    from bdnex.library import folders
+
+    return {"file_id": row["id"], "name": os.path.basename(row["path"]), "path": row["path"], "folder": folders.folder_of_stored(library._store(row["path"])),
+            "format": row.get("format"), "pages": row.get("page_count"), "size": row.get("size"), "spare": bool(row.get("spare"))}
+
+
+def same_album(library, file: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """What a file is linked to, to see it and to go there: its album, **every file of that album** (this one marked, the main file first), and the
+    version links of the album: what it is a version of (with that album's files) and its own versions (with theirs).
+    ``None`` when the file has no album."""
+    from bdnex.ui.describe import label
+
+    album_id = file.get("album_id")
+    if album_id is None:
+        return None
+    album = library.get_album(album_id) or {}
+    files = sorted(library.files_for_album(album_id), key=lambda r: (bool(r.get("spare")), r["path"]))
+    related = library.related_albums(album_id)
+
+    def linked(ref: dict[str, Any]) -> dict[str, Any]:
+        other = library.get_album(ref["id"]) or {}
+        rows = sorted(library.files_for_album(ref["id"]), key=lambda r: (bool(r.get("spare")), r["path"]))
+        return {"album_id": ref["id"], "label": label(other) if other else ref["title"], "relation": ref["relation"],
+                "files": [_file_ref(library, row) for row in rows]}
+
+    return {"album": {"id": album_id, "label": label(album) if album else "", "url": album.get("url")},
+            "files": [{**_file_ref(library, row), "current": row["id"] == file["id"]} for row in files],
+            "version_of": linked(related["parent"]) if related["parent"] else None,
+            "versions": [linked(child) for child in related["children"]]}
+
+
+def same_album_lines(info: Optional[dict[str, Any]]) -> list[str]:
+    """The same, as lines of text (the review screen): the other files of the album, what it is a version of, its versions."""
+    if not info:
+        return []
+    lines = []
+    others = [f for f in info["files"] if not f.get("current")]
+    if others:
+        lines.append("Same album, " + info["album"]["label"] + ": " + "; ".join(f"{f['name']} ({'spare' if f['spare'] else 'main'})" for f in others))
+    if info["version_of"]:
+        v = info["version_of"]
+        lines.append(f"This album is a {v['relation']} of {v['label']}: " + (", ".join(f["name"] for f in v["files"]) or "no file"))
+    for v in info["versions"]:
+        lines.append(f"A {v['relation']} of this album: {v['label']}: " + (", ".join(f["name"] for f in v["files"]) or "no file"))
     return lines
 
 

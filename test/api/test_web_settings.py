@@ -1,6 +1,7 @@
 """The settings page, the per-file actions and the relocate task."""
 
 import os
+import shutil
 
 import pytest
 import yaml
@@ -118,6 +119,12 @@ def test_a_file_can_be_marked_spare_and_unlinked_from_the_page(env):
     number = file_id(settings, book)
     web = client(settings, allow_changes=True)
     assert web.post(f"/api/files/{number}/spare", json={"spare": True}).status_code == 403  # header missing
+    only = web.post(f"/api/files/{number}/spare", json={"spare": True}, headers=HEADERS)
+    assert only.status_code == 409 and "no other file holds it" in only.json()["detail"]  # the only file of its album is never an extra version of it
+    with Library.for_settings(settings) as lib:  # a second file holds the album: now this one can be a spare version of it
+        other = os.path.join(os.path.dirname(book), "other copy.cbz")
+        shutil.copy(book, other)
+        lib.add_file(other, album)
     assert web.post(f"/api/files/{number}/spare", json={"spare": True}, headers=HEADERS).json()["spare"] is True
     with Library.for_settings(settings, readonly=True) as lib:
         assert lib.get_file(book)["spare"] == 1

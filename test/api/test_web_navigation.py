@@ -342,3 +342,10 @@ def test_the_folder_tree_explains_its_dots_numbers_and_marks_on_hover_and_in_a_l
     assert "function legendDialog()" in lib and "What the folder tree says" in lib and "onclick: legendDialog" in lib  # for a phone, which has no hover
     assert "of the ${n.total} file(s) in this folder and below are confirmed" in lib and "need a look: no album, or a doubtful match" in lib  # the two counts say what they count
     assert "folder(s) below this one to check by hand" in lib and ".legend-row" in css
+
+
+def test_the_files_card_has_a_same_album_section_with_open_buttons_and_the_link_plan_shows_its_warning():
+    lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
+    assert "const sameAlbumPanel = info =>" in lib and "Same album: ${info.files.length} files" in lib and "onclick: () => openFound(f)" in lib  # every file of the album, a click away
+    assert "This album is a ${info.version_of.relation} of" in lib and "A ${v.relation} of this album:" in lib  # the version links, both ways
+    assert "x.row.target.warn ? \" warn\" : \"\"" in lib and ".sa-row" in css  # the plan's warning

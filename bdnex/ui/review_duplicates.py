@@ -21,7 +21,7 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Checkbox, DataTable, Input, Label, Select, Static
 
 from bdnex.formatting import human_size
-from bdnex.library import dupes, journal, labels
+from bdnex.library import dupes, journal, labels, twins
 from bdnex.ui.review_modal import Modal
 from bdnex.ui.review_tui import Pictures
 
@@ -420,6 +420,10 @@ class DuplicatesScreen(Modal):
             if file.get("album") and (item["common"].get("album_id") is None or not item["common"].get("same_album")):
                 lines.append("album: " + dupes.album_label(file["album"]) + "\n")
             lines.append(f"now: {file['where']}\n", style="dim")
+            row = self.library.file_by_id(file["file_id"])
+            for link in (twins.same_album_lines(twins.same_album(self.library, row)) if row else []):
+                if not link.startswith("Same album"):  # (the files of the album are in the table above)
+                    lines.append(link + "\n", style="magenta")  # what its album is a version of, and its versions, with their files
         ok, why = self.state_of(item)
         lines.append(("Ready: Enter resolves this group." if ok else why) if item["resolved"] is None else "Already decided: `a` shows the resolved ones; Not a duplicate / resolving again is not needed.",
                      style="bold green" if ok and item["resolved"] is None else "dim")

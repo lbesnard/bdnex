@@ -817,9 +817,23 @@ class Organizer:
             return FileResult(path, SKIPPED, note="the path template is empty")
         *folders, name = rendered.parts
         extension = f".{fmt}" if as_is or tagged_pdf else ".cbz"  # an untouched file keeps what it is
+        main_path = str(root.joinpath(*folders, name + extension))
+        if spare and album.get("relation") != "version" and self._lone_spare(path, album_id, main_path):
+            spare = False  # a file marked spare that is the only one of its album and has the place to itself (the main file went away, an older bdnex left the flag): the only copy is not an extra version
         if spare or album.get("relation") == "version":  # an extra version of the album (or an album that is a version of another): in the spare versions folder
             return self._spare_path(root, folders, name + extension)
-        return str(root.joinpath(*folders, name + extension))
+        return main_path
+
+    def _lone_spare(self, path: str, album_id: int, main_path: str) -> bool:
+        """A spare version needs a main file: another file of the album, or another file (of an album that comes to the same place) already where the
+        main file would go. Neither: it is the only copy, and the place is free."""
+        if self.library.conn.execute("SELECT 1 FROM files WHERE album_id = ? AND spare = 0 AND path != ? LIMIT 1",
+                                     (album_id, self.library._store(path))).fetchone() is not None:
+            return False
+        taken = self.library.get_file(main_path)
+        if taken is not None and os.path.abspath(taken["path"]) != os.path.abspath(path):
+            return False  # two albums for one place: this one is the extra version
+        return not (os.path.exists(main_path) and os.path.abspath(main_path) != os.path.abspath(path))
 
     def _missing(self, field: str, album_id: int, album: dict) -> Optional[str]:
         policy = self.settings.paths.missing_field

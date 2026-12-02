@@ -247,8 +247,24 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
 
 
 # ---------------------------------------------------------------------------------------------------- the plans
-def target(album_id: str, label: str, detail: str = "") -> dict[str, str]:
-    return {"id": album_id, "label": label, "detail": detail}
+def target(album_id: str, label: str, detail: str = "", warn: bool = False) -> dict[str, Any]:
+    return {"id": album_id, "label": label, "detail": detail, "warn": warn}
+
+
+def held_note(lib, candidate, paths: list[str]) -> str:
+    """A file linked to an album that already has a main file becomes its spare version (``move`` puts it in the spare versions folder): said before it
+    is linked, with the file that holds the album. Nothing when the album is new to the library or only holds the files being linked."""
+    import os
+
+    album_id = lib.find_album("bedetheque", candidate.source_id)
+    if album_id is None:
+        return ""
+    mine = {os.path.abspath(p) for p in paths}
+    held = [f for f in lib.files_for_album(album_id) if os.path.abspath(f["path"]) not in mine and not f["spare"]]
+    if not held:
+        return ""
+    more = f" and {len(held) - 1} more" if len(held) > 1 else ""
+    return f"⚠ this album already has {os.path.basename(held[0]['path'])}{more}: a file linked to it becomes its spare version (it goes to the spare versions folder)"
 
 
 def plan_bedetheque(settings, lib, files, paths, text: str, as_series: bool) -> dict[str, Any]:
@@ -256,7 +272,7 @@ def plan_bedetheque(settings, lib, files, paths, text: str, as_series: bool) -> 
     if source.is_series_address(text):  # the page of a series: each file gets the album with its volume number
         page = batch.read_series_address(settings, text)
         found = batch.propose_for_series_address(source, text, paths, found=page)
-        return series_plan(files, found)
+        return series_plan(files, found, lib)
     candidate = source.candidate_for(text)
     if candidate is None:
         raise ValueError(f"{text!r} is not an album of Bédéthèque: give the address of its page (…-123456.html), its number, "
@@ -266,18 +282,24 @@ def plan_bedetheque(settings, lib, files, paths, text: str, as_series: bool) -> 
         if found is None:
             raise ValueError("That album is not in a series, or no file name has a volume number (T03, Tome 3...): "
                              "link one file to one album instead.")
-        return series_plan(files, found)
+        return series_plan(files, found, lib)
     if len(files) != 1:
         raise ValueError("An album is one file's: tick one file, or use the series of the album (to link several by volume).")
+    note = held_note(lib, candidate, paths)
     return {"source": "bedetheque", "title": label_of(candidate), "choices": [],
-            "rows": [{"file_id": files[0]["file_id"], "name": files[0]["name"], "target": target(candidate.url, label_of(candidate))}]}
+            "rows": [{"file_id": files[0]["file_id"], "name": files[0]["name"], "target": target(candidate.url, label_of(candidate), note, bool(note))}]}
 
 
-def series_plan(files, found) -> dict[str, Any]:
-    rows = [{"file_id": f["file_id"], "name": f["name"],
-             "target": (target(found.mapping[f["path"]].url, label_of(found.mapping[f["path"]]),
-                               f"volume {found.mapping[f['path']].volume}" if found.mapping[f["path"]].volume is not None else "")
-                        if f["path"] in found.mapping else None)} for f in files]
+def series_plan(files, found, lib=None) -> dict[str, Any]:
+    paths = [f["path"] for f in files]
+
+    def one(f):
+        album = found.mapping[f["path"]]
+        detail = f"volume {album.volume}" if album.volume is not None else ""
+        note = held_note(lib, album, paths) if lib is not None else ""
+        return target(album.url, label_of(album), (detail + ("  " if detail and note else "") + note), bool(note))
+
+    rows = [{"file_id": f["file_id"], "name": f["name"], "target": one(f) if f["path"] in found.mapping else None} for f in files]
     left = sum(1 for r in rows if r["target"] is None)
     choices = [{"id": a.url, "label": label_of(a)} for a in found.albums]  # a file can be given any album of the page by hand
     note = found.warning or f"{len(rows) - left} of {len(rows)} file(s) find their volume" + (f" ({left} left as they are)" if left else "")

@@ -568,6 +568,7 @@ class Library:
                               (album_id, has_main, stub_id))
             self.conn.execute("UPDATE file_attrs SET value = ? WHERE key = 'checked' AND value = ?", (f"other:{album_id}", f"other:{stub_id}"))
             self.conn.execute("UPDATE albums SET parent_id = ? WHERE parent_id = ?", (album_id, stub_id))
+        self.settle_spare(album_id)  # (the stub's files may all have been spare ones: the album needs a main file)
         self.delete_album_if_unused(stub_id)
         self.delete_series_if_unused(stub_series)
 
@@ -1077,13 +1078,41 @@ class Library:
             self.unstage_file(new_path)  # it is in the library now: nothing is waiting to be moved
 
     def set_file_album(self, path, album_id: Optional[int]) -> None:
+        stored = self._store(path)
         with self.conn:
-            self.conn.execute("UPDATE files SET album_id = ?, review = NULL WHERE path = ?",
-                              (album_id, self._store(path)))
+            before = self.conn.execute("SELECT album_id FROM files WHERE path = ?", (stored,)).fetchone()
+            self.conn.execute("UPDATE files SET album_id = ?, review = NULL WHERE path = ?", (album_id, stored))
+            if before is not None and before["album_id"] is not None and before["album_id"] != album_id:
+                self.settle_spare(before["album_id"])  # the file left its album: if it was the main one, a spare version takes its place
 
     def remove_file(self, path) -> None:
+        stored = self._store(path)
         with self.conn:
-            self.conn.execute("DELETE FROM files WHERE path = ?", (self._store(path),))
+            before = self.conn.execute("SELECT album_id FROM files WHERE path = ?", (stored,)).fetchone()
+            self.conn.execute("DELETE FROM files WHERE path = ?", (stored,))
+            if before is not None and before["album_id"] is not None:
+                self.settle_spare(before["album_id"])
+
+    def settle_spare(self, album_id: Optional[int]) -> Optional[str]:
+        """An album that has files has one main file: the others are spare versions (``bdnex move`` puts a spare file in the spare versions folder).
+        When the main file leaves the album (it is linked to another album, unlinked, trashed, gone) the files left are all spare, and the only copy of
+        a book would be sent to the spare versions folder. One of them becomes the main file again: a readable one, with the most pages, then the
+        biggest. Returns the path of the file promoted, or ``None`` (nothing to do). Called inside the change that caused it."""
+        if album_id is None:
+            return None
+        rows = self.conn.execute("SELECT id, path, spare FROM files WHERE album_id = ? ORDER BY corrupted, page_count DESC, size DESC, id", (album_id,)).fetchall()
+        if not rows or any(not row["spare"] for row in rows):
+            return None
+        self.conn.execute("UPDATE files SET spare = 0 WHERE id = ?", (rows[0]["id"],))
+        return self._resolve(rows[0]["path"])
+
+    def orphan_spares(self) -> list[dict[str, Any]]:
+        """Files marked as spare versions on an album that has no main file (or no album at all): what an older bdnex left when a main file went
+        away. ``{"id", "path", "album_id"}`` for each."""
+        found = self.conn.execute(
+            "SELECT f.id, f.path, f.album_id FROM files f WHERE f.spare = 1 AND (f.album_id IS NULL OR NOT EXISTS "
+            "(SELECT 1 FROM files g WHERE g.album_id = f.album_id AND g.spare = 0)) ORDER BY f.path").fetchall()
+        return [{"id": r["id"], "path": self._resolve(r["path"]), "album_id": r["album_id"]} for r in found]
 
     def scan(self, root) -> dict[str, int]:
         """Register every comic file under ``root``; return counters."""
