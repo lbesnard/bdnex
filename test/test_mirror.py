@@ -168,3 +168,99 @@ def test_a_read_only_library_reads_the_list_and_keeps_nothing(world, tmp_path):
     library.close()
     with Library(tmp_path / "lib.sqlite", readonly=True) as reader:
         assert len(Bedetheque(reader, fetch=web, sleep=lambda s: None).catalogue()) > 1  # no error, only no speed-up
+
+
+# ------------------------------------------------------------------ the command's own words and answers (mirror_cmd.mirror_albums)
+def mirror_args(*argv):
+    import argparse
+
+    from bdnex.ui import mirror_cmd
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mirror", action="store_true")
+    mirror_cmd.add_options(parser)
+    return parser.parse_args(["--mirror", *argv])
+
+
+def test_no_album_list_is_said_and_nothing_is_fetched(tmp_path, monkeypatch, capsys):
+    from bdnex.ui import mirror_cmd
+
+    conf = tmp_path / "bdnex.yaml"
+    conf.write_text(yaml.safe_dump({"config_version": 2, "library": str(tmp_path / "lib.sqlite")}))
+    monkeypatch.setenv("BDNEX_CONFIG", str(conf))
+    web = FakeWeb()
+    with Library(tmp_path / "lib.sqlite") as library:
+        source = Bedetheque(library, fetch=web, sleep=lambda s: None)  # update_sitemaps() was never run
+        out = io.StringIO()
+        assert mirror_cmd.mirror_albums(mirror_args("--yes"), load_config().settings, library, source, out=out, bar_stream=io.StringIO()) == 1
+    assert "There is no album list yet" in capsys.readouterr().err and web.calls == [] and out.getvalue() == ""
+
+
+def test_a_no_to_the_question_fetches_nothing_and_says_so(world):
+    from bdnex.ui import mirror_cmd
+
+    web, library, source, settings = world
+    before, asked, out = len(web.calls), [], io.StringIO()
+    code = mirror_cmd.mirror_albums(mirror_args(), settings, library, source, out=out, bar_stream=io.StringIO(),
+                                    ask=lambda question: asked.append(question) or False)
+    assert code == 0 and len(web.calls) == before and library.stats()["albums"] == 0
+    assert len(asked) == 1 and "album page(s)" in asked[0] and "Nothing fetched." in out.getvalue()
+
+
+def test_the_estimate_counts_pages_and_covers_and_no_covers_drops_the_covers(world):
+    from bdnex.ui import mirror_cmd
+
+    web, library, source, settings = world
+    total = mirror.plan(source, library).in_list
+    with_covers, without = io.StringIO(), io.StringIO()
+    mirror_cmd.mirror_albums(mirror_args("-n"), settings, library, source, out=with_covers)
+    mirror_cmd.mirror_albums(mirror_args("-n", "--no-covers"), settings, library, source, out=without)
+    assert f"{total:,} album page(s)" in with_covers.getvalue() and f"{total:,} cover(s)" in with_covers.getvalue()
+    assert " 0 cover(s)" in without.getvalue() and f"{total:,} album page(s)" in without.getvalue()
+
+
+def test_covers_only_fetches_no_page_and_a_complete_library_has_nothing_to_do(world):
+    from bdnex.ui import mirror_cmd
+
+    web, library, source, settings = world
+    out = io.StringIO()
+    assert mirror_cmd.mirror_albums(mirror_args("-n", "--covers-only"), settings, library, source, out=out) == 0
+    assert " 0 album page(s)" in out.getvalue() and "Nothing to fetch" in out.getvalue()
+
+
+def test_a_limited_run_says_how_many_it_takes_and_what_failed(world):
+    from bdnex.ui import mirror_cmd
+
+    web, library, source, settings = world
+    out = io.StringIO()
+    mirror_cmd.mirror_albums(mirror_args("--limit", "2", "--no-covers", "--workers", "1"), settings, library, source, out=out, bar_stream=io.StringIO())
+    text = out.getvalue()
+    assert "This run: the first 2" in text and "Done" in text and "album(s) stored" in text
+    assert library.stats()["albums"] <= 2  # (the fake web has the page of one album only: the others are the failures)
+
+
+def test_a_run_that_fails_and_stops_lists_ten_failures_says_how_many_more_and_exits_1(world):
+    from bdnex.ui import mirror_cmd
+
+    web, library, source, settings = world
+    out = io.StringIO()
+    code = mirror_cmd.mirror_albums(mirror_args("--no-covers", "--workers", "1"), settings, library, source, out=out, bar_stream=io.StringIO())
+    text = out.getvalue()
+    assert code == 1  # it stopped on failures: a script must know
+    assert text.count("  failed: ") == 10 and "... and " in text and "more (`-vv` says all)" in text
+    assert "failures in a row" in text and "left for the next run" in text
+
+
+def test_covers_only_and_no_covers_cancel_each_other(capsys):
+    import argparse
+
+    from bdnex.ui import mirror_cmd
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mirror", action="store_true")
+    mirror_cmd.add_options(parser)
+    with pytest.raises(SystemExit):
+        mirror_cmd.check_options(parser.parse_args(["--mirror", "--covers-only", "--no-covers"]), parser)
+    assert "cancel each other" in capsys.readouterr().err
+    mirror_cmd.check_options(parser.parse_args(["--mirror", "--covers-only"]), parser)  # either alone is fine
+    mirror_cmd.check_options(parser.parse_args(["--mirror", "--no-covers"]), parser)
