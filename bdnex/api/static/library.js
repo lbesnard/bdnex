@@ -364,6 +364,7 @@ async function drawLibrary(params) {
   let shell = null;  // the page's layout (the drawer on a phone is a class of it)
   const treeBox = el("div", { class: "lib-tree", hidden: state.tab !== "folders" }), filterBox = el("div", { class: "lib-filters", hidden: state.tab !== "filters" });
   const chips = el("div", { class: "row lib-chips" }), table = el("div", { class: "panel scroll" }), more = el("div", { class: "more" });
+  autoLoad(more);  // "Show more" presses itself when the end of the list comes near
   const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
   // (a phone only: the button that opens the folders drawer; it lives in the toolbar, which stays in view while the list scrolls)
   const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, "\u2630 Folders and filters");
@@ -405,7 +406,13 @@ async function drawLibrary(params) {
   };
 
   // ---------------------------------------------------------------- the files of the selection
+  let appending = false;  // (the next page is asked for once at a time: the list fills by itself as the end comes near)
   async function load(append) {
+    if (append && appending) return;
+    appending = !!append;
+    try { await loadFiles(append); } finally { appending = false; }
+  }
+  async function loadFiles(append) {
     const token = ++drawToken;
     const offset = append ? state.items.length : 0;
     fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), " Loading the files…"); status.className = "hint";

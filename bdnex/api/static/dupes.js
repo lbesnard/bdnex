@@ -92,6 +92,7 @@ async function drawDupes() {
   const list = el("div", { class: "dup-list" });
   const bar = el("div", { class: "dup-bar" });
   const more = el("div", { class: "more" });
+  autoLoad(more);
   const status = el("p", { class: "hint dup-note-top" });
   const nodes = new Map();  // item -> its card (a card is replaced or removed alone: the answers staged on the others stay)
   let asked = null;         // the group a Library dialog was opened for

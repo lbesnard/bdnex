@@ -122,6 +122,19 @@ function picture(img, path) {
     .catch(() => img.dispatchEvent(new Event("error")));
 }
 
+// An endless list: when the box that holds a "Show more" button scrolls near the screen, its button is pressed for you (the button stays, for a
+// keyboard and for a browser that cannot watch scrolling). The watch starts again each time the box gets a new button, so a short page goes on filling.
+function autoLoad(box) {
+  if (!("IntersectionObserver" in window)) return;
+  const watcher = new IntersectionObserver(entries => {
+    if (!entries.some(e => e.isIntersecting)) return;
+    const button = box.querySelector("button:not([disabled])");
+    if (button) button.click();
+  }, { rootMargin: "900px 0px" });
+  watcher.observe(box);
+  new MutationObserver(() => { watcher.unobserve(box); watcher.observe(box); }).observe(box, { childList: true });
+}
+
 function cover(path, fallbackText) {
   const box = el("div", { class: "cover" });
   const img = el("img", { alt: "", loading: "lazy" });
@@ -165,6 +178,7 @@ function filterLink(field, value, text, hint) {
   return el("a", { href: albumsWith(field, value), title: hint || `All the albums with ${value}`, onclick: () => { const d = $("#dialog"); if (d.open) d.close(); } }, text ?? value);
 }
 
+const REVIEW_CHUNK = 20;
 const VIEWS = {
   overview: { name: "Overview", icon: "◧", async draw() {
     const mine = ++drawToken;
@@ -261,7 +275,7 @@ const VIEWS = {
     if (!canChange()) out.push(el("p", { class: "hint warn" }, rich("This server is read-only: start it with `api.allow_changes: true` (or `--allow-changes`) to answer here. Meanwhile `bdnex review` does the same in the terminal.")));
     if (!data.items.length) out.push(el("div", { class: "panel" }, "Nothing waits for a review."));
     const list = el("div", { class: "review" });
-    for (const item of data.items) {
+    const drawCard = item => {
       const card = el("div", { class: "panel r-card" });
       const answer = async action => {
         try { await api(`/api/review/${item.file_id}`, { method: "POST", body: { action } }); card.remove(); refreshBadge(); }
@@ -282,9 +296,20 @@ const VIEWS = {
             el("button", { onclick: open }, "Compare closely…"),
             item.album.id ? el("button", { onclick: () => albumDialog(item.album.id) }, "The album's details") : null,
             safeUrl(item.album.url) ? el("a", { class: "btn", href: safeUrl(item.album.url), target: "_blank", rel: "noopener noreferrer" }, "The album's page ↗") : null)));
-      list.append(card);
-    }
-    render(...out, list);
+      return card;
+    };
+    // 1,500 cards at once is a page a million pixels tall: twenty at a time, the next ones as you reach the end
+    const more = el("div", { class: "more" });
+    let shown = 0;
+    const next = () => {
+      data.items.slice(shown, shown + REVIEW_CHUNK).forEach(item => list.append(drawCard(item)));
+      shown += REVIEW_CHUNK;
+      fill(more, shown < data.items.length ? el("button", { type: "button", onclick: next }, `Show more (${data.items.length - shown})`) : null);
+    };
+    if (data.items.length) out.push(el("p", { class: "hint" }, `${data.items.length} match(es) wait for a look.`));
+    next();
+    autoLoad(more);
+    render(...out, list, more);
   } },
 
   health: { name: "Health", icon: "✚", async draw() {

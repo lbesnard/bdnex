@@ -291,3 +291,11 @@ def test_the_duplicates_page_has_a_compare_reader_that_turns_the_page_of_every_f
     assert "function compareDialog(files, title)" in dup and "COMPARE_MAX = 4" in dup and "files.length > 1 ? el(\"button\", { type: \"button\", class: \"dup-compare\"" in dup
     assert "/api/files/${file.file_id}/page/${n}?width=" in dup and "end: this file has no page here" in dup  # the reader's own route; a shorter file says so
     assert "#dialog.compare" in css and ".cmp-grid" in css and "--n" in css
+
+
+def test_the_lists_that_say_show_more_fill_themselves_as_the_end_comes_near():
+    app, lib, dup = ((STATIC / n).read_text() for n in ("app.js", "library.js", "dupes.js"))
+    assert "function autoLoad(box)" in app and "IntersectionObserver" in app and "box.querySelector(\"button:not([disabled])\")" in app  # the button stays as the fallback
+    assert "autoLoad(more);" in lib and "autoLoad(more);" in dup and "autoLoad(more);" in app  # the Library, the Duplicates page and the Review page
+    assert "if (append && appending) return;" in lib  # one page at a time: two at once would add the same rows twice
+    assert "REVIEW_CHUNK = 20" in app  # the Review page used to draw every waiting match at once (1,500 cards: a page a million pixels tall)
