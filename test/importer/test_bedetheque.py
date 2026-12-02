@@ -557,3 +557,26 @@ def test_a_series_page_that_is_only_missing_because_we_work_offline_is_not_a_fai
     lib.conn.commit()
     info = Bedetheque(lib, fetch=offline_fetch, sleep=lambda s: None).album_info(ALBUM_URL)  # `import --reparse`: no request
     assert info.title == "Redwin de la Forge" and not info.extra.get("partial")
+
+
+def test_the_album_list_and_its_word_index_are_built_once_for_all_the_sources_of_a_library_file(web, tmp_path):
+    """The web server makes a source for each request: each used to read the whole list again (1.7 s with 370,000 albums)."""
+    root = tmp_path / "comics"
+    root.mkdir()
+    with Library(tmp_path / "l.sqlite", root=root) as lib:
+        Bedetheque(lib, fetch=web, delay=(0, 0), sleep=lambda s: None).update_sitemaps()
+        first, second = (Bedetheque(lib, fetch=web, delay=(0, 0), sleep=lambda s: None) for _ in range(2))
+        assert first._word_index() is second._word_index()  # the same dict: built once
+        assert first.catalogue() is second.catalogue() and first._ids() is second._ids()
+        # other sitemaps (another signature): the next source builds its own list, and the earlier ones keep theirs
+        mini = b'<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://www.bedetheque.com/BD-Dummy-0-5000000.html</loc></url><url><loc>https://www.bedetheque.com/BD-Dummy-9-5000009.html</loc></url></urlset>'
+        lib.cache_put("bedetheque", "sitemap", sitemap.sitemap_urls(60)[0], mini)
+        third = Bedetheque(lib, fetch=web, delay=(0, 0), sleep=lambda s: None)
+        assert third.catalogue() is not first.catalogue() and len(third.catalogue()) != len(first.catalogue())
+
+
+def test_an_in_memory_library_is_never_shared(web):
+    with Library(":memory:") as lib_a, Library(":memory:") as lib_b:
+        a, b = (Bedetheque(lib, fetch=web, delay=(0, 0), sleep=lambda s: None) for lib in (lib_a, lib_b))
+        a.update_sitemaps(), b.update_sitemaps()
+        assert a.catalogue() is not b.catalogue() and a._word_index() is not b._word_index()

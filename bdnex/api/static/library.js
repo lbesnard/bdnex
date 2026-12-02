@@ -333,7 +333,7 @@ function libraryDialogs(host) {
       const go = async () => {
         if (!input.value.trim()) return;
         list.replaceChildren(thinking(path.includes("comicvine") ? "Searching Comic Vine…" : "Searching the album list…"));
-        const stop = working(path.includes("comicvine") ? "Searching Comic Vine…" : "Searching the album list… (the first search loads the whole list: a few seconds)");
+        const stop = working(path.includes("comicvine") ? "Searching Comic Vine…" : "Searching the album list… (right after the server started, the list is still being loaded: a few seconds)");
         try { const got = await api(path, { params: { q: input.value.trim(), ...(extra ? extra() : {}) } }); list.replaceChildren(...(got.items.length ? got.items.map(render) : [el("p", { class: "hint" }, "Nothing found.")])); }
         catch (e) { list.replaceChildren(el("p", { class: "err" }, e.message)); } finally { stop(); }
       };

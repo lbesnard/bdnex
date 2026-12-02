@@ -11,6 +11,7 @@ The same pieces the review screen uses (``library/review_batch``: ``link_now``, 
 
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Any
 
@@ -60,6 +61,29 @@ def album_list(settings):
         found.source = None  # (the library is closed: nothing may use the source again)
         _index.update(key=key, list=found)
         return found
+
+
+def warm(settings) -> None:
+    """At server start, in a thread of its own: build the album list (what the album search uses) and the index of the likely albums (what
+    "Match with an album…" lists first). Each takes seconds of Python on a big list and the first request used to pay for it (and the two, started
+    together, slowed each other down); now they are ready by the time you open the dialog, even straight after a restart. One after the other, so
+    they do not compete; a request that comes while one is being built waits for it instead of building a second copy. Never raises; nothing when
+    there is no library or no album list yet."""
+    def work() -> None:
+        try:
+            if not settings.library_path.exists():
+                return
+            album_list(settings)
+            from bdnex.importer.registry import create_source, offline_settings
+
+            with Library.for_settings(settings, readonly=True) as lib:
+                source = create_source(settings.source, lib, offline_settings(settings))
+                if source.is_ready() and hasattr(source, "warm"):
+                    source.warm()
+        except Exception as err:  # (the album list not downloaded yet, a library that cannot be read: the first request says so)
+            logging.getLogger(__name__).info("the album list was not warmed up: %s", err)
+
+    threading.Thread(target=work, name="bdnex-warm-albums", daemon=True).start()
 
 
 def label_of(candidate) -> str:

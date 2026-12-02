@@ -150,6 +150,8 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                     "`bdnex ls` (`series:nains year:2010..2015 ^genre:humour`).")
     from bdnex.api import komga_api as _komga_api
     app.router.on_startup.append(lambda: _komga_api.warm(settings))  # the list of Komga's books is read before the first click (not for a test client)
+    from bdnex.api import link_api as _link_api
+    app.router.on_startup.append(lambda: _link_api.warm(settings))  # the album list is built in the background: the first "Match with an album…" is as quick as the next (not for a test client)
     app.router.on_startup.append(watcher.start)  # looks at the import sources when `watch.enabled` (not for a test client)
     app.router.on_shutdown.append(watcher.stop)
 
