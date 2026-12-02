@@ -397,10 +397,13 @@ def propose_for_series_address(source, address: str, paths: list[str], found=Non
             proposal.mapping[path] = by_volume[volume]
     numbered = [v for v in volumes.values() if v is not None]
     beyond = sum(v > max(by_volume) for v in numbered) if by_volume else 0
-    if proposal.mapping and beyond * 2 > len(numbered):  # most numbers are past the last volume: chapters, not volumes
-        raise NoVolumeFound(
-            f"{name}: the files are numbered up to {max(numbered)} but the series has {len(by_volume)} volume(s) (up to {max(by_volume)}): "
-            "these look like chapters, not volumes. Nothing was linked.")
+    proposal.albums = albums  # every album of the page: a file can be given any of them by hand
+    if proposal.mapping and beyond * 2 > len(numbered):  # most numbers are past the last volume: chapters, or issues of a magazine the site lists in part
+        proposal.warning = (f"{name}: the files are numbered up to {max(numbered)} but the series has {len(by_volume)} volume(s) (up to {max(by_volume)}): "
+                            "these look like chapters, not volumes, so no file is matched by its number. Choose the album of each file yourself, "
+                            "or leave it.")
+        proposal.mapping.clear()  # a wrong album costs more than none: nothing is proposed, the person picks
+        return proposal
     if not proposal.mapping and len(paths) == 1 and len(albums) == 1 and (volumes[paths[0]] is None or albums[0].volume is None):
         # a series with one album and no volume number (a one-shot, a collected edition) and one file: that album. A number in the file's
         # name (`- 03`) cannot match a page that numbers nothing, and the address was given on purpose; the plan is shown before anything is linked.
