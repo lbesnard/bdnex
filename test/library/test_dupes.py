@@ -126,3 +126,35 @@ def test_a_main_file_with_a_spare_version_is_a_pair_to_look_at(env):
     assert "spare version" in item["reasons"] and len(item["files"]) == 3
     assert [f["spare"] for f in item["files"]].count(True) == 2
     assert dupes.listing(library, settings, why="similar cover")["items"] == []
+
+
+def test_a_spare_file_with_no_main_file_is_a_card_of_one_and_can_be_made_the_main_file(env, make_cbz):
+    settings, library, album, paths, ids = env
+    other = library.add_album(AlbumInfo("b", "2", "Orphan", volume=1))
+    alone = paths[0].replace("T05.cbz", "alone.cbz")
+    shutil.copy(make_cbz("lone.cbz", pages=2), alone)
+    library.add_file(alone, other)
+    library.set_file_fields(alone, spare=1)  # marked spare, but nothing else holds this album: `move` would put the only copy in the spare folder
+    items = dupes.listing(library, settings, why="spare without a main file")["items"]
+    (item,) = items
+    assert [f["name"] for f in item["files"]] == ["alone.cbz"] and item["files"][0]["spare"] is True
+    row = library.get_file(alone)
+    with pytest.raises(dupes.Refused, match="exactly one main"):
+        dupes.check(library, [row], {row["id"]: {"action": "spare"}})
+    dupes.apply(library, settings, [row], {row["id"]: {"action": "keep"}}, item["key"])
+    assert library.get_file(alone)["spare"] == 0
+    assert dupes.listing(library, settings, why="spare without a main file")["items"] == []
+
+
+def test_one_group_is_found_again_by_its_key_and_is_gone_when_its_files_are_not_a_group_any_more(env):
+    settings, library, album, paths, ids = env
+    (item,) = dupes.listing(library, settings)["items"]
+    again = dupes.one(library, settings, item["key"])
+    assert again["key"] == item["key"] and len(again["files"]) == 3
+    other = library.add_album(AlbumInfo("b", "9", "Elsewhere", volume=1))
+    library.conn.execute("UPDATE files SET album_id = ? WHERE id IN (?, ?)", (other, ids[1], ids[2]))  # two of the three linked to another album: the three are no longer one group
+    library.conn.commit()
+    dupes._groups_cache.clear()
+    gone = dupes.one(library, settings, item["key"])
+    assert gone is None  # (the two that moved are a group of their own, under another key)
+    assert {tuple(f["file_id"] for f in i["files"]) for i in dupes.listing(library, settings)["items"]} == {(ids[1], ids[2])}

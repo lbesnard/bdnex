@@ -275,3 +275,12 @@ def test_the_duplicates_view_is_in_the_menu_and_draws_a_card_per_group_that_is_o
     assert "komgaButton(file.file_id)" in dup and "readerDialog(" in dup and "Use the suggestion" in dup and "Show the resolved ones" in dup
     assert "resolve.disabled = !!why" in dup and "at least one file has to stay" in dup  # Resolve waits for the answers
     assert "innerHTML" not in dup and ".dup-files" in css and "--n" in css  # never innerHTML; a column per file
+
+
+def test_the_library_dialogs_are_a_factory_that_the_library_and_the_duplicates_page_both_use():
+    lib, dup = (STATIC / "library.js").read_text(), (STATIC / "dupes.js").read_text()
+    assert "function libraryDialogs(host)" in lib and "return { bulkDialog, versionDialog, linkDialog };" in lib
+    assert "libraryDialogs({ state, status, reloadAll, drawTable, drawBar, followOperation, followJob })" in lib  # the Library passes its own
+    assert lib.index("function libraryDialogs(host)") < lib.index("async function drawLibrary")  # (not inside it any more)
+    assert "libraryDialogs({" in dup and 'openDialog(item, file, "linkDialog")' in dup and 'openDialog(item, file, "bulkDialog")' in dup
+    assert "/api/dupes/group" in dup and "No longer a duplicate" in dup and "replaceWith(fresh)" in dup  # only the card the dialog was opened for changes

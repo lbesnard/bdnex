@@ -534,7 +534,8 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
 .dup-name { font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
 .dup-facts { font-size: 13px; }
 .dup-path { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.dup-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-start; } .dup-tools .btn { font-size: 13px; padding: 5px 10px; }
+.dup-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-start; } .dup-tools .btn, .dup-tools > button { font-size: 13px; padding: 5px 10px; }
+.dup-note-top:empty { display: none; }
 .dup-choices { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
 .dup-choice { text-align: left; padding: 8px 10px; }
 .dup-choice.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
@@ -542,3 +543,4 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
 .dup-note { width: 100%; box-sizing: border-box; }
 .dup-foot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .dup-status { flex: 1 1 200px; min-width: 0; }
+.dup-files[style*="--n:1"] { grid-template-columns: minmax(0, 420px); }

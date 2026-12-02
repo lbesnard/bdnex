@@ -1,7 +1,9 @@
 // The Duplicates view: the files that look like one book, a pair (or more) at a time. Each file shows its cover (click it to read),
 // its name, where `move` would put it, its size, pages and sharpness; you choose what each one is (the main file, a spare version,
 // another version with its own album, or the trash) and press Resolve once every file has an answer. Nothing is changed before that.
-// Uses `el`, `api`, `cover`, `size`, `readerDialog`, `komgaButton`, `header`, `render`, `canChange` of app.js and library.js.
+// *Match with an album…* and *Edit…* open the Library's own dialogs on top of this page (`libraryDialogs`, library.js); when one is
+// closed only the card it was opened for is read again, and it goes away when its files are not a duplicate any more.
+// Uses `el`, `api`, `cover`, `size`, `readerDialog`, `komgaButton`, `header`, `render`, `canChange`, `toast` of app.js and library.js.
 
 const DUP_ACTIONS = [
   ["keep", "Keep", "The main file of the album: the one `move` puts in the collection"],
@@ -10,6 +12,8 @@ const DUP_ACTIONS = [
   ["trash", "Trash", "Moves it to the trash (it can be restored from the Trash page)"],
 ];
 const DUP_PAGE = 20;
+const DUP_RELATION = { identical: "the very same bytes: a true duplicate", "same book": "same page count and cover: the same book",
+  "probably the same book": "same page count (covers not compared)", different: "different page count or cover: perhaps another version, or not a duplicate" };
 
 async function drawDupes() {
   const mine = ++drawToken;
@@ -18,15 +22,58 @@ async function drawDupes() {
   const list = el("div", { class: "dup-list" });
   const bar = el("div", { class: "dup-bar" });
   const more = el("div", { class: "more" });
+  const status = el("p", { class: "hint dup-note-top" });
+  const nodes = new Map();  // item -> its card (a card is replaced or removed alone: the answers staged on the others stay)
+  let asked = null;         // the group a Library dialog was opened for
 
+  // ---------------------------------------------------------------- the Library's dialogs, on top of this page
+  async function follow(id, text) {  // a change queued behind a running task: say where it is, read the card again when it ends
+    for (let waited = 0; waited < 7200; waited += 2) {
+      if (!list.isConnected) return;
+      let job;
+      try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
+      if (job.status === "queued" || job.status === "running") {
+        status.className = "hint warn";
+        status.replaceChildren(job.status === "queued" ? `${text}: waiting for the running task to end, then it is done by itself. ` : `${text}: going on… `, el("a", { href: "#/tasks?job=" + id }, "the queue"));
+        await new Promise(r => setTimeout(r, 2000));
+        continue;
+      }
+      status.className = job.status === "done" ? "hint ok" : "hint warn";
+      status.replaceChildren(job.status === "done" ? `✓ ${text}: done. ` : `${text}: it did not finish (${job.status}). `, el("a", { href: "#/tasks?job=" + id }, "See the task"));
+      if (job.status === "done" && job.result && job.result.job) follow(job.result.job, "Reading the album pages");
+      if (asked) await refreshGroup(asked);
+      return;
+    }
+  }
+  const hostState = { items: [], ticked: new Set(), current: null };  // (`items` names the files of the dialog: the files of the group it was opened for)
+  const dialogs = libraryDialogs({
+    state: hostState, status,
+    reloadAll: async () => { if (asked) await refreshGroup(asked); },
+    drawTable() {}, drawBar() {}, followOperation: follow, followJob: id => follow(id, "Reading the album pages"),
+  });
+  const openDialog = (item, file, which) => {
+    asked = item;
+    hostState.items = item.files.map(f => ({ file_id: f.file_id, name: f.name }));
+    status.textContent = "";
+    return dialogs[which]([file.file_id]);
+  };
+
+  // ---------------------------------------------------------------- reading the list
   async function load(reset) {
     if (state.loading) return;
     state.loading = true;
     try {
       const got = await api("/api/dupes", { params: { state: state.show, why: state.why, offset: reset ? 0 : state.items.length, limit: DUP_PAGE } });
       if (mine !== drawToken) return;
+      const before = state.items.length;
       state.items = reset ? got.items : [...state.items, ...got.items];
       Object.assign(state, { total: got.total, counts: got.counts, labels: got.version_labels, scanned: got.covers_scanned, reasons: got.reasons });
+      if (!reset && before) {  // "show more": the new cards are added, the answers staged on the ones above stay
+        got.items.forEach((item, i) => list.append(groupCard(item, before + i)));
+        drawBar();
+        fill(more, state.items.length < state.total ? el("button", { type: "button", onclick: () => load(false) }, `Show more (${state.total - state.items.length})`) : null);
+        return;
+      }
     } finally { state.loading = false; }
     draw();
   }
@@ -55,20 +102,23 @@ async function drawDupes() {
     await load(true);
   }
 
+  // ---------------------------------------------------------------- one card
   function groupCard(item, at) {
-    const choice = {};  // file id -> { action, note }
+    const choice = {};  // file id -> { action }
     const noteBox = {}; // file id -> the box for the note of a version
     const files = item.files;
+    const alone = files.length === 1;  // a spare file nothing else holds the album of
     const common = item.common;
-    const title = [common.series, common.volume != null ? "T" + String(common.volume).padStart(2, "0") : common.special, common.title && common.title !== common.series ? common.title : ""].filter(Boolean).join(" · ") || "(different albums)";
-    const status = el("div", { class: "dup-status hint" });
+    const title = [common.series, common.volume != null ? "T" + String(common.volume).padStart(2, "0") : common.special, common.title && common.title !== common.series ? common.title : ""].filter(Boolean).join(" · ") || files[0].name;
+    const note = el("div", { class: "dup-status hint" });
+    const fail = e => { note.className = "dup-status err"; note.textContent = e.message; return false; };
     const resolve = el("button", { type: "button", class: "primary", disabled: true, busy: "Resolving…", onclick: async () => {
       const body = { key: item.key, choices: files.map(f => ({ file_id: f.file_id, action: choice[f.file_id].action, note: (noteBox[f.file_id] && noteBox[f.file_id].value || "").trim() })) };
       try {
         const done = await api("/api/dupes/resolve", { method: "POST", body });
         finish(item, `Resolved: ${[done.trashed ? done.trashed + " trashed" : "", done.main ? "1 kept" : "", done.spare ? done.spare + " spare" : "", done.versions ? done.versions + " version(s)" : ""].filter(Boolean).join(", ")}`);
-      } catch (e) { status.className = "dup-status err"; status.textContent = e.message; return false; }
-    } }, "Resolve");
+      } catch (e) { return fail(e); }
+    } }, alone ? "Make it the main file" : "Resolve");
 
     // what is missing before Resolve can be pressed (the server checks the same rules again)
     function check() {
@@ -86,20 +136,21 @@ async function drawDupes() {
         if (!why && files.some(f => choice[f.file_id].action === "version" && f.album_id == null)) why = "a file with no album cannot be a version: match it with an album first";
       }
       resolve.disabled = !!why || !canChange() || item.resolved != null;
-      status.className = "dup-status hint";
-      status.textContent = !canChange() ? "Changes are not allowed on this server (`api.allow_changes`)." : why;
+      note.className = "dup-status hint";
+      note.textContent = !canChange() ? "Changes are not allowed on this server (`api.allow_changes`)." : why;
     }
 
     const buttons = {};
     function pick(file, action) {
       choice[file.file_id] = { action };
-      for (const [a, b] of Object.entries(buttons[file.file_id])) b.classList.toggle("on", a === action);
+      for (const [a, b] of Object.entries(buttons[file.file_id])) { b.classList.toggle("on", a === action); b.setAttribute("aria-pressed", String(a === action)); }
       if (noteBox[file.file_id]) noteBox[file.file_id].hidden = action !== "version";
       check();
     }
     const column = file => {
       buttons[file.file_id] = {};
-      const choices = el("div", { class: "dup-choices", role: "group", "aria-label": "what is " + file.name }, DUP_ACTIONS.map(([action, text, help]) => {
+      const offered = alone ? [["keep", "Make it the main file", "It is the only file of its album: it goes with the album, not in the spare versions folder"]] : DUP_ACTIONS;
+      const choices = el("div", { class: "dup-choices", role: "group", "aria-label": "what is " + file.name }, offered.map(([action, text, help]) => {
         const b = el("button", { type: "button", class: "dup-choice " + action, title: help, "aria-pressed": "false", disabled: item.resolved != null, onclick: () => pick(file, action) }, text);
         buttons[file.file_id][action] = b;
         return b;
@@ -110,7 +161,7 @@ async function drawDupes() {
         el("div", { class: "thumb" }, cover(`/api/files/${file.file_id}/cover?width=360`, file.name),
           el("button", { type: "button", class: "read-over", title: "Read this file", "aria-label": "Read " + file.name, onclick: () => readerDialog({ file_id: file.file_id, name: file.name }) },
             el("span", { class: "ro-icon", "aria-hidden": "true" }, "▶"), el("span", { class: "ro-text" }, " Read"))),
-        el("div", { class: "dup-tags" }, best ? el("span", { class: "tag ok", title: item.suggest.reason }, "★ suggested") : null,
+        el("div", { class: "dup-tags" }, best && files.length > 1 ? el("span", { class: "tag ok", title: item.suggest.reason }, "★ suggested") : null,
           file.damaged ? el("span", { class: "tag bad" }, "damaged") : null, file.spare ? el("span", { class: "tag" }, "spare now") : null,
           !file.exists ? el("span", { class: "tag bad" }, "not on the disk") : null),
         el("div", { class: "dup-name" }, file.name),
@@ -118,46 +169,80 @@ async function drawDupes() {
         el("div", { class: "dup-path", title: file.path }, el("b", {}, "now "), file.where),
         file.dest ? el("div", { class: "dup-path", title: file.dest }, el("b", {}, "goes to "), file.dest) : null,
         el("div", { class: "dup-tools" }, komgaButton(file.file_id),
-          el("a", { class: "btn", href: `#/library?file=${file.file_id}`, target: "_blank", rel: "noopener", title: "Opens the file in the Library: its card has Match with a different album…" }, "Wrong album…")),
+          el("button", { type: "button", disabled: !canChange(), title: "The Library's dialog to choose this file's album, on top of this page", onclick: () => openDialog(item, file, "linkDialog") }, "Match with an album…"),
+          el("button", { type: "button", disabled: !canChange(), title: "The Library's form for this file: every field, kind, volume", onclick: () => openDialog(item, file, "bulkDialog") }, "Edit…")),
         choices, noteBox[file.file_id]);
     };
 
-    const reasonText = item.reasons.join(" + ");
-    const relationText = ({ identical: "the very same bytes: a true duplicate", "same book": "same page count and cover: the same book", "probably the same book": "same page count (covers not compared)", different: "different page count or cover: perhaps another version, or not a duplicate" })[item.relation] || "";
+    const relationText = alone ? "marked as a spare version, but no other file holds this album: `move` would put the only copy in the spare versions folder" : (DUP_RELATION[item.relation] || "");
     const card = el("section", { class: "panel dup-card" + (item.resolved ? " done" : ""), id: "dup-" + item.key },
       el("header", { class: "dup-head" },
-        el("div", {}, el("h2", {}, title), el("div", { class: "hint" }, `${reasonText} — ${relationText}`)),
-        el("span", { class: "tag" }, `${at + 1} of ${state.total}`), item.resolved ? el("span", { class: "tag ok" }, "resolved: " + item.resolved.how) : null),
+        el("div", {}, el("h2", {}, title), el("div", { class: "hint" }, rich(`${item.reasons.join(" + ")} — ${relationText}`))),
+        item.resolved ? el("span", { class: "tag ok" }, "resolved: " + item.resolved.how) : null),
       el("datalist", { id: "dup-labels-" + at }, state.labels.map(l => el("option", { value: l }))),
       el("div", { class: "dup-files", style: `--n:${files.length}` }, files.map(column)),
       item.resolved ? el("div", { class: "dup-foot" },
         el("button", { type: "button", disabled: !canChange(), onclick: async () => { await api("/api/dupes/reopen", { method: "POST", body: { key: item.key } }); await load(true); } }, "Decide again"))
       : el("div", { class: "dup-foot" },
-        el("button", { type: "button", title: item.suggest.reason, onclick: () => { for (const f of files) pick(f, f.file_id === item.suggest.file_id ? "keep" : (item.relation === "identical" ? "trash" : "spare")); } }, "Use the suggestion"),
-        el("button", { type: "button", disabled: !canChange(), title: "These are different books (or fine as they are): they are not listed again", busy: "Saving…", onclick: async () => {
-          try { await api("/api/dupes/dismiss", { method: "POST", body: { key: item.key, how: "not a duplicate" } }); finish(item, "Marked as not a duplicate"); }
-          catch (e) { status.className = "dup-status err"; status.textContent = e.message; return false; } } }, "Not a duplicate"),
-        resolve, status));
+        alone ? null : el("button", { type: "button", title: item.suggest.reason, onclick: () => { for (const f of files) pick(f, f.file_id === item.suggest.file_id ? "keep" : (item.relation === "identical" ? "trash" : "spare")); } }, "Use the suggestion"),
+        el("button", { type: "button", disabled: !canChange(), title: alone ? "Leave it a spare version as it is: it is not listed again" : "These are different books (or fine as they are): they are not listed again", busy: "Saving…", onclick: async () => {
+          try { await api("/api/dupes/dismiss", { method: "POST", body: { key: item.key, how: alone ? "kept as they are" : "not a duplicate" } }); finish(item, alone ? "Left as it is" : "Marked as not a duplicate"); }
+          catch (e) { return fail(e); } } }, alone ? "Leave it as it is" : "Not a duplicate"),
+        resolve, note));
     if (!item.resolved) check();
+    nodes.set(item, card);
     return card;
   }
 
-  // a decided pair leaves the list (the next one comes up); in "show resolved" it stays, marked
+  // ---------------------------------------------------------------- a card changes alone
+  async function recount() {  // the numbers of the bar (a group may have appeared or gone elsewhere)
+    try {
+      const got = await api("/api/dupes", { params: { state: state.show, why: state.why, offset: 0, limit: 1 } });
+      Object.assign(state, { total: got.total, counts: got.counts, scanned: got.covers_scanned });
+      drawBar();
+      fill(more, state.items.length < state.total ? el("button", { type: "button", onclick: () => load(false) }, `Show more (${state.total - state.items.length})`) : null);
+    } catch (e) { /* the bar keeps its old numbers */ }
+  }
+  function remove(item) {
+    const node = nodes.get(item);
+    const at = state.items.indexOf(item);
+    if (at >= 0) state.items.splice(at, 1);
+    nodes.delete(item);
+    if (node) node.remove();
+    if (!state.items.length) draw();
+  }
+  // after a dialog: this group again as it is now. Not a group any more (its files were linked elsewhere, edited, trashed): the card goes away.
+  async function refreshGroup(old) {
+    const got = await api("/api/dupes/group", { params: { key: old.key } });
+    const at = state.items.indexOf(old);
+    if (at < 0) return;
+    if (!got.item) {
+      toast("No longer a duplicate: its card is gone.");
+      remove(old);
+    } else {
+      const node = nodes.get(old), fresh = groupCard(got.item, at);
+      state.items[at] = got.item; nodes.delete(old);
+      if (node) node.replaceWith(fresh);
+      asked = got.item;
+    }
+    await recount();
+  }
+  // a decided group leaves the list (the next one comes up); with "show the resolved ones" it stays, marked
   async function finish(item, text) {
     toast(text);
     refreshBadge();
-    const at = state.items.indexOf(item);
     if (state.show === "open") {
-      state.items.splice(at, 1);
-      state.total -= 1; state.counts.open -= 1; state.counts.resolved += 1;
-      draw();
-      const next = document.getElementById("dup-" + (state.items[at] || {}).key);
-      if (next) next.scrollIntoView({ block: "start", behavior: "smooth" });
+      const next = state.items[state.items.indexOf(item) + 1];
+      remove(item);
+      await recount();
+      const target = next && nodes.get(next);
+      if (target) target.scrollIntoView({ block: "start", behavior: "smooth" });
       if (state.items.length < DUP_PAGE && state.items.length < state.total) await load(false);
     } else await load(true);
   }
 
   function draw() {
+    nodes.clear();
     drawBar();
     const shown = state.items.map((item, at) => groupCard(item, at));
     fill(list, shown.length ? shown : el("div", { class: "panel" }, state.show === "open"
@@ -166,6 +251,6 @@ async function drawDupes() {
     fill(more, state.items.length < state.total ? el("button", { type: "button", onclick: () => load(false) }, `Show more (${state.total - state.items.length})`) : null);
   }
 
-  render(...header("Duplicates", "The same book in several files. Choose what each file is, then press Resolve: nothing changes before that. A file you trash goes to the trash and can be restored."), bar, list, more);
+  render(...header("Duplicates", "The same book in several files. Choose what each file is, then press Resolve: nothing changes before that. A file you trash goes to the trash and can be restored."), bar, status, list, more);
   await load(true);
 }

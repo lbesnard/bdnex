@@ -84,3 +84,11 @@ def test_identical_copies_can_be_settled_in_bulk_after_a_preview(env, make_cbz):
     assert seen["preview"] is True and seen["groups"] == 1 and seen["to_trash"] == 1 and os.path.exists(f"{comics}/a copy.cbz")
     done = web.post("/api/dupes/identical", json={"preview": False}, headers=HEADERS).json()
     assert done["trashed"] == 1 and sum(os.path.exists(f"{comics}/{n}") for n in ("a.cbz", "a copy.cbz")) == 1
+
+
+def test_one_group_can_be_asked_for_again_and_is_null_when_it_is_not_a_group_any_more(twins):
+    settings, album, paths, ids = twins
+    web = client(settings)
+    key = web.get("/api/dupes").json()["items"][0]["key"]
+    assert web.get("/api/dupes/group", params={"key": key}).json()["item"]["key"] == key
+    assert web.get("/api/dupes/group", params={"key": "999-1000"}).json() == {"item": None}

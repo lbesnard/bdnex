@@ -46,7 +46,7 @@ def rows_of(library: Library, key: str) -> list[dict]:
     except ValueError as err:
         raise HTTPException(400, "not a group") from err
     rows = [library.file_by_id(i) for i in ids]
-    if any(row is None for row in rows) or len(rows) < 2:
+    if any(row is None for row in rows) or not rows:
         raise HTTPException(404, "this group is out of date (a file is gone): the page shows the current ones")
     return rows
 
@@ -66,6 +66,11 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
         found["reasons"] = list(dupes.WHY)
         found["version_labels"] = list(settings.duplicates.version_labels)
         return found
+
+    @app.get("/api/dupes/group", dependencies=guarded,
+             summary="One group as it is now (after a file was linked or edited), or `item: null` when its files are not a group any more")
+    def dupes_group(key: str = Query(...), lib: Library = Depends(library_dep)):
+        return {"item": dupes.one(lib, settings, key)}
 
     @app.post("/api/dupes/resolve", dependencies=guarded,
               summary="**Change:** decide one group: which file stays, which are spare versions or versions of their own, which go to the trash (checked first)")

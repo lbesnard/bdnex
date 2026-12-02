@@ -19,7 +19,7 @@ from bdnex.library import health, twins
 
 RESOLVED_KEY = "dupes.resolved"
 ACTIONS = ("keep", "spare", "version", "trash")
-WHY = ("identical content", "same album", "similar cover", "spare version")
+WHY = ("identical content", "same album", "similar cover", "spare version", "spare without a main file")
 
 
 class Refused(ValueError):
@@ -117,7 +117,8 @@ def _stamp(library) -> Optional[tuple]:
     stamps = []
     for suffix in ("", "-wal"):
         try:
-            stamps.append(os.stat(f"{library.path}{suffix}").st_mtime_ns)
+            info = os.stat(f"{library.path}{suffix}")
+            stamps.append((info.st_mtime_ns, info.st_size))
         except OSError:
             if not suffix:
                 return None
@@ -126,15 +127,25 @@ def _stamp(library) -> Optional[tuple]:
 
 
 def spare_groups(library) -> list[dict[str, Any]]:
-    """The albums that have a spare version next to their main file (what the spare versions folder holds). ``health.duplicates`` leaves them out
-    (a file marked spare is already settled), but each is a pair to look at: a true duplicate to trash, or a version to name."""
+    """What the spare versions folder holds. ``health.duplicates`` leaves a file marked spare out (it is settled), but each album with a spare
+    version is a pair to look at: a true duplicate to trash, or a version to name. A spare file with **no main file** (alone on its album, or with
+    no album) is a card of one: ``move`` would put the only copy in the spare folder."""
     rows = [library._file_row(r) for r in library.conn.execute(
-        "SELECT id, path, album_id, md5, size, format, page_count, spare, cover_hash, dpi, corrupted FROM files WHERE album_id IN "
+        "SELECT id, path, album_id, md5, size, format, page_count, spare, cover_hash, dpi, corrupted FROM files WHERE spare = 1 OR album_id IN "
         "(SELECT album_id FROM files WHERE spare = 1 AND album_id IS NOT NULL)")]
     by_album: dict[int, list] = {}
+    found = []
     for row in rows:
-        by_album.setdefault(row["album_id"], []).append(row)
-    return [{"why": "spare version", "files": sorted(files, key=lambda f: f["path"])} for files in by_album.values() if len(files) > 1]
+        if row["album_id"] is None:
+            found.append({"why": "spare without a main file", "files": [row]})
+        else:
+            by_album.setdefault(row["album_id"], []).append(row)
+    for files in by_album.values():
+        if len(files) > 1:
+            found.append({"why": "spare version", "files": sorted(files, key=lambda f: f["path"])})
+        elif files[0]["spare"]:
+            found.append({"why": "spare without a main file", "files": files})
+    return found
 
 
 def merged(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -178,10 +189,25 @@ def raw_groups(library) -> list[dict[str, Any]]:
     return _groups_cache["groups"]
 
 
-def listing(library, settings, state: str = "open", why: str = "", offset: int = 0, limit: int = 20) -> dict[str, Any]:
-    """The groups to show: ``state`` ``open`` (not decided yet), ``resolved`` or ``all``; ``why`` narrows to one reason. Only the page asked for is worked out in full."""
+def item_of(library, settings, group: dict[str, Any], key: str, marks: dict, planned: dict, root: str) -> dict[str, Any]:
+    rows = [library.file_by_id(row["id"]) or row for row in group["files"]]
+    keep, reason = suggest(library, settings, rows)
+    return {"key": key, "why": group["why"], "reasons": group["reasons"], "resolved": marks.get(key), "common": common_of(library, rows),
+            "relation": relation_of(library, settings, rows), "suggest": {"file_id": keep, "reason": reason},
+            "files": [file_json(library, row, planned.get(row["id"]), root) for row in rows]}
+
+
+def planned_for(library, settings, ids: list[int]) -> dict[int, str]:
     from bdnex.library import browse
 
+    try:
+        return browse.plan(library, settings, files=ids) if ids else {}
+    except Exception:  # (a template that cannot say: the destination is left out, the rest shows)
+        return {}
+
+
+def listing(library, settings, state: str = "open", why: str = "", offset: int = 0, limit: int = 20) -> dict[str, Any]:
+    """The groups to show: ``state`` ``open`` (not decided yet), ``resolved`` or ``all``; ``why`` narrows to one reason. Only the page asked for is worked out in full."""
     marks = resolved_marks(library)
     everything = [(g, key_of(g["files"])) for g in raw_groups(library)]
     # the safest first: identical bytes, then the same album, then the covers that only look alike
@@ -190,20 +216,20 @@ def listing(library, settings, state: str = "open", why: str = "", offset: int =
     chosen = [(g, k) for g, k in everything
               if (not why or g["why"] == why) and (state == "all" or (state == "resolved") == (k in marks))]
     page = chosen[offset:offset + limit]
-    wanted = [row["id"] for g, _ in page for row in g["files"]]
-    try:
-        planned = browse.plan(library, settings, files=wanted) if wanted else {}
-    except Exception:  # (a template that cannot say: the destination is left out, the rest shows)
-        planned = {}
+    planned = planned_for(library, settings, [row["id"] for g, _ in page for row in g["files"]])
     root = str(settings.collection_path or "")
-    items = []
-    for group, key in page:
-        rows = [library.file_by_id(row["id"]) or row for row in group["files"]]
-        keep, reason = suggest(library, settings, rows)
-        items.append({"key": key, "why": group["why"], "reasons": group["reasons"], "resolved": marks.get(key), "common": common_of(library, rows),
-                      "relation": relation_of(library, settings, rows), "suggest": {"file_id": keep, "reason": reason},
-                      "files": [file_json(library, row, planned.get(row["id"]), root) for row in rows]})
-    return {"total": len(chosen), "counts": counts, "offset": offset, "items": items}
+    return {"total": len(chosen), "counts": counts, "offset": offset,
+            "items": [item_of(library, settings, group, key, marks, planned, root) for group, key in page]}
+
+
+def one(library, settings, key: str) -> Optional[dict[str, Any]]:
+    """The group named ``key`` as it is now, or ``None``: its files are not a group any more (one was linked to another album, trashed, edited so
+    that they are not alike): the page takes the card away."""
+    for group in raw_groups(library):
+        if key_of(group["files"]) == key:
+            planned = planned_for(library, settings, [row["id"] for row in group["files"]])
+            return item_of(library, settings, group, key, resolved_marks(library), planned, str(settings.collection_path or ""))
+    return None
 
 
 def check(library, rows: list[dict[str, Any]], choices: dict[int, dict[str, Any]]) -> None:
@@ -254,9 +280,10 @@ def apply(library, settings, rows: list[dict[str, Any]], choices: dict[int, dict
             done["trashed"] += 1
     for row in rows:
         choice = choices[row["id"]]
-        if choice["action"] in ("keep", "spare") and row.get("album_id") is not None:
+        if choice["action"] in ("keep", "spare") and (row.get("album_id") is not None or choice["action"] == "keep"):
             library.set_file_fields(path_of[row["id"]], spare=int(choice["action"] == "spare"))
             done["main" if choice["action"] == "keep" else "spare"] += 1
+    _groups_cache.clear()  # (the library file may keep its time stamp for a few milliseconds: what this wrote is never missed)
     mark(library, key, "decided")
     left = [row for row in rows if choices[row["id"]]["action"] != "trash"]
     if len(left) > 1 and key_of(left) != key:

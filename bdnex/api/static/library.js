@@ -83,237 +83,13 @@ const fill = (node, ...kids) => node.replaceChildren(...kids.flat(Infinity).filt
 const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_HINT[level] || level });
 
 // route() asks this first when the address is the Library's: the open page puts a Back / Forward step in place (see `restore`)
-let libraryRestore = null, libraryShellNode = null;
-const libraryShell = () => libraryShellNode;
-
-async function drawLibrary(params) {
-  const mine = ++drawToken;
-  komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
-  const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
-  const state = { treeFilter: null, folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
-                  items: [], count: 0, current: null, ticked: new Set(), last: null,
-                  view: ["details", "small", "large"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
-  let [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets")]);  // (`tree` is replaced when the counts are read again)
-  if (mine !== drawToken) return;
-
-  for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }  // show where a selected folder is
-  let wanted = Number(params.get("file")) || null;  // a link to one file
-  let shell = null;  // the page's layout (the drawer on a phone is a class of it)
-  const treeBox = el("div", { class: "lib-tree", hidden: state.tab !== "folders" }), filterBox = el("div", { class: "lib-filters", hidden: state.tab !== "filters" });
-  const chips = el("div", { class: "row lib-chips" }), table = el("div", { class: "panel scroll" }), more = el("div", { class: "more" });
-  const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
-  // (a phone only: the button that opens the folders drawer; it lives in the toolbar, which stays in view while the list scrolls)
-  const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, "\u2630 Folders and filters");
-
-  // The selection is in the address, so a view can be bookmarked; no redraw. A step that changes what you look at (a folder, a filter, a
-  // file) is a step of the browser's history too (`push`), so the Back button goes to the step before it, not to the page before the Library.
-  // Browsing inside a step (the arrows of a file's sheet, ticks) only replaces the entry.
-  const remember = push => {
-    const q = new URLSearchParams();
-    state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
-    if (state.current) q.set("file", String(state.current.file_id));
-    const url = "#/library" + (q.toString() ? "?" + q : "");
-    const drawer = !!(shell && shell.classList.contains("panel-open"));
-    const sheet = !!state.current && !!(push || (history.state && history.state.sheet));  // this entry opened the file's card
-    if (push && url !== location.hash) history.pushState({ drawer, sheet }, "", url); else history.replaceState({ drawer, sheet }, "", url);
-  };
-  // Opening a file is ONE step of the history, whichever file you then look at: the first opens the card (a step), the next ones replace it, so the cross
-  // (a Back) closes it at once instead of going back through every file you opened (fifty files, fifty closes).
-  const openFile = item => {
-    const open = !!state.current && !!(history.state && history.state.sheet);
-    state.current = item; remember(!open); drawTable(); drawDetail();
-  };
-  // Back and Forward inside the Library: the page puts the step back without drawing everything again (route() asks it first)
-  const restore = p => {
-    if (!shell || !shell.isConnected) return false;
-    state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.ticked.clear();
-    for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }
-    wanted = Number(p.get("file")) || null;
-    shell.classList.toggle("panel-open", !!(history.state && history.state.drawer));
-    drawTree(tree); drawFilters(found.groups); load(false);
-    return true;
-  };
-  libraryRestore = restore;
-  window.addEventListener("popstate", () => { if (shell && shell.isConnected && shell === libraryShell()) shell.classList.toggle("panel-open", !!(history.state && history.state.drawer)); });
-  const queryString = (offset) => {
-    const q = new URLSearchParams({ limit: "100", offset: String(offset) });
-    state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
-    return q.toString();
-  };
-
-  // ---------------------------------------------------------------- the files of the selection
-  async function load(append) {
-    const token = ++drawToken;
-    const offset = append ? state.items.length : 0;
-    fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), " Loading the files…"); status.className = "hint";
-    let data;
-    try { data = await api("/api/browse/files?" + queryString(offset)); } catch (e) { status.textContent = e.message; status.className = "hint err"; return; }
-    if (token !== drawToken) return;
-    state.items = append ? [...state.items, ...data.items] : data.items;
-    state.count = data.count;
-    // a link to one file (or a find result) that is not on the first page: read on until it is there
-    while (!append && wanted && !state.items.some(i => i.file_id === wanted) && state.items.length < state.count) {
-      try { const more = await api("/api/browse/files?" + queryString(state.items.length)); if (token !== drawToken || !more.items.length) break; state.items = [...state.items, ...more.items]; } catch (e) { break; }
-    }
-    if (!append) state.current = state.items.find(i => i.file_id === wanted) || null;
-    if (!append) wanted = null;
-    drawTable(); drawChips(); drawDetail();
-  }
-  // The album pages of a new link are read by a task. When it ends, the page asks again, so the card shows the metadata that came in
-  // without a click back on the file (it gives up when you leave the page, or after ten minutes).
-  async function followJob(id) {
-    for (let waited = 0; waited < 3600; waited += 2) {  // (a task ahead of it in the queue may run a long time)
-      await new Promise(r => setTimeout(r, 2000));
-      if (!shell || !shell.isConnected) return;  // another page: nothing to refresh here
-      let job;
-      try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
-      if (job.status === "running" || job.status === "queued") continue;
-      try { await reloadAll(); refreshBadge(); } catch (e) { return; }
-      status.className = job.status === "done" ? "hint ok" : "hint warn";
-      status.replaceChildren(job.status === "done" ? "\u2713 The album pages were read: the details are up to date. "
-        : "The task that reads the album pages ended with a problem. ", el("a", { href: "#/tasks?job=" + id }, "See the task"));
-      return;
-    }
-  }
-  // A change asked while a task runs is queued by the server (it answers `queued: <job>`): it is done when its turn comes, in order. This
-  // follows it, says where it is, then draws the Library again with the result.
-  async function followOperation(id, text) {
-    const link = el("a", { href: "#/tasks?job=" + id }, "the queue");
-    for (let waited = 0; waited < 7200; waited += 2) {
-      if (!shell || !shell.isConnected) return;
-      let job;
-      try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
-      if (job.status === "queued" || job.status === "running") {
-        status.className = "hint warn";
-        status.replaceChildren(job.status === "queued" ? `${text}: waiting for the running task to end, then it is done by itself. ` : `${text}: going on… `, link);
-        await new Promise(r => setTimeout(r, 2000));
-        continue;
-      }
-      try { await reloadAll(); refreshBadge(); } catch (e) { return; }
-      const r = job.result || {};
-      status.className = job.status === "done" ? "hint ok" : "hint warn";
-      status.replaceChildren(job.status === "done" ? `\u2713 ${text}: done${r.linked != null ? ` (${r.linked} linked)` : r.done != null ? ` (${r.done})` : ""}. `
-        : `${text}: it did not finish (${job.status}). `, el("a", { href: "#/tasks?job=" + id }, "See the task"));
-      if (job.status === "done" && r.job) followJob(r.job);  // the pages of the new albums are read by a task: refresh again when it ends
-      return;
-    }
-  }
-  const reloadAll = async () => {  // after a decision: the counts of the tree and the page again
-    tree = await api("/api/browse/tree");  // kept: the next redraw (opening a folder, choosing another) must not bring the old colours back
-    drawTree(tree);
-    const keep = state.current && state.current.file_id, shown = Math.max(100, state.items.length);
-    const data = await api("/api/browse/files?" + (() => { const q = new URLSearchParams({ limit: String(Math.min(shown, 1000)), offset: "0" });
-      state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); return q.toString(); })());
-    state.items = data.items; state.count = data.count;
-    state.current = state.items.find(i => i.file_id === keep) || null;
-    drawTable(); drawDetail();
-  };
-
-  const GROUP_SEP = "\u001f", selectionOf = n => n.group ? n.path + GROUP_SEP + n.group : n.path;  // a letter group is chosen as `parent<sep>letter`
-  function drawChips() {
-    const parts = [...state.folders].map(f => ({ text: "folder: " + (f.includes(GROUP_SEP) ? `${f.split(GROUP_SEP)[0] || "(top)"}, letter ${f.split(GROUP_SEP)[1]}` : (f || "(top)")), drop: () => state.folders.delete(f) }))
-      .concat([...state.facets].map(f => ({ text: f.replace(":", ": "), drop: () => state.facets.delete(f) })));
-    chips.replaceChildren(...parts.map(p => el("button", { class: "chip", title: "Stop listing this one (nothing is deleted)", onclick: () => { p.drop(); changed(); } }, p.text, " ×")),
-      ...(parts.length ? [el("button", { title: "Only unselects the folders and filters: no file is touched or deleted", onclick: () => { state.folders.clear(); state.facets.clear(); changed(); } }, "Unselect all")] : []));
-    status.className = "hint";
-    status.textContent = `${state.count} file(s)` + (parts.length ? "" : " in the whole library") + (state.count > state.items.length ? `, ${state.items.length} shown` : "");
-  }
-
-  // a "Read" button over a cover, as Komga does: it shows when the mouse is over the cover; a touch screen has no hover, so there it is a small
-  // round badge that is always visible (a tap on the cover itself still opens the card)
-  const readOver = item => el("button", { type: "button", class: "read-over", title: "Read this file", "aria-label": "Read " + item.name,
-    onclick: e => { e.stopPropagation(); readerDialog(item); } }, el("span", { class: "ro-icon", "aria-hidden": "true" }, "\u25B6"), el("span", { class: "ro-text" }, " Read"));
-
-  // small or large icons: the file's first page as a thumbnail (the browser loads the ones in sight only)
-  function drawGrid() {
-    const width = state.view === "small" ? 200 : 360;
-    const tiles = state.items.map((item, index) => el("div", { class: "tile" + (state.current === item ? " current" : ""), title: [item.name, item.album].filter(Boolean).join(" — "),
-        onclick: () => { openFile(item); } },
-      el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
-        el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
-          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), readOver(item)),
-      el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
-      state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
-    table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
-    drawBar();
-    more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
-  }
-  function drawTable() {
-    if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); return; }
-    if (state.view !== "details") { drawGrid(); return; }
-    const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onclick: () => { openFile(item); } },
-      el("td", { onclick: e => e.stopPropagation() }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
-        onclick: e => tick(index, e.target.checked, e.shiftKey) })),
-      el("td", {}, dot(item.level)),
-      // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
-      el("td", {}, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
-        el("div", { class: "sub" }, item.album || "no album"), item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : null),
-      el("td", {}, item.album || el("span", { class: "hint" }, "no album")),
-      el("td", {}, item.link || ""), el("td", {}, item.score != null ? item.score.toFixed(0) : ""), el("td", {}, item.review ? item.review.replace(/^checked=/, "") : ""),
-      el("td", { class: "dest" }, item.dest || "")));
-    table.replaceChildren(el("table", { class: "lib-table" }, el("thead", {}, el("tr", {}, el("th", {}, el("input", { type: "checkbox", "aria-label": "tick the files shown", checked: state.items.length && state.items.every(i => state.ticked.has(i.file_id)),
-        onclick: e => { state.items.forEach(i => e.target.checked ? state.ticked.add(i.file_id) : state.ticked.delete(i.file_id)); drawTable(); drawBar(); } })),
-      ...["", "File", "Album", "Link", "Score", "Review", "Would go to"].map(h => el("th", {}, h)))),
-      el("tbody", {}, rows)));
-    drawBar();
-    more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
-  }
-
-  // ---------------------------------------------------------------- ticking files
-  function tick(index, on, shift) {
-    const item = state.items[index];
-    if (shift && state.last != null && state.items[state.last]) {  // shift-click: everything from the last tick to this one
-      const [a, b] = [state.last, index].sort((x, y) => x - y);
-      for (let i = a; i <= b; i++) on ? state.ticked.add(state.items[i].file_id) : state.ticked.delete(state.items[i].file_id);
-    } else on ? state.ticked.add(item.file_id) : state.ticked.delete(item.file_id);
-    state.last = index;
-    drawTable();
-  }
-  async function tickAll() {
-    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
-    const data = await api("/api/browse/ids?" + q);
-    data.ids.forEach(id => state.ticked.add(id));
-    if (data.truncated) alert(`Only the first ${data.ids.length} of ${data.count} files are ticked: narrow the selection to edit the rest.`);
-    drawTable();
-  }
-  // the ticked files, or everything in the view (the folders and filters chosen), whatever the Tasks page could not know
-  async function applyAction(action) {
-    if (state.ticked.size) { actionDialog(action, [...state.ticked], `the ${state.ticked.size} ticked file(s)`, false); return; }
-    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
-    try { const data = await api("/api/browse/ids?" + q); actionDialog(action, data.ids, `the ${data.count} file(s) of this view`, data.truncated); } catch (e) { alert(e.message); }
-  }
-  async function decideTicked(action) {
-    try {
-      const got = await api("/api/browse/decide", { method: "POST", body: { file_ids: [...state.ticked], action } });
-      const n = state.ticked.size;
-      state.ticked.clear();
-      if (got.queued) { drawTable(); drawBar(); followOperation(got.queued, `${action === "keep" ? "Confirming" : "Unlinking"} ${n} file(s)`); return; }
-      await reloadAll(); refreshBadge();
-    } catch (e) { alert(e.message); return false; }
-  }
-  function drawBar() {
-    const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
-    fill(bar, panelButton,
-      el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, not only the ones shown" }, `Tick all ${state.count}`),
-      n ? el("button", { onclick: () => { state.ticked.clear(); drawTable(); } }, "Clear ticks") : null,
-      el("span", { class: "hint" }, n ? `${n} ticked` : "none ticked"),
-      el("button", { disabled: !target.length || !canChange(), title: "Choose the album of the ticked files (or of the file you are looking at): search, an address, a whole series by volume, Comic Vine",
-        onclick: () => linkDialog(target) }, n > 1 ? `Match the ${n} ticked with an album…` : "Match with an album…"),
-      n ? el("button", { disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green, as the review screen's k on marked files",
-        onclick: () => decideTicked("keep") }, `Confirm the ${n} ticked`) : null,
-      n ? el("button", { disabled: !canChange(), title: "Unlink the ticked files from their albums (they stay on disk)",
-        onclick: () => confirm(`Unlink the ${n} ticked file(s) from their albums? They stay on disk.`) && decideTicked("unlink") }, `Unlink the ${n} ticked`) : null,
-      el("button", { class: "primary", disabled: !target.length || !canChange(),
-        title: canChange() ? "Set fields on the ticked files together (or on the file you are looking at, when none is ticked)" : "Read-only server: `api.allow_changes` lets you edit here",
-        onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"),
-      el("span", { class: "viewmode", role: "group", "aria-label": "how the files are shown" }, [["details", "☰", "Details"], ["small", "▦", "Small icons"], ["large", "▩", "Large icons"]].map(([id, icon, text]) =>
-        el("button", { type: "button", title: text, "aria-pressed": String(state.view === id), class: state.view === id ? "on" : "",
-          onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),
-      el("details", { class: "acts actions" }, el("summary", { class: "btn" }, "Actions ▾"), el("div", { class: "menu" },
-        ACTIONS.map(action => el("button", { type: "button", disabled: !state.count, title: action.help.replace(/`/g, ""),
-          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, action.label)))));
-  }
-
+// The dialogs of the Library that change files: the form for ticked files, "another version" and "choose the album". `host` is what they need of
+// the page that opens them: `state` (`items` to name the files, `ticked`), `status` (a line to say what was done), `reloadAll` (called after a change),
+// `drawTable` / `drawBar` (the Library's own redraws; nothing for another page), `followOperation(job, text)` (follows a queued change) and
+// `followJob(job)` (waits for the task that reads the pages of new albums).
+// The Library and the Duplicates page each pass their own, so a dialog works on top of either, and closing it leaves the page as it was.
+function libraryDialogs(host) {
+  const { state, status, reloadAll, drawTable, drawBar, followOperation, followJob } = host;
   // ---------------------------------------------------------------- one form for the ticked files (the review screen's E)
   async function bulkDialog(ids) {
     const dialog = $("#dialog");
@@ -566,6 +342,243 @@ async function drawLibrary(params) {
     draw();
     if (!dialog.open) { dialog.replaceChildren(slot, out); dialog.showModal(); } else dialog.replaceChildren(slot, out);
   }
+
+  return { bulkDialog, versionDialog, linkDialog };
+}
+
+let libraryRestore = null, libraryShellNode = null;
+const libraryShell = () => libraryShellNode;
+
+async function drawLibrary(params) {
+  const mine = ++drawToken;
+  komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
+  const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
+  const state = { treeFilter: null, folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
+                  items: [], count: 0, current: null, ticked: new Set(), last: null,
+                  view: ["details", "small", "large"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
+  let [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets")]);  // (`tree` is replaced when the counts are read again)
+  if (mine !== drawToken) return;
+
+  for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }  // show where a selected folder is
+  let wanted = Number(params.get("file")) || null;  // a link to one file
+  let shell = null;  // the page's layout (the drawer on a phone is a class of it)
+  const treeBox = el("div", { class: "lib-tree", hidden: state.tab !== "folders" }), filterBox = el("div", { class: "lib-filters", hidden: state.tab !== "filters" });
+  const chips = el("div", { class: "row lib-chips" }), table = el("div", { class: "panel scroll" }), more = el("div", { class: "more" });
+  const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
+  // (a phone only: the button that opens the folders drawer; it lives in the toolbar, which stays in view while the list scrolls)
+  const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, "\u2630 Folders and filters");
+
+  // The selection is in the address, so a view can be bookmarked; no redraw. A step that changes what you look at (a folder, a filter, a
+  // file) is a step of the browser's history too (`push`), so the Back button goes to the step before it, not to the page before the Library.
+  // Browsing inside a step (the arrows of a file's sheet, ticks) only replaces the entry.
+  const remember = push => {
+    const q = new URLSearchParams();
+    state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
+    if (state.current) q.set("file", String(state.current.file_id));
+    const url = "#/library" + (q.toString() ? "?" + q : "");
+    const drawer = !!(shell && shell.classList.contains("panel-open"));
+    const sheet = !!state.current && !!(push || (history.state && history.state.sheet));  // this entry opened the file's card
+    if (push && url !== location.hash) history.pushState({ drawer, sheet }, "", url); else history.replaceState({ drawer, sheet }, "", url);
+  };
+  // Opening a file is ONE step of the history, whichever file you then look at: the first opens the card (a step), the next ones replace it, so the cross
+  // (a Back) closes it at once instead of going back through every file you opened (fifty files, fifty closes).
+  const openFile = item => {
+    const open = !!state.current && !!(history.state && history.state.sheet);
+    state.current = item; remember(!open); drawTable(); drawDetail();
+  };
+  // Back and Forward inside the Library: the page puts the step back without drawing everything again (route() asks it first)
+  const restore = p => {
+    if (!shell || !shell.isConnected) return false;
+    state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.ticked.clear();
+    for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }
+    wanted = Number(p.get("file")) || null;
+    shell.classList.toggle("panel-open", !!(history.state && history.state.drawer));
+    drawTree(tree); drawFilters(found.groups); load(false);
+    return true;
+  };
+  libraryRestore = restore;
+  window.addEventListener("popstate", () => { if (shell && shell.isConnected && shell === libraryShell()) shell.classList.toggle("panel-open", !!(history.state && history.state.drawer)); });
+  const queryString = (offset) => {
+    const q = new URLSearchParams({ limit: "100", offset: String(offset) });
+    state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
+    return q.toString();
+  };
+
+  // ---------------------------------------------------------------- the files of the selection
+  async function load(append) {
+    const token = ++drawToken;
+    const offset = append ? state.items.length : 0;
+    fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), " Loading the files…"); status.className = "hint";
+    let data;
+    try { data = await api("/api/browse/files?" + queryString(offset)); } catch (e) { status.textContent = e.message; status.className = "hint err"; return; }
+    if (token !== drawToken) return;
+    state.items = append ? [...state.items, ...data.items] : data.items;
+    state.count = data.count;
+    // a link to one file (or a find result) that is not on the first page: read on until it is there
+    while (!append && wanted && !state.items.some(i => i.file_id === wanted) && state.items.length < state.count) {
+      try { const more = await api("/api/browse/files?" + queryString(state.items.length)); if (token !== drawToken || !more.items.length) break; state.items = [...state.items, ...more.items]; } catch (e) { break; }
+    }
+    if (!append) state.current = state.items.find(i => i.file_id === wanted) || null;
+    if (!append) wanted = null;
+    drawTable(); drawChips(); drawDetail();
+  }
+  // The album pages of a new link are read by a task. When it ends, the page asks again, so the card shows the metadata that came in
+  // without a click back on the file (it gives up when you leave the page, or after ten minutes).
+  async function followJob(id) {
+    for (let waited = 0; waited < 3600; waited += 2) {  // (a task ahead of it in the queue may run a long time)
+      await new Promise(r => setTimeout(r, 2000));
+      if (!shell || !shell.isConnected) return;  // another page: nothing to refresh here
+      let job;
+      try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
+      if (job.status === "running" || job.status === "queued") continue;
+      try { await reloadAll(); refreshBadge(); } catch (e) { return; }
+      status.className = job.status === "done" ? "hint ok" : "hint warn";
+      status.replaceChildren(job.status === "done" ? "\u2713 The album pages were read: the details are up to date. "
+        : "The task that reads the album pages ended with a problem. ", el("a", { href: "#/tasks?job=" + id }, "See the task"));
+      return;
+    }
+  }
+  // A change asked while a task runs is queued by the server (it answers `queued: <job>`): it is done when its turn comes, in order. This
+  // follows it, says where it is, then draws the Library again with the result.
+  async function followOperation(id, text) {
+    const link = el("a", { href: "#/tasks?job=" + id }, "the queue");
+    for (let waited = 0; waited < 7200; waited += 2) {
+      if (!shell || !shell.isConnected) return;
+      let job;
+      try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
+      if (job.status === "queued" || job.status === "running") {
+        status.className = "hint warn";
+        status.replaceChildren(job.status === "queued" ? `${text}: waiting for the running task to end, then it is done by itself. ` : `${text}: going on… `, link);
+        await new Promise(r => setTimeout(r, 2000));
+        continue;
+      }
+      try { await reloadAll(); refreshBadge(); } catch (e) { return; }
+      const r = job.result || {};
+      status.className = job.status === "done" ? "hint ok" : "hint warn";
+      status.replaceChildren(job.status === "done" ? `\u2713 ${text}: done${r.linked != null ? ` (${r.linked} linked)` : r.done != null ? ` (${r.done})` : ""}. `
+        : `${text}: it did not finish (${job.status}). `, el("a", { href: "#/tasks?job=" + id }, "See the task"));
+      if (job.status === "done" && r.job) followJob(r.job);  // the pages of the new albums are read by a task: refresh again when it ends
+      return;
+    }
+  }
+  const reloadAll = async () => {  // after a decision: the counts of the tree and the page again
+    tree = await api("/api/browse/tree");  // kept: the next redraw (opening a folder, choosing another) must not bring the old colours back
+    drawTree(tree);
+    const keep = state.current && state.current.file_id, shown = Math.max(100, state.items.length);
+    const data = await api("/api/browse/files?" + (() => { const q = new URLSearchParams({ limit: String(Math.min(shown, 1000)), offset: "0" });
+      state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); return q.toString(); })());
+    state.items = data.items; state.count = data.count;
+    state.current = state.items.find(i => i.file_id === keep) || null;
+    drawTable(); drawDetail();
+  };
+
+  const GROUP_SEP = "\u001f", selectionOf = n => n.group ? n.path + GROUP_SEP + n.group : n.path;  // a letter group is chosen as `parent<sep>letter`
+  function drawChips() {
+    const parts = [...state.folders].map(f => ({ text: "folder: " + (f.includes(GROUP_SEP) ? `${f.split(GROUP_SEP)[0] || "(top)"}, letter ${f.split(GROUP_SEP)[1]}` : (f || "(top)")), drop: () => state.folders.delete(f) }))
+      .concat([...state.facets].map(f => ({ text: f.replace(":", ": "), drop: () => state.facets.delete(f) })));
+    chips.replaceChildren(...parts.map(p => el("button", { class: "chip", title: "Stop listing this one (nothing is deleted)", onclick: () => { p.drop(); changed(); } }, p.text, " ×")),
+      ...(parts.length ? [el("button", { title: "Only unselects the folders and filters: no file is touched or deleted", onclick: () => { state.folders.clear(); state.facets.clear(); changed(); } }, "Unselect all")] : []));
+    status.className = "hint";
+    status.textContent = `${state.count} file(s)` + (parts.length ? "" : " in the whole library") + (state.count > state.items.length ? `, ${state.items.length} shown` : "");
+  }
+
+  // a "Read" button over a cover, as Komga does: it shows when the mouse is over the cover; a touch screen has no hover, so there it is a small
+  // round badge that is always visible (a tap on the cover itself still opens the card)
+  const readOver = item => el("button", { type: "button", class: "read-over", title: "Read this file", "aria-label": "Read " + item.name,
+    onclick: e => { e.stopPropagation(); readerDialog(item); } }, el("span", { class: "ro-icon", "aria-hidden": "true" }, "\u25B6"), el("span", { class: "ro-text" }, " Read"));
+
+  // small or large icons: the file's first page as a thumbnail (the browser loads the ones in sight only)
+  function drawGrid() {
+    const width = state.view === "small" ? 200 : 360;
+    const tiles = state.items.map((item, index) => el("div", { class: "tile" + (state.current === item ? " current" : ""), title: [item.name, item.album].filter(Boolean).join(" — "),
+        onclick: () => { openFile(item); } },
+      el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
+        el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
+          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), readOver(item)),
+      el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
+      state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
+    table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
+    drawBar();
+    more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
+  }
+  function drawTable() {
+    if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); return; }
+    if (state.view !== "details") { drawGrid(); return; }
+    const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onclick: () => { openFile(item); } },
+      el("td", { onclick: e => e.stopPropagation() }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
+        onclick: e => tick(index, e.target.checked, e.shiftKey) })),
+      el("td", {}, dot(item.level)),
+      // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
+      el("td", {}, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
+        el("div", { class: "sub" }, item.album || "no album"), item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : null),
+      el("td", {}, item.album || el("span", { class: "hint" }, "no album")),
+      el("td", {}, item.link || ""), el("td", {}, item.score != null ? item.score.toFixed(0) : ""), el("td", {}, item.review ? item.review.replace(/^checked=/, "") : ""),
+      el("td", { class: "dest" }, item.dest || "")));
+    table.replaceChildren(el("table", { class: "lib-table" }, el("thead", {}, el("tr", {}, el("th", {}, el("input", { type: "checkbox", "aria-label": "tick the files shown", checked: state.items.length && state.items.every(i => state.ticked.has(i.file_id)),
+        onclick: e => { state.items.forEach(i => e.target.checked ? state.ticked.add(i.file_id) : state.ticked.delete(i.file_id)); drawTable(); drawBar(); } })),
+      ...["", "File", "Album", "Link", "Score", "Review", "Would go to"].map(h => el("th", {}, h)))),
+      el("tbody", {}, rows)));
+    drawBar();
+    more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
+  }
+
+  // ---------------------------------------------------------------- ticking files
+  function tick(index, on, shift) {
+    const item = state.items[index];
+    if (shift && state.last != null && state.items[state.last]) {  // shift-click: everything from the last tick to this one
+      const [a, b] = [state.last, index].sort((x, y) => x - y);
+      for (let i = a; i <= b; i++) on ? state.ticked.add(state.items[i].file_id) : state.ticked.delete(state.items[i].file_id);
+    } else on ? state.ticked.add(item.file_id) : state.ticked.delete(item.file_id);
+    state.last = index;
+    drawTable();
+  }
+  async function tickAll() {
+    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
+    const data = await api("/api/browse/ids?" + q);
+    data.ids.forEach(id => state.ticked.add(id));
+    if (data.truncated) alert(`Only the first ${data.ids.length} of ${data.count} files are ticked: narrow the selection to edit the rest.`);
+    drawTable();
+  }
+  // the ticked files, or everything in the view (the folders and filters chosen), whatever the Tasks page could not know
+  async function applyAction(action) {
+    if (state.ticked.size) { actionDialog(action, [...state.ticked], `the ${state.ticked.size} ticked file(s)`, false); return; }
+    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
+    try { const data = await api("/api/browse/ids?" + q); actionDialog(action, data.ids, `the ${data.count} file(s) of this view`, data.truncated); } catch (e) { alert(e.message); }
+  }
+  async function decideTicked(action) {
+    try {
+      const got = await api("/api/browse/decide", { method: "POST", body: { file_ids: [...state.ticked], action } });
+      const n = state.ticked.size;
+      state.ticked.clear();
+      if (got.queued) { drawTable(); drawBar(); followOperation(got.queued, `${action === "keep" ? "Confirming" : "Unlinking"} ${n} file(s)`); return; }
+      await reloadAll(); refreshBadge();
+    } catch (e) { alert(e.message); return false; }
+  }
+  function drawBar() {
+    const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
+    fill(bar, panelButton,
+      el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, not only the ones shown" }, `Tick all ${state.count}`),
+      n ? el("button", { onclick: () => { state.ticked.clear(); drawTable(); } }, "Clear ticks") : null,
+      el("span", { class: "hint" }, n ? `${n} ticked` : "none ticked"),
+      el("button", { disabled: !target.length || !canChange(), title: "Choose the album of the ticked files (or of the file you are looking at): search, an address, a whole series by volume, Comic Vine",
+        onclick: () => linkDialog(target) }, n > 1 ? `Match the ${n} ticked with an album…` : "Match with an album…"),
+      n ? el("button", { disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green, as the review screen's k on marked files",
+        onclick: () => decideTicked("keep") }, `Confirm the ${n} ticked`) : null,
+      n ? el("button", { disabled: !canChange(), title: "Unlink the ticked files from their albums (they stay on disk)",
+        onclick: () => confirm(`Unlink the ${n} ticked file(s) from their albums? They stay on disk.`) && decideTicked("unlink") }, `Unlink the ${n} ticked`) : null,
+      el("button", { class: "primary", disabled: !target.length || !canChange(),
+        title: canChange() ? "Set fields on the ticked files together (or on the file you are looking at, when none is ticked)" : "Read-only server: `api.allow_changes` lets you edit here",
+        onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"),
+      el("span", { class: "viewmode", role: "group", "aria-label": "how the files are shown" }, [["details", "☰", "Details"], ["small", "▦", "Small icons"], ["large", "▩", "Large icons"]].map(([id, icon, text]) =>
+        el("button", { type: "button", title: text, "aria-pressed": String(state.view === id), class: state.view === id ? "on" : "",
+          onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),
+      el("details", { class: "acts actions" }, el("summary", { class: "btn" }, "Actions ▾"), el("div", { class: "menu" },
+        ACTIONS.map(action => el("button", { type: "button", disabled: !state.count, title: action.help.replace(/`/g, ""),
+          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, action.label)))));
+  }
+
+  // the dialogs (one form for the ticked files, another version, choose the album) are a factory of their own: the Duplicates page opens them too
+  const { bulkDialog, versionDialog, linkDialog } = libraryDialogs({ state, status, reloadAll, drawTable, drawBar, followOperation, followJob });
 
   // ---------------------------------------------------------------- the file under the cursor
   function drawDetail() {
