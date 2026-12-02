@@ -279,7 +279,9 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         if album:
             record = lib.series_record(album["id"])
             album["series"] = (record or {}).get("name")
-        return details_of(file, album)
+        from bdnex.library import twins
+
+        return {**details_of(file, album), "same_album": twins.same_album(lib, file)}  # (its album's other files and version links, to go there)
 
     @app.get("/api/browse/ids", dependencies=guarded,
              summary="The ids of every file of a selection (to tick them all), at most 2000")

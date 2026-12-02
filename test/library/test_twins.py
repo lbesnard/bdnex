@@ -166,3 +166,21 @@ def test_a_move_never_sends_the_only_file_of_an_album_to_the_spare_versions_fold
     library.set_file_fields(again, spare=1)  # now another file holds the album as its main one: this one really is an extra version
     library.set_file_fields(spare, spare=0)
     assert browse.plan(library, settings, files=[library.get_file(again)["id"]])[library.get_file(again)["id"]].startswith("_versions/")
+
+
+def test_same_album_says_what_a_file_is_linked_to_from_both_sides(env):
+    settings, library, album, main, spare = env
+    here = twins.same_album(library, library.get_file(spare))
+    assert here["album"]["id"] == album and here["album"]["label"]
+    assert [(f["name"], f["spare"], f["current"]) for f in here["files"]] == [("T05.cbz", False, False), ("T05 bis.cbz", True, True)]  # the main file first, this one marked
+    assert here["version_of"] is None and here["versions"] == []
+    assert any(line.startswith("Same album") and "T05.cbz (main)" in line for line in twins.same_album_lines(here))
+    new = twins.keep_as_version(library, spare, "version", "N&B")  # the spare file becomes a version of its own
+    from_the_version = twins.same_album(library, library.get_file(spare))
+    assert from_the_version["version_of"]["album_id"] == album and [f["name"] for f in from_the_version["version_of"]["files"]] == ["T05.cbz"]
+    assert [f["name"] for f in from_the_version["files"]] == ["T05 bis.cbz"]  # alone on its own album now
+    from_the_main = twins.same_album(library, library.get_file(main))
+    assert [(v["album_id"], v["relation"], [f["name"] for f in v["files"]]) for v in from_the_main["versions"]] == [(new, "version", ["T05 bis.cbz"])]
+    lines = twins.same_album_lines(from_the_main)
+    assert any("A version of this album" in line and "T05 bis.cbz" in line for line in lines)  # and the way back: its file, to open it
+    assert twins.same_album(library, {"id": 1, "album_id": None}) is None and twins.same_album_lines(None) == []

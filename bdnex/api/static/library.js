@@ -413,7 +413,7 @@ function libraryDialogs(host) {
       fill(out, close, el("h2", { style: "margin-top:0" }, p.title), p.note ? el("p", { class: "hint" }, p.note) : null,
         el("p", { class: "hint" }, "Check each file's album; untick one to leave it as it is. Nothing is linked until you press the button."),
         el("table", { class: "lib-table" }, el("tbody", {}, picks.map(x => el("tr", {}, el("td", {}, x.on), el("td", {}, x.row.name),
-          el("td", {}, x.select || (x.row.target ? x.row.target.label : el("span", { class: "hint" }, "no album found")), x.row.target && x.row.target.detail ? el("small", { class: "hint" }, " " + x.row.target.detail) : null))))),
+          el("td", {}, x.select || (x.row.target ? x.row.target.label : el("span", { class: "hint" }, "no album found")), x.row.target && x.row.target.detail ? el("small", { class: "hint" + (x.row.target.warn ? " warn" : "") }, " " + x.row.target.detail) : null))))),
         problem, el("div", { class: "row d-actions" }, go, el("button", { type: "button", onclick: draw }, "Back")));
     }
     draw();
@@ -695,8 +695,23 @@ async function drawLibrary(params) {
       catch (e) { detail.append(el("p", { class: "err" }, e.message)); return false; }
     };
     const allowed = canChange();
-    const factBox = el("div", {});  // what the file says next to what the album says: it arrives a moment after the card
-    api(`/api/browse/file/${item.file_id}`).then(d => { if (state.current === item) fill(factBox, factsTable({ path: item.path, file: d.file, album: d.album || {} })); }).catch(() => {});
+    const factBox = el("div", {}), sameBox = el("div", { class: "same-album-box" });  // what the file says next to what the album says, and what it is linked to: they arrive a moment after the card
+    api(`/api/browse/file/${item.file_id}`).then(d => { if (state.current === item) { fill(factBox, factsTable({ path: item.path, file: d.file, album: d.album || {} })); fill(sameBox, sameAlbumPanel(d.same_album)); } }).catch(() => {});
+    // Same album: every file of the album (this one marked, the main file first) and the version links, each a click away; "Open" goes to that file wherever it is
+    const sameAlbumPanel = info => {
+      if (!info || (info.files.length < 2 && !info.version_of && !info.versions.length)) return null;  // alone on its album, no version: nothing to say
+      const row = f => el("div", { class: "sa-row" + (f.current ? " current" : "") },
+        el("span", { class: "tag" + (f.spare ? "" : " ok"), title: f.spare ? "a spare version: `move` puts it in the spare versions folder" : "the main file of the album" }, f.spare ? "spare" : "main"),
+        el("span", { class: "sa-name", title: f.path }, f.name, f.current ? el("small", { class: "hint" }, " (this file)") : null),
+        el("small", { class: "hint" }, [f.format ? f.format.toUpperCase() : "", f.pages != null ? f.pages + " pages" : "", size(f.size)].filter(Boolean).join(" · ")),
+        f.current ? null : el("button", { type: "button", class: "sa-open", title: "Open this file's card (its folder opens in the list)", onclick: () => openFound(f) }, "Open"));
+      const linked = (title, v) => el("div", { class: "sa-linked" }, el("div", { class: "hint" }, title + " ", el("strong", {}, v.label), " · ",
+        el("a", { href: "#/albums?q=" + encodeURIComponent(`id:${v.album_id}`) }, "the album")), v.files.length ? v.files.map(row) : el("small", { class: "hint" }, "no file of its own"));
+      return el("details", { class: "same-album", open: true }, el("summary", {}, info.files.length > 1 ? `Same album: ${info.files.length} files` : "Linked albums"),
+        info.files.length > 1 ? el("div", { class: "hint" }, info.album.label) : null, info.files.length > 1 ? info.files.map(row) : null,
+        info.version_of ? linked(`This album is a ${info.version_of.relation} of`, info.version_of) : null,
+        ...info.versions.map(v => linked(`A ${v.relation} of this album:`, v)));
+    };
     if (shell) shell.classList.remove("panel-open");  // a file chosen from the find box: the folders drawer gets out of the way (no step of its own)
     const at = state.items.indexOf(item);
     const go = step => { const next = state.items[at + step]; if (next) { state.current = next; remember(); drawTable(); drawDetail(); } };
@@ -715,6 +730,7 @@ async function drawLibrary(params) {
       el("div", { class: "r-text" },
         el("h3", {}, dot(item.level), " ", item.album || "(no album)"),
         el("p", { class: "path" }, item.path),
+        sameBox,
         factBox,
         item.why.length ? el("p", { class: "warn" }, item.why.join(" · ")) : null,
         el("p", { class: "hint" }, [item.link ? `link: ${item.link}` : null, item.score != null ? `import score ${item.score.toFixed(0)}` : null,

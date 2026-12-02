@@ -2317,3 +2317,44 @@ def test_a_name_already_in_the_list_is_not_offered_again(env):
 
     drive(db, root, script)
     assert seen["screen"] != "AskScreen"
+
+
+def test_d_on_a_file_alone_on_its_album_still_says_what_it_is_linked_to(env):
+    from bdnex.library import twins
+
+    db, root, paths = env
+    with Library(db, root=root) as lib:
+        twins.keep_as_version(lib, paths["spare"], "version", "N&B")  # the spare file is a version of its own now: the main file is alone on its album
+    said = []
+
+    async def script(app, pilot, lib):
+        app.notify = lambda message, **kw: said.append(str(message))
+        app.open_folder("Series/Klezmer")
+        await settle(app, pilot)
+        await pilot.press("D")
+        await pilot.pause()
+
+    drive(db, root, script)
+    text = "\n".join(said)
+    assert "only one of its album" in text and "A version of this album" in text and "N&B" in text and "Klezmer T05 spare.cbz" in text  # the way to the other file
+
+
+def test_g_in_the_duplicate_screen_goes_to_the_folder_of_the_file_under_the_cursor(env):
+    db, root, paths = env
+    seen = {}
+
+    async def script(app, pilot, lib):
+        app.open_folder("Series/Klezmer")
+        await settle(app, pilot)
+        went = []
+        app.open_folder = went.append
+        await pilot.press("D")
+        await pilot.pause()
+        seen["lines"] = "\n".join(app.screen.lines)
+        await pilot.press("down", "g")
+        await settle(app, pilot)
+        seen["went"] = went
+
+    drive(db, root, script)
+    assert seen["went"] == ["Series/Klezmer"]  # the folder of that file, opened in the table
+    assert "Same album" not in seen["lines"]  # (the files of the album are listed by the screen itself)
