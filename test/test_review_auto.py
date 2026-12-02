@@ -281,3 +281,83 @@ def test_each_file_and_each_candidate_cover_is_said(env, monkeypatch):
     assert "[1/1] Nains - T05 - Autre.cbz" in text and "now: Nains Redwin" in text
     assert "* cover   3%" in text and "cover  85%" in text and "-> better:" in text
     assert "Covers compared: 1 better album(s) found" in text
+
+
+# ------------------------------------------------------------------ found by mutation testing: the edges of the "better album" rule
+def _better(env, monkeypatch, covers_of, matches, file_cover=None):
+    db, files = env
+    with Library(db) as lib:
+        settings, verdicts = _wrong_verdict(env, lib)
+        verdicts[0].cover = file_cover
+        _compare_with(monkeypatch, covers_of, matches)
+        found = recheck_cmd.look_for_better(settings, lib, verdicts, 5)
+        return found, verdicts[0].better, settings
+
+
+def test_a_cover_exactly_at_the_vote_minimum_and_exactly_the_lead_ahead_wins_and_one_point_less_does_not(env, monkeypatch):
+    from bdnex.importer.session_vote import LEAD
+
+    minimum = 60.0  # match.cover_vote_min
+    matches = [_Cand("1", 85), _Cand("2", 80)]
+    found, better, settings = _better(env, monkeypatch, {"1": minimum - LEAD, "2": minimum}, matches)
+    assert settings.match.cover_vote_min == minimum and found == 1 and better["cover"] == minimum
+    assert _better(env, monkeypatch, {"1": minimum - LEAD + 1, "2": minimum}, matches)[0] == 0  # one point short of the lead
+    assert _better(env, monkeypatch, {"1": 0.0, "2": minimum - 1}, matches)[0] == 0  # one point short of the minimum
+
+
+def test_a_candidate_scoring_under_the_medium_threshold_is_never_offered_whatever_its_cover(env, monkeypatch):
+    medium = 70
+    matches = [_Cand("1", 85), _Cand("2", medium - 1)]
+    assert _better(env, monkeypatch, {"1": 0.0, "2": 99.0}, matches)[0] == 0
+    assert _better(env, monkeypatch, {"1": 0.0, "2": 99.0}, [_Cand("1", 85), _Cand("2", medium)])[0] == 1  # exactly medium counts
+
+
+def test_the_cover_of_the_album_now_linked_counts_as_a_rival_and_so_does_the_covers_own_percentage(env, monkeypatch):
+    matches = [_Cand("1", 85), _Cand("2", 80)]
+    assert _better(env, monkeypatch, {"1": 80.0, "2": 90.0}, matches)[0] == 0  # the linked album's cover is nearly as good: no clear winner
+    assert _better(env, monkeypatch, {"1": 0.0, "2": 90.0}, matches, file_cover=80.0)[0] == 0  # what the verdict measured counts too
+    found, better, _ = _better(env, monkeypatch, {"1": 10.0, "2": 90.0}, matches, file_cover=20.0)
+    assert found == 1 and better["current_cover"] == 20.0 and better["score"] == 80
+
+
+def test_candidates_without_any_readable_cover_are_counted_and_said(env, monkeypatch):
+    db, files = env
+    with Library(db) as lib:
+        settings, verdicts = _wrong_verdict(env, lib)
+        from bdnex.importer import candidates as candidates_cmd
+
+        _compare_with(monkeypatch, {"1": None, "2": None}, [_Cand("1", 85), _Cand("2", 80)])
+        monkeypatch.setattr(candidates_cmd, "compare_covers", lambda *a, **k: None)  # nothing could be compared
+        lines = []
+        assert recheck_cmd.look_for_better(settings, lib, verdicts, 5, say=lines.append) == 0
+    text = "\n".join(lines)
+    assert "cover   ?" in text and "for 1 file(s) no cover could be compared" in text and "-> nothing to switch to" in text
+
+
+def test_settling_counts_what_was_cleared_and_a_switch_to_the_same_album_is_a_refusal(env, monkeypatch):
+    from bdnex.library.recheck import KEPT, WRONG, Verdict
+
+    db, files = env
+    with Library(db) as lib:
+        kept_path, wrong_path = files["wrong"], files["wrong"]
+        album = lib.get_file(wrong_path)["album_id"]
+        lib.flag_review(wrong_path, "bdnex: doubtful")
+        monkeypatch.setattr(recheck_cmd, "rematch", lambda path, url: True)  # "worked", and the library says the album is still the same
+        better = {"url": "https://www.bedetheque.com/BD-Autre-2.html", "album": "X", "score": 80, "cover": 88.0, "current_cover": 3.0}
+        count = recheck_cmd.settle_verdicts(lib, [Verdict(kept_path, "A", album, 90.0, kind=KEPT)], yes=True, out=io.StringIO())
+        assert count == {"cleared": 1, "switched": 0, "unlinked": 0, "refused": 0} and not lib.get_file(kept_path).get("review")
+        out = io.StringIO()
+        count = recheck_cmd.settle_verdicts(lib, [Verdict(wrong_path, "A", album, 90.0, kind=WRONG, better=better)], yes=True, out=out)
+        assert count["refused"] == 1 and count["switched"] == 0 and "not switched" in out.getvalue()
+        assert lib.get_file(wrong_path)["album_id"] == album and "not switched" in lib.get_file(wrong_path)["review"]
+
+
+def test_rematch_is_true_only_when_the_import_it_runs_succeeds(monkeypatch):
+    from bdnex.ui import import_cmd
+
+    seen = []
+    monkeypatch.setattr(import_cmd, "run", lambda argv, out=None, configure_logging=True: seen.append(argv) or len(seen) - 1)  # 0, then 1
+    assert recheck_cmd.rematch("/x/a.cbz", "https://u") is True
+    assert recheck_cmd.rematch("/x/a.cbz", "https://u", keep_both=True, verbosity=2) is False
+    assert seen[0][:2] == ["/x/a.cbz", "--album"] and "--database-only" in seen[0] and "--unattended" in seen[0] and "--keep-both" not in seen[0]
+    assert "--keep-both" in seen[1] and seen[1].count("-v") == 2

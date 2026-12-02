@@ -151,6 +151,9 @@ About 1900 tests; the whole suite takes ~6 minutes, so run the tests of what you
 - Terminal pictures (kitty, iTerm2, tmux) cannot be verified without the user's terminal: say so honestly.
 
 ## Checks before a PR
+A test that passes is not a test that checks: for logic that decides (matching, confirm, bulk, twins, the organizer, anything that writes) run
+`uv run python tools/mutation_check.py MODULE TEST_FILES... --n 60` (one deliberate bug at a time in a copy; a *survivor* is behaviour no test pins down: write the
+test, then check it fails when the bug is put back; no `-n` for its tests).
 `uv run pytest -q -n 4` (parallel: about 2.5 minutes instead of 6; CI does the same with `-n auto`), `uv run ruff check --select F bdnex` (catches undefined names the tests miss), `uv run python -m compileall -q bdnex`
 (Python >= 3.11 syntax), and `uv run sphinx-build -W -E -q docs <scratch>/html` (needs `uv sync --extra docs`). CI also runs 3.11-3.13, the
 docs and a Docker build. PRs target `main`; **do not stack** (a PR based on another branch is merged into that branch and never ships):
