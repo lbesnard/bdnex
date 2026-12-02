@@ -48,7 +48,7 @@ from bdnex.ui.cover_text import GRAPHICS, graphic
 from bdnex.ui import review_panels as panels
 from bdnex.ui.review_actions import ActionsChip, ReviewActions
 from bdnex.ui.review_comicvine import ReviewComicvine
-from bdnex.ui.review_panels import FacetCommands, HelpChip, PagerChip, Splitter, legend
+from bdnex.ui.review_panels import DuplicatesChip, FacetCommands, HelpChip, PagerChip, Splitter, legend
 
 STATUS_STYLE = {"keep": "green", "linked": "green", "unlinked": "red", "left": "green", "skipped": "yellow"}
 STATUS_WORD = {"keep": "kept", "linked": "linked", "unlinked": "unlinked", "left": "no album online", "skipped": "skipped"}  # what a decision of this session is called
@@ -1034,6 +1034,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
     #topbar Header { dock: none; width: 1fr; }
     #helpchip { width: 8; height: 1; }
     #actionschip { width: 11; height: 1; margin-right: 1; }
+    #dupschip { width: auto; min-width: 14; height: 1; margin-right: 1; }
     #queue-badge { dock: right; width: auto; height: 1; padding: 0 1; background: red; color: white; text-style: bold; display: none; }
     #loading { height: 2fr; min-height: 8; content-align: center middle; text-align: left; }
     #main { height: 1fr; }
@@ -1101,6 +1102,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         Binding("X", "fine_folder", "Folder ≠ fine / check again", show=False),
         Binding("T", "show_ticked", "Show the ticked"),
         Binding("D", "duplicates", "Duplicates"),
+        Binding("G", "duplicate_groups", "Every duplicate", show=False),
         Binding("E", "bulk", "Edit the marked files"),
         Binding("K", "kind", "Series / one-shot"),
         Binding("V", "volume", "Volume"),
@@ -1116,6 +1118,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
     def __init__(self, library, settings, source, size: int = 50, terms=(), unmatched: bool = False,
                  everything: bool = False, again: bool = False, verbose: int = 0, tree: Optional[bool] = None, resume: Optional[dict] = None):
         super().__init__()
+        self.open_duplicates = False  # `bdnex review --duplicates` (set by `run`)
         self.resume = resume  # `--continue`: the place saved when the screen was closed (``remember_place``), shown again once the screen is up
         self.pending_sort = None
         self.tree_pref = tree  # None: as it was left last time (``f`` toggles)
@@ -1165,6 +1168,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         with Horizontal(id="topbar"):
             yield Header()
             yield ActionsChip()
+            yield DuplicatesChip()
             yield HelpChip()
         yield Static("", id="queue-badge")
         with Horizontal(id="main"):
@@ -1222,6 +1226,8 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         self.restore_layout()
         self.start_tips()
         self.load_batch()  # (the folders and the album list start once the table is there: see `start_background`)
+        if self.open_duplicates:  # `bdnex review --duplicates`: the screen of every group of duplicates is the first thing to see
+            self.call_after_refresh(self.action_duplicate_groups)
 
     def on_unmount(self) -> None:
         self.give_back_the_log()
@@ -1333,6 +1339,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         self.background_started = True
         self.start_folders()
         self.look_for_repairs()
+        self.refresh_duplicates_chip()
         self.hub.load_list().add_done_callback(self.list_loaded)
         self.remember_place(terms=list(self.terms), unmatched=self.unmatched, everything=self.everything, again=self.again)
         if self.resume:
@@ -1901,8 +1908,6 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
 
     def action_edit(self) -> None:
         """An album written by hand for the file under the cursor, or one series for the marked files (a comic the site does not know)."""
-        from bdnex.library import manual
-
         row = self.current()
         if row is None or row.busy:
             return
@@ -1910,6 +1915,12 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         if len(marked) >= 2:  # several files: the form that shows what they share and what differs (never one file's name for all of them)
             self.action_bulk()
             return
+        self.edit_row(row)
+
+    def edit_row(self, row: batch.Row) -> None:
+        """The form for the album of one file (the one under the cursor, or one the duplicates screen asks about)."""
+        from bdnex.library import manual
+
         file = self.library.get_file(row.path) or {}
         album_id = file.get("album_id")
         if album_id is not None and not manual.is_manual(self.library, album_id):
@@ -2507,9 +2518,11 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
 
 
 def run(library, settings, source, size: int = 50, terms=(), unmatched: bool = False, everything: bool = False,
-        again: bool = False, verbose: int = 0, tree: Optional[bool] = None, resume: Optional[dict] = None) -> dict[str, int]:
-    """Run the table until the person quits; returns how many files were decided, by decision. ``resume``: the saved place (``--continue``)."""
+        again: bool = False, verbose: int = 0, tree: Optional[bool] = None, resume: Optional[dict] = None, open_duplicates: bool = False) -> dict[str, int]:
+    """Run the table until the person quits; returns how many files were decided, by decision. ``resume``: the saved place (``--continue``).
+    ``open_duplicates``: start on the duplicates screen (`G`)."""
     app = ReviewApp(library, settings, source, size, terms, unmatched, everything, again, verbose, tree, resume)
+    app.open_duplicates = open_duplicates
     app.finish_fetches = True
     app.run()
     run.unfetched = app.finish_pending_fetches()  # the caller says what is left for `bdnex import --fetch`

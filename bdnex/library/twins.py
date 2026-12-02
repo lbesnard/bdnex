@@ -92,12 +92,8 @@ def trash_file(library, settings, path: str, reason: str = "a true duplicate (re
     file = library.get_file(path)
     if file is None:
         raise KeyError(f"{path} is not in the library")
-    was_main = not file.get("spare")
-    others = [r for r in library.files_for_album(file["album_id"]) if r["path"] != path] if file.get("album_id") else []
-    entry = trash.move_to_trash(library, settings, path, reason, row=file)
-    if was_main and others:  # the main file left: the next one takes its place
-        make_main(library, others[0]["path"])
-    return entry
+    # (the main file leaving its album is settled by the library itself: `Library.remove_file` makes the best spare file the main one)
+    return trash.move_to_trash(library, settings, path, reason, row=file)
 
 
 def keep_as_version(library, path: str, relation: str = "version", note: str = "", other_is_parent: bool = True) -> int:

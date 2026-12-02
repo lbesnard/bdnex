@@ -184,3 +184,13 @@ def test_same_album_says_what_a_file_is_linked_to_from_both_sides(env):
     lines = twins.same_album_lines(from_the_main)
     assert any("A version of this album" in line and "T05 bis.cbz" in line for line in lines)  # and the way back: its file, to open it
     assert twins.same_album(library, {"id": 1, "album_id": None}) is None and twins.same_album_lines(None) == []
+
+
+def test_trashing_the_main_file_makes_the_best_spare_file_the_main_one_not_the_first_by_name(env, make_cbz):
+    settings, library, album, main, spare = env  # main 4 pages, spare 7 pages
+    small = os.path.join(str(settings.collection_path), "Klezmer", "A first by name.cbz")
+    shutil.copy(make_cbz("tiny.cbz", pages=2), small)
+    library.add_file(small, album)
+    library.set_file_fields(small, spare=1)
+    twins.trash_file(library, settings, main)
+    assert (library.get_file(spare)["spare"], library.get_file(small)["spare"]) == (0, 1)  # the 7 pages, not "A first by name"

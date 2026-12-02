@@ -224,8 +224,8 @@ Go through the doubtful matches: one by one with both covers, or settled by rule
 
 ```text
 usage: bdnex review [-h] [--list] [--json] [--auto] [--batch N] [--continue]
-                    [--unmatched] [--no-tree] [--all] [--again] [--candidates N]
-                    [--no-cover] [-y] [-n] [-v] [--log-file PATH]
+                    [--duplicates] [--unmatched] [--no-tree] [--all] [--again]
+                    [--candidates N] [--no-cover] [-y] [-n] [-v] [--log-file PATH]
                     [query ...]
 
 ``bdnex review``: the flagged matches, one file at a time in the terminal, both covers
@@ -259,6 +259,10 @@ options:
                    were looking at, the page, the sort, the find boxes, the ticks and
                    the query (the columns and panes are always kept). Options you type
                    now win over the saved ones
+  --duplicates     open the review screen on its duplicates screen (`G`): every group
+                   of files that look like one book, one at a time; answer each file
+                   (keep, spare version, another version, trash), then Enter. `bdnex
+                   duplicates --review` is the same
   --unmatched      in the screen: also the files that have no album
   --no-tree        in the screen: start with the left panel hidden (`f` shows it; the
                    screen remembers how you left it)
@@ -299,6 +303,7 @@ Examples:
   bdnex review series:batman --all    the review screen on every Batman file, the doubtful ones first (also `bdnex series:batman --all`)
   bdnex review --again                also the files you already checked, with what you decided then
   bdnex review --batch 100 --no-tree  100 files to a batch, the left panel hidden
+  bdnex review --duplicates           open the review screen on its duplicates screen (`G`): every group of files that look like one book, one at a time
   bdnex review --list                 only list the flagged files and why; ask nothing
   bdnex review --auto -n              preview the rule: how many are confirmed, switched, unlinked; changes nothing
   bdnex review --auto                 settle the doubtful matches by rule (asks once before changing anything)
@@ -471,7 +476,7 @@ Examples:
 The same book in several files.
 
 ```text
-usage: bdnex duplicates [-h] [--covers] [--workers N]
+usage: bdnex duplicates [-h] [--covers] [--workers N] [--review]
 
 ``bdnex duplicates``: the same book in several files.
 
@@ -481,15 +486,19 @@ options:
                on a big library)
   --workers N  files read with --covers at once (0: the cores less one; 1: one by
                one); default: `import.workers`
+  --review     decide them in the terminal: opens the review screen on its duplicates
+               screen (`G`), one group at a time (the same as `bdnex review
+               --duplicates`)
 
 Groups files with the same content, several files for one album (not marked as spare
 versions), and files whose first page looks alike. It only reports: `bdnex import`
 asks what to do about a duplicate when it meets one, and `bdnex trash` holds what was
-replaced.
+replaced. `--review` is the screen to decide them.
 
 Examples:
   bdnex duplicates           the same book in several files, found by name and size
   bdnex duplicates --covers  also compare the first pages (reads every file: slow on a big library)
+  bdnex duplicates --review  decide them in the terminal: the duplicates screen, one group at a time (answer each file, then Enter)
 ```
 
 ## Change the library

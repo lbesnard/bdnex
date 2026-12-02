@@ -41,6 +41,7 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex review series:batman --all", "the review screen on every Batman file, the doubtful ones first (also `bdnex series:batman --all`)"),
         ("bdnex review --again", "also the files you already checked, with what you decided then"),
         ("bdnex review --batch 100 --no-tree", "100 files to a batch, the left panel hidden"),
+        ("bdnex review --duplicates", "open the review screen on its duplicates screen (`G`): every group of files that look like one book, one at a time"),
         ("bdnex review --list", "only list the flagged files and why; ask nothing"),
         ("bdnex review --auto -n", "preview the rule: how many are confirmed, switched, unlinked; changes nothing"),
         ("bdnex review --auto", "settle the doubtful matches by rule (asks once before changing anything)"),
@@ -75,6 +76,7 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
     "duplicates": [
         ("bdnex duplicates", "the same book in several files, found by name and size"),
         ("bdnex duplicates --covers", "also compare the first pages (reads every file: slow on a big library)"),
+        ("bdnex duplicates --review", "decide them in the terminal: the duplicates screen, one group at a time (answer each file, then Enter)"),
     ],
     "edit": [
         ("bdnex edit series:nains", "change the albums in your editor"),
