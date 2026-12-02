@@ -27,7 +27,7 @@ from typing import Any, Callable, Optional, Protocol
 from bdnex import trash
 from bdnex.config import Settings
 from bdnex.formatting import human_size
-from bdnex.library import Library
+from bdnex.library import Library, editions
 from bdnex.organizer import archive, comicinfo, template
 from bdnex.versions import compare, facts_of
 
@@ -355,7 +355,7 @@ class Organizer:
             self._stage("reading the archive" + (" (a PDF: page by page)" if fmt == "pdf" else ""))
         entries, existing, pages = self._read(path, fmt, recovered)
         self._existing_xml = existing  # `bdnex undo` puts it back
-        album = self.library.get_album(album_id)  # reload: a prompt may have completed it
+        album = editions.album_for_file(self.library, row, self.library.get_album(album_id))  # reload (a prompt may have completed it), as its edition
         xml = self._resolve_xml(path, existing, comicinfo.album_to_fields(album, pages or 0), album_id)
         if isinstance(xml, FileResult):
             return xml
@@ -407,7 +407,7 @@ class Organizer:
             existing, pages = archive.pdf_comicinfo(path)
         except archive.ArchiveError as err:
             return self._move_as_is(path, "pdf", album_id, mode, spare, f"this PDF can not be tagged ({err})")
-        fields = comicinfo.album_to_fields(self.library.get_album(album_id), pages or 0)
+        fields = comicinfo.album_to_fields(editions.album_for_file(self.library, row, self.library.get_album(album_id)), pages or 0)
         xml = self._resolve_xml(path, existing, fields, album_id)
         if isinstance(xml, FileResult):
             return xml

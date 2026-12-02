@@ -282,6 +282,8 @@ cover* (spare versions are left out of it, as they share their album's cover on 
 the hashes are stored, so the next run only reads new files. Deciding is done on the web page's Duplicates view, in the terminal with `bdnex duplicates --review` ([the duplicates screen](checking-matches.md#the-duplicates-screen-g): answer each file, then Enter), by [`bdnex import`](versions.md), which compares the files and asks, and by
 `bdnex trash` for what was replaced.
 
+`bdnex check --editions` is another: for the files whose album has several editions (the original and its reprints) it names the edition each file's cover looks like (`--fetch` downloads the covers of the editions first, it reaches the site; `--fix` records the clear ones; [Editions](checking-matches.md#editions)).
+
 `bdnex check --inherit` is a different check: it lists the albums that lack the collection, cycle or category you set by hand on the rest of their series, and the series whose albums disagree ([the workflow](workflow.md#new-volumes-and-the-collection-you-set-by-hand)).
 
 ## Upgrades keep a copy

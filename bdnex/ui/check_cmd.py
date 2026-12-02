@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import shutil
 import sys
@@ -122,6 +123,62 @@ def _inherit(args, settings, out) -> int:
     return 1 if conflicts else 0
 
 
+def _editions(args, settings, out) -> int:
+    """``--editions``: for the files whose album has several editions, the one the file's cover looks like (the covers on disk: nothing is
+    downloaded unless ``--fetch``); ``--fix`` records the clear ones."""
+    from bdnex.library import editions, journal
+
+    on = color.enabled(out)
+    with Library.for_settings(settings, readonly=not (args.fix or args.fetch)) as library:
+        if args.fetch:  # the covers of the editions that are not on disk, a plain request each (this reaches the site)
+            from bdnex.importer.registry import create_source
+
+            source = create_source(settings.source, library, settings)
+            albums = {}
+            for found in editions.scan(library, settings, args.query):
+                albums[found.album["id"]] = found
+            print(f"Downloading the covers of {len(albums)} album(s) with several editions...", file=out, flush=True)
+            for number, found in enumerate(albums.values(), start=1):
+                saved = editions.download_covers(settings, source, found.album, found.options)
+                if saved:
+                    print(f"  [{number}/{len(albums)}] {found.album['title']}: {saved} cover(s)", file=out, flush=True)
+        chosen = unclear = nocover = already = total = 0
+        with journal.record(library, "Editions by cover") if args.fix else contextlib.nullcontext():
+            for found in editions.scan(library, settings, args.query):
+                total += 1
+                name = os.path.basename(found.row["path"])
+                if found.row.get("edition"):
+                    already += 1
+                    continue
+                if not any(r.score is not None for r in found.ranked):
+                    nocover += 1
+                    continue
+                if found.best is None:
+                    unclear += 1
+                    top = ", ".join(f"{editions.name(r.edition)} {r.score:.0f}%" for r in found.ranked[:3] if r.score is not None)
+                    print(results.head("check", f"{name}: no edition stands out ({top})", on, "problem"), file=out)
+                    continue
+                chosen += 1
+                what = f"{editions.name(found.best.edition)} (cover {found.best.score:.0f}%)"
+                if args.fix:
+                    editions.choose(library, found.row["path"], str(found.best.edition["id"]))
+                    print(results.head("fixed", f"{name}: edition {what}", on), file=out)
+                else:
+                    print(results.head("to inherit", f"{name}: edition {what}", on), file=out)
+    if not total:
+        print(color.paint("No file belongs to an album with several editions.", "green", on), file=out)
+        return 0
+    parts = [(f"{total} file(s) on albums with several editions", "note"), (f"{already} already chosen", "already"),
+             (f"{chosen} {'chosen' if args.fix else 'could be chosen by cover'}", "fixed" if args.fix else "to inherit"),
+             (f"{unclear} where the cover does not tell them apart", "problem"), (f"{nocover} with no edition cover downloaded", "note")]
+    print(results.footer(parts, on), file=out)
+    if nocover and not args.fetch:
+        print(color.hints("`bdnex check --editions --fetch` downloads the covers (it reaches the site); the review screen (`I`) and the web page do it for one album.", on), file=out)
+    if chosen and not args.fix:
+        print(color.hints("`bdnex check --editions --fix` records them (one step for `bdnex review`'s `z` and the page's Undo).", on), file=out)
+    return 0
+
+
 def run(argv: list[str], out=sys.stdout) -> int:
     parser = argparse.ArgumentParser(
         prog="bdnex check", description=__doc__,
@@ -144,9 +201,15 @@ def run(argv: list[str], out=sys.stdout) -> int:
                         help="list the albums that lack a collection, cycle or category the other albums of their series have (you set it by hand on "
                              "those: a new volume does not get it by itself), and the series whose albums hold several values (nothing is chosen "
                              "for those: check them by hand); with --fix, ask for each series whether to use it")
+    parser.add_argument("--editions", action="store_true",
+                        help="for the files whose album has several editions (the original and its reprints, each with its own cover, ISBN and page count), "
+                             "the edition the file's cover looks like, from the covers on disk; with --fix, record the clear ones (a file is never "
+                             "changed otherwise: the cover has to stand out from the other editions'); a query limits the files")
+    parser.add_argument("--fetch", action="store_true",
+                        help="with --editions: first download the covers of those editions that are not on disk (a plain request each; this reaches the site)")
     parser.add_argument("--again", action="store_true", help="with --quality: measure the files that already have a number too (after changing `quality.page_height_in`)")
     add_workers(parser, "files measured", "write.workers", ", at most 4")
-    parser.add_argument("query", nargs="*", help="with --quality or --matches: only these files, same terms as `bdnex ls --files` (e.g. series:nains)")
+    parser.add_argument("query", nargs="*", help="with --quality, --editions or --matches: only these files, same terms as `bdnex ls --files` (e.g. series:nains)")
     args = parser.parse_args(argv)
     settings = context.settings()
     if settings is None:
@@ -155,6 +218,11 @@ def run(argv: list[str], out=sys.stdout) -> int:
         return _quality(args, settings, out)
     if args.inherit:
         return _inherit(args, settings, out)
+    if args.editions:
+        return _editions(args, settings, out)
+    if args.fetch:
+        print("--fetch is for --editions.", file=sys.stderr)
+        return 2
     if args.again or (args.query and not args.matches):
         print("--again is for --quality, and a query narrows --quality or --matches.", file=sys.stderr)
         return 2

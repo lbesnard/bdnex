@@ -275,7 +275,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         """index.html with a version on its script and style addresses: a browser keeping an old `app.css` beside a newer
         page (or the reverse) draws it broken, so a changed file is a new address."""
         page = (STATIC / "index.html").read_text(encoding="utf-8")
-        for name in ("app.css", "app.js", "library.js", "dupes.js", "paths.js", "theme.js"):
+        for name in ("app.css", "app.js", "library.js", "dupes.js", "editions.js", "paths.js", "theme.js"):
             stamp = f"{(STATIC / name).stat().st_mtime_ns:x}"
             page = page.replace(f'/static/{name}"', f'/static/{name}?v={stamp}"')
         return page
@@ -403,6 +403,9 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         found["site"] = manual.site_form(settings, lib, album_id) or {}  # what the site says, offline: the edit form's Restore buttons
         found["path_fields"] = sorted(tpl_module.form_fields_used(settings.paths))  # the fields the form colours: they decide where the file goes
         found["marks"] = lib.attrs_of("album", album_id)
+        from bdnex.library import editions as edition_list
+
+        found["editions"] = [{"id": str(e["id"]), "name": edition_list.name(e), "text": edition_list.describe(e)} for e in edition_list.editions_of(lib, found)]
         for file in found["files"]:
             file["marks"] = lib.attrs_of("file", file["id"])
         return found
@@ -607,6 +610,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                 raise HTTPException(500, f"could not move it: {err}") from err
             return {"trashed": True, "trash_id": entry}
         return file_change(request, file_id, act)
+
+    from bdnex.api import edition_api
+
+    edition_api.register(app, settings, guarded, library, can_change, jobs, file_change)
 
     @app.get("/api/files", dependencies=guarded, summary="Files matching a query")
     def files(q: str = Query("", description="`bdnex ls --files` terms"),

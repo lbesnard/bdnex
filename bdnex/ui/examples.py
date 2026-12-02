@@ -104,6 +104,9 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex check --quality --workers 4 series:nains", "the same, four files at a time, for one series"),
         ("bdnex check --inherit", "new volumes that lack the collection you set by hand on the rest of their series"),
         ("bdnex check --inherit --fix", "ask, series by series, whether to use it"),
+        ("bdnex check --editions", "files whose album has several editions (the original and reprints): the one each file's cover looks like"),
+        ("bdnex check --editions --fetch series:gunnm", "download the covers of those editions first (it reaches the site), for one series"),
+        ("bdnex check --editions --fix", "record the editions the cover is sure of"),
     ],
     "write": [
         ("bdnex write -n", "preview: which files would get a ComicInfo.xml"),

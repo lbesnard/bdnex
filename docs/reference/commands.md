@@ -352,10 +352,10 @@ options:
                    outside bdnex)
 
 fields: any, attr, author, category, collection, colorist, complete, corrupted, cover,
-coverartist, cycle, dpi, embedded, fileid, filename, filepages, files, format, genre,
-id, inker, isbn, kind, language, letterer, md5, metadata, pages, partial, path,
-penciller, publisher, rating, relation, review, series, size, source, spare, staged,
-subseries, summary, tagged, title, url, volume, writer, year
+coverartist, cycle, dpi, edition, embedded, fileid, filename, filepages, files,
+format, genre, id, inker, isbn, kind, language, letterer, md5, metadata, pages,
+partial, path, penciller, publisher, rating, relation, review, series, size, source,
+spare, staged, subseries, summary, tagged, title, url, volume, writer, year
 
 Examples:
   bdnex ls series:nains                                           the albums of a series
@@ -627,15 +627,15 @@ Examples:
 Is the library consistent with itself and the disk? (--matches: do the matches look right?).
 
 ```text
-usage: bdnex check [-h] [--matches] [--fix] [--quality] [--inherit] [--again]
-                   [--workers N]
+usage: bdnex check [-h] [--matches] [--fix] [--quality] [--inherit] [--editions]
+                   [--fetch] [--again] [--workers N]
                    [query ...]
 
 ``bdnex check``: is the library consistent with itself and with the disk?
 
 positional arguments:
-  query        with --quality or --matches: only these files, same terms as `bdnex ls
-               --files` (e.g. series:nains)
+  query        with --quality, --editions or --matches: only these files, same terms
+               as `bdnex ls --files` (e.g. series:nains)
 
 options:
   -h, --help   show this help message and exit
@@ -656,6 +656,13 @@ options:
                does not get it by itself), and the series whose albums hold several
                values (nothing is chosen for those: check them by hand); with --fix,
                ask for each series whether to use it
+  --editions   for the files whose album has several editions (the original and its
+               reprints, each with its own cover, ISBN and page count), the edition
+               the file's cover looks like, from the covers on disk; with --fix,
+               record the clear ones (a file is never changed otherwise: the cover has
+               to stand out from the other editions'); a query limits the files
+  --fetch      with --editions: first download the covers of those editions that are
+               not on disk (a plain request each; this reaches the site)
   --again      with --quality: measure the files that already have a number too (after
                changing `quality.page_height_in`)
   --workers N  files measured at once (0: the cores less one, at most 4; 1: one by
@@ -676,6 +683,9 @@ Examples:
   bdnex check --quality --workers 4 series:nains  the same, four files at a time, for one series
   bdnex check --inherit                           new volumes that lack the collection you set by hand on the rest of their series
   bdnex check --inherit --fix                     ask, series by series, whether to use it
+  bdnex check --editions                          files whose album has several editions (the original and reprints): the one each file's cover looks like
+  bdnex check --editions --fetch series:gunnm     download the covers of those editions first (it reaches the site), for one series
+  bdnex check --editions --fix                    record the editions the cover is sure of
 ```
 
 ## Change the files

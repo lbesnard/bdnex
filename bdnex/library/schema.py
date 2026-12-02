@@ -324,4 +324,11 @@ MIGRATIONS = [
         state TEXT NOT NULL DEFAULT 'done' CHECK (state IN ('done', 'undone'))
     );
     """,
+    # --- version 21 ------------------------------------------------------
+    # `files.edition`: which edition of its album a file is (the site's number of the edition: the original, a reprint with its own cover,
+    # publisher, ISBN and page count). NULL = not chosen: the album's own facts, which are the original's. It belongs to the file, not to the
+    # album: two files of one album can be two editions. It is cleared when the file is linked to another album.
+    """
+    ALTER TABLE files ADD COLUMN edition TEXT;
+    """,
 ]

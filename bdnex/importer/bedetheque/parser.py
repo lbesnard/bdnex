@@ -206,6 +206,9 @@ def _parse_album_page_desktop(html: str, album_url: str) -> tuple[dict[str, Any]
             names = _split_names(by_label.get(label, ""))
             if names:
                 fields.setdefault("autres_credits", {}).setdefault(label, names)
+    editions = parse_editions(soup)
+    if editions:
+        fields["editions"] = editions  # every edition the page lists (EO, reprints), not only the first
     note = soup.select_one("div.bdt-note > div")
     if note is not None:
         for label in note.find_all("b"):
@@ -222,6 +225,38 @@ def _parse_album_page_desktop(html: str, album_url: str) -> tuple[dict[str, Any]
     if images:
         fields["image_urls"] = images
     return fields, series_href
+
+
+EDITION_KEYS = {"Dépôt légal": "date", "Achevé impr.": "printed", "Éditeur": "publisher", "EAN/ISBN": "isbn", "Planches": "pages",
+                "Poids": "weight", "Format": "format", "Collection": "collection", "Cycle": "cycle"}
+
+
+def parse_editions(soup) -> list[dict[str, Any]]:
+    """Every edition the album page lists (``Toutes les éditions de cet album``): the first is the original (``EO``), the others are
+    reprints (``a2005``, ``b2016``...). Each has its own cover, publisher, ISBN, page count and weight. Only what the page says is kept."""
+    found = []
+    for article in soup.select("article.bdt-edition"):
+        number = re.sub(r"\D", "", article.get("id") or "")
+        if not number:
+            continue
+        head = article.select_one(".bdt-edition-head h3")
+        badge = article.select_one(".bdt-badge")
+        edition: dict[str, Any] = {"id": number, "label": " ".join(head.get_text(" ", strip=True).split()) if head else ""}
+        if badge and badge.get_text(strip=True):
+            edition["badge"] = badge.get_text(strip=True)
+        cover = article.select_one("a.bdt-ecov[href]")
+        if cover:
+            edition["cover_url"] = cover["href"]
+        table = {}
+        for term in article.select("dl dt"):
+            value = term.find_next_sibling("dd")
+            if value is not None:
+                table[term.get_text(" ", strip=True)] = " ".join(value.get_text(" ", strip=True).split())
+        for label, key in EDITION_KEYS.items():
+            if table.get(label):
+                edition[key] = table[label]
+        found.append(edition)
+    return found
 
 
 def _edition_table(soup) -> dict[str, str]:

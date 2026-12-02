@@ -546,6 +546,7 @@ KEY_SECTIONS = (
         ("E", "the form for the marked files: any field, 'several values' when they differ, Clear to empty one"),
         ("K", "series or one-shot (the marked files)"),
         ("V", "volume: a number, or `HS 2` for a hors-série"),
+        ("I", "which edition of its album the file is (the original, a reprint with its own cover and page count): the covers side by side, `m` picks by cover"),
         ("R", "the folder on the screen is all reviewed: confirm every file in it"),
         ("X", "the folder on the screen is fine as it is (a folder marked ≠ that really holds several series); again: check it again"),
     )),
