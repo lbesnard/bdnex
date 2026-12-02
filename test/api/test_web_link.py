@@ -193,3 +193,27 @@ def test_linking_while_a_task_runs_waits_its_turn_instead_of_being_refused(env, 
     assert job["status"] == "done" and job["result"]["linked"] == 1
     with Library.for_settings(settings, readonly=True) as lib:
         assert lib.get_album(lib.get_file(path)["album_id"])["url"] == NAINS  # linked when its turn came
+
+
+def test_starting_the_server_builds_the_album_list_and_the_likely_albums_index_in_the_background(env):
+    import time
+
+    from bdnex.importer.bedetheque import bedetheque
+
+    settings, path, _ = env
+    bedetheque._SHARED.update(key=None, index=None, words=None, ids=None)
+    assert link_api._index["list"] is None
+    link_api.warm(settings)
+    for _ in range(200):  # a thread of its own: the server answers at once
+        if link_api._index["list"] is not None and bedetheque._SHARED["words"] is not None:
+            break
+        time.sleep(0.05)
+    assert link_api._index["list"] is not None  # what the album search uses
+    assert bedetheque._SHARED["index"] and bedetheque._SHARED["words"] and bedetheque._SHARED["ids"]  # what "Match with an album…" lists first
+
+
+def test_warming_up_never_fails_when_there_is_no_album_list_or_no_library(tmp_path):
+    from bdnex.config import build_settings
+
+    settings = build_settings({"config_version": 2, "collection_path": str(tmp_path), "library": str(tmp_path / "none.sqlite")})[0]
+    link_api.warm(settings)  # no library file: nothing to do, nothing raised

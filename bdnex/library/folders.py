@@ -8,6 +8,7 @@ everything below it. Paths are the stored ones (relative to the collection, ``@a
 
 from __future__ import annotations
 
+import json
 import posixpath
 from dataclasses import dataclass, field
 from typing import Optional
@@ -45,6 +46,9 @@ class FolderNode:
     below_medium: int = 0  # the same, in this folder and below
     children: dict[str, "FolderNode"] = field(default_factory=dict)
     group: str = ""  # a letter group of the parent's children (not a real folder)
+    check: str = ""  # why this folder is to check by hand (``to_check``): its files do not say one series, or would not land in one folder
+    fine: bool = False  # ... and you said it is fine as it is
+    below_check: int = 0  # folders to check (not marked fine) in this folder and below, itself included
 
     @property
     def status(self) -> str:
@@ -70,6 +74,7 @@ class FolderNode:
             node.below_checked += child.below_checked
             node.below_issues += child.below_issues
             node.below_medium += child.below_medium
+            node.below_check += child.below_check
         return [groups[key] for key in sorted(groups)]
 
 
@@ -156,6 +161,72 @@ def inconsistent(library) -> dict[str, str]:
         elif len(series.get(folder, ())) > 1:
             found[folder] = f"{len(series[folder])} series names"
     return found
+
+
+FINE_KEY = "folders.fine"  # in the library's `meta`: the folders you said are fine as they are (one JSON list; no schema change)
+SHOWN_NAMES = 4  # series names and destinations quoted in a reason
+
+
+def fine_folders(library) -> set[str]:
+    try:
+        found = json.loads(library.get_meta(FINE_KEY) or "[]")
+    except ValueError:
+        return set()
+    return {f for f in found if isinstance(f, str)} if isinstance(found, list) else set()
+
+
+def set_fine(library, folder: str, fine: bool) -> None:
+    folders = fine_folders(library)
+    folders.add(folder) if fine else folders.discard(folder)
+    library.set_meta(FINE_KEY, json.dumps(sorted(folders)))
+
+
+def to_check(library, plan: dict[int, str], fine=frozenset()) -> dict[str, dict]:
+    """The folders to look at by hand: a folder that holds books should hold one series, and all of them should land in the same folder when
+    ``bdnex move`` runs (``plan``: where each file would go, ``browse.plan``). ``{folder: {"reason", "series", "dests", "fine"}}``.
+
+    A folder is listed when its files (one-shots aside, they are each their own folder) are of more than one series, or would go to more than one
+    folder (the same series with a collection or a publisher written two ways), or series and one-shots are mixed. Left out: spare versions and
+    versions of another album (they go to the spare versions folder by design), and a file the plan has no place for."""
+    rows = library.conn.execute(
+        "SELECT f.id, f.path, a.kind, s.name FROM files f JOIN albums a ON a.id = f.album_id LEFT JOIN series s ON s.id = a.series_id "
+        "WHERE f.spare = 0 AND a.parent_id IS NULL")
+    kinds: dict[str, list[str]] = {}
+    names: dict[str, set[str]] = {}
+    dests: dict[str, set[str]] = {}
+    for row in rows:
+        folder = folder_of_stored(row["path"])
+        kinds.setdefault(folder, []).append(row["kind"])
+        if row["kind"] == "series":
+            if row["name"]:
+                names.setdefault(folder, set()).add(row["name"])
+            if row["id"] in plan:
+                dests.setdefault(folder, set()).add(posixpath.dirname(plan[row["id"]]))
+    found: dict[str, dict] = {}
+    for folder, held in kinds.items():
+        if len(held) < 2:
+            continue
+        why = []
+        if "series" in held and any(kind != "series" for kind in held):
+            why.append("series and one-shots mixed")
+        if len(names.get(folder, ())) > 1:
+            why.append(f"{len(names[folder])} series names")
+        if len(dests.get(folder, ())) > 1:
+            why.append(f"{len(dests[folder])} destination folders")
+        if why:
+            found[folder] = {"reason": "; ".join(why), "series": sorted(names.get(folder, ()))[:SHOWN_NAMES],
+                             "dests": sorted(dests.get(folder, ()))[:SHOWN_NAMES], "fine": folder in fine}
+    return found
+
+
+def annotate(root: FolderNode, checks: dict[str, dict]) -> int:
+    """Put ``check`` / ``fine`` on the folders of the tree and count, in every folder, those to check below it. Returns how many folders need a look."""
+    def walk(node: FolderNode) -> int:
+        entry = checks.get(node.path) if not node.group else None
+        node.check, node.fine = (entry["reason"], entry["fine"]) if entry else ("", False)
+        node.below_check = (1 if entry and not entry["fine"] else 0) + sum(walk(child) for child in node.children.values())
+        return node.below_check
+    return walk(root)
 
 
 def stored_files(library, folder: str, recursive: bool = True) -> list[tuple[int, str, Optional[int]]]:

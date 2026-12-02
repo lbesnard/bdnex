@@ -228,6 +228,8 @@ SPECS: dict[str, Spec] = {
     "check-fix": Spec("Check the library, removing empty series and dead records", True,
                       _simple("check_cmd", lambda o, s: [] if o.get("preview", True) else ["--fix"])),
     "duplicates": Spec("Find duplicates", False, _simple("duplicates_cmd", lambda o, s: [])),
+    "duplicates-covers": Spec("Compare the first pages of every file (for the duplicates page)", True,
+                              _simple("duplicates_cmd", lambda o, s: ["--covers"]), preview=False, listed=False),
     "init": Spec("Download the album list (init)", True, _simple("init_cmd", lambda o, s: []), preview=False),
     "record": Spec("Record files as they are", True,
                    _simple("import_cmd", lambda o, s: ["--as-is", *_preview(o), *_paths(o, s)]), fields=("paths",)),

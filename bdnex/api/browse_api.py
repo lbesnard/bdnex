@@ -6,28 +6,97 @@ file (keep / unlink) is the existing ``POST /api/review/{id}/decide``.
 
 from __future__ import annotations
 
+import logging
+import os
+import threading
 from typing import Any, Optional
 
 from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from bdnex.library import Library, browse, bulk, folders, journal, manual
+from bdnex.library import Library, browse, bulk, folders, journal, labels, manual
 from bdnex.organizer import template as tpl
 
 MAX_TICKED = 2000  # files one form may change (a bulk edit is checked first, then written in one go)
 LONG = 200  # a filter group with more values than this (authors, series) lists its biggest ones; `q` narrows it
 
 
-def node_json(node: folders.FolderNode) -> dict[str, Any]:
-    """A folder with the counts of everything below it; past :data:`folders.MANY` children they come in groups by first letter."""
-    return {"name": node.name, "path": node.path, "group": node.group, "files": node.files, "total": node.total, "confirmed": node.below_checked,
-            "issues": node.below_issues, "medium": node.below_medium, "status": node.status,
-            "children": [node_json(child) for child in node.shown_children()]}
+def node_json(node: folders.FolderNode, info: Optional[dict[str, dict]] = None) -> dict[str, Any]:
+    """A folder with the counts of everything below it; past :data:`folders.MANY` children they come in groups by first letter. A folder to check by
+    hand says why (``check``, with the series names and the destinations in ``info``) and whether you said it is fine."""
+    out = {"name": node.name, "path": node.path, "group": node.group, "files": node.files, "total": node.total, "confirmed": node.below_checked,
+           "issues": node.below_issues, "medium": node.below_medium, "status": node.status, "check": node.check, "fine": node.fine,
+           "below_check": node.below_check,
+           "children": [node_json(child, info) for child in node.shown_children()]}
+    if node.check and info and node.path in info:
+        out["series"], out["dests"] = info[node.path]["series"], info[node.path]["dests"]
+    return out
 
 
-def tree(library: Library, strong: float) -> dict[str, Any]:
+class CheckCache:
+    """The folders to check by hand (``folders.to_check``). It needs where ``bdnex move`` would put every file (two seconds for 17,000 files), so it is
+    worked out in a thread of its own, once per state of the library file; the tree is answered at once with what is known and says ``checking`` until
+    the new answer is in (the page asks again). The folders you marked fine are not part of it (they are read at each answer: marking one needs no new plan)."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.stamp: Optional[tuple] = None
+        self.checks: dict[str, dict] = {}
+        self.known = False
+        self.running = False
+
+    @staticmethod
+    def stamp_of(settings) -> Optional[tuple]:
+        stamps = []
+        for suffix in ("", "-wal"):
+            try:
+                info = os.stat(f"{settings.library_path}{suffix}")
+                stamps.append((info.st_mtime_ns, info.st_size))
+            except OSError:
+                if not suffix:
+                    return None
+                stamps.append(0)
+        return (str(settings.library_path), *stamps)
+
+    def work(self, settings, stamp) -> None:
+        try:
+            with Library.for_settings(settings, readonly=True) as lib:
+                found = folders.to_check(lib, browse.plan(lib, settings))
+            with self.lock:
+                self.checks, self.stamp, self.known = found, stamp, True
+        except Exception as err:  # (a template that cannot say, a library that cannot be read: no marker, the tree still shows)
+            logging.getLogger(__name__).info("the folders to check could not be worked out: %s", err)
+        finally:
+            with self.lock:
+                self.running = False
+
+    def get(self, settings, wait: bool = False) -> tuple[dict[str, dict], bool]:
+        """``(the folders to check, whether that is up to date)``. ``wait``: work it out now instead of in the background (tests)."""
+        stamp = self.stamp_of(settings)
+        with self.lock:
+            if self.known and self.stamp == stamp:
+                return self.checks, True
+            start = not self.running
+            if start:
+                self.running = True
+        if start:
+            if wait:
+                self.work(settings, stamp)
+            else:
+                threading.Thread(target=self.work, args=(settings, stamp), name="bdnex-to-check", daemon=True).start()
+        with self.lock:
+            return self.checks, bool(self.known and self.stamp == stamp)
+
+
+CHECKS = CheckCache()
+
+
+def tree(library: Library, strong: float, checks: Optional[dict[str, dict]] = None, ready: bool = True) -> dict[str, Any]:
     root = folders.build(folders.progress(library, strong, browse.file_levels(library, strong)))
-    return node_json(root)
+    fine = folders.fine_folders(library)
+    marked = {folder: {**entry, "fine": folder in fine} for folder, entry in (checks or {}).items()}
+    count = folders.annotate(root, marked)
+    return {**node_json(root, marked), "to_check": count, "checking": not ready}
 
 
 def facet_groups(library: Library, strong: float, group: Optional[str] = None, q: str = "") -> list[dict[str, Any]]:
@@ -89,6 +158,15 @@ class BulkDecision(Files):
     action: str = "keep"                    # keep (confirm the match) | unlink
 
 
+class VersionLabel(BaseModel):
+    name: str
+
+
+class FolderFine(BaseModel):
+    folder: str
+    fine: bool = True
+
+
 class BulkChange(Files):
     values: dict[str, str] = {}            # only the fields that changed; an empty text clears a field
     kind: Optional[str] = None             # series | oneshot | None (as they are)
@@ -128,7 +206,38 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
     @app.get("/api/browse/tree", dependencies=guarded,
              summary="The folders of the collection, with what each needs (confirmed / doubtful / medium counts, green cyan orange red)")
     def browse_tree(lib: Library = Depends(library_dep)):
-        return tree(lib, strong)
+        checks, ready = CHECKS.get(settings)
+        return tree(lib, strong, checks, ready)
+
+    @app.post("/api/version-labels", dependencies=guarded,
+              summary="**Change:** remember a name for \"another version of this album\" (it is offered next time, here and in the review screen)")
+    def version_label_remember(body: VersionLabel, request: Request):
+        can_change(request)
+        with Library.for_settings(settings) as lib:
+            try:
+                added = labels.remember(lib, body.name)
+            except ValueError as err:
+                raise HTTPException(400, str(err)) from err
+            request.state.detail = {"name": labels.clean(body.name), "added": added}
+            return {"added": added, "labels": labels.version_labels(settings, lib), "remembered": labels.remembered(lib)}
+
+    @app.post("/api/version-labels/forget", dependencies=guarded,
+              summary="**Change:** stop offering a name you had remembered (the names of the configuration are changed in the settings)")
+    def version_label_forget(body: VersionLabel, request: Request):
+        can_change(request)
+        with Library.for_settings(settings) as lib:
+            gone = labels.forget(lib, body.name)
+            request.state.detail = {"name": labels.clean(body.name), "forgotten": gone}
+            return {"forgotten": gone, "labels": labels.version_labels(settings, lib), "remembered": labels.remembered(lib)}
+
+    @app.post("/api/browse/folder-fine", dependencies=guarded,
+              summary="**Change:** say that a folder the tree marks *to check* is fine as it is (or look at it again)")
+    def browse_folder_fine(body: FolderFine, request: Request):
+        can_change(request)
+        with Library.for_settings(settings) as lib:
+            folders.set_fine(lib, body.folder, body.fine)
+        request.state.detail = {"folder": body.folder, "fine": body.fine}
+        return {"folder": body.folder, "fine": body.fine}
 
     @app.get("/api/browse/find", dependencies=guarded,
              summary="Find files by a few letters, as fzf does (`gun t3`): the best 30, with their folder, album and colour, and every folder that holds a match")
@@ -199,7 +308,7 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         outside = sorted({f["path"] for a in albums if a is not None for f in lib.files_for_album(a) if f["path"] not in chosen})
         return {"fields": [{"key": k, "label": label, "hint": hint, "shared": shared.get(k)} for k, label, hint in form_fields(len(albums) == 1 and None not in albums)],
                 "shared_with": len(outside),  # files outside the selection linked to the same album(s): a change would reach them too
-                "kind": shared.get("kind"), "files": files, "version_labels": list(settings.duplicates.version_labels), "path_fields": sorted(tpl.form_fields_used(settings.paths)), "series_hint": folders_of.pop() if len(folders_of) == 1 else "",
+                "kind": shared.get("kind"), "files": files, "version_labels": labels.version_labels(settings, lib), "version_labels_remembered": labels.remembered(lib), "path_fields": sorted(tpl.form_fields_used(settings.paths)), "series_hint": folders_of.pop() if len(folders_of) == 1 else "",
                 "restorable": any(manual.is_site_album(lib, t.album_id) for t in targets)}
 
     @app.post("/api/browse/decide", dependencies=guarded,

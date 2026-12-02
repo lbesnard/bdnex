@@ -140,6 +140,8 @@ mount it in the container at the **same path**, or run its imports from the host
 
 ## Behind Traefik, or any proxy
 
+A login lasts `api.session_hours` (a week) and survives restarting the container: the sessions are kept in `/data/bdnex.sqlite.sessions.json` (only a hash of each, readable by the container's user only), so keep `/data` a volume.
+
 The login (a form and a session cookie) travels as it is without HTTPS, so use HTTPS as soon as the page leaves your LAN. Set
 `api.behind_proxy: true` in `/config/bdnex.yaml` so that the limit on wrong guesses sees each client, not the proxy, and list the name
 you type in the browser in `api.allowed_hosts` (the name only: `bdnex.example.org`, one entry for each name you use). Drop `ports:` and add the

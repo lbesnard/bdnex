@@ -150,10 +150,12 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                     "`bdnex ls` (`series:nains year:2010..2015 ^genre:humour`).")
     from bdnex.api import komga_api as _komga_api
     app.router.on_startup.append(lambda: _komga_api.warm(settings))  # the list of Komga's books is read before the first click (not for a test client)
+    from bdnex.api import link_api as _link_api
+    app.router.on_startup.append(lambda: _link_api.warm(settings))  # the album list is built in the background: the first "Match with an album…" is as quick as the next (not for a test client)
     app.router.on_startup.append(watcher.start)  # looks at the import sources when `watch.enabled` (not for a test client)
     app.router.on_shutdown.append(watcher.stop)
 
-    throttle, sessions = auth.Throttle(), auth.Sessions(settings.api.session_hours)
+    throttle, sessions = auth.Throttle(), auth.Sessions(settings.api.session_hours, path=Path(str(settings.library_path) + ".sessions.json") if password else None)  # beside the library (a volume in Docker): a restart keeps the logins
 
     def client(request: Request) -> str:
         """Who is asking, for the limit on wrong guesses. Behind a proxy that is the LAST address it forwarded (`api.behind_proxy`): a
@@ -272,7 +274,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         """index.html with a version on its script and style addresses: a browser keeping an old `app.css` beside a newer
         page (or the reverse) draws it broken, so a changed file is a new address."""
         page = (STATIC / "index.html").read_text(encoding="utf-8")
-        for name in ("app.css", "app.js", "library.js", "paths.js", "theme.js"):
+        for name in ("app.css", "app.js", "library.js", "dupes.js", "paths.js", "theme.js"):
             stamp = f"{(STATIC / name).stat().st_mtime_ns:x}"
             page = page.replace(f'/static/{name}"', f'/static/{name}?v={stamp}"')
         return page
@@ -646,11 +648,23 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         return {"count": len(rows), "items": rows, "folder": str(settings.trash_path)}
 
     # ------------------------------------------------------------------ more to look at
+    def to_check_count(lib):
+        """Folders to check by hand (``None`` until they are worked out: that is done in the background, the first time)."""
+        from bdnex.api import browse_api
+        from bdnex.library import folders
+
+        checks, _ = browse_api.CHECKS.get(settings)
+        if not browse_api.CHECKS.known:
+            return None
+        fine = folders.fine_folders(lib)
+        return sum(1 for folder in checks if folder not in fine)
+
     @app.get("/api/overview", dependencies=guarded, summary="Counts and the state of the library, for the front page")
     def overview(lib: Library = Depends(library)):
         count = lambda sql: lib.conn.execute(sql).fetchone()[0]  # noqa: E731
         return {
             **lib.stats(),
+            "to_check": to_check_count(lib),
             "formats": {r[0]: r[1] for r in lib.conn.execute("SELECT format, COUNT(*) FROM files GROUP BY format ORDER BY 2 DESC")},
             "decades": {str(r[0]) + "s": r[1] for r in lib.conn.execute(
                 "SELECT (year / 10) * 10 AS decade, COUNT(*) FROM albums WHERE year IS NOT NULL GROUP BY decade ORDER BY decade")},
@@ -919,6 +933,9 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     from bdnex.api import browse_api
 
     browse_api.register(app, settings, guarded, library, MAX_LIMIT, can_change, jobs)
+    from bdnex.api import dupes_api
+
+    dupes_api.register(app, settings, guarded, library, can_change, jobs)
 
     # ------------------------------------------------------------------------- jobs
     @app.get("/api/jobs/available", dependencies=guarded, summary="The jobs that can be started")

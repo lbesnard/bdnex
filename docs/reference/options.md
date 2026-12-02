@@ -38,7 +38,7 @@ duplicates:
   prefer: [cbz, cbr, pdf]                # the format suggested first when two files are the same book
   versions_dir: _versions                # spare versions of an album, inside `collection_path`
   versions_place: top          # top: `_versions/<the album's path>`; beside: `_versions` inside the album's own folder
-  version_labels: [Dossier, Cahier, Noir et blanc, Croquis]  # the names the review screen offers for a version of an album
+  version_labels: [Noir et blanc, Autres couleurs, Nouvelle édition, Édition originale, Édition spéciale, Tirage de tête, Version numérique, Dossier, Cahier, Croquis]  # the names offered for "another version of this album" (the web page and the review screen, key `e`); you can type another and bdnex offers to remember it
 
 quality:
   page_height_in: 11.7                   # inches of page height a CBZ / CBR picture stands for, to estimate its dpi (11.7 = A4); a PDF knows its own

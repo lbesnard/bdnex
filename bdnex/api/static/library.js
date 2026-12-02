@@ -83,6 +83,323 @@ const fill = (node, ...kids) => node.replaceChildren(...kids.flat(Infinity).filt
 const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_HINT[level] || level });
 
 // route() asks this first when the address is the Library's: the open page puts a Back / Forward step in place (see `restore`)
+// The choice of the name of a version ("Noir et blanc", "Autres couleurs"…), the same in every place that makes one: the names of the list (the
+// configuration's, and the ones people chose to remember: marked ★), "another name…", what the title will read, and, for a name that is not in the
+// list, a box to remember it for next time (the review screen offers the same list). `none`: the label of a first choice that means "not a version".
+function versionControl({ labels = [], remembered = [], base = "", none = null }) {
+  let known = new Set(), kept = new Set();
+  const select = el("select", { "aria-label": "Version of the album" });
+  // (re)build the list: the names, ★ on the remembered ones, then "another name…"; what was chosen stays chosen when it is still there
+  const fillOptions = (names, rememberedNames) => {
+    const was = select.value;
+    known = new Set(names.map(l => l.toLowerCase())); kept = new Set(rememberedNames);
+    select.replaceChildren(...(none ? [el("option", { value: "" }, none)] : []), ...names.map(l => el("option", { value: l }, l + (kept.has(l) ? " ★" : ""))),
+      el("option", { value: "__other__" }, "another name…"));
+    select.value = [...select.options].some(o => o.value === was) ? was : select.options[0].value;
+  };
+  fillOptions(labels, remembered);
+  const name = el("input", { type: "text", placeholder: "the name, e.g. Autres couleurs", hidden: true, maxlength: "60", "aria-label": "name of the version" });
+  const preview = el("div", { class: "hint ver-preview" });
+  const remember = el("input", { type: "checkbox", checked: true });
+  const rememberRow = el("label", { class: "tick ver-remember", hidden: true }, remember, " Remember this name for next time");
+  const forgetNote = el("span", { class: "hint" });
+  const tell = got => document.dispatchEvent(new CustomEvent("bdnex:version-labels", { detail: got }));  // every choice on the page (and the page's own list) follows
+  const forget = el("button", { type: "button", class: "linkish", hidden: true, title: "Stop offering this remembered name", onclick: async () => {
+    const gone = select.value;
+    try {
+      const got = await api("/api/version-labels/forget", { method: "POST", body: { name: gone } });
+      forgetNote.textContent = `“${gone}” is no longer offered.`;
+      select.value = none !== null ? "" : select.options[0].value;
+      tell(got);
+    } catch (e) { forgetNote.textContent = e.message; return false; }
+  } }, "Forget this name");
+  const value = () => (select.value === "__other__" ? name.value : select.value).trim().replace(/\s+/g, " ");
+  const isNew = () => !!value() && !known.has(value().toLowerCase());
+  function refresh() {
+    name.hidden = select.value !== "__other__";
+    const v = value();
+    preview.textContent = v ? `The title will read: ${base || "Title"} (${v})` : "";
+    rememberRow.hidden = !isNew();
+    forget.hidden = !(select.value && kept.has(select.value));
+  }
+  select.addEventListener("change", () => { forgetNote.textContent = ""; refresh(); if (!name.hidden) name.focus(); });
+  name.addEventListener("input", refresh);
+  const node = el("div", { class: "ver-control" }, el("div", { class: "row" }, select, name), preview, rememberRow, el("div", { class: "row" }, forget, forgetNote));
+  const follow = e => {  // the list changed somewhere on the page (a name remembered or forgotten)
+    if (!node.isConnected) { document.removeEventListener("bdnex:version-labels", follow); return; }
+    const typed = name.value;
+    fillOptions(e.detail.labels, e.detail.remembered); name.value = typed; refresh();
+  };
+  document.addEventListener("bdnex:version-labels", follow);
+  refresh();
+  return { node, select, name, value, isNew, wantsRemember: () => isNew() && remember.checked,
+    // after the version was made: keep a new name for next time when asked (a failure here never undoes what was done)
+    async keep() { if (isNew() && remember.checked) { try { tell(await api("/api/version-labels", { method: "POST", body: { name: value() } })); } catch (e) { /* the version is made: only the list misses it */ } } } };
+}
+
+// The dialogs of the Library that change files: the form for ticked files, "another version" and "choose the album". `host` is what they need of
+// the page that opens them: `state` (`items` to name the files, `ticked`), `status` (a line to say what was done), `reloadAll` (called after a change),
+// `drawTable` / `drawBar` (the Library's own redraws; nothing for another page), `followOperation(job, text)` (follows a queued change) and
+// `followJob(job)` (waits for the task that reads the pages of new albums).
+// The Library and the Duplicates page each pass their own, so a dialog works on top of either, and closing it leaves the page as it was.
+function libraryDialogs(host) {
+  const { state, status, reloadAll, drawTable, drawBar, followOperation, followJob } = host;
+  // ---------------------------------------------------------------- one form for the ticked files (the review screen's E)
+  async function bulkDialog(ids) {
+    const dialog = $("#dialog");
+    let form;
+    try { form = await api("/api/browse/bulk/form", { method: "POST", body: { file_ids: ids } }); } catch (e) { alert(e.message); return; }
+    const cleared = new Set(), restored = new Set(), inputs = {}, buttons = {};
+    const problem = el("p", { class: "err" });
+    const holder = f => f.shared === null ? "(several values)" : (f.shared || (f.key === "series" && form.series_hint) || f.hint);
+    const kindBox = el("select", { id: "bulk-kind" }, [...(form.kind ? [] : [el("option", { value: "" }, form.kind === null ? "(several values)" : "(no album yet)")]),
+      el("option", { value: "series" }, "series"), el("option", { value: "oneshot" }, "one-shot")]);
+    kindBox.value = form.kind || "";
+    // a one-shot has no series: choosing it greys the series name out (it is not sent); choosing "series" asks for the name, filled with what they
+    // share or the folder's name
+    const syncSeries = () => {
+      const box = inputs.series;
+      if (!box) return;
+      const one = kindBox.value === "oneshot";
+      box.disabled = one;
+      if (one) { box.dataset.was = box.placeholder; box.placeholder = "(a one-shot has no series)"; } else if (box.dataset.was !== undefined) { box.placeholder = box.dataset.was; delete box.dataset.was; }
+    };
+    kindBox.addEventListener("change", () => {
+      const box = inputs.series;
+      syncSeries();
+      if (kindBox.value === "series" && box && !box.value.trim()) box.value = (form.fields.find(f => f.key === "series") || {}).shared || form.series_hint || "";
+    });
+    const rows = form.fields.map(f => {
+      const input = f.key === "summary" ? el("textarea", { rows: 2 }) : el("input", { type: "text" });
+      input.placeholder = holder(f); inputs[f.key] = input;
+      if (f.shared === null) input.classList.add("several");
+      input.addEventListener("input", () => { if (input.value) { cleared.delete(f.key); restored.delete(f.key); input.classList.remove("emptied", "restoring"); } });
+      const clear = f.shared === "" ? null : el("button", { type: "button", title: "Empty this field on every file", onclick: () => {
+        if (cleared.has(f.key)) { cleared.delete(f.key); input.classList.remove("emptied"); input.placeholder = holder(f); clear.textContent = "Clear"; return; }
+        cleared.add(f.key); restored.delete(f.key); input.value = ""; input.classList.add("emptied"); input.classList.remove("restoring"); input.placeholder = "(will be cleared on every file)"; clear.textContent = "Keep"; } }, "Clear");
+      const back = form.restorable && !["series", "volume"].includes(f.key) ? el("button", { type: "button", title: "Put it back to what the site says, each album its own", onclick: () => {
+        if (restored.has(f.key)) { restored.delete(f.key); input.classList.remove("restoring"); input.placeholder = holder(f); back.textContent = "Restore"; return; }
+        restored.add(f.key); cleared.delete(f.key); input.value = ""; input.classList.add("restoring"); input.classList.remove("emptied"); input.placeholder = "(will go back to the site's value)"; back.textContent = "Keep"; } }, "Restore") : null;
+      const used = (form.path_fields || []).includes(f.key);
+      return el("div", { class: "bulk-row" + (used ? " in-paths" : ""), title: used ? PATH_HINT : null }, el("label", {}, f.label), input, clear, back);
+    });
+    syncSeries();  // (all of them already one-shots: the series name starts grey)
+    const numbers = form.files.map(f => el("input", { type: "text", value: f.number, size: 6, "aria-label": "volume of " + f.name }));
+    const fill = list => numbers.forEach((box, i) => { box.value = list[i]; });
+    // confirming the match of every file is a decision of its own: it is ticked for you only when the form says which album they are (a series, a
+    // title, a volume, the kind). A category, a collection or a publisher says nothing about the match, so it confirms nothing unless you tick it.
+    // another version of the album (a black and white edition, a dossier, sketches…): each file gets an album of its own, titled `Title (Noir et blanc)`,
+    // linked to the first as its version; `move` puts its file in the spare versions folder. The names are `duplicates.version_labels`; one can be typed.
+    const VERSION_HINT = "Makes each file another version of its album (a black and white edition, a dossier, sketches…): it gets an album of its own, titled “Title (name)”, linked to the first, and its file goes to the spare versions folder. Leave it on the first choice to change nothing.";
+    const titleField = form.fields.find(f => f.key === "title");
+    const versions = versionControl({ labels: form.version_labels || [], remembered: form.version_labels_remembered || [], none: "(not a version: leave as it is)",
+      base: titleField && titleField.shared ? titleField.shared : "" });
+    const chosenVersion = () => versions.value();
+    const mark = el("input", { type: "checkbox", checked: false });
+    // files of the same album outside the selection: a change would reach them too, so the selection can take an album of its own (a copy) first
+    const only = el("input", { type: "checkbox", checked: form.shared_with > 0 });
+    let markTouched = false;
+    mark.addEventListener("change", () => { markTouched = true; });
+    const refreshMark = () => {
+      if (markTouched) return;
+      const typed = key => inputs[key] && inputs[key].value.trim() !== "";
+      mark.checked = typed("series") || typed("title") || cleared.has("series") || cleared.has("title") || !!(kindBox.value && kindBox.value !== (form.kind || ""))
+        || form.files.some((f, i) => numbers[i].value.trim() !== f.number);
+    };
+    const save = async () => {
+      const values = {};
+      for (const f of form.fields) {
+        if (f.key === "series" && kindBox.value === "oneshot") continue;  // grey: a one-shot has no series
+        const typed = inputs[f.key].value.trim();
+        if (typed) values[f.key] = typed === "-" ? "" : typed; else if (cleared.has(f.key)) values[f.key] = "";
+      }
+      const volumes = {}, specials = {};
+      form.files.forEach((f, i) => {
+        const text = numbers[i].value.trim();
+        if (text === f.number) return;
+        if (/^[0-9]+$/.test(text)) { volumes[f.file_id] = Number(text); specials[f.file_id] = null; } else { volumes[f.file_id] = null; specials[f.file_id] = text || null; }
+      });
+      const kind = kindBox.value && kindBox.value !== (form.kind || "") ? kindBox.value : null;
+      if (values.series === "" && kindBox.value !== "oneshot") { problem.textContent = "A series needs a name: type it, or choose the kind One-shot."; inputs.series.focus(); return; }
+      if (kind === "series" && !(values.series || "").trim()) { problem.textContent = "Type the name of the series, or choose another kind."; inputs.series.focus(); return; }
+      if (versions.select.value === "__other__" && !chosenVersion()) { problem.textContent = "Type the name of the version, or choose another one."; versions.name.focus(); return; }
+      const version = chosenVersion();
+      if (version && !confirm(`Make the ${ids.length} file(s) another version of their album, “${version}”? Each gets an album of its own (titled “Title (${version})”), linked to the first, and goes to the spare versions folder when you move.`)) return false;
+      problem.textContent = "";
+      try {
+        const done = await api("/api/browse/bulk", { method: "POST", body: { file_ids: ids, values, kind, volumes, specials,
+          restore: [...restored].filter(k => !(k in values)), mark: mark.checked, version, only_these: form.shared_with > 0 && only.checked } });
+        dialog.close(); state.ticked.clear();
+        if (version) await versions.keep();  // a new name: kept for next time when the box was ticked
+        await reloadAll(); refreshBadge();
+        status.className = "hint ok"; status.textContent = `${done.changed} album(s) changed, ${done.created} written by hand, ${done.marked} file(s) confirmed`
+          + (version ? `, ${done.versions} made “${version}” versions` + (done.version_failed.length ? ` (not: ${done.version_failed.join("; ")})` : "") : "")
+          + (done.skipped ? `; ${done.skipped} file(s) left alone: no album (${done.skipped_names.join(", ")}${done.skipped > done.skipped_names.length ? "…" : ""})` : "") + ".";
+      } catch (e) { problem.textContent = e.message; return false; }
+    };
+    dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+      el("div", { class: "bulk-form", oninput: refreshMark, onchange: refreshMark },
+        el("h2", { style: "margin-top:0" }, `${ids.length} file(s): set what they share, the kind, a volume each`),
+        el("p", { class: "hint" }, "A field you leave as it is stays as it is on every file; one you type is set on all of them (`-` or Clear empties it). Grey: what they all have; orange: they differ. Everything is checked first: one refused value writes nothing."),
+        pathNote((form.path_fields || []).length),
+        el("div", { class: "bulk-row in-paths", title: PATH_HINT }, el("label", {}, "Kind"), kindBox), ...rows,
+        el("div", { class: "bulk-row", title: VERSION_HINT }, el("label", {}, "Version of the album"), versions.node),
+        el("small", { class: "hint" }, VERSION_HINT),
+        el("h3", {}, "Volume of each file"),
+        el("p", { class: "hint" }, "Its number in the series (5), or a word for a book with no number (HS 1 = hors-série, INT = intégrale)."),
+        el("div", { class: "row" }, el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => String(i + 1))) }, "Number them 1, 2, 3…"),
+          el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => "HS " + (i + 1))) }, "Hors-série HS 1, HS 2…")),
+        el("div", { class: "bulk-files" }, form.files.map((f, i) => el("div", { class: "row" }, numbers[i], el("span", {}, f.name, el("small", { class: "hint" }, ` [${f.kind || "no album"}]`))))),
+        form.shared_with > 0 ? el("label", { class: "tick" }, only, ` Only ${ids.length > 1 ? "these files" : "this file"}: ${form.shared_with} other file(s) share ${ids.length > 1 ? "their" : "its"} album, so a change would reach them. Ticked, ${ids.length > 1 ? "these get" : "it gets"} an album of ${ids.length > 1 ? "their" : "its"} own (a copy: same series, credits and page) and only ${ids.length > 1 ? "they change" : "it changes"}.`) : null,
+        el("label", { class: "tick" }, mark, " also confirm these files' matches (ticked for you when you say which album they are: series, title, volume, kind; a category confirms nothing)"),
+        problem, el("div", { class: "row d-actions" }, el("button", { class: "primary", type: "button", onclick: save }, "Save"), el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));
+    if (!dialog.open) dialog.showModal();
+  }
+
+  // this file is another version of its album (N&B, Scénario, a dossier…): the one choice of the form for many files, asked alone
+  async function versionDialog(item) {
+    const dialog = $("#dialog");
+    let form;
+    try { form = await api("/api/browse/bulk/form", { method: "POST", body: { file_ids: [item.file_id] } }); } catch (e) { alert(e.message); return; }
+    const titleField = form.fields.find(f => f.key === "title");
+    const choice = versionControl({ labels: form.version_labels || [], remembered: form.version_labels_remembered || [], none: "(choose the name of the version)", base: titleField && titleField.shared ? titleField.shared : "" });
+    const problem = el("p", { class: "err" }), out = el("p", { class: "hint" });
+    const save = async () => {
+      const version = choice.value();
+      if (!version) { problem.textContent = "Choose or type the name of the version."; return; }
+      problem.textContent = ""; out.textContent = "Saving…";
+      try {
+        await api("/api/browse/bulk", { method: "POST", body: { file_ids: [item.file_id], values: {}, version } });
+        await choice.keep();  // a new name: kept for next time when the box was ticked
+        dialog.close();
+      } catch (e) { out.textContent = ""; problem.textContent = e.message; }
+    };
+    dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+      el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Another version of the album"),
+        el("p", { class: "hint" }, `“${item.name || item.path.split("/").pop()}” and the other file(s) of this album are the same book, but this one is an edition of its own (black and white, scenario, a dossier…). It gets an album of its own, titled “Title (name)”, linked to the first as its version, and goes to the spare versions folder when you move. The other files keep the album.`),
+        choice.node, problem, out,
+        el("div", { class: "row d-actions" }, el("button", { class: "primary", type: "button", onclick: save }, "Make it a version"), el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));
+    dialog.addEventListener("close", () => reloadAll(), { once: true });
+    if (!dialog.open) dialog.showModal();
+  }
+
+  // ---------------------------------------------------------------- choose the album of the file(s): search, address, a series, Comic Vine
+  function linkDialog(ids) {
+    const dialog = $("#dialog"), many = ids.length > 1;
+    const out = el("div", { class: "link-form" });
+    const close = el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×");
+    // each way of choosing is a folded section (a triangle); opening one folds the others, so only one is in front of you
+    const sections = [];
+    const section = (title, ...kids) => {
+      const d = el("details", { class: "link-sec" }, el("summary", {}, title), el("div", { class: "link-body" }, ...kids));
+      d.addEventListener("toggle", () => { if (d.open) sections.forEach(o => { if (o !== d && o.open) o.open = false; }); });
+      sections.push(d); return d;
+    };
+    const problem = el("p", { class: "err" });
+    // what is going on, at the top of the window where it is seen: a spinner, what is asked, the seconds so far. The buttons of the window wait.
+    const slot = el("div", { class: "work-slot" });
+    let ticking = 0;
+    const working = text => {
+      const secs = el("span", { class: "hint" }, "0 s"), began = Date.now();
+      clearInterval(ticking); ticking = setInterval(() => { secs.textContent = Math.round((Date.now() - began) / 1000) + " s"; }, 500);
+      fill(slot, el("div", { class: "work", role: "status" }, el("span", { class: "spin", "aria-hidden": "true" }), el("span", {}, text, " "), secs));
+      out.setAttribute("aria-busy", "true"); problem.textContent = "";
+      return () => { clearInterval(ticking); fill(slot); out.removeAttribute("aria-busy"); };
+    };
+    // a line with a spinning wheel, in the place the answer will come (the strip at the top of the window says it too, but may be scrolled away)
+    const thinking = text => el("p", { class: "hint thinking", role: "status" }, el("span", { class: "spin small", "aria-hidden": "true" }), " ", text);
+    const askingAbout = text => /comicvine|comic vine/i.test(text) ? "Asking Comic Vine… (each issue read is one request)"
+      : /bdtheque\.com/i.test(text) ? "Reading the bdtheque.com page…"
+      : /serie[-s]/i.test(text) ? "Reading the series page and each of its albums on Bédéthèque… (a few seconds: pages come through your page fetcher)"
+      : "Reading the album on Bédéthèque… (a few seconds: the page comes through your page fetcher)";
+    const plan = async (text, asSeries) => {
+      const stop = working(askingAbout(text));
+      try { showPlan(await api("/api/browse/link/plan", { method: "POST", body: { file_ids: ids, text, as_series: !!asSeries } })); }
+      catch (e) { problem.textContent = e.message; return false; } finally { stop(); }
+    };
+    // a result is a card: its name and what we know of it on the left, ITS buttons on the right (never read as the next card's)
+    const hitRow = (h, extra) => el("div", { class: "hit" + (h.type === "series" ? " is-series" : "") },
+      el("div", { class: "hit-label" }, el("strong", {}, h.label), h.score != null ? el("span", { class: "tag" }, `score ${h.score}`) : null,
+        h.type === "series" ? el("span", { class: "tag" }, "series") : null,
+        extra && extra !== "series" ? el("div", { class: "hint" }, extra) : null),
+      el("div", { class: "hit-act" }, safeUrl(h.url) ? el("a", { href: safeUrl(h.url), target: "_blank", rel: "noopener", title: "open its page on the site" }, "page ↗") : null,
+      h.type === "series" ? null : (!many ? el("button", { type: "button", busy: "Fetching metadata…", onclick: () => plan(h.url, false) }, "Use for this file") : null),
+      h.type === "series"
+        ? el("button", { type: "button", title: "Each file gets the album of this series with the volume number in its name", busy: "Fetching metadata…", onclick: () => plan(h.url, false) }, many ? "Link by volume to this series" : "Link by volume")
+        : el("button", { type: "button", title: "Link the file(s) to the albums of this album's series, by the volume number in the file name", busy: "Fetching metadata…", onclick: () => plan(h.url, true) }, many ? "Link by volume to its series" : "Its series, by volume")));
+    // `extra()`: more parameters for each search (the two tick boxes of the album list); `box` is where they are drawn
+    const search = (placeholder, path, render, extra, box, initial) => {
+      const list = el("div", { class: "hits" }), input = el("input", { type: "search", placeholder, value: initial || "" });
+      const go = async () => {
+        if (!input.value.trim()) return;
+        list.replaceChildren(thinking(path.includes("comicvine") ? "Searching Comic Vine…" : "Searching the album list…"));
+        const stop = working(path.includes("comicvine") ? "Searching Comic Vine…" : "Searching the album list… (right after the server started, the list is still being loaded: a few seconds)");
+        try { const got = await api(path, { params: { q: input.value.trim(), ...(extra ? extra() : {}) } }); list.replaceChildren(...(got.items.length ? got.items.map(render) : [el("p", { class: "hint" }, "Nothing found.")])); }
+        catch (e) { list.replaceChildren(el("p", { class: "err" }, e.message)); } finally { stop(); }
+      };
+      if (box) box.forEach(b => b.addEventListener("change", go));  // a tick box asks again
+      return [el("form", { class: "row", onsubmit: e => { e.preventDefault(); go(); } }, input, el("button", { class: "primary", type: "submit" }, "Search")), list];
+    };
+    // what the album list search looks in, as the screen's tick boxes: the series (a series gives each file its volume) and the albums (one book)
+    const showSeries = el("input", { type: "checkbox", checked: true }), showAlbums = el("input", { type: "checkbox", checked: true });
+    const likely = el("div", { class: "hits" }, thinking("Looking for the likely albums…"));
+    if (!many) api("/api/browse/candidates", { params: { file_id: ids[0] } }).then(got => likely.replaceChildren(...(got.items.length ? got.items.map(c =>
+      hitRow({ label: c.album, url: c.url, score: c.score }, [c.verdict, c.year, c.publisher].filter(Boolean).join(" · "))) : [el("p", { class: "hint" }, "No likely album.")])))
+      .catch(e => likely.replaceChildren(el("p", { class: "err" }, e.message)));
+    // the file name, shown again: it is what you search with. A single file's name, cleaned of its extension and separators, fills the search.
+    const names = ids.map(id => (state.items.find(i => i.file_id === id) || {}).name).filter(Boolean);
+    const guess = names.length === 1 ? names[0].replace(/\.[A-Za-z0-9]{2,4}$/, "").replace(/[_.]+/g, " ").replace(/\s+/g, " ").trim() : "";
+    const nameBox = names.length ? el("div", { class: "file-names" }, el("small", { class: "hint" }, names.length > 1 ? "The files:" : "The file:"),
+      ...names.slice(0, 8).map(n => el("div", { class: "file-name" }, n)), names.length > 8 ? el("small", { class: "hint" }, `…and ${names.length - 8} more`) : null) : null;
+    const lookupNote = el("div");  // where "Reading the page…" spins under the address box
+    const address = el("input", { type: "text", placeholder: "an album or series address, an album number, a bdtheque.com or Comic Vine address" });
+    const draw = () => { sections.length = 0; fill(out, close, el("h2", { style: "margin-top:0" }, many ? `${ids.length} files: choose their album` : "Choose the album of this file"), nameBox,
+      !many ? section("Likely albums", el("p", { class: "hint" }, "What the matcher thinks, best first, with the score."), likely) : null,
+      section("Search the album list", el("p", { class: "hint" }, "Offline, over every series and album of Bédéthèque: words in any order, a typo is forgiven. A series gives each file its volume; an album is just that one book."),
+        el("div", { class: "row" }, el("label", { class: "tick" }, showSeries, " Series"), el("label", { class: "tick" }, showAlbums, " Albums")),
+        ...search("series, title…", "/api/albumlist/search", h => hitRow(h, h.type === "series" ? "series" : ""),
+          // as words: api() leaves a `false` out, and the server's default for `albums` is on
+          () => ({ series: String(showSeries.checked), albums: String(showAlbums.checked) }), [showSeries, showAlbums], guess)),
+      section("An address or a number", el("p", { class: "hint" }, "Bédéthèque: an album's page or number, or a series page (the files get their volumes). bdtheque.com: a series page. Comic Vine: an issue, or a volume (needs `comicvine.api_key`)."),
+        el("form", { class: "row", onsubmit: async e => { e.preventDefault(); if (!address.value.trim()) return; lookupNote.replaceChildren(thinking("Reading the page…")); try { await plan(address.value.trim(), false); } finally { lookupNote.replaceChildren(); } } }, address, el("button", { class: "primary", type: "submit" }, "Look it up")), lookupNote),
+      section("Search Comic Vine", el("p", { class: "hint" }, "A volume is a series on Comic Vine; the files are paired with its issues by number."),
+        ...search("a series name, e.g. Batman", "/api/comicvine/volumes", v => hitRow({ label: v.label, url: v.url }, [v.year, v.publisher, v.issues != null ? v.issues + " issues" : null].filter(Boolean).join(" · ")))),
+      problem);
+      sections[0].open = true; };
+    function showPlan(p) {
+      const picks = p.rows.map(r => ({ row: r, on: el("input", { type: "checkbox", checked: !!r.target, disabled: !r.target && !p.choices.length }),
+        select: p.choices.length ? el("select", {}, [el("option", { value: "" }, "(left as it is)"), ...p.choices.map(c => el("option", { value: c.id }, c.label))]) : null }));
+      picks.forEach(x => { if (x.select) { x.select.value = x.row.target ? x.row.target.id : ""; x.select.addEventListener("change", () => { x.on.checked = !!x.select.value; }); } });
+      const chosen = x => x.select ? x.select.value : (x.row.target && x.row.target.id);
+      const apply = async () => {
+        const links = picks.filter(x => x.on.checked && chosen(x)).map(x => ({ file_id: x.row.file_id, target: String(chosen(x)) }));
+        if (!links.length) { problem.textContent = "Nothing is ticked."; return false; }
+        problem.textContent = ""; go.disabled = true;
+        const stop = working(`Linking ${links.length} file(s)… (the album pages are read afterwards, by a task)`);
+        try {
+          const done = await api("/api/browse/link/apply", { method: "POST", body: { source: p.source, links, fetch: true } });
+          if (done.queued) { dialog.close(); state.ticked.clear(); drawTable(); drawBar(); followOperation(done.queued, `Linking ${links.length} file(s)`); return; }
+          dialog.close(); state.ticked.clear(); await reloadAll(); refreshBadge();
+          status.className = "hint ok"; status.replaceChildren(`${done.linked} file(s) linked. `, done.messages.some(m => /:.*(refus|not|no )/i.test(m)) ? done.messages.join(" · ") + " " : "",
+            done.job ? el("a", { href: "#/tasks?job=" + done.job }, "The pages are being read: follow the task") : "");
+          if (done.job) followJob(done.job);
+        } catch (e) { problem.textContent = e.message; go.disabled = false; return false; } finally { stop(); }
+      };
+      const go = el("button", { class: "primary", type: "button", disabled: !canChange(), busy: "Linking…", onclick: apply }, `Link ${picks.filter(x => x.on.checked).length} file(s)`);
+      picks.forEach(x => x.on.addEventListener("change", () => { go.textContent = `Link ${picks.filter(y => y.on.checked).length} file(s)`; }));
+      fill(out, close, el("h2", { style: "margin-top:0" }, p.title), p.note ? el("p", { class: "hint" }, p.note) : null,
+        el("p", { class: "hint" }, "Check each file's album; untick one to leave it as it is. Nothing is linked until you press the button."),
+        el("table", { class: "lib-table" }, el("tbody", {}, picks.map(x => el("tr", {}, el("td", {}, x.on), el("td", {}, x.row.name),
+          el("td", {}, x.select || (x.row.target ? x.row.target.label : el("span", { class: "hint" }, "no album found")), x.row.target && x.row.target.detail ? el("small", { class: "hint" }, " " + x.row.target.detail) : null))))),
+        problem, el("div", { class: "row d-actions" }, go, el("button", { type: "button", onclick: draw }, "Back")));
+    }
+    draw();
+    if (!dialog.open) { dialog.replaceChildren(slot, out); dialog.showModal(); } else dialog.replaceChildren(slot, out);
+  }
+
+  return { bulkDialog, versionDialog, linkDialog };
+}
+
 let libraryRestore = null, libraryShellNode = null;
 const libraryShell = () => libraryShellNode;
 
@@ -90,7 +407,7 @@ async function drawLibrary(params) {
   const mine = ++drawToken;
   komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
   const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
-  const state = { treeFilter: null, folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
+  const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
                   items: [], count: 0, current: null, ticked: new Set(), last: null,
                   view: ["details", "small", "large"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
   let [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets")]);  // (`tree` is replaced when the counts are read again)
@@ -101,6 +418,7 @@ async function drawLibrary(params) {
   let shell = null;  // the page's layout (the drawer on a phone is a class of it)
   const treeBox = el("div", { class: "lib-tree", hidden: state.tab !== "folders" }), filterBox = el("div", { class: "lib-filters", hidden: state.tab !== "filters" });
   const chips = el("div", { class: "row lib-chips" }), table = el("div", { class: "panel scroll" }), more = el("div", { class: "more" });
+  autoLoad(more);  // "Show more" presses itself when the end of the list comes near
   const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
   // (a phone only: the button that opens the folders drawer; it lives in the toolbar, which stays in view while the list scrolls)
   const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, "\u2630 Folders and filters");
@@ -142,7 +460,13 @@ async function drawLibrary(params) {
   };
 
   // ---------------------------------------------------------------- the files of the selection
+  let appending = false;  // (the next page is asked for once at a time: the list fills by itself as the end comes near)
   async function load(append) {
+    if (append && appending) return;
+    appending = !!append;
+    try { await loadFiles(append); } finally { appending = false; }
+  }
+  async function loadFiles(append) {
     const token = ++drawToken;
     const offset = append ? state.items.length : 0;
     fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), " Loading the files…"); status.className = "hint";
@@ -215,8 +539,30 @@ async function drawLibrary(params) {
       .concat([...state.facets].map(f => ({ text: f.replace(":", ": "), drop: () => state.facets.delete(f) })));
     chips.replaceChildren(...parts.map(p => el("button", { class: "chip", title: "Stop listing this one (nothing is deleted)", onclick: () => { p.drop(); changed(); } }, p.text, " ×")),
       ...(parts.length ? [el("button", { title: "Only unselects the folders and filters: no file is touched or deleted", onclick: () => { state.folders.clear(); state.facets.clear(); changed(); } }, "Unselect all")] : []));
+    drawCheckNote();
     status.className = "hint";
     status.textContent = `${state.count} file(s)` + (parts.length ? "" : " in the whole library") + (state.count > state.items.length ? `, ${state.items.length} shown` : "");
+  }
+
+  // Why the folder you opened is to check, and what to do about it: the Library's own form for its files, or "it is fine as it is" (a folder that really holds several series)
+  const checkNote = el("div", { class: "panel lib-checknote", hidden: true });
+  function drawCheckNote() {
+    const find = (n, path) => n.path === path && !n.group ? n : n.children.map(c => find(c, path)).find(Boolean);
+    const one = state.folders.size === 1 ? [...state.folders][0] : null;
+    const node = one !== null && !one.includes(GROUP_SEP) ? find(tree, one) : null;
+    if (!node || !node.check) { checkNote.hidden = true; return; }
+    const say = async fine => {
+      try { await api("/api/browse/folder-fine", { method: "POST", body: { folder: node.path, fine } }); tree = await api("/api/browse/tree"); drawTree(tree); drawCheckNote(); }
+      catch (e) { alert(e.message); return false; }
+    };
+    checkNote.hidden = false;
+    fill(checkNote, el("div", { class: "row" }, el("span", { class: "chk" }, "\u2260 "), el("strong", {}, node.fine ? "You said this folder is fine: " : "To check by hand: "), node.check),
+      node.series && node.series.length > 1 ? el("div", { class: "hint" }, "Series: " + node.series.join(" · ")) : null,
+      node.dests && node.dests.length > 1 ? el("div", { class: "hint" }, "Would go to: " + node.dests.join(" · ")) : null,
+      el("div", { class: "row" },
+        el("button", { type: "button", disabled: !(app.overview && app.overview.allow_changes), title: "Ticks the files of this folder and opens the form for them: set the series (or the collection, the publisher…) they should share",
+          onclick: async () => { state.ticked.clear(); await tickAll(); if (state.ticked.size) bulkDialog([...state.ticked]); } }, "Edit the files of this folder…"),
+        el("button", { type: "button", disabled: !(app.overview && app.overview.allow_changes), busy: "Saving…", onclick: () => say(!node.fine) }, node.fine ? "Check it again" : "It is fine as it is")));
   }
 
   // a "Read" button over a cover, as Komga does: it shows when the mouse is over the cover; a touch screen has no hover, so there it is a small
@@ -314,258 +660,8 @@ async function drawLibrary(params) {
           onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, action.label)))));
   }
 
-  // ---------------------------------------------------------------- one form for the ticked files (the review screen's E)
-  async function bulkDialog(ids) {
-    const dialog = $("#dialog");
-    let form;
-    try { form = await api("/api/browse/bulk/form", { method: "POST", body: { file_ids: ids } }); } catch (e) { alert(e.message); return; }
-    const cleared = new Set(), restored = new Set(), inputs = {}, buttons = {};
-    const problem = el("p", { class: "err" });
-    const holder = f => f.shared === null ? "(several values)" : (f.shared || (f.key === "series" && form.series_hint) || f.hint);
-    const kindBox = el("select", { id: "bulk-kind" }, [...(form.kind ? [] : [el("option", { value: "" }, form.kind === null ? "(several values)" : "(no album yet)")]),
-      el("option", { value: "series" }, "series"), el("option", { value: "oneshot" }, "one-shot")]);
-    kindBox.value = form.kind || "";
-    // a one-shot has no series: choosing it greys the series name out (it is not sent); choosing "series" asks for the name, filled with what they
-    // share or the folder's name
-    const syncSeries = () => {
-      const box = inputs.series;
-      if (!box) return;
-      const one = kindBox.value === "oneshot";
-      box.disabled = one;
-      if (one) { box.dataset.was = box.placeholder; box.placeholder = "(a one-shot has no series)"; } else if (box.dataset.was !== undefined) { box.placeholder = box.dataset.was; delete box.dataset.was; }
-    };
-    kindBox.addEventListener("change", () => {
-      const box = inputs.series;
-      syncSeries();
-      if (kindBox.value === "series" && box && !box.value.trim()) box.value = (form.fields.find(f => f.key === "series") || {}).shared || form.series_hint || "";
-    });
-    const rows = form.fields.map(f => {
-      const input = f.key === "summary" ? el("textarea", { rows: 2 }) : el("input", { type: "text" });
-      input.placeholder = holder(f); inputs[f.key] = input;
-      if (f.shared === null) input.classList.add("several");
-      input.addEventListener("input", () => { if (input.value) { cleared.delete(f.key); restored.delete(f.key); input.classList.remove("emptied", "restoring"); } });
-      const clear = f.shared === "" ? null : el("button", { type: "button", title: "Empty this field on every file", onclick: () => {
-        if (cleared.has(f.key)) { cleared.delete(f.key); input.classList.remove("emptied"); input.placeholder = holder(f); clear.textContent = "Clear"; return; }
-        cleared.add(f.key); restored.delete(f.key); input.value = ""; input.classList.add("emptied"); input.classList.remove("restoring"); input.placeholder = "(will be cleared on every file)"; clear.textContent = "Keep"; } }, "Clear");
-      const back = form.restorable && !["series", "volume"].includes(f.key) ? el("button", { type: "button", title: "Put it back to what the site says, each album its own", onclick: () => {
-        if (restored.has(f.key)) { restored.delete(f.key); input.classList.remove("restoring"); input.placeholder = holder(f); back.textContent = "Restore"; return; }
-        restored.add(f.key); cleared.delete(f.key); input.value = ""; input.classList.add("restoring"); input.classList.remove("emptied"); input.placeholder = "(will go back to the site's value)"; back.textContent = "Keep"; } }, "Restore") : null;
-      const used = (form.path_fields || []).includes(f.key);
-      return el("div", { class: "bulk-row" + (used ? " in-paths" : ""), title: used ? PATH_HINT : null }, el("label", {}, f.label), input, clear, back);
-    });
-    syncSeries();  // (all of them already one-shots: the series name starts grey)
-    const numbers = form.files.map(f => el("input", { type: "text", value: f.number, size: 6, "aria-label": "volume of " + f.name }));
-    const fill = list => numbers.forEach((box, i) => { box.value = list[i]; });
-    // confirming the match of every file is a decision of its own: it is ticked for you only when the form says which album they are (a series, a
-    // title, a volume, the kind). A category, a collection or a publisher says nothing about the match, so it confirms nothing unless you tick it.
-    // another version of the album (a black and white edition, a dossier, sketches…): each file gets an album of its own, titled `Title (Noir et blanc)`,
-    // linked to the first as its version; `move` puts its file in the spare versions folder. The names are `duplicates.version_labels`; one can be typed.
-    const VERSION_HINT = "Makes each file another version of its album (a black and white edition, a dossier, sketches…): it gets an album of its own, titled “Title (name)”, linked to the first, and its file goes to the spare versions folder. Leave it on the first choice to change nothing.";
-    const versionPick = el("select", { "aria-label": "Version of the album" }, [el("option", { value: "" }, "(not a version: leave as it is)"),
-      ...(form.version_labels || []).map(l => el("option", { value: l }, l)), el("option", { value: "__other__" }, "another name…")]);
-    const versionName = el("input", { type: "text", placeholder: "the name", hidden: true, "aria-label": "name of the version" });
-    versionPick.addEventListener("change", () => { versionName.hidden = versionPick.value !== "__other__"; if (!versionName.hidden) versionName.focus(); });
-    const chosenVersion = () => versionPick.value === "__other__" ? versionName.value.trim() : versionPick.value;
-    const mark = el("input", { type: "checkbox", checked: false });
-    // files of the same album outside the selection: a change would reach them too, so the selection can take an album of its own (a copy) first
-    const only = el("input", { type: "checkbox", checked: form.shared_with > 0 });
-    let markTouched = false;
-    mark.addEventListener("change", () => { markTouched = true; });
-    const refreshMark = () => {
-      if (markTouched) return;
-      const typed = key => inputs[key] && inputs[key].value.trim() !== "";
-      mark.checked = typed("series") || typed("title") || cleared.has("series") || cleared.has("title") || !!(kindBox.value && kindBox.value !== (form.kind || ""))
-        || form.files.some((f, i) => numbers[i].value.trim() !== f.number);
-    };
-    const save = async () => {
-      const values = {};
-      for (const f of form.fields) {
-        if (f.key === "series" && kindBox.value === "oneshot") continue;  // grey: a one-shot has no series
-        const typed = inputs[f.key].value.trim();
-        if (typed) values[f.key] = typed === "-" ? "" : typed; else if (cleared.has(f.key)) values[f.key] = "";
-      }
-      const volumes = {}, specials = {};
-      form.files.forEach((f, i) => {
-        const text = numbers[i].value.trim();
-        if (text === f.number) return;
-        if (/^[0-9]+$/.test(text)) { volumes[f.file_id] = Number(text); specials[f.file_id] = null; } else { volumes[f.file_id] = null; specials[f.file_id] = text || null; }
-      });
-      const kind = kindBox.value && kindBox.value !== (form.kind || "") ? kindBox.value : null;
-      if (values.series === "" && kindBox.value !== "oneshot") { problem.textContent = "A series needs a name: type it, or choose the kind One-shot."; inputs.series.focus(); return; }
-      if (kind === "series" && !(values.series || "").trim()) { problem.textContent = "Type the name of the series, or choose another kind."; inputs.series.focus(); return; }
-      if (versionPick.value === "__other__" && !chosenVersion()) { problem.textContent = "Type the name of the version, or choose another one."; versionName.focus(); return; }
-      const version = chosenVersion();
-      if (version && !confirm(`Make the ${ids.length} file(s) another version of their album, “${version}”? Each gets an album of its own (titled “Title (${version})”), linked to the first, and goes to the spare versions folder when you move.`)) return false;
-      problem.textContent = "";
-      try {
-        const done = await api("/api/browse/bulk", { method: "POST", body: { file_ids: ids, values, kind, volumes, specials,
-          restore: [...restored].filter(k => !(k in values)), mark: mark.checked, version, only_these: form.shared_with > 0 && only.checked } });
-        dialog.close(); state.ticked.clear();
-        await reloadAll(); refreshBadge();
-        status.className = "hint ok"; status.textContent = `${done.changed} album(s) changed, ${done.created} written by hand, ${done.marked} file(s) confirmed`
-          + (version ? `, ${done.versions} made “${version}” versions` + (done.version_failed.length ? ` (not: ${done.version_failed.join("; ")})` : "") : "")
-          + (done.skipped ? `; ${done.skipped} file(s) left alone: no album (${done.skipped_names.join(", ")}${done.skipped > done.skipped_names.length ? "…" : ""})` : "") + ".";
-      } catch (e) { problem.textContent = e.message; return false; }
-    };
-    dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
-      el("div", { class: "bulk-form", oninput: refreshMark, onchange: refreshMark },
-        el("h2", { style: "margin-top:0" }, `${ids.length} file(s): set what they share, the kind, a volume each`),
-        el("p", { class: "hint" }, "A field you leave as it is stays as it is on every file; one you type is set on all of them (`-` or Clear empties it). Grey: what they all have; orange: they differ. Everything is checked first: one refused value writes nothing."),
-        pathNote((form.path_fields || []).length),
-        el("div", { class: "bulk-row in-paths", title: PATH_HINT }, el("label", {}, "Kind"), kindBox), ...rows,
-        el("div", { class: "bulk-row", title: VERSION_HINT }, el("label", {}, "Version of the album"), versionPick, versionName),
-        el("small", { class: "hint" }, VERSION_HINT),
-        el("h3", {}, "Volume of each file"),
-        el("p", { class: "hint" }, "Its number in the series (5), or a word for a book with no number (HS 1 = hors-série, INT = intégrale)."),
-        el("div", { class: "row" }, el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => String(i + 1))) }, "Number them 1, 2, 3…"),
-          el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => "HS " + (i + 1))) }, "Hors-série HS 1, HS 2…")),
-        el("div", { class: "bulk-files" }, form.files.map((f, i) => el("div", { class: "row" }, numbers[i], el("span", {}, f.name, el("small", { class: "hint" }, ` [${f.kind || "no album"}]`))))),
-        form.shared_with > 0 ? el("label", { class: "tick" }, only, ` Only ${ids.length > 1 ? "these files" : "this file"}: ${form.shared_with} other file(s) share ${ids.length > 1 ? "their" : "its"} album, so a change would reach them. Ticked, ${ids.length > 1 ? "these get" : "it gets"} an album of ${ids.length > 1 ? "their" : "its"} own (a copy: same series, credits and page) and only ${ids.length > 1 ? "they change" : "it changes"}.`) : null,
-        el("label", { class: "tick" }, mark, " also confirm these files' matches (ticked for you when you say which album they are: series, title, volume, kind; a category confirms nothing)"),
-        problem, el("div", { class: "row d-actions" }, el("button", { class: "primary", type: "button", onclick: save }, "Save"), el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));
-    if (!dialog.open) dialog.showModal();
-  }
-
-  // this file is another version of its album (N&B, Scénario, a dossier…): the one choice of the form for many files, asked alone
-  async function versionDialog(item) {
-    const dialog = $("#dialog");
-    let form;
-    try { form = await api("/api/browse/bulk/form", { method: "POST", body: { file_ids: [item.file_id] } }); } catch (e) { alert(e.message); return; }
-    const pick = el("select", { "aria-label": "Version of the album" }, [...(form.version_labels || []).map(l => el("option", { value: l }, l)), el("option", { value: "__other__" }, "another name…")]);
-    const name = el("input", { type: "text", placeholder: "the name, e.g. N&B or Scénario", hidden: !!(form.version_labels || []).length, "aria-label": "name of the version" });
-    pick.addEventListener("change", () => { name.hidden = pick.value !== "__other__"; if (!name.hidden) name.focus(); });
-    const problem = el("p", { class: "err" }), out = el("p", { class: "hint" });
-    const save = async () => {
-      const version = (pick.value === "__other__" || name.value.trim() && !name.hidden ? name.value : pick.value).trim();
-      if (!version) { problem.textContent = "Type the name of the version."; name.focus(); return; }
-      problem.textContent = ""; out.textContent = "Saving…";
-      try {
-        await api("/api/browse/bulk", { method: "POST", body: { file_ids: [item.file_id], values: {}, version } });
-        dialog.close();
-      } catch (e) { out.textContent = ""; problem.textContent = e.message; }
-    };
-    dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
-      el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Another version of the album"),
-        el("p", { class: "hint" }, `“${item.name || item.path.split("/").pop()}” and the other file(s) of this album are the same book, but this one is an edition of its own (black and white, scenario, a dossier…). It gets an album of its own, titled “Title (name)”, linked to the first as its version, and goes to the spare versions folder when you move. The other files keep the album.`),
-        el("div", { class: "row" }, pick, name), problem, out,
-        el("div", { class: "row d-actions" }, el("button", { class: "primary", type: "button", onclick: save }, "Make it a version"), el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));
-    dialog.addEventListener("close", () => reloadAll(), { once: true });
-    if (!dialog.open) dialog.showModal();
-  }
-
-  // ---------------------------------------------------------------- choose the album of the file(s): search, address, a series, Comic Vine
-  function linkDialog(ids) {
-    const dialog = $("#dialog"), many = ids.length > 1;
-    const out = el("div", { class: "link-form" });
-    const close = el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×");
-    // each way of choosing is a folded section (a triangle); opening one folds the others, so only one is in front of you
-    const sections = [];
-    const section = (title, ...kids) => {
-      const d = el("details", { class: "link-sec" }, el("summary", {}, title), el("div", { class: "link-body" }, ...kids));
-      d.addEventListener("toggle", () => { if (d.open) sections.forEach(o => { if (o !== d && o.open) o.open = false; }); });
-      sections.push(d); return d;
-    };
-    const problem = el("p", { class: "err" });
-    // what is going on, at the top of the window where it is seen: a spinner, what is asked, the seconds so far. The buttons of the window wait.
-    const slot = el("div", { class: "work-slot" });
-    let ticking = 0;
-    const working = text => {
-      const secs = el("span", { class: "hint" }, "0 s"), began = Date.now();
-      clearInterval(ticking); ticking = setInterval(() => { secs.textContent = Math.round((Date.now() - began) / 1000) + " s"; }, 500);
-      fill(slot, el("div", { class: "work", role: "status" }, el("span", { class: "spin", "aria-hidden": "true" }), el("span", {}, text, " "), secs));
-      out.setAttribute("aria-busy", "true"); problem.textContent = "";
-      return () => { clearInterval(ticking); fill(slot); out.removeAttribute("aria-busy"); };
-    };
-    // a line with a spinning wheel, in the place the answer will come (the strip at the top of the window says it too, but may be scrolled away)
-    const thinking = text => el("p", { class: "hint thinking", role: "status" }, el("span", { class: "spin small", "aria-hidden": "true" }), " ", text);
-    const askingAbout = text => /comicvine|comic vine/i.test(text) ? "Asking Comic Vine… (each issue read is one request)"
-      : /bdtheque\.com/i.test(text) ? "Reading the bdtheque.com page…"
-      : /serie[-s]/i.test(text) ? "Reading the series page and each of its albums on Bédéthèque… (a few seconds: pages come through your page fetcher)"
-      : "Reading the album on Bédéthèque… (a few seconds: the page comes through your page fetcher)";
-    const plan = async (text, asSeries) => {
-      const stop = working(askingAbout(text));
-      try { showPlan(await api("/api/browse/link/plan", { method: "POST", body: { file_ids: ids, text, as_series: !!asSeries } })); }
-      catch (e) { problem.textContent = e.message; return false; } finally { stop(); }
-    };
-    // a result is a card: its name and what we know of it on the left, ITS buttons on the right (never read as the next card's)
-    const hitRow = (h, extra) => el("div", { class: "hit" + (h.type === "series" ? " is-series" : "") },
-      el("div", { class: "hit-label" }, el("strong", {}, h.label), h.score != null ? el("span", { class: "tag" }, `score ${h.score}`) : null,
-        h.type === "series" ? el("span", { class: "tag" }, "series") : null,
-        extra && extra !== "series" ? el("div", { class: "hint" }, extra) : null),
-      el("div", { class: "hit-act" }, safeUrl(h.url) ? el("a", { href: safeUrl(h.url), target: "_blank", rel: "noopener", title: "open its page on the site" }, "page ↗") : null,
-      h.type === "series" ? null : (!many ? el("button", { type: "button", busy: "Fetching metadata…", onclick: () => plan(h.url, false) }, "Use for this file") : null),
-      h.type === "series"
-        ? el("button", { type: "button", title: "Each file gets the album of this series with the volume number in its name", busy: "Fetching metadata…", onclick: () => plan(h.url, false) }, many ? "Link by volume to this series" : "Link by volume")
-        : el("button", { type: "button", title: "Link the file(s) to the albums of this album's series, by the volume number in the file name", busy: "Fetching metadata…", onclick: () => plan(h.url, true) }, many ? "Link by volume to its series" : "Its series, by volume")));
-    // `extra()`: more parameters for each search (the two tick boxes of the album list); `box` is where they are drawn
-    const search = (placeholder, path, render, extra, box, initial) => {
-      const list = el("div", { class: "hits" }), input = el("input", { type: "search", placeholder, value: initial || "" });
-      const go = async () => {
-        if (!input.value.trim()) return;
-        list.replaceChildren(thinking(path.includes("comicvine") ? "Searching Comic Vine…" : "Searching the album list…"));
-        const stop = working(path.includes("comicvine") ? "Searching Comic Vine…" : "Searching the album list… (the first search loads the whole list: a few seconds)");
-        try { const got = await api(path, { params: { q: input.value.trim(), ...(extra ? extra() : {}) } }); list.replaceChildren(...(got.items.length ? got.items.map(render) : [el("p", { class: "hint" }, "Nothing found.")])); }
-        catch (e) { list.replaceChildren(el("p", { class: "err" }, e.message)); } finally { stop(); }
-      };
-      if (box) box.forEach(b => b.addEventListener("change", go));  // a tick box asks again
-      return [el("form", { class: "row", onsubmit: e => { e.preventDefault(); go(); } }, input, el("button", { class: "primary", type: "submit" }, "Search")), list];
-    };
-    // what the album list search looks in, as the screen's tick boxes: the series (a series gives each file its volume) and the albums (one book)
-    const showSeries = el("input", { type: "checkbox", checked: true }), showAlbums = el("input", { type: "checkbox", checked: true });
-    const likely = el("div", { class: "hits" }, thinking("Looking for the likely albums…"));
-    if (!many) api("/api/browse/candidates", { params: { file_id: ids[0] } }).then(got => likely.replaceChildren(...(got.items.length ? got.items.map(c =>
-      hitRow({ label: c.album, url: c.url, score: c.score }, [c.verdict, c.year, c.publisher].filter(Boolean).join(" · "))) : [el("p", { class: "hint" }, "No likely album.")])))
-      .catch(e => likely.replaceChildren(el("p", { class: "err" }, e.message)));
-    // the file name, shown again: it is what you search with. A single file's name, cleaned of its extension and separators, fills the search.
-    const names = ids.map(id => (state.items.find(i => i.file_id === id) || {}).name).filter(Boolean);
-    const guess = names.length === 1 ? names[0].replace(/\.[A-Za-z0-9]{2,4}$/, "").replace(/[_.]+/g, " ").replace(/\s+/g, " ").trim() : "";
-    const nameBox = names.length ? el("div", { class: "file-names" }, el("small", { class: "hint" }, names.length > 1 ? "The files:" : "The file:"),
-      ...names.slice(0, 8).map(n => el("div", { class: "file-name" }, n)), names.length > 8 ? el("small", { class: "hint" }, `…and ${names.length - 8} more`) : null) : null;
-    const lookupNote = el("div");  // where "Reading the page…" spins under the address box
-    const address = el("input", { type: "text", placeholder: "an album or series address, an album number, a bdtheque.com or Comic Vine address" });
-    const draw = () => { sections.length = 0; fill(out, close, el("h2", { style: "margin-top:0" }, many ? `${ids.length} files: choose their album` : "Choose the album of this file"), nameBox,
-      !many ? section("Likely albums", el("p", { class: "hint" }, "What the matcher thinks, best first, with the score."), likely) : null,
-      section("Search the album list", el("p", { class: "hint" }, "Offline, over every series and album of Bédéthèque: words in any order, a typo is forgiven. A series gives each file its volume; an album is just that one book."),
-        el("div", { class: "row" }, el("label", { class: "tick" }, showSeries, " Series"), el("label", { class: "tick" }, showAlbums, " Albums")),
-        ...search("series, title…", "/api/albumlist/search", h => hitRow(h, h.type === "series" ? "series" : ""),
-          // as words: api() leaves a `false` out, and the server's default for `albums` is on
-          () => ({ series: String(showSeries.checked), albums: String(showAlbums.checked) }), [showSeries, showAlbums], guess)),
-      section("An address or a number", el("p", { class: "hint" }, "Bédéthèque: an album's page or number, or a series page (the files get their volumes). bdtheque.com: a series page. Comic Vine: an issue, or a volume (needs `comicvine.api_key`)."),
-        el("form", { class: "row", onsubmit: async e => { e.preventDefault(); if (!address.value.trim()) return; lookupNote.replaceChildren(thinking("Reading the page…")); try { await plan(address.value.trim(), false); } finally { lookupNote.replaceChildren(); } } }, address, el("button", { class: "primary", type: "submit" }, "Look it up")), lookupNote),
-      section("Search Comic Vine", el("p", { class: "hint" }, "A volume is a series on Comic Vine; the files are paired with its issues by number."),
-        ...search("a series name, e.g. Batman", "/api/comicvine/volumes", v => hitRow({ label: v.label, url: v.url }, [v.year, v.publisher, v.issues != null ? v.issues + " issues" : null].filter(Boolean).join(" · ")))),
-      problem);
-      sections[0].open = true; };
-    function showPlan(p) {
-      const picks = p.rows.map(r => ({ row: r, on: el("input", { type: "checkbox", checked: !!r.target, disabled: !r.target && !p.choices.length }),
-        select: p.choices.length ? el("select", {}, [el("option", { value: "" }, "(left as it is)"), ...p.choices.map(c => el("option", { value: c.id }, c.label))]) : null }));
-      picks.forEach(x => { if (x.select) { x.select.value = x.row.target ? x.row.target.id : ""; x.select.addEventListener("change", () => { x.on.checked = !!x.select.value; }); } });
-      const chosen = x => x.select ? x.select.value : (x.row.target && x.row.target.id);
-      const apply = async () => {
-        const links = picks.filter(x => x.on.checked && chosen(x)).map(x => ({ file_id: x.row.file_id, target: String(chosen(x)) }));
-        if (!links.length) { problem.textContent = "Nothing is ticked."; return false; }
-        problem.textContent = ""; go.disabled = true;
-        const stop = working(`Linking ${links.length} file(s)… (the album pages are read afterwards, by a task)`);
-        try {
-          const done = await api("/api/browse/link/apply", { method: "POST", body: { source: p.source, links, fetch: true } });
-          if (done.queued) { dialog.close(); state.ticked.clear(); drawTable(); drawBar(); followOperation(done.queued, `Linking ${links.length} file(s)`); return; }
-          dialog.close(); state.ticked.clear(); await reloadAll(); refreshBadge();
-          status.className = "hint ok"; status.replaceChildren(`${done.linked} file(s) linked. `, done.messages.some(m => /:.*(refus|not|no )/i.test(m)) ? done.messages.join(" · ") + " " : "",
-            done.job ? el("a", { href: "#/tasks?job=" + done.job }, "The pages are being read: follow the task") : "");
-          if (done.job) followJob(done.job);
-        } catch (e) { problem.textContent = e.message; go.disabled = false; return false; } finally { stop(); }
-      };
-      const go = el("button", { class: "primary", type: "button", disabled: !canChange(), busy: "Linking…", onclick: apply }, `Link ${picks.filter(x => x.on.checked).length} file(s)`);
-      picks.forEach(x => x.on.addEventListener("change", () => { go.textContent = `Link ${picks.filter(y => y.on.checked).length} file(s)`; }));
-      fill(out, close, el("h2", { style: "margin-top:0" }, p.title), p.note ? el("p", { class: "hint" }, p.note) : null,
-        el("p", { class: "hint" }, "Check each file's album; untick one to leave it as it is. Nothing is linked until you press the button."),
-        el("table", { class: "lib-table" }, el("tbody", {}, picks.map(x => el("tr", {}, el("td", {}, x.on), el("td", {}, x.row.name),
-          el("td", {}, x.select || (x.row.target ? x.row.target.label : el("span", { class: "hint" }, "no album found")), x.row.target && x.row.target.detail ? el("small", { class: "hint" }, " " + x.row.target.detail) : null))))),
-        problem, el("div", { class: "row d-actions" }, go, el("button", { type: "button", onclick: draw }, "Back")));
-    }
-    draw();
-    if (!dialog.open) { dialog.replaceChildren(slot, out); dialog.showModal(); } else dialog.replaceChildren(slot, out);
-  }
+  // the dialogs (one form for the ticked files, another version, choose the album) are a factory of their own: the Duplicates page opens them too
+  const { bulkDialog, versionDialog, linkDialog } = libraryDialogs({ state, status, reloadAll, drawTable, drawBar, followOperation, followJob });
 
   // ---------------------------------------------------------------- the file under the cursor
   function drawDetail() {
@@ -640,7 +736,10 @@ async function drawLibrary(params) {
 
   function drawTree(root) {
     // a find in use (`state.treeFilter`: the folders that hold a match): only those and the way to them, opened; a folder that holds a match is the answer, so it stays closed
-    const only = state.treeFilter;
+    // the folders to check by hand (their files do not say one series, or would not land in one folder): the toggle at the top shows only those
+    const flagged = new Set();
+    (function walk(n) { if (n.check && !n.fine && !n.group) flagged.add(n.path); n.children.forEach(walk); })(root);
+    const only = state.treeFilter || (state.onlyCheck ? flagged : null);
     const kept = n => !only || (!n.group && only.has(n.path)) || n.children.some(kept);
     const node = (n, depth) => {
       const level = STATUS_LEVEL[n.status] || "cyan";
@@ -654,12 +753,34 @@ async function drawLibrary(params) {
           : el("span", { class: "twist" }),
         dot(level),
         folderButton(n),
+        (n.below_check - (n.check && !n.fine ? 1 : 0)) > 0 ? el("span", { class: "chk sub", title: `${n.below_check - (n.check && !n.fine ? 1 : 0)} folder(s) to check below`, "aria-label": "folders to check below" }, "\u2260" + (n.below_check - (n.check && !n.fine ? 1 : 0))) : null,
+        n.check ? el("span", { class: "chk" + (n.fine ? " fine" : ""), title: n.check + (n.fine ? " (you said it is fine)" : " — to check by hand"), "aria-label": "to check: " + n.check }, "\u2260") : null,
         el("span", { class: "count" }, `${n.confirmed}/${n.total}`), n.issues ? el("span", { class: "count bad" }, `!${n.issues}`) : null);
       return [line, isOpen ? kids.map(c => node(c, depth + 1)) : null];
     };
     const top = only ? root.children.filter(kept) : root.children;
-    treeBox.replaceChildren(...(top.length ? top.map(c => node(c, 0)).flat(Infinity).filter(Boolean)
-      : [el("p", { class: "hint" }, only ? "No folder has a file like that." : "The library has no file yet.")]));
+    const toggle = root.to_check || root.checking || state.onlyCheck
+      ? el("label", { class: "lib-check-toggle", title: "A folder that holds books should hold one series, and all of them should land in the same folder when you move" },
+          el("input", { type: "checkbox", checked: state.onlyCheck, onchange: e => { state.onlyCheck = e.target.checked; drawTree(tree); } }),
+          el("span", { class: "chk" }, " \u2260"), ` Only the folders to check (${root.to_check || 0})`, root.checking ? el("span", { class: "hint" }, " · working out…") : null)
+      : null;
+    treeBox.replaceChildren(toggle, ...(top.length ? top.map(c => node(c, 0)).flat(Infinity).filter(Boolean)
+      : [el("p", { class: "hint" }, state.treeFilter ? "No folder has a file like that." : state.onlyCheck ? "No folder to check." : "The library has no file yet.")]));
+    watchChecks(root);
+  }
+  // The folders to check are worked out in the background (about two seconds for a big library, after each change): ask again until they are
+  let watching = false;
+  async function watchChecks(root) {
+    if (!root.checking || watching) return;
+    watching = true;
+    try {
+      for (let tries = 0; tries < 20 && shell && shell.isConnected; tries++) {
+        await new Promise(r => setTimeout(r, 2500));
+        tree = await api("/api/browse/tree");
+        if (!tree.checking) break;
+      }
+    } catch (e) { /* the marks stay as they were */ } finally { watching = false; }
+    if (shell && shell.isConnected) { drawTree(tree); drawCheckNote(); }
   }
 
   // ---------------------------------------------------------------- the filters
@@ -767,7 +888,7 @@ async function drawLibrary(params) {
         el("div", { class: "find-wrap" }, findBox, finding, clearFind), findList, tabs),
       pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
-    el("div", { class: "lib-main" }, chips, status, bar, detail, table, more));
+    el("div", { class: "lib-main" }, chips, checkNote, status, bar, detail, table, more));
   render(...header("Library", "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), shell);
   await load(false);
 }

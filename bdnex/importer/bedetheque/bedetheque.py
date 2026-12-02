@@ -76,6 +76,15 @@ VOLUME_TIEBREAK = 10.0  # only orders the candidates; the reported score does no
 MAX_POSTINGS = 4000  # a word in more albums than this ('integrale') is no use to find candidates
 
 
+# The album list, its word index and its ids, once per process and per state of the stored sitemaps. The web server makes a source for each request
+# (the likely albums of a file) and each one used to read 373,000 albums and index their words again (1.7 s a time on a fast machine); the review screen
+# keeps one source for its whole session. Built once, then only read: safe to share between threads. Keyed by the library file and the sitemaps'
+# signature, so a new `bdnex init` is picked up; an in-memory library (the tests) is never shared.
+_SHARED: dict = {"key": None, "index": None, "words": None, "ids": None}
+_SHARED_LOCK = threading.Lock()  # (the dict)
+_BUILD_LOCK = threading.Lock()   # (one thread builds, the others wait for it and use the result)
+
+
 class RequestsStopped(Exception):
     """A request was given up because the import was stopped."""
 
@@ -250,6 +259,7 @@ class Bedetheque:
         self._index: Optional[list[Candidate]] = None
         self._words: Optional[dict[str, list[int]]] = None
         self._by_id: Optional[dict[str, Candidate]] = None
+        self._shared_key: Optional[tuple] = None  # (library file, sitemaps' signature) once the album list is loaded: what the shared copy is for
         self._facts: Optional[dict[str, dict]] = None
         self._series_details: dict[str, dict] = {}  # series page address -> what its page says (parsed once)
 
@@ -486,12 +496,38 @@ class Bedetheque:
         except Exception as err:  # a read-only library, or a lock: it is only a speed-up
             logger.debug(f"the parsed album list was not kept: {err}")
 
+    def _shared_get(self, what: str):
+        """What another source of this process already built for the same library and sitemaps (``None``: nothing yet)."""
+        with _SHARED_LOCK:
+            return _SHARED[what] if self._shared_key is not None and _SHARED["key"] == self._shared_key else None
+
+    def _shared_put(self, what: str, value) -> None:
+        if self._shared_key is None:
+            return
+        with _SHARED_LOCK:
+            if _SHARED["key"] != self._shared_key:
+                _SHARED.update(key=self._shared_key, index=None, words=None, ids=None)
+            _SHARED[what] = value
+
     def _load_index(self) -> list[Candidate]:
         if self._index is None:
             signature = self._sitemap_signature()
+            path = getattr(self.library, "path", None)
+            self._shared_key = None if path in (None, ":memory:") else (str(path), signature)
+            with _BUILD_LOCK:
+                shared = self._shared_get("index")
+                if shared is not None:
+                    self._index = shared
+                    return self._index
+                return self._build_index(signature)
+        return self._index
+
+    def _build_index(self, signature: str) -> list[Candidate]:
+        if self._index is None:
             stored = self._stored_index(signature)
             if stored:
                 self._index = stored
+                self._shared_put("index", stored)
                 return self._index
             index: list[Candidate] = []
             for url in sitemap.sitemap_urls():
@@ -506,6 +542,7 @@ class Bedetheque:
                 raise FileNotFoundError("No Bédéthèque sitemaps cached: run update_sitemaps() first")
             self._index = index
             self._store_index(signature, index)
+            self._shared_put("index", index)
         return self._index
 
     # --------------------------------------------------------------- matching
@@ -566,7 +603,12 @@ class Bedetheque:
 
     def _ids(self) -> dict[str, Candidate]:
         if self._by_id is None:
-            self._by_id = {c.source_id: c for c in self._load_index()}
+            index = self._load_index()
+            with _BUILD_LOCK:
+                self._by_id = self._shared_get("ids")
+                if self._by_id is None:
+                    self._by_id = {c.source_id: c for c in index}
+                    self._shared_put("ids", self._by_id)
         return self._by_id
 
     def album_count(self) -> int:
@@ -608,12 +650,17 @@ class Bedetheque:
     def _word_index(self) -> dict[str, list[int]]:
         """word -> positions in the index of the candidates containing it (built once)."""
         if self._words is None:
-            words: dict[str, list[int]] = {}
-            for pos, cand in enumerate(self._load_index()):
-                for word in set(cand.name.split()):
-                    if not (word.isdigit() and len(word) <= 3):
-                        words.setdefault(word, []).append(pos)
-            self._words = words
+            index = self._load_index()
+            with _BUILD_LOCK:
+                self._words = self._shared_get("words")
+                if self._words is None:
+                    words: dict[str, list[int]] = {}
+                    for pos, cand in enumerate(index):
+                        for word in set(cand.name.split()):
+                            if not (word.isdigit() and len(word) <= 3):
+                                words.setdefault(word, []).append(pos)
+                    self._words = words
+                    self._shared_put("words", words)
         return self._words
 
     def _pool(self, words: list[str]) -> set[int]:

@@ -1559,7 +1559,7 @@ def test_the_form_for_many_files_makes_them_versions_with_a_name_from_the_dropdo
         seen["albums"] = [lib.get_album(r.album_id) for r in app.rows]
 
     drive(db, root, script)
-    assert seen["choices"][1:5] == ["Dossier", "Cahier", "Noir et blanc", "Croquis"]  # the first is "not a version", the last "another name"
+    assert seen["choices"][1:3] == ["Noir et blanc", "Autres couleurs"] and seen["choices"][-4:-1] == ["Dossier", "Cahier", "Croquis"]  # the first is "not a version", the last "another name"
     assert seen["albums"] and all(a["relation"] == "version" and a["title"].endswith("(Dossier)") for a in seen["albums"])
     assert all(a["id"] not in seen["before"] for a in seen["albums"])  # each file has an album of its own
 
@@ -1619,7 +1619,7 @@ def test_a_new_config_file_starts_with_the_collection_and_cycle_templates():
     settings, _, _ = config.build_settings(yaml.safe_load(text))
     assert settings.paths.series.startswith("Series/%ifdef{collection,$collection}/$series%ifdef{cycle, - Cycle $cycle:02}/")
     assert settings.paths.oneshot == "OneShot/$title ($authors) [$year]/$title ($authors) [$year]"
-    assert settings.duplicates.versions_place == "top" and settings.duplicates.version_labels[0] == "Dossier"
+    assert settings.duplicates.versions_place == "top" and settings.duplicates.version_labels[:2] == ["Noir et blanc", "Autres couleurs"]
 
 
 def test_continue_opens_the_screen_where_it_was_left(env):
@@ -2224,3 +2224,96 @@ def test_a_new_number_for_a_file_that_shares_its_album_gives_it_an_album_of_its_
     assert library.get_file(paths[0])["album_id"] == album == library.get_file(paths[2])["album_id"]
     alone = ReviewApp.own_album_for_number(fake, SimpleNamespace(path=paths[1]), own, {"volume": "5", "alternate_number": ""})
     assert alone == own  # an album with a single file is just changed
+
+
+def test_a_folder_whose_files_would_not_land_in_one_folder_is_marked_and_can_be_said_fine(env, make_cbz):
+    db, root, paths = env
+    with Library(db, root=root) as lib:  # one folder, two series: `move` would split it
+        (root / "Series" / "Mixed").mkdir(parents=True)
+        for name, series in (("a.cbz", "Fell"), ("b.cbz", "Fell (2005)")):
+            album = lib.add_album(AlbumInfo("b", f"m-{name}", f"Titre {name}", series=SeriesInfo("b", f"s-{name}", series), volume=1))
+            path = str(root / "Series" / "Mixed" / name)
+            shutil.copy(make_cbz(name, pages=2), path)
+            lib.add_file(path, album)
+            lib.log_import(path, "tagged", 95.0, album)
+    seen = {}
+
+    async def script(app, pilot, lib):
+        for _ in range(40):  # the plan is worked out in the background, then the folders to check
+            if app.folder_checks:
+                break
+            await pilot.pause(0.2)
+        seen["checks"] = {folder: (e["reason"], e["fine"]) for folder, e in app.folder_checks.items()}
+        series = app.folder_tree.root.children[0]
+        series.expand()
+        await pilot.pause()
+        seen["labels"] = [str(n.label) for n in series.children]
+        seen["root"] = str(app.folder_tree.root.label)
+        app.open_folder("Series/Mixed")
+        await settle(app, pilot)
+        await pilot.press("X")
+        await pilot.pause()
+        seen["fine"] = app.folder_checks["Series/Mixed"]["fine"]
+        seen["bad_after"] = dict(app.folder_bad)
+        seen["label_fine"] = [str(n.label) for n in series.children if "Mixed" in str(n.label)]
+        await pilot.press("X")
+        await pilot.pause()
+        seen["again"] = app.folder_checks["Series/Mixed"]["fine"]
+        app.open_folder("Series/Tintin")
+        await settle(app, pilot)
+        await pilot.press("X")  # a folder that is not marked: nothing to say fine
+        await pilot.pause()
+
+    drive(db, root, script)
+    assert seen["checks"] == {"Series/Mixed": ("2 series names; 2 destination folders", False)}
+    assert any(label.endswith("≠") for label in seen["labels"] if "Mixed" in label) and not any("≠" in label for label in seen["labels"] if "Mixed" not in label)
+    assert seen["root"].endswith("≠1")  # the collection says how many folders to check are below it
+    assert seen["fine"] is True and seen["bad_after"] == {} and any("≠" in label for label in seen["label_fine"])  # dim, not counted, still shown
+    assert seen["again"] is False
+
+
+def test_a_new_version_name_is_offered_to_be_remembered_and_then_listed_next_time(env):
+    db, root, paths = env
+    seen = {}
+
+    async def script(app, pilot, lib):
+        app.open_folder("Series/Klezmer")
+        await settle(app, pilot)
+        await pilot.press("D")
+        await pilot.pause()
+        await pilot.press("down", "v")
+        await pilot.pause()
+        app.screen.query_one("#dupnote").value = "Autres couleurs 2021"
+        await pilot.press("enter")
+        await settle(app, pilot)
+        seen["asked"] = type(app.screen).__name__
+        seen["question"] = app.screen.question if seen["asked"] == "AskScreen" else ""
+        await pilot.press("y")
+        await settle(app, pilot)
+        seen["labels"] = labels.version_labels(app.settings, lib)
+
+    from bdnex.library import labels
+
+    drive(db, root, script)
+    assert seen["asked"] == "AskScreen" and "Autres couleurs 2021" in seen["question"]
+    assert seen["labels"][-1] == "Autres couleurs 2021" and seen["labels"][0] == "Noir et blanc"  # the configuration's names first, then the remembered one
+
+
+def test_a_name_already_in_the_list_is_not_offered_again(env):
+    db, root, paths = env
+    seen = {}
+
+    async def script(app, pilot, lib):
+        app.open_folder("Series/Klezmer")
+        await settle(app, pilot)
+        await pilot.press("D")
+        await pilot.pause()
+        await pilot.press("down", "v")
+        await pilot.pause()
+        app.screen.query_one("#dupnote").value = "noir et blanc"  # (its case does not matter)
+        await pilot.press("enter")
+        await settle(app, pilot)
+        seen["screen"] = type(app.screen).__name__
+
+    drive(db, root, script)
+    assert seen["screen"] != "AskScreen"

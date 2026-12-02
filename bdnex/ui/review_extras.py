@@ -37,6 +37,7 @@ class ReviewExtras:
     plan_dirty: set = set()  # albums changed since: their destinations are worked out again
     facet_choices: list = []  # [(group, value, files)] for the command palette
     folder_bad: dict = {}
+    folder_checks: dict = {}  # folder -> why it is to check by hand (`folders.to_check`), known once the plan of the move is
     folder_current = ""
     counts_due = False
 
@@ -95,6 +96,7 @@ class ReviewExtras:
                 ("Columns: choose what the table shows", "(C)", self.action_columns),
                 ("Folders: show or hide the left panel", "the folders, the organised folders, the filters (f)", self.action_folders),
                 ("Folder: mark it reviewed", "every file of the folder on the screen (R)", self.action_reviewed_folder),
+                ("Folder: fine as it is (or check it again)", "a folder marked ≠ that really holds several series (X)", self.action_fine_folder),
                 ("Duplicates: the other files of this album", "trash, make main, keep as a version (D)", self.action_duplicates),
                 ("Edit the marked files", "one form: fields, kind, a volume each (E)", self.action_bulk),
                 ("Series or one-shot", "the marked files, or this one (K)", self.action_kind),
@@ -192,19 +194,26 @@ class ReviewExtras:
                 else:
                     planned = {}
                 move_root = None
+                checks = None
                 if self.planned is not None or planned:
                     merged = {**(self.planned or {}), **planned}
                     move_root = folders.build(browse.plan_counts(merged, {file_id: level for file_id, _, level in levels}))
+                    checks = folders.to_check(library, merged, folders.fine_folders(library))  # the folders whose files would not land in one folder
         except browse.Stopped:  # the screen is closing, or newer counts were asked for: nothing to hand back
             return
         except Exception as err:
             logger.info("the folder tree could not be read: %s", err)
             return
         with contextlib.suppress(Exception):
-            self.call_from_thread(self.plan_ready, planned, move_root, dirty)
+            self.call_from_thread(self.plan_ready, planned, move_root, dirty, checks)
 
     def folders_ready(self, root, bad: dict, found: dict, names: Optional[dict] = None) -> None:
+        from bdnex.library import folders
+
         self.folder_root, self.folder_bad = root, bad
+        if self.folder_checks:  # the counts were read again: the folders to check stay marked
+            self.folder_bad = self.checks_text()
+            folders.annotate(root, self.folder_checks)
         self.folder_names = names or {}
         self.facet_choices = [(group, value, count) for group, values in found.items() for value, count in values]
         pane = self.query_one("#folderpane")
@@ -267,7 +276,7 @@ class ReviewExtras:
             if tree is not None:
                 tree.find(event.value)
 
-    def plan_ready(self, planned: dict, move_root, dirty: set) -> None:
+    def plan_ready(self, planned: dict, move_root, dirty: set, checks: Optional[dict] = None) -> None:
         """Where a move would put the files is known (or known again for the albums that changed): the second tree, and the *Would go to* of the rows."""
         if self.planned is None:
             self.planned = {}
@@ -276,6 +285,9 @@ class ReviewExtras:
             for file_id in gone:
                 self.planned.pop(file_id, None)
         self.planned.update(planned)
+        if checks is not None:
+            self.folder_checks = checks
+            self.show_checks()
         if move_root is not None:
             self.move_root = move_root
             slot = self.query_one("#moveslot")
@@ -483,6 +495,36 @@ class ReviewExtras:
         self.open_selections(picks, title, new)
         return True
 
+    def checks_text(self) -> dict:
+        """``{folder: why}`` of the folders to check that you have not said are fine (what the screen says when you open one)."""
+        return {folder: entry["reason"] + (f" (would go to: {', '.join(entry['dests'])})" if len(entry["dests"]) > 1 else "")
+                for folder, entry in self.folder_checks.items() if not entry["fine"]}
+
+    def show_checks(self) -> None:
+        """Mark the folders to check in the tree of the folders (a ``≠``), and say how many there are."""
+        from bdnex.library import folders
+
+        self.folder_bad = self.checks_text()
+        if getattr(self, "folder_root", None) is not None:
+            folders.annotate(self.folder_root, self.folder_checks)
+            if self.folder_tree is not None:
+                self.folder_tree.refresh_counts(self.folder_root)
+
+    def action_fine_folder(self) -> None:
+        """``X``: the folder on the screen is fine as it is (a folder that really holds several series): its ``≠`` goes dim and it is not counted. Again: look at it again."""
+        from bdnex.library import folders
+
+        folder = self.folder_current
+        entry = self.folder_checks.get(folder)
+        if entry is None:
+            self.notify("This folder is not marked ≠ (nothing to check here).", timeout=4)
+            return
+        fine = not entry["fine"]
+        folders.set_fine(self.library, folder, fine)
+        entry["fine"] = fine
+        self.show_checks()
+        self.notify(f"{folder or 'the collection'}: " + ("fine as it is, not counted any more" if fine else "to check again"), timeout=4)
+
     def action_reviewed_folder(self) -> None:
         """Everything in the folder on the screen is looked at: marked reviewed (a flagged match is kept, nothing is moved or unlinked)."""
         from bdnex.library import folders
@@ -540,6 +582,8 @@ class ReviewExtras:
             elif action in ("version", "child"):
                 new = twins.keep_as_version(self.library, path, action, note)
                 message = f"{os.path.basename(path)} has an album of its own now (album {new}), a {action} of the first"
+                if action == "version" and note.strip():
+                    self.offer_to_remember(note.strip())
                 for other in self.rows:
                     if other.path == path:
                         batch.record_manual(self.library, other, new)
@@ -564,6 +608,7 @@ class ReviewExtras:
     # -- many files, one form
     def action_bulk(self) -> None:
         from bdnex.library import bulk, manual
+        from bdnex.library import labels
 
         rows = [r for r in self.rows if id(r) in self.marked and not r.busy] or ([self.current()] if self.current() else [])
         if not rows:
@@ -579,7 +624,7 @@ class ReviewExtras:
         folders = {os.path.basename(os.path.dirname(r.path)) for r in rows}
         hints = {"series": folders.pop()} if len(folders) == 1 else {}  # (grey: the folder's name, only a suggestion for files with no series)
         restorable = any(manual.is_site_album(self.library, r.album_id) for r in rows)
-        self.push_screen(panels.BulkScreen(heading, shared, fields, files, hints, restorable, self.settings.duplicates.version_labels,
+        self.push_screen(panels.BulkScreen(heading, shared, fields, files, hints, restorable, labels.version_labels(self.settings, self.library),
                                                  path_fields=form_fields_used(self.settings.paths)), lambda got: self.apply_bulk(rows, got) if got else None)
 
     def apply_bulk(self, rows, got: dict) -> None:
@@ -665,6 +710,26 @@ class ReviewExtras:
             self.notify("Not a version: " + "; ".join(failed[:3]), severity="warning", timeout=8)
         if done:
             self.notify(f"{done} file(s) are now a version ({label}) of their album: each has an album of its own, linked to the first", timeout=7)
+            self.offer_to_remember(label)
+
+    def offer_to_remember(self, name: str) -> None:
+        """A name for a version that is not in the list yet: offer to keep it (in the library, one list for this screen and the web page)."""
+        from bdnex.library import labels
+
+        if not labels.is_new(self.settings, self.library, name):
+            return
+        from bdnex.ui.review_tui import AskScreen
+
+        def done(yes) -> None:
+            if not yes:
+                return
+            try:
+                labels.remember(self.library, name)
+                self.notify(f"“{name}” will be offered next time (here and on the web page)", timeout=5)
+            except ValueError as err:
+                self.notify(str(err), severity="error", timeout=6)
+
+        self.push_screen(AskScreen(f"Remember “{name}” in the list of versions, to pick it next time?", None), done)
 
     def action_kind(self) -> None:
         """Series or one-shot for the marked files (or the one under the cursor): a one-shot becomes a series (asked for its name), a series

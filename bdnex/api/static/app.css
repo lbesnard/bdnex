@@ -515,3 +515,60 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
   body.nav-open #nav .nav-extras { display: flex; gap: 8px; padding: 8px 4px 10px; border-bottom: 1px solid var(--line); }
   .nav-extra { flex: 1; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; font-size: 15px; cursor: pointer; text-align: left; }
 }
+
+/* duplicates: one card per group, a column per file (2 to 4 on a big screen, 2 on a phone, more wrap) */
+.dup-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 10px 0; position: sticky; top: 0; z-index: 4; background: var(--bg); padding: 6px 0; }
+.dup-count { font-weight: 600; } .dup-tick { display: inline-flex; align-items: center; gap: 4px; }
+.dup-list { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); } .dup-card { min-width: 0; }
+.dup-card.done { opacity: .75; }
+.dup-head { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.dup-head h2 { margin: 0 0 2px; font-size: 18px; overflow-wrap: anywhere; }
+.dup-files { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 14px; }
+@media (min-width: 900px) { .dup-files { grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); } .dup-files[style*="--n:5"], .dup-files[style*="--n:6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .dup-files { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+.dup-file { display: flex; flex-direction: column; gap: 5px; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+.dup-file.best { border-color: var(--ok); }
+.dup-file .thumb { position: relative; max-width: 260px; width: 100%; margin: 0 auto; } .dup-file .thumb .cover { border-radius: 8px; }
+.dup-file .thumb .read-over { opacity: 1; top: auto; bottom: 8px; transform: translate(-50%, 0); }
+.dup-tags { display: flex; gap: 4px; flex-wrap: wrap; min-height: 1px; }
+.dup-name { font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
+.dup-facts { font-size: 13px; }
+.dup-path { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.dup-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-start; } .dup-tools .btn, .dup-tools > button { font-size: 13px; padding: 5px 10px; }
+.dup-note-top:empty { display: none; }
+.dup-choices { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.dup-choice { text-align: left; padding: 8px 10px; }
+.dup-choice.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.dup-choice.trash.on { background: var(--bad); border-color: var(--bad); color: #fff; }
+.dup-note { width: 100%; box-sizing: border-box; }
+.dup-foot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.dup-status { flex: 1 1 200px; min-width: 0; }
+.dup-files[style*="--n:1"] { grid-template-columns: minmax(0, 420px); }
+
+/* the compare reader: every file of the group side by side, one control for the page */
+#dialog.compare { width: min(1500px, 98vw); }
+.cmp-grid { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); gap: 10px; }
+.cmp-col { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cmp-name { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.cmp-stage { cursor: default; max-height: calc(92vh - 200px); } .cmp-stage .reader-page { max-height: calc(92vh - 210px); }
+.cmp-end { padding: 40px 10px; text-align: center; } .cmp-end[hidden], .cmp-stage .reader-page[hidden] { display: none; }
+.cmp-state { text-align: center; }
+.dup-head-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .dup-compare { padding: 6px 12px; }
+@media (max-width: 800px) { .cmp-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); } .cmp-stage { max-height: calc(100dvh - 260px); } .cmp-stage .reader-page { max-height: calc(100dvh - 270px); } }
+
+/* folders to check by hand: a purple "≠" (cyan is taken: it says a match is automatic) */
+.chk { color: #8e44ad; font-weight: 700; } .chk.fine { opacity: .45; }
+@media (prefers-color-scheme: dark) { .chk { color: #c39bd3; } }
+:root[data-theme="dark"] .chk { color: #c39bd3; } :root[data-theme="light"] .chk { color: #8e44ad; }
+.lib-check-toggle { display: flex; align-items: center; gap: 4px; font-size: 13px; padding: 4px 4px 6px; cursor: pointer; }
+.lib-checknote { margin-bottom: 8px; display: grid; gap: 6px; } .lib-checknote[hidden] { display: none; }
+
+/* the choice of the name of a version (the same in the Library's dialogs and on the Duplicates page) */
+.ver-control { display: grid; gap: 4px; min-width: 0; } .ver-control[hidden] { display: none; }
+.ver-control select, .ver-control input[type=text] { width: 100%; box-sizing: border-box; }
+.ver-preview:empty, .ver-control .row:empty { display: none; } .ver-preview { font-style: italic; overflow-wrap: anywhere; }
+.ver-control [hidden] { display: none !important; }  /* (a class that sets `display` would otherwise show what the page hides) */
+
+.dup-meta { font-size: 14px; margin: 0 0 2px; overflow-wrap: anywhere; }
+.dup-album { font-size: 13px; overflow-wrap: anywhere; }
+.dup-says { font-size: 12.5px; overflow-wrap: anywhere; } .dup-says.ok { color: var(--ok); } .dup-says.bad { color: var(--warn); font-weight: 600; }
