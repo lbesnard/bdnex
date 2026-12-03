@@ -626,7 +626,7 @@ async function drawLibrary(params) {
         dot(item.level),
         el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
         el("div", { class: "cap2" }, item.album || "no album"),
-        el("div", { class: "vs-foot" },
+        el("div", { class: "vs-foot" }, formatBadge(item.format),
           item.cover != null ? el("span", { class: "tag " + (item.cover >= 60 ? "ok" : item.cover >= 30 ? "warn" : "bad"), title: "How much the two covers look alike (0-100)" }, `covers ${Math.round(item.cover)}%`) : el("span", { class: "hint" }, "not compared"),
           el("button", { type: "button", class: "linkish", onclick: e => { e.stopPropagation(); openFile(item); } }, "details")));
     });
@@ -642,7 +642,7 @@ async function drawLibrary(params) {
         onclick: () => { openFile(item); } },
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
-          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), readOver(item)),
+          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), readOver(item), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
       el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
       state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
     table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
@@ -658,7 +658,7 @@ async function drawLibrary(params) {
         onclick: e => tick(index, e.target.checked, e.shiftKey) })),
       el("td", {}, dot(item.level)),
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
-      el("td", {}, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
+      el("td", {}, formatBadge(item.format), " ", item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
         el("div", { class: "sub" }, item.album || "no album"), item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : null),
       el("td", {}, item.album || el("span", { class: "hint" }, "no album")),
       el("td", {}, item.link || ""), el("td", {}, item.score != null ? item.score.toFixed(0) : ""), el("td", {}, item.review ? item.review.replace(/^checked=/, "") : ""),
@@ -760,7 +760,7 @@ async function drawLibrary(params) {
       const row = f => el("div", { class: "sa-row" + (f.current ? " current" : "") },
         el("span", { class: "tag" + (f.spare ? "" : " ok"), title: f.spare ? "a spare version: `move` puts it in the spare versions folder" : "the main file of the album" }, f.spare ? "spare" : "main"),
         el("span", { class: "sa-name", title: f.path }, f.name, f.current ? el("small", { class: "hint" }, " (this file)") : null),
-        el("small", { class: "hint" }, [f.format ? f.format.toUpperCase() : "", f.pages != null ? f.pages + " pages" : "", size(f.size)].filter(Boolean).join(" · ")),
+        el("small", { class: "hint" }, formatBadge(f.format), " " + [f.pages != null ? f.pages + " pages" : "", size(f.size)].filter(Boolean).join(" · ")),
         f.current ? null : el("button", { type: "button", class: "sa-open", title: "Open this file's card (its folder opens in the list)", onclick: () => openFound(f) }, "Open"));
       const linked = (title, v) => el("div", { class: "sa-linked" }, el("div", { class: "hint" }, title + " ", el("strong", {}, v.label), " · ",
         el("a", { href: "#/albums?q=" + encodeURIComponent(`id:${v.album_id}`) }, "the album")), v.files.length ? v.files.map(row) : el("small", { class: "hint" }, "no file of its own"));

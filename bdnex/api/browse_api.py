@@ -147,7 +147,7 @@ def row_json(row) -> dict[str, Any]:
     return {"file_id": row.file_id, "path": row.path, "name": row.path.rsplit("/", 1)[-1], "folder": row.folder, "album": row.album,
             "album_id": row.album_id, "album_url": row.album_url, "score": row.score, "cover": row.cover, "link": row.link,
             "level": browse.level_of(row.link, row.previous), "review": row.previous, "why": row.why, "facts": row.facts,
-            "dest": row.dest, "spare": row.spare, "edition": row.edition, "kind": row.album_kind, "volume": row.volume, "category": row.category}
+            "dest": row.dest, "spare": row.spare, "format": row.format, "edition": row.edition, "kind": row.album_kind, "volume": row.volume, "category": row.category}
 
 
 def details_of(file: dict[str, Any], album: Optional[dict[str, Any]], cover_exists: bool = False) -> dict[str, Any]:

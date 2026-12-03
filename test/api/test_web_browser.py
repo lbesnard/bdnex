@@ -461,3 +461,10 @@ def test_the_front_page_asks_for_the_first_answer_but_never_for_another(tmp_path
         if thread.name == "bdnex-to-check":
             thread.join(2)
     assert len(worked) == 1
+
+
+def test_every_row_of_the_library_says_the_kind_of_its_file_so_the_page_can_badge_it(shelf):
+    # (cbz / cbr / pdf are told apart at a glance by a coloured badge: the page needs the format of each row)
+    settings = shelf[0]
+    got = client(settings).get("/api/browse/files").json()["items"]
+    assert got and all(row["format"] in ("cbz", "cbr", "pdf") for row in got)
