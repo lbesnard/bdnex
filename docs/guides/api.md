@@ -168,6 +168,16 @@ curl 'http://127.0.0.1:8765/api/albums?q=series:nains'
 curl -H 'Authorization: Bearer s3cret' 'http://nas:8765/api/series?missing=true'
 ```
 
+Find an album's number (`id`), then read the album itself (credits, genres, its files, and its editions when the page lists several):
+
+```bash
+curl 'http://127.0.0.1:8765/api/albums?q=gunnm'            # "items": [{"id": 16976, "title": "L'ange rouillé", ...}]
+curl 'http://127.0.0.1:8765/api/albums/16976'              # that album in full
+curl 'http://127.0.0.1:8765/api/files?q=id:16976'          # its files, with their own numbers (`file_id`)
+```
+
+The list gives each album a few fields; the single album has the rest. In a browser the same addresses show the JSON (on a server with a login, log in on the page first). The album's popup on the page has an address too, `#/albums/16976`, that you can bookmark or send.
+
 A script that lists what is missing from each series:
 
 ```python

@@ -391,3 +391,13 @@ def test_the_page_asks_its_questions_itself_and_never_with_the_browsers_confirm_
         code = re.sub(r"//[^\n]*", "", script.read_text())  # (comments may name it)
         assert not re.search(r"(?<![\w.])confirm\(", code), f"{script.name} asks with the browser's confirm(): use `await askYes(text, button)`"
     assert "function askYes(" in (STATIC / "app.js").read_text()
+
+
+def test_an_albums_popup_has_an_address_of_its_own_and_back_closes_it():
+    """Opening the popup adds one history entry `#/albums/<id>` (no `hashchange`: the list behind is not drawn again), closing it takes the entry away,
+    Back closes it, and a pasted address opens it over the list. The real clicks are checked in a browser; this keeps the pieces from being taken apart."""
+    script = (STATIC / "app.js").read_text()
+    assert "albumAddress(id, dialog);" in script and 'history.pushState(null, "", mine)' in script and "history.back();" in script
+    assert "if (skipRoute) { skipRoute = false; return; }" in script  # (our own history.back() is not a navigation to draw)
+    assert "if (albumOpen !== null && album !== albumOpen)" in script and "await albumDialog(Number(album))" in script
+    assert 'history.replaceState(null, "", "#/albums")' in script  # (a pasted address leaves the plain list behind)
