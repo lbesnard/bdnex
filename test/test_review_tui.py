@@ -63,8 +63,13 @@ def env(tmp_path, monkeypatch, make_cbz):
 
 async def settle(app, pilot):
     """Wait for the background work (the files weighed, a search, a link) and the screen to catch up."""
+    from textual.worker import WorkerCancelled
+
     for _ in range(3):
-        await app.workers.wait_for_complete()
+        try:
+            await app.workers.wait_for_complete()
+        except WorkerCancelled:  # a screen that closes cancels its own workers: that is how it ends, not a failure (a race on a slow machine)
+            pass
         await pilot.pause()
 
 
