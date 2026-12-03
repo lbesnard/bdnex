@@ -327,6 +327,35 @@ def save_cover(directory, source: str, source_id: str, data: bytes) -> str:
     return relative
 
 
+def save_edition_cover(directory, source: str, source_id: str, edition_id: str, data: bytes) -> str:
+    """Another edition's cover, in the album's own folder: ``<source>/<album id>/ed-<edition id>.<ext>`` (the relative path)."""
+    import os
+    from pathlib import Path
+
+    relative = f"{cover_folder(source, source_id)}/ed-{_safe(edition_id)}{image_extension(data)}"
+    target = Path(directory) / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f"{target.name}.{os.getpid()}.{threading.get_ident()}.part")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, target)
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+    return relative
+
+
+def find_edition_cover(directory, source: str, source_id: str, edition_id: str) -> Optional[str]:
+    """The relative path of an edition's cover saved earlier, if the file is still there."""
+    from pathlib import Path
+
+    folder = cover_folder(source, source_id)
+    for extension in IMAGE_EXTENSIONS:
+        if (Path(directory) / folder / f"ed-{_safe(edition_id)}{extension}").exists():
+            return f"{folder}/ed-{_safe(edition_id)}{extension}"
+    return None
+
+
 def find_cover(directory, source: str, source_id: str) -> Optional[str]:
     """The relative path of a cover saved earlier for this album, if the file is still there."""
     from pathlib import Path

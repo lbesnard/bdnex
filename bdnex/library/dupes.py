@@ -15,7 +15,7 @@ import os
 from typing import Any, Optional
 
 from bdnex import trash, versions
-from bdnex.library import health, twins
+from bdnex.library import editions, health, twins
 
 RESOLVED_KEY = "dupes.resolved"
 ACTIONS = ("keep", "spare", "version", "trash")
@@ -189,7 +189,7 @@ def spare_groups(library) -> list[dict[str, Any]]:
     version is a pair to look at: a true duplicate to trash, or a version to name. A spare file with **no main file** (alone on its album, or with
     no album) is a card of one: ``move`` would put the only copy in the spare folder."""
     rows = [library._file_row(r) for r in library.conn.execute(
-        "SELECT id, path, album_id, md5, size, format, page_count, spare, cover_hash, dpi, corrupted FROM files WHERE spare = 1 OR album_id IN "
+        "SELECT id, path, album_id, md5, size, format, page_count, spare, cover_hash, dpi, corrupted, edition FROM files WHERE spare = 1 OR album_id IN "
         "(SELECT album_id FROM files WHERE spare = 1 AND album_id IS NOT NULL)")]
     by_album: dict[int, list] = {}
     found = []
@@ -235,16 +235,48 @@ def merged(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def raw_groups(library) -> list[dict[str, Any]]:
+def separate_editions(library, groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Files of one album that are different editions (you chose them) are two books, not copies of one: a group splits into the files that are
+    the same edition, and a file left alone drops out. Identical bytes are never split (the same file is the same edition), a group nobody chose
+    an edition for is left as it is, and so are files of different albums."""
+    out = []
+    albums: dict[int, Any] = {}
+    for group in groups:
+        files = group["files"]
+        if group["why"] == "identical content" or len(files) < 2 or not any(row.get("edition") for row in files):
+            out.append(group)
+            continue
+        buckets: list[list[dict[str, Any]]] = []
+        for row in files:
+            album_id = row.get("album_id")
+            if album_id is not None and album_id not in albums:
+                albums[album_id] = library.get_album(album_id)
+            for bucket in buckets:
+                other = bucket[0]
+                if album_id != other.get("album_id") or not editions.differ(library, albums.get(album_id), row.get("edition"), other.get("edition")):
+                    bucket.append(row)
+                    break
+            else:
+                buckets.append([row])
+        out.extend({**group, "files": bucket} for bucket in buckets if len(bucket) > 1)
+    return out
+
+
+def raw_groups(library, include_editions: bool = False) -> list[dict[str, Any]]:
     """``health.duplicates`` of the library as it is now, overlapping groups merged (kept until the library file changes: a page of 20 groups
-    should not search 17,000 files again)."""
+    should not search 17,000 files again). Files that are different editions of their album are not duplicates of each other, unless
+    ``include_editions`` (the page's tick box)."""
+    def worked_out() -> list[dict[str, Any]]:
+        found = health.duplicates(library) + spare_groups(library)
+        return merged(found if include_editions else separate_editions(library, found))
+
     stamp = _stamp(library)
     if stamp is None:
-        return merged(health.duplicates(library) + spare_groups(library))
-    if _groups_cache.get("stamp") != stamp:
-        _groups_cache["groups"] = merged(health.duplicates(library) + spare_groups(library))
-        _groups_cache["stamp"] = stamp
-    return _groups_cache["groups"]
+        return worked_out()
+    cache = _groups_cache.setdefault(include_editions, {})
+    if cache.get("stamp") != stamp:
+        cache["groups"], cache["stamp"] = worked_out(), stamp
+    return cache["groups"]
 
 
 def item_of(library, settings, group: dict[str, Any], key: str, marks: dict, planned: dict, root: str) -> dict[str, Any]:
@@ -265,10 +297,10 @@ def planned_for(library, settings, ids: list[int]) -> dict[int, str]:
         return {}
 
 
-def listing(library, settings, state: str = "open", why: str = "", offset: int = 0, limit: int = 20) -> dict[str, Any]:
+def listing(library, settings, state: str = "open", why: str = "", offset: int = 0, limit: int = 20, include_editions: bool = False) -> dict[str, Any]:
     """The groups to show: ``state`` ``open`` (not decided yet), ``resolved`` or ``all``; ``why`` narrows to one reason. Only the page asked for is worked out in full."""
     marks = resolved_marks(library)
-    everything = [(g, key_of(g["files"])) for g in raw_groups(library)]
+    everything = [(g, key_of(g["files"])) for g in raw_groups(library, include_editions)]
     # the safest first: identical bytes, then the same album, then the covers that only look alike
     everything.sort(key=lambda pair: (WHY.index(pair[0]["why"]) if pair[0]["why"] in WHY else len(WHY), pair[1]))
     counts = {"open": sum(1 for _, k in everything if k not in marks), "resolved": sum(1 for _, k in everything if k in marks)}
@@ -281,10 +313,10 @@ def listing(library, settings, state: str = "open", why: str = "", offset: int =
             "items": [item_of(library, settings, group, key, marks, planned, root) for group, key in page]}
 
 
-def one(library, settings, key: str) -> Optional[dict[str, Any]]:
+def one(library, settings, key: str, include_editions: bool = False) -> Optional[dict[str, Any]]:
     """The group named ``key`` as it is now, or ``None``: its files are not a group any more (one was linked to another album, trashed, edited so
     that they are not alike): the page takes the card away."""
-    for group in raw_groups(library):
+    for group in raw_groups(library, include_editions):
         if key_of(group["files"]) == key:
             planned = planned_for(library, settings, [row["id"] for row in group["files"]])
             return item_of(library, settings, group, key, resolved_marks(library), planned, str(settings.collection_path or ""))

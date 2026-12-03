@@ -6,7 +6,7 @@ import argparse
 import sys
 
 from bdnex.formatting import human_size
-from bdnex.library import Library
+from bdnex.library import Library, dupes
 from bdnex.library.health import duplicates
 from bdnex.ui import color, context, results
 from bdnex.ui.output import add_workers, progress
@@ -21,6 +21,9 @@ def run(argv: list[str], out=sys.stdout) -> int:
     parser.add_argument("--covers", action="store_true",
                         help="also compare the first pages of every file (reads each file once; slow on a big library)")
     add_workers(parser, "files read with --covers")
+    parser.add_argument("--editions", action="store_true",
+                        help="also list files you chose different editions for (the original and a reprint of one album): they are two books, "
+                             "so they are left out by default")
     parser.add_argument("--review", action="store_true",
                         help="decide them in the terminal: opens the review screen on its duplicates screen (`G`), one group at a time "
                              "(the same as `bdnex review --duplicates`)")
@@ -39,6 +42,8 @@ def run(argv: list[str], out=sys.stdout) -> int:
 
         workers = resolve_workers(settings.import_.workers if args.workers is None else args.workers)
         groups = duplicates(library, compute_covers=args.covers, progress=progress if args.covers else None, workers=workers)
+        if not args.editions:
+            groups = dupes.separate_editions(library, groups)
         for group in groups:
             lines = [f"{row['format']:<4} {row['page_count'] or '?':>4} pages  {human_size(row['size']):>9}  "
                      f"{row['path']}{'  (spare)' if row.get('spare') else ''}" for row in group["files"]]

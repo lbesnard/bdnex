@@ -695,8 +695,18 @@ async function drawLibrary(params) {
       catch (e) { detail.append(el("p", { class: "err" }, e.message)); return false; }
     };
     const allowed = canChange();
-    const factBox = el("div", {}), sameBox = el("div", { class: "same-album-box" });  // what the file says next to what the album says, and what it is linked to: they arrive a moment after the card
-    api(`/api/browse/file/${item.file_id}`).then(d => { if (state.current === item) { fill(factBox, factsTable({ path: item.path, file: d.file, album: d.album || {} })); fill(sameBox, sameAlbumPanel(d.same_album)); } }).catch(() => {});
+    const factBox = el("div", {}), sameBox = el("div", { class: "same-album-box" }), editionBox = el("div", { class: "edition-box" });  // what the file says next to what the album says, and what it is linked to: they arrive a moment after the card
+    // the album's cover is the original's; for a file that is another edition (its cover on disk), that edition's own cover is the one to compare with
+    const albumFigure = el("figure", {});
+    const showAlbum = info => {
+      const edition = info && info.chosen_id && info.chosen_cover;
+      fill(albumFigure, cover(!item.album_id ? null : edition ? `/api/albums/${item.album_id}/editions/${info.chosen_id}/cover` : `/api/albums/${item.album_id}/cover`, "?"),
+        el("figcaption", {}, !item.album_id ? "no album" : edition ? `the album, edition ${info.chosen}` : info && info.chosen ? `the album (the ${info.chosen} cover is not downloaded)` : "the album"));
+    };
+    showAlbum(null);
+    const showEditions = info => { fill(editionBox, editionRow(item, info, refreshEditions)); showAlbum(info); };
+    const refreshEditions = () => { if (state.current === item) api(`/api/browse/file/${item.file_id}`).then(r => showEditions(r.editions)).catch(() => {}); };  // (after the choice is made)
+    api(`/api/browse/file/${item.file_id}`).then(d => { if (state.current === item) { fill(factBox, factsTable({ path: item.path, file: d.file, album: d.album || {} })); fill(sameBox, sameAlbumPanel(d.same_album)); showEditions(d.editions); } }).catch(() => {});
     // Same album: every file of the album (this one marked, the main file first) and the version links, each a click away; "Open" goes to that file wherever it is
     const sameAlbumPanel = info => {
       if (!info || (info.files.length < 2 && !info.version_of && !info.versions.length)) return null;  // alone on its album, no version: nothing to say
@@ -726,11 +736,12 @@ async function drawLibrary(params) {
           state.current = null; remember(); drawTable(); drawDetail(); } }, "\u00d7")),
       el("div", { class: "pair" },
         el("figure", { class: "has-read" }, el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover`, "file"), readOver(item)), el("figcaption", {}, "the file")),
-        el("figure", {}, cover(item.album_id ? `/api/albums/${item.album_id}/cover` : null, "?"), el("figcaption", {}, item.album_id ? "the album" : "no album"))),
+        albumFigure),
       el("div", { class: "r-text" },
         el("h3", {}, dot(item.level), " ", item.album || "(no album)"),
         el("p", { class: "path" }, item.path),
         sameBox,
+        editionBox,
         factBox,
         item.why.length ? el("p", { class: "warn" }, item.why.join(" · ")) : null,
         el("p", { class: "hint" }, [item.link ? `link: ${item.link}` : null, item.score != null ? `import score ${item.score.toFixed(0)}` : null,

@@ -78,8 +78,8 @@ never create a folder.
 
 ```yaml
 paths:
-  series:  'Series/$series/$series - T$volume:02 - $title'
-  oneshot: 'OneShot/$language/$title - $authors/$title - $authors'
+  series:  'Series/$series/$series - T$volume:02 - $title%ifdef{edition, [$edition]}'
+  oneshot: 'OneShot/$language/$title - $authors/$title - $authors%ifdef{edition, [$edition]}'
 ```
 
 ```text
@@ -113,6 +113,7 @@ A word starting with `$` is a **field**, filled from the album; `/` separates th
 | `$collection`, `$cycle` | the site's own *Collection* and *Cycle*, or yours (`bdnex edit`, the `e` key of the review screen, or a `paths.collections` rule) |
 | `$category` | **yours**: BD, Manga, Comics... (empty until you set it) |
 | `$subseries` | **yours**: a subfolder inside the series, for an album the site does not list |
+| `$edition` | the edition a **file** is, when you chose one (`a2005`, `b2016`: the page's own letters; `EO` for the original), else empty. It is how two editions of one album get two names: see [Editions](checking-matches.md#editions) |
 
 A field can be empty (a one-shot has no series, an album page was not read). `paths.missing_field` says what happens then: `ask`
 (the default: you are asked, and the answer is saved), `placeholder` (`Unknown`) or `skip` (the file is left alone).

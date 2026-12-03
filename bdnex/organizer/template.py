@@ -128,11 +128,12 @@ def fields_for(album: dict[str, Any]) -> dict[str, Any]:
         "cycle": effective(album, "cycle"),  # the site's own "Cycle", unless overridden by hand ("" is an override: none)
         "category": album.get("category") or "",  # hand-set (`bdnex edit`, the review screen): BD, Manga, Comics...
         "subseries": album.get("subseries") or "",  # hand-set (`bdnex edit`): a subfolder inside the series, for an album the site does not list
+        "edition": "",  # the edition a FILE is (`a2005`, `b2016`): the organizer fills it per file; nothing chosen (or the original's facts): empty
     }
 
 
 FIELD_NAMES = ("kind", "series", "title", "volume", "special", "language", "year", "publisher", "isbn", "genre", "authors",
-               "writer", "penciller", "colorist", "collection", "cycle", "category", "subseries")  # what `fields_for` provides (a test keeps the two together)
+               "writer", "penciller", "colorist", "collection", "cycle", "category", "subseries", "edition")  # what `fields_for` provides (a test keeps the two together)
 
 
 FUNCTION = re.compile(r"%(\w+)\{")
@@ -143,7 +144,7 @@ FUNCTIONS = ("upper", "lower", "title", "capitalize", "left", "right", "if", "if
 TEMPLATE_TO_FORM = {"kind": ("kind",), "series": ("series",), "title": ("title",), "volume": ("volume",), "special": ("alternate_number",),
                     "language": ("language",), "year": ("year",), "publisher": ("publisher",), "isbn": ("isbn",), "genre": ("genres",),
                     "authors": ("writer", "artist"), "writer": ("writer",), "penciller": ("artist",), "colorist": ("colorist",),
-                    "collection": ("collection",), "cycle": ("cycle",), "category": ("category",), "subseries": ("subseries",)}
+                    "collection": ("collection",), "cycle": ("cycle",), "category": ("category",), "subseries": ("subseries",), "edition": ()}  # (an edition is a file's, not a form field)
 QUERY_TO_TEMPLATE = {"author": "authors"}  # a `bdnex ls` term (in a rule's `match`) that is named differently in the templates
 
 

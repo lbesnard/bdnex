@@ -34,7 +34,7 @@ def test_the_page_gives_its_script_and_style_a_version_so_an_old_cached_copy_is_
     web = client(env[0])
     reply = web.get("/")
     assert reply.headers["cache-control"] == "no-cache"
-    for name in ("app.css", "app.js", "library.js", "dupes.js", "paths.js", "theme.js"):
+    for name in ("app.css", "app.js", "library.js", "dupes.js", "editions.js", "paths.js", "theme.js"):
         assert f'/static/{name}?v=' in reply.text
     assert web.get("/static/app.css").status_code == 200  # the address without a version still works
 

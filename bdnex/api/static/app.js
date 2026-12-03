@@ -737,7 +737,7 @@ async function albumDialog(id, note) {
         note ? el("p", { class: "hint ok" }, note) : null,
         el("dl", {}, rows.filter(r => r[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, Array.isArray(v) || v instanceof Node ? v : String(v))])),
         a.summary ? el("p", {}, a.summary) : null, el("h3", {}, `Files (${a.files.length})`),
-        a.files.map(f => el("div", { style: "margin:4px 0" }, el("div", { class: "hint" }, `${f.format} · ${size(f.size)} — ${f.path}`), f.id != null ? komgaButton(f.id) : null)))));
+        a.files.map(f => el("div", { style: "margin:4px 0" }, el("div", { class: "hint" }, `${f.format} · ${size(f.size)} — ${f.path}`), editionLine(f, a), f.id != null ? komgaButton(f.id) : null)))));
   if (!dialog.open) dialog.showModal();
   albumAddress(id, dialog);
 }

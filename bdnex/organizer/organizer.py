@@ -27,7 +27,7 @@ from typing import Any, Callable, Optional, Protocol
 from bdnex import trash
 from bdnex.config import Settings
 from bdnex.formatting import human_size
-from bdnex.library import Library
+from bdnex.library import Library, editions
 from bdnex.organizer import archive, comicinfo, template
 from bdnex.versions import compare, facts_of
 
@@ -355,7 +355,7 @@ class Organizer:
             self._stage("reading the archive" + (" (a PDF: page by page)" if fmt == "pdf" else ""))
         entries, existing, pages = self._read(path, fmt, recovered)
         self._existing_xml = existing  # `bdnex undo` puts it back
-        album = self.library.get_album(album_id)  # reload: a prompt may have completed it
+        album = editions.album_for_file(self.library, row, self.library.get_album(album_id))  # reload (a prompt may have completed it), as its edition
         xml = self._resolve_xml(path, existing, comicinfo.album_to_fields(album, pages or 0), album_id)
         if isinstance(xml, FileResult):
             return xml
@@ -407,7 +407,7 @@ class Organizer:
             existing, pages = archive.pdf_comicinfo(path)
         except archive.ArchiveError as err:
             return self._move_as_is(path, "pdf", album_id, mode, spare, f"this PDF can not be tagged ({err})")
-        fields = comicinfo.album_to_fields(self.library.get_album(album_id), pages or 0)
+        fields = comicinfo.album_to_fields(editions.album_for_file(self.library, row, self.library.get_album(album_id)), pages or 0)
         xml = self._resolve_xml(path, existing, fields, album_id)
         if isinstance(xml, FileResult):
             return xml
@@ -795,12 +795,35 @@ class Organizer:
 
         root = self.settings.require_collection()
         album = self.library.get_album(album_id)
+        mine = (self.library.get_file(path) or {}).get("edition")
+        rendered = self._render_main(path, album_id, album, mine)
+        if isinstance(rendered, FileResult):
+            return rendered
+        *folders, name = rendered
+        extension = f".{fmt}" if as_is or tagged_pdf else ".cbz"  # an untouched file keeps what it is
+        main_path = str(root.joinpath(*folders, name + extension))
+        clash = self._another_edition_here(path, album, album_id, mine, folders, name)
+        if clash:
+            return FileResult(path, FAILED, note=f"another edition of this album ({clash}) would be moved to the same name: put `$edition` in `paths.series` / "
+                                                 "`paths.oneshot` (or a rule's template) in your configuration, for example `$title ($edition)`, so that two editions "
+                                                 "get two names")
+        if spare and album.get("relation") != "version" and self._lone_spare(path, album_id, main_path):
+            spare = False  # a file marked spare that is the only one of its album and has the place to itself (the main file went away, an older bdnex left the flag): the only copy is not an extra version
+        if spare or album.get("relation") == "version":  # an extra version of the album (or an album that is a version of another): in the spare versions folder
+            return self._spare_path(root, folders, name + extension)
+        return main_path
+
+    def _render_main(self, path: str, album_id: int, album: dict, edition_id: Optional[str]):
+        """The folders and the name (no extension) the ``paths`` template gives a file of ``album`` that is edition ``edition_id`` (``None``: not
+        chosen), or a ``FileResult`` saying why it has none."""
         tpl = self.settings.paths.oneshot if album["kind"] == "oneshot" else self.settings.paths.series
         for rule in self.settings.paths.rules:  # the first rule whose query matches this album wins
             if self.library.album_matches(album_id, rule.match):
                 tpl = rule.template
                 break
         fields = template.fields_for(album)
+        chosen = editions.find(editions.editions_of(self.library, album), edition_id) if edition_id else None
+        fields["edition"] = editions.name(chosen) if chosen else ""
         if self.settings.paths.series_year == "strip":
             fields["series"] = template.strip_year(fields["series"])  # (two series of one name told apart by their year share a folder then)
         paths = self.settings.paths
@@ -815,14 +838,23 @@ class Organizer:
             return FileResult(path, SKIPPED, note=f"no value for `{rendered.skipped_field}` in the path template")
         if not rendered.parts:
             return FileResult(path, SKIPPED, note="the path template is empty")
-        *folders, name = rendered.parts
-        extension = f".{fmt}" if as_is or tagged_pdf else ".cbz"  # an untouched file keeps what it is
-        main_path = str(root.joinpath(*folders, name + extension))
-        if spare and album.get("relation") != "version" and self._lone_spare(path, album_id, main_path):
-            spare = False  # a file marked spare that is the only one of its album and has the place to itself (the main file went away, an older bdnex left the flag): the only copy is not an extra version
-        if spare or album.get("relation") == "version":  # an extra version of the album (or an album that is a version of another): in the spare versions folder
-            return self._spare_path(root, folders, name + extension)
-        return main_path
+        return rendered.parts
+
+    def _another_edition_here(self, path: str, album: dict, album_id: int, mine: Optional[str], folders: list, name: str) -> Optional[str]:
+        """Another main file of the album, a different edition, that the template sends to the very same name (the template has no ``$edition``): the
+        name of that file, else ``None``. Two editions are two books: one is never written over the other, and neither is renamed for it."""
+        for other in self.library.files_for_album(album_id):
+            if other["path"] == path or other["spare"]:
+                continue
+            if not editions.differ(self.library, album, mine, other.get("edition")):
+                continue
+            there = self._render_main(other["path"], album_id, album, other.get("edition"))
+            if isinstance(there, FileResult):
+                continue
+            *other_folders, other_name = there
+            if [f.casefold() for f in other_folders] == [f.casefold() for f in folders] and other_name.casefold() == name.casefold():
+                return os.path.basename(other["path"])
+        return None
 
     def _lone_spare(self, path: str, album_id: int, main_path: str) -> bool:
         """A spare version needs a main file: another file of the album, or another file (of an album that comes to the same place) already where the

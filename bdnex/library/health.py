@@ -85,6 +85,16 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
             (f"; {len(orphans) - len(with_album)} have no album: link them first" if len(orphans) > len(with_album) else ""),
             fixable=bool(with_album), data=sorted({o["album_id"] for o in with_album})))
 
+    from bdnex.library import editions
+
+    another = [row["path"] for row in (library._file_row(r) for r in conn.execute("SELECT * FROM files WHERE spare = 1 AND edition IS NOT NULL"))
+               if editions.is_another_book(library, row)]
+    if another:
+        found.append(Finding(
+            "spare-editions", f"{len(another)} spare version(s) are another edition than the main file of their album", another[:SHOWN],
+            "a different edition is another book, not a spare copy: `bdnex move` would put it in the spare versions folder. `bdnex check --fix` makes each "
+            "one a main file (the edition goes in its name with `$edition` in `paths`)", fixable=True, data=another))
+
     rows = [library._file_row(r) for r in conn.execute("SELECT * FROM files")]
     missing = [r["path"] for r in rows if not os.path.exists(r["path"])]
     if missing:
@@ -281,6 +291,12 @@ def fix(library: Library, settings, findings: list[Finding]) -> list[str]:
         with library.conn:
             promoted = [path for album in albums if (path := library.settle_spare(album))]
         done.append(f"made {len(promoted)} spare file(s) the main file of their album (they were alone: `bdnex move` no longer sends them to the spare versions folder)")
+    if "spare-editions" in keys:
+        paths = [finding.data for finding in findings if finding.key == "spare-editions"][0]
+        with library.conn:
+            for path in paths:
+                library.set_file_fields(path, spare=0)
+        done.append(f"made {len(paths)} spare version(s) that are another edition a main file (another book: `bdnex move` no longer sends them to the spare versions folder)")
     if "empty-series" in keys:
         done.append(f"removed {library.prune_orphan_series()} empty series")
     if "album-address" in keys:
@@ -357,7 +373,7 @@ def duplicates(library: Library, compute_covers: bool = False, progress=None, wo
     """
     # only what the groups and the report need: `SELECT *` would parse every file's embedded-metadata JSON for nothing
     rows = [library._file_row(r) for r in library.conn.execute(
-        "SELECT id, path, album_id, md5, size, format, page_count, spare, cover_hash FROM files")]
+        "SELECT id, path, album_id, md5, size, format, page_count, spare, cover_hash, edition FROM files")]
     if compute_covers:
         missing = [row for row in rows if not row.get("cover_hash") and os.path.exists(row["path"])]
         from bdnex.parallel import map_ordered

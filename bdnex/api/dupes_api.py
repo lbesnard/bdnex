@@ -60,8 +60,10 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
     @app.get("/api/dupes", dependencies=guarded,
              summary="The files that look like one book, in groups: facts, where each would go, the file to keep (open ones, resolved ones, or both)")
     def dupes_list(state: str = Query("open", pattern="^(open|resolved|all)$"), why: str = Query("", description="one reason: `identical content`, `same album` or `similar cover`"),
-                   offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=MAX_PAGE), lib: Library = Depends(library_dep)):
-        found = dupes.listing(lib, settings, state, why, offset, limit)
+                   offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=MAX_PAGE),
+                   editions: bool = Query(False, description="also the files that are different editions of their album (you chose them), which are two books and not listed by default"),
+                   lib: Library = Depends(library_dep)):
+        found = dupes.listing(lib, settings, state, why, offset, limit, editions)
         found["covers_scanned"] = bool(lib.conn.execute("SELECT 1 FROM files WHERE cover_hash IS NOT NULL LIMIT 1").fetchone())
         found["reasons"] = list(dupes.WHY)
         found["version_labels"] = labels.version_labels(settings, lib)
@@ -70,8 +72,8 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
 
     @app.get("/api/dupes/group", dependencies=guarded,
              summary="One group as it is now (after a file was linked or edited), or `item: null` when its files are not a group any more")
-    def dupes_group(key: str = Query(...), lib: Library = Depends(library_dep)):
-        return {"item": dupes.one(lib, settings, key)}
+    def dupes_group(key: str = Query(...), editions: bool = Query(False), lib: Library = Depends(library_dep)):
+        return {"item": dupes.one(lib, settings, key, editions)}
 
     @app.post("/api/dupes/resolve", dependencies=guarded,
               summary="**Change:** decide one group: which file stays, which are spare versions or versions of their own, which go to the trash (checked first)")

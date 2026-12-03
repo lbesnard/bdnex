@@ -1106,6 +1106,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         Binding("E", "bulk", "Edit the marked files"),
         Binding("K", "kind", "Series / one-shot"),
         Binding("V", "volume", "Volume"),
+        Binding("I", "edition", "Edition of the album (original, reprints)"),
         Binding("b", "previous_batch", "Previous batch"),
         Binding("n", "next_batch", "Next batch"),
         Binding("q", "quit", "Quit"),

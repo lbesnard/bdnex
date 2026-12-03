@@ -1,0 +1,169 @@
+"""``bdnex check --editions``: the edition each file's cover looks like, recorded only with --fix, covers downloaded only with --fetch."""
+
+import io
+import zipfile
+
+import pytest
+import yaml
+
+pytest.importorskip("cv2")
+
+from bdnex.config import build_settings  # noqa: E402
+from bdnex.importer import covers  # noqa: E402
+from bdnex.library import AlbumInfo, Library, SeriesInfo  # noqa: E402
+from bdnex.ui import check_cmd  # noqa: E402
+
+from library.test_editions import EDITIONS, art, jpeg  # noqa: E402
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    db = tmp_path / "lib.sqlite"
+    conf = tmp_path / "bdnex.yaml"
+    conf.write_text(yaml.safe_dump({"config_version": 2, "library": str(db), "cover": {"dir": str(tmp_path / "covers")}}))
+    monkeypatch.setenv("BDNEX_CONFIG", str(conf))
+    settings = build_settings(yaml.safe_load(conf.read_text()))[0]
+    paths = {}
+    with Library(db) as lib:
+        album = lib.add_album(AlbumInfo("bedetheque", "2521", "L'ange rouillé", series=SeriesInfo("bedetheque", "s", "Gunnm"), volume=1,
+                                        extra={"editions": EDITIONS}))
+        single = lib.add_album(AlbumInfo("bedetheque", "7", "Seul", series=SeriesInfo("bedetheque", "s7", "Seul"), volume=1, extra={"editions": EDITIONS[:1]}))
+        for name, seed, target in (("known", 2, album), ("odd", 77, album), ("alone", 2, single)):
+            path = tmp_path / f"{name}.cbz"
+            with zipfile.ZipFile(path, "w") as zf:
+                zf.writestr("page000.jpg", jpeg(art(seed)))
+            lib.add_file(str(path), target)
+            paths[name] = str(path)
+    return db, settings, paths
+
+
+def with_covers(settings, seeds=(1, 2, 3)):
+    for edition, seed in zip(EDITIONS, seeds):
+        covers.save_edition_cover(settings.cover_path, "bedetheque", "2521", edition["id"], jpeg(art(seed)))
+
+
+def run(*args):
+    out = io.StringIO()
+    code = check_cmd.run(list(args), out=out)
+    return code, out.getvalue()
+
+
+def test_without_covers_it_says_there_is_nothing_to_compare_and_how_to_get_them(env):
+    code, text = run("--editions")
+    assert code == 0 and "2 file(s) on albums with several editions" in text and "2 with no edition cover downloaded" in text
+    assert "--fetch" in text and "alone" not in text  # (a one-edition album is not listed)
+
+
+def test_it_reports_the_clear_ones_and_records_nothing_without_fix(env):
+    db, settings, paths = env
+    with_covers(settings)
+    code, text = run("--editions")
+    assert code == 0 and "known.cbz: edition a2005 (cover" in text and "odd.cbz: no edition stands out" in text
+    assert "1 could be chosen by cover" in text and "1 where the cover does not tell them apart" in text and "--fix" in text
+    with Library(db) as lib:
+        assert lib.get_file(paths["known"])["edition"] is None
+
+
+def test_fix_records_the_clear_ones_in_one_undoable_step_and_a_second_run_leaves_them(env):
+    from bdnex.library import journal
+
+    db, settings, paths = env
+    with_covers(settings)
+    code, text = run("--editions", "--fix")
+    assert code == 0 and "edition a2005" in text and "1 chosen" in text
+    with Library(db) as lib:
+        assert lib.get_file(paths["known"])["edition"] == "41070" and lib.get_file(paths["odd"])["edition"] is None
+        assert journal.undo(lib)
+        assert lib.get_file(paths["known"])["edition"] is None
+    run("--editions", "--fix")
+    again = run("--editions")[1]
+    assert "1 already chosen" in again
+
+
+def test_a_query_limits_the_files(env):
+    db, settings, paths = env
+    with_covers(settings)
+    code, text = run("--editions", "filename:known")
+    assert "1 file(s) on albums with several editions" in text and "odd.cbz" not in text
+
+
+def test_fetch_downloads_what_is_missing_then_compares(env, monkeypatch):
+    db, settings, paths = env
+    asked = []
+
+    class Source:
+        fetch_errors = (OSError,)
+
+        def fetch_cover(self, url):
+            asked.append(url)
+            return jpeg(art({"https://x/gunnm01.jpg": 1, "https://x/a.jpg": 2, "https://x/b.jpg": 3}[url]))
+
+    monkeypatch.setattr("bdnex.importer.registry.create_source", lambda name, library, settings: Source())
+    code, text = run("--editions", "--fetch")
+    assert sorted(asked) == sorted(e["cover_url"] for e in EDITIONS) and "3 cover(s)" in text and "known.cbz: edition a2005" in text
+    asked.clear()
+    run("--editions", "--fetch")
+    assert asked == []  # what is on disk is not asked for again
+
+
+def test_fetch_alone_is_refused(env):
+    assert run("--fetch")[0] == 2  # (it is an option of --editions)
+
+
+def test_a_spare_chosen_before_as_another_edition_is_freed_by_fix(env):
+    """A choice made by an older bdnex left the file a spare version of an edition it is not: --fix frees it (and says so before)."""
+    from bdnex.library import journal
+
+    db, settings, paths = env
+    with Library(db) as lib:
+        album_id = lib.get_file(paths["known"])["album_id"]
+        lib.set_file_fields(paths["known"], spare=1, edition="41070")  # as an older bdnex left it
+        lib.set_file_fields(paths["odd"], spare=0, edition="2521")
+        lib.conn.commit()
+    code, text = run("--editions")
+    assert "known.cbz" in text and "would stop being a spare version" in text and "1 spare version(s) that are another edition to free" in text
+    with Library(db) as lib:
+        assert lib.get_file(paths["known"])["spare"] == 1  # (a preview changes nothing)
+    code, text = run("--editions", "--fix")
+    assert "no longer a spare version" in text
+    with Library(db) as lib:
+        assert lib.get_file(paths["known"])["spare"] == 0 and lib.get_file(paths["odd"])["spare"] == 0
+        assert journal.undo(lib) and lib.get_file(paths["known"])["spare"] == 1  # one step to take back
+
+
+def test_a_spare_of_the_same_edition_as_the_main_file_stays_a_spare(env):
+    db, settings, paths = env
+    with Library(db) as lib:
+        lib.set_file_fields(paths["known"], spare=1, edition="41070")
+        lib.set_file_fields(paths["odd"], spare=0, edition="41070")
+        lib.conn.commit()
+    code, text = run("--editions", "--fix")
+    assert "another book" not in text
+    with Library(db) as lib:
+        assert lib.get_file(paths["known"])["spare"] == 1
+
+
+def test_the_plain_check_finds_it_and_check_fix_frees_it(env):
+    from bdnex.library.health import check, fix
+
+    db, settings, paths = env
+    with Library(db) as lib:
+        lib.set_file_fields(paths["known"], spare=1, edition="41070")
+        lib.set_file_fields(paths["odd"], spare=0, edition="2521")
+        lib.conn.commit()
+        found = {f.key: f for f in check(lib, settings)}
+        assert "spare-editions" in found and found["spare-editions"].fixable and found["spare-editions"].items == [paths["known"]]
+        assert any("main file" in line for line in fix(lib, settings, list(found.values())))
+        assert lib.get_file(paths["known"])["spare"] == 0
+        assert "spare-editions" not in {f.key for f in check(lib, settings)}
+
+
+def test_the_plain_check_leaves_a_spare_of_the_same_edition_alone(env):
+    from bdnex.library.health import check
+
+    db, settings, paths = env
+    with Library(db) as lib:
+        lib.set_file_fields(paths["known"], spare=1, edition="41070")
+        lib.set_file_fields(paths["odd"], spare=0, edition="41070")
+        lib.conn.commit()
+        assert "spare-editions" not in {f.key for f in check(lib, settings)}

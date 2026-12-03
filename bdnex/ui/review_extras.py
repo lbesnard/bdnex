@@ -783,6 +783,35 @@ class ReviewExtras:
 
         self.push_screen(AskScreen(f"Remember “{name}” in the list of versions, to pick it next time?", None), done)
 
+    def action_edition(self) -> None:
+        """``I``: which edition of its album the file is (the original or a reprint with its own cover, ISBN and pages). The screen shows the file's cover beside
+        each edition's, downloads the ones still missing, and marks the one the cover looks like; Enter, ``m`` (by cover) or ``n`` (not chosen) answers."""
+        from bdnex.library import editions
+        from bdnex.ui.review_editions import EditionScreen
+
+        row = self.idle()
+        if row is None or row.album_id is None or row.file_id is None:
+            self.notify("This file has no album yet.", timeout=3)
+            return
+        if len(editions.editions_of(self.library, self.library.get_album(row.album_id))) < 2:
+            self.notify("This album has one edition (or its page has not been read yet).", timeout=4)
+            return
+        name = os.path.basename(row.path)
+
+        def done(answer) -> None:
+            if not answer:
+                return
+            what, found = answer
+            try:
+                with journal.record(self.library, f"Edition: {name}"):  # one step for `z`
+                    editions.choose(self.library, row.path, found if what == "choose" else None)
+            except (ValueError, KeyError) as err:
+                self.notify(str(err), severity="error")
+                return
+            self.notify(f"{name} is now the chosen edition." if what == "choose" else f"{name}: no edition chosen.", timeout=4)
+
+        self.push_screen(EditionScreen(row.file_id, f"Which edition is {name}?  ·  {row.album or ''}"), done)
+
     def action_kind(self) -> None:
         """Series or one-shot for the marked files (or the one under the cursor): a one-shot becomes a series (asked for its name), a series
         album a one-shot."""
