@@ -142,13 +142,19 @@ def _editions(args, settings, out) -> int:
                 saved = editions.download_covers(settings, source, found.album, found.options)
                 if saved:
                     print(f"  [{number}/{len(albums)}] {found.album['title']}: {saved} cover(s)", file=out, flush=True)
-        chosen = unclear = nocover = already = total = 0
+        chosen = unclear = nocover = already = total = freed = 0
         with journal.record(library, "Editions by cover") if args.fix else contextlib.nullcontext():
             for found in editions.scan(library, settings, args.query):
                 total += 1
                 name = os.path.basename(found.row["path"])
                 if found.row.get("edition"):
                     already += 1
+                    if editions.is_another_book(library, found.row):  # chosen earlier, and still a "spare version" of an edition it is not
+                        freed += 1
+                        if args.fix:
+                            library.set_file_fields(found.row["path"], spare=0)
+                        print(results.head("fixed" if args.fix else "to inherit", f"{name}: edition {editions.name(editions.find(found.options, found.row['edition']) or {})} "
+                                           f"is another book, {'no longer' if args.fix else 'would stop being'} a spare version", on), file=out)
                     continue
                 if not any(r.score is not None for r in found.ranked):
                     nocover += 1
@@ -171,10 +177,12 @@ def _editions(args, settings, out) -> int:
     parts = [(f"{total} file(s) on albums with several editions", "note"), (f"{already} already chosen", "already"),
              (f"{chosen} {'chosen' if args.fix else 'could be chosen by cover'}", "fixed" if args.fix else "to inherit"),
              (f"{unclear} where the cover does not tell them apart", "problem"), (f"{nocover} with no edition cover downloaded", "note")]
+    if freed:
+        parts.insert(2, (f"{freed} spare version(s) that are another edition {'freed' if args.fix else 'to free'}", "fixed" if args.fix else "to inherit"))
     print(results.footer(parts, on), file=out)
     if nocover and not args.fetch:
         print(color.hints("`bdnex check --editions --fetch` downloads the covers (it reaches the site); the review screen (`I`) and the web page do it for one album.", on), file=out)
-    if chosen and not args.fix:
+    if (chosen or freed) and not args.fix:
         print(color.hints("`bdnex check --editions --fix` records them (one step for `bdnex review`'s `z` and the page's Undo).", on), file=out)
     return 0
 

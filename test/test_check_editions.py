@@ -108,3 +108,36 @@ def test_fetch_downloads_what_is_missing_then_compares(env, monkeypatch):
 
 def test_fetch_alone_is_refused(env):
     assert run("--fetch")[0] == 2  # (it is an option of --editions)
+
+
+def test_a_spare_chosen_before_as_another_edition_is_freed_by_fix(env):
+    """A choice made by an older bdnex left the file a spare version of an edition it is not: --fix frees it (and says so before)."""
+    from bdnex.library import journal
+
+    db, settings, paths = env
+    with Library(db) as lib:
+        album_id = lib.get_file(paths["known"])["album_id"]
+        lib.set_file_fields(paths["known"], spare=1, edition="41070")  # as an older bdnex left it
+        lib.set_file_fields(paths["odd"], spare=0, edition="2521")
+        lib.conn.commit()
+    code, text = run("--editions")
+    assert "known.cbz" in text and "would stop being a spare version" in text and "1 spare version(s) that are another edition to free" in text
+    with Library(db) as lib:
+        assert lib.get_file(paths["known"])["spare"] == 1  # (a preview changes nothing)
+    code, text = run("--editions", "--fix")
+    assert "no longer a spare version" in text
+    with Library(db) as lib:
+        assert lib.get_file(paths["known"])["spare"] == 0 and lib.get_file(paths["odd"])["spare"] == 0
+        assert journal.undo(lib) and lib.get_file(paths["known"])["spare"] == 1  # one step to take back
+
+
+def test_a_spare_of_the_same_edition_as_the_main_file_stays_a_spare(env):
+    db, settings, paths = env
+    with Library(db) as lib:
+        lib.set_file_fields(paths["known"], spare=1, edition="41070")
+        lib.set_file_fields(paths["odd"], spare=0, edition="41070")
+        lib.conn.commit()
+    code, text = run("--editions", "--fix")
+    assert "another book" not in text
+    with Library(db) as lib:
+        assert lib.get_file(paths["known"])["spare"] == 1

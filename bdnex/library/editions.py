@@ -119,6 +119,16 @@ def differ(library, album: Optional[dict], one: Optional[str], other: Optional[s
     return (str(one) if one else original) != (str(other) if other else original)
 
 
+def is_another_book(library, row: Optional[dict]) -> bool:
+    """A spare file whose chosen edition is not the edition of any main file of its album: not a spare copy of it but another book (a spare of the
+    *same* edition stays one, and a spare with no main file has nothing to differ from)."""
+    if not row or not row.get("spare") or not row.get("edition") or row.get("album_id") is None:
+        return False
+    album = library.get_album(row["album_id"])
+    mains = [f for f in library.files_for_album(row["album_id"]) if not f["spare"] and f["path"] != row["path"]]
+    return bool(mains) and all(differ(library, album, row["edition"], f.get("edition")) for f in mains)
+
+
 def album_for_file(library, row: dict, album: Optional[dict] = None) -> Optional[dict]:
     """The album a file belongs to, as the edition the file is (the album itself when no edition was chosen)."""
     album = album or (library.get_album(row["album_id"]) if row.get("album_id") is not None else None)
@@ -273,13 +283,8 @@ def choose(library, path, edition_id: Optional[str]) -> None:
             raise ValueError(f"the album of this file has no edition {edition_id}")
         edition_id = str(edition_id)
     library.set_file_fields(path, edition=edition_id)
-    row = library.get_file(path)
-    if edition_id is not None and row and row.get("spare") and row.get("album_id") is not None:
-        # a different edition is not a spare copy of the main file: it is another book (a spare version of the same edition stays one)
-        album = library.get_album(row["album_id"])
-        mains = [f for f in library.files_for_album(row["album_id"]) if not f["spare"] and f["path"] != row["path"]]
-        if mains and all(differ(library, album, edition_id, f.get("edition")) for f in mains):
-            library.set_file_fields(path, spare=0)
+    if is_another_book(library, library.get_file(path)):
+        library.set_file_fields(path, spare=0)  # a different edition is not a spare copy of the main file: it is another book
 
 
 # -- what a screen shows (the page and the review screen read the same) ------------------------------------------------------------------------
