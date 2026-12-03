@@ -14,6 +14,7 @@ EDITIONS = [{"id": "1", "label": "Tome 1", "badge": "EO", "publisher": "Glénat"
             {"id": "2", "label": "Tome 1 a2005", "publisher": "Glénat", "pages": "216"},
             {"id": "3", "label": "Tome 1 b2016", "publisher": "Glénat", "pages": "212"}]
 SERIES = "Series/$series/$series - T$volume:02 - $title%ifdef{edition, ($edition)}"
+PLAIN = {"series": "Series/$series/$series - T$volume:02 - $title"}  # a template with no $edition (the old default, or your own)
 
 
 @pytest.fixture
@@ -51,7 +52,7 @@ def test_the_edition_is_a_template_field_and_a_file_nothing_was_chosen_for_has_n
 
 
 def test_without_edition_in_the_template_two_editions_are_an_error_that_names_the_fix_and_nothing_moves(lib, make_cbz, tmp_path):
-    settings = settings_for(tmp_path)  # the default template: no $edition
+    settings = settings_for(tmp_path, paths=PLAIN)
     album_id, first, second = two_files(lib, make_cbz)
     editions.choose(lib, second["path"], "3")
     result = Organizer(lib, settings, FakePrompter(collision="replace")).process(lib.get_file(second["path"]), MOVE)
@@ -62,12 +63,22 @@ def test_without_edition_in_the_template_two_editions_are_an_error_that_names_th
 
 
 def test_a_preview_says_the_same_and_changes_nothing(lib, make_cbz, tmp_path):
-    settings = settings_for(tmp_path)
+    settings = settings_for(tmp_path, paths=PLAIN)
     album_id, first, second = two_files(lib, make_cbz)
     editions.choose(lib, second["path"], "3")
     result = Organizer(lib, settings, pretend=True).process(lib.get_file(second["path"]), MOVE)
     assert result.outcome == FAILED and "$edition" in result.note
     assert not os.path.exists(tmp_path / "library")
+
+
+def test_the_default_template_already_names_two_editions_apart(lib, make_cbz, tmp_path):
+    settings = settings_for(tmp_path)  # bdnex's own default: it ends with %ifdef{edition, [$edition]}
+    album_id, first, second = two_files(lib, make_cbz)
+    editions.choose(lib, second["path"], "3")
+    one = Organizer(lib, settings).process(lib.get_file(first["path"]), MOVE)
+    two = Organizer(lib, settings).process(lib.get_file(second["path"]), MOVE)
+    assert one.outcome == two.outcome == MOVED
+    assert one.dest.endswith("Gunnm - T01 - Ange.cbz") and two.dest.endswith("Gunnm - T01 - Ange [b2016].cbz")
 
 
 def test_two_files_of_the_same_edition_are_still_the_ordinary_collision(lib, make_cbz, tmp_path):
@@ -81,7 +92,7 @@ def test_two_files_of_the_same_edition_are_still_the_ordinary_collision(lib, mak
 
 
 def test_nothing_chosen_on_either_file_changes_nothing(lib, make_cbz, tmp_path):
-    settings = settings_for(tmp_path)
+    settings = settings_for(tmp_path, paths=PLAIN)
     album_id, first, second = two_files(lib, make_cbz)
     Organizer(lib, settings).process(lib.get_file(first["path"]), MOVE)
     result = Organizer(lib, settings, FakePrompter(collision="skip")).process(lib.get_file(second["path"]), MOVE)

@@ -78,8 +78,8 @@ never create a folder.
 
 ```yaml
 paths:
-  series:  'Series/$series/$series - T$volume:02 - $title'
-  oneshot: 'OneShot/$language/$title - $authors/$title - $authors'
+  series:  'Series/$series/$series - T$volume:02 - $title%ifdef{edition, [$edition]}'
+  oneshot: 'OneShot/$language/$title - $authors/$title - $authors%ifdef{edition, [$edition]}'
 ```
 
 ```text
