@@ -686,7 +686,9 @@ function editForm(a, dialog, note, fileId) {
       if (!r.changed) { out.textContent = "Nothing differs from what is stored."; return; }
       if (preview) { out.textContent = r.changes.join("\n") + "\n\nNot saved yet."; return; }
       if (shared && only.checked) { dialog.close(); return; }  // this file now has another album: the page draws itself again
-      albumDialog(a.id, "Saved. The files still have their old tags until you write them.");
+      dialog.close();  // saved: the popup goes, as every other Save does; the page behind reads its albums again
+      toast("Saved. The files keep their old tags until you write them (Tasks page).");
+      route();
     } catch (e) { out.textContent = e.message; }
   };
   return el("form", { class: "edit", onsubmit: e => { e.preventDefault(); send(false); } },

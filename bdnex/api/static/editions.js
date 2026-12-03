@@ -68,7 +68,7 @@ async function editionDialog(fileId, albumId, onClose) {
         el("div", { class: "editions" },
           el("figure", { class: "edition mine" }, cover(`/api/files/${fileId}/cover`, "file"), el("figcaption", {}, el("strong", {}, "The file"), el("div", { class: "hint" }, `${data.file.pages ?? "?"} pages`))),
           cards),
-        canChange() ? el("div", { class: "row ask-actions", style: "margin-top:14px; justify-content:flex-end" },
+        canChange() ? el("div", { class: "row d-actions", style: "justify-content:flex-end" },
           el("button", { type: "button", onclick: () => dialog.close() }, changed ? "Cancel" : "Close"),
           el("button", { type: "button", class: "primary", disabled: !changed, onclick: save }, "Save")) : null));
   };
