@@ -205,7 +205,7 @@ def test_starting_the_server_builds_the_album_list_and_the_likely_albums_index_i
     assert link_api._index["list"] is None
     link_api.warm(settings)
     for _ in range(200):  # a thread of its own: the server answers at once
-        if link_api._index["list"] is not None and bedetheque._SHARED["words"] is not None:
+        if link_api._index["list"] is not None and all(bedetheque._SHARED[key] for key in ("index", "words", "ids")):  # (the thread sets them one after the other)
             break
         time.sleep(0.05)
     assert link_api._index["list"] is not None  # what the album search uses

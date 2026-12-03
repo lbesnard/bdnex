@@ -739,6 +739,36 @@ async function albumDialog(id, note) {
         a.summary ? el("p", {}, a.summary) : null, el("h3", {}, `Files (${a.files.length})`),
         a.files.map(f => el("div", { style: "margin:4px 0" }, el("div", { class: "hint" }, `${f.format} · ${size(f.size)} — ${f.path}`), editionLine(f, a), f.id != null ? komgaButton(f.id) : null)))));
   if (!dialog.open) dialog.showModal();
+  albumAddress(id, dialog);
+}
+
+// The album's popup has an address of its own, `#/albums/<id>`: it can be bookmarked or sent, the Back button closes the popup (and Forward opens it again),
+// and a pasted address opens it over the albums list. Opening it adds ONE history entry (another album opened from inside it replaces that entry);
+// closing it by its own button takes that entry away again. `pushState` does not fire `hashchange`: the list behind the popup is not drawn again.
+let albumOpen = null;      // the id of the album whose address is in the bar because the popup is open
+let albumPushed = false;   // the popup added a history entry (so closing it must take it away)
+let skipRoute = false;     // the next `hashchange` is our own `history.back()`: the page is already as it should be
+function albumAddress(id, dialog) {
+  const mine = `#/albums/${id}`;
+  if (location.hash !== mine) {
+    if (albumPushed) history.replaceState(null, "", mine); else { history.pushState(null, "", mine); albumPushed = true; }
+  }
+  const first = albumOpen === null;
+  albumOpen = String(id);
+  if (!first) return;  // (the close listener is added once per opening)
+  dialog.addEventListener("close", () => {
+    const opened = albumOpen;
+    albumOpen = null;
+    if (opened !== null && location.hash === `#/albums/${opened}` && albumPushed) {
+      albumPushed = false;
+      skipRoute = true;
+      history.back();
+      setTimeout(() => { skipRoute = false; }, 500);  // (no hashchange came: do not swallow a later one)
+    } else {
+      albumPushed = false;
+      if (opened !== null && location.hash === `#/albums/${opened}`) history.replaceState(null, "", "#/albums");  // opened from a pasted address: nothing to go back to
+    }
+  }, { once: true });
 }
 
 async function seriesVolumes(id) {
@@ -1097,15 +1127,21 @@ function drawMode() {
     null].filter(Boolean));
 }
 async function route() {
+  if (skipRoute) { skipRoute = false; return; }  // our own history.back() after the album popup closed
   const [path, query] = location.hash.slice(2).split("?");
   const id = (path || "overview").split("/")[0];
+  const album = id === "albums" ? (path.split("/")[1] || "") : "";
+  if (albumOpen !== null && album !== albumOpen) { albumOpen = null; albumPushed = false; $("#dialog").close(); }  // Back / another address: the popup goes
   const params = new URLSearchParams(query || "");
   const entry = VIEWS[id] || VIEWS.overview;
   if (id === "library" && typeof libraryRestore === "function" && libraryRestore(params)) { drawNav(); return; }  // Back / Forward inside the Library
   following += 1; if (stopFollowKeys) stopFollowKeys(); drawToken += 1;  // leaving a job's page: its polling and its keys end with it
   drawNav(); loading();
   try {  // a link such as #/albums?q=series:nains or #/series?name=nains opens the view already filtered
-    if (id === "albums") await entry.draw(params.get("q") || "");
+    if (id === "albums") {
+      await entry.draw(params.get("q") || "");
+      if (/^\d+$/.test(album) && albumOpen !== album) await albumDialog(Number(album));  // #/albums/12: the album's popup over the list
+    }
     else if (id === "series") await entry.draw(params.get("name") || "", params.get("missing") === "1");
     else if (id === "files" || id === "people") await entry.draw(params.get("q") || "");
     else if (id === "tasks") await entry.draw(params.get("job"));
