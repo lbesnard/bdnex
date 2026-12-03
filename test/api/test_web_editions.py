@@ -153,3 +153,34 @@ def test_the_missing_covers_are_downloaded_by_a_task_in_the_background(env, monk
     assert web.get(f"/api/files/{file_id}/editions").json()["missing"] == 0
     assert web.post(f"/api/files/{file_id}/editions/covers", headers=HEADERS).json() == {"queued": None, "missing": 0}  # nothing left to ask for
     assert len(asked) == 3
+
+
+def test_the_librarys_file_card_says_how_many_editions_and_which_one(env):
+    settings, album, file_id = env
+    web = client(settings, allow_changes=True)
+    assert web.get(f"/api/browse/file/{file_id}").json()["editions"] == {"count": 3, "chosen": None}
+    web.post(f"/api/files/{file_id}/edition", json={"edition": "290587"}, headers=HEADERS)
+    assert web.get(f"/api/browse/file/{file_id}").json()["editions"] == {"count": 3, "chosen": "b2016"}
+
+
+def test_an_album_with_one_edition_has_nothing_for_the_card_to_offer(env, tmp_path):
+    settings, album, file_id = env
+    import zipfile
+
+    with Library.for_settings(settings) as lib:
+        lone = lib.add_album(AlbumInfo("bedetheque", "5", "Seul", series=SeriesInfo("bedetheque", "s5", "Seul"), volume=1, extra={"editions": EDITIONS[:1]}))
+        path = tmp_path / "comics" / "seul.cbz"
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr("page000.jpg", jpeg(art(4)))
+        lib.add_file(str(path), lone)
+        lone_file = lib.get_file(str(path))["id"]
+    assert client(settings).get(f"/api/browse/file/{lone_file}").json()["editions"] == {"count": 1, "chosen": None}
+
+
+def test_the_library_card_and_the_album_popup_share_the_editions_dialog():
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[2] / "bdnex" / "api" / "static"
+    library, editions = (static / "library.js").read_text(), (static / "editions.js").read_text()
+    assert "editionRow(item, info, refreshEditions)" in library and "editionBox," in library
+    assert "function editionRow(item, info, again)" in editions and "editionDialog(item.file_id, item.album_id, onDone)" in editions

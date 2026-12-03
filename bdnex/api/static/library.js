@@ -695,8 +695,10 @@ async function drawLibrary(params) {
       catch (e) { detail.append(el("p", { class: "err" }, e.message)); return false; }
     };
     const allowed = canChange();
-    const factBox = el("div", {}), sameBox = el("div", { class: "same-album-box" });  // what the file says next to what the album says, and what it is linked to: they arrive a moment after the card
-    api(`/api/browse/file/${item.file_id}`).then(d => { if (state.current === item) { fill(factBox, factsTable({ path: item.path, file: d.file, album: d.album || {} })); fill(sameBox, sameAlbumPanel(d.same_album)); } }).catch(() => {});
+    const factBox = el("div", {}), sameBox = el("div", { class: "same-album-box" }), editionBox = el("div", { class: "edition-box" });  // what the file says next to what the album says, and what it is linked to: they arrive a moment after the card
+    const showEditions = info => fill(editionBox, editionRow(item, info, refreshEditions));
+    const refreshEditions = () => { if (state.current === item) api(`/api/browse/file/${item.file_id}`).then(r => showEditions(r.editions)).catch(() => {}); };  // (after the choice is made)
+    api(`/api/browse/file/${item.file_id}`).then(d => { if (state.current === item) { fill(factBox, factsTable({ path: item.path, file: d.file, album: d.album || {} })); fill(sameBox, sameAlbumPanel(d.same_album)); showEditions(d.editions); } }).catch(() => {});
     // Same album: every file of the album (this one marked, the main file first) and the version links, each a click away; "Open" goes to that file wherever it is
     const sameAlbumPanel = info => {
       if (!info || (info.files.length < 2 && !info.version_of && !info.versions.length)) return null;  // alone on its album, no version: nothing to say
@@ -731,6 +733,7 @@ async function drawLibrary(params) {
         el("h3", {}, dot(item.level), " ", item.album || "(no album)"),
         el("p", { class: "path" }, item.path),
         sameBox,
+        editionBox,
         factBox,
         item.why.length ? el("p", { class: "warn" }, item.why.join(" · ")) : null,
         el("p", { class: "hint" }, [item.link ? `link: ${item.link}` : null, item.score != null ? `import score ${item.score.toFixed(0)}` : null,

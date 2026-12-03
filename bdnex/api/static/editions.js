@@ -15,11 +15,21 @@ function editionLine(f, a) {
       canChange() ? "Choose the edition…" : "See the editions…"));
 }
 
-async function editionDialog(fileId, albumId) {
+// The Library card's line for a file: which edition it is, and the way to the choice (nothing when the album has one edition).
+function editionRow(item, info, again) {
+  if (!info || info.count < 2) return null;
+  const onDone = () => { if (again) again(); };
+  return el("div", { class: "row edition-line" },
+    el("span", { class: "tag" + (info.chosen ? " ok" : "") }, info.chosen ? `edition ${info.chosen}` : "edition: not chosen"),
+    el("button", { type: "button", title: `${info.count} editions of this album: compare their covers with the file's`, onclick: () => editionDialog(item.file_id, item.album_id, onDone) },
+      canChange() ? "Choose the edition…" : "See the editions…"));
+}
+
+async function editionDialog(fileId, albumId, onClose) {
   const dialog = $("#dialog");
   let timer = 0, asked = false;
   const stop = () => { clearTimeout(timer); timer = 0; };
-  dialog.addEventListener("close", stop, { once: true });
+  dialog.addEventListener("close", () => { stop(); if (onClose) onClose(); }, { once: true });
   const post = async (path, body) => {
     try { return await api(path, { method: "POST", body: body || {} }); }
     catch (e) { toast(e.message); return null; }
