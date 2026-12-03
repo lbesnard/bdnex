@@ -426,13 +426,15 @@ function libraryDialogs(host) {
 let libraryRestore = null, libraryShellNode = null;
 const libraryShell = () => libraryShellNode;
 
+const NOT_CONFIRMED = "Review:not confirmed";  // the filter group and value of browse.GROUPS
+
 async function drawLibrary(params) {
   const mine = ++drawToken;
   komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
   const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
   const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
                   items: [], count: 0, current: null, ticked: new Set(), last: null,
-                  view: ["details", "small", "large"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
+                  view: ["details", "small", "large", "compare"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
   let [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets")]);  // (`tree` is replaced when the counts are read again)
   if (mine !== drawToken) return;
 
@@ -593,6 +595,46 @@ async function drawLibrary(params) {
   const readOver = item => el("button", { type: "button", class: "read-over", title: "Read this file", "aria-label": "Read " + item.name,
     onclick: e => { e.stopPropagation(); readerDialog(item); } }, el("span", { class: "ro-icon", "aria-hidden": "true" }, "\u25B6"), el("span", { class: "ro-text" }, " Read"));
 
+  // Compare covers: the file's own first page next to the cover Bédéthèque shows for its album (the cover of the edition you chose, when it is
+  // downloaded), so fifty matches are checked by eye in one screen. A click on a pair ticks it (shift-click: everything from the last tick),
+  // "Confirm the ticked" then confirms them all at once. The picture a pair shows is a help: a missing cover is said, never an error.
+  function coverChain(paths, onUsed) {
+    const box = el("div", { class: "cover" }), img = el("img", { alt: "", loading: "lazy" });
+    let at = 0;
+    const next = () => {
+      if (at >= paths.length) { img.remove(); box.append(el("span", { class: "ph" }, "?")); if (onUsed) onUsed(-1); return; }
+      if (onUsed) onUsed(at);
+      picture(img, paths[at++]);
+    };
+    img.addEventListener("error", next);
+    box.append(img); next();
+    return box;
+  }
+  function drawCompare() {
+    const tiles = state.items.map((item, index) => {
+      const site = item.album_id ? [...(item.edition ? [`/api/albums/${item.album_id}/editions/${encodeURIComponent(item.edition)}/cover`] : []), `/api/albums/${item.album_id}/cover`] : [];
+      const said = el("figcaption", {}, item.album_id ? "Bédéthèque" : "no album");
+      const siteBox = site.length ? coverChain(site, used => { said.textContent = used < 0 ? "Bédéthèque: no cover saved" : (item.edition && used === 0 ? "Bédéthèque · the edition you chose" : "Bédéthèque"); }) : el("div", { class: "cover" }, el("span", { class: "ph" }, "—"));
+      const on = state.ticked.has(item.file_id);
+      return el("div", { class: "vs" + (on ? " ticked" : "") + (state.current === item ? " current" : ""), title: item.name,
+          onclick: e => tick(index, !state.ticked.has(item.file_id), e.shiftKey) },
+        el("div", { class: "vs-covers" },
+          el("figure", {}, coverChain([`/api/files/${item.file_id}/cover?width=260`]), el("figcaption", {}, "your file")),
+          el("figure", {}, siteBox, said)),
+        el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: on,
+          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }),
+        dot(item.level),
+        el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
+        el("div", { class: "cap2" }, item.album || "no album"),
+        el("div", { class: "vs-foot" },
+          item.cover != null ? el("span", { class: "tag " + (item.cover >= 60 ? "ok" : item.cover >= 30 ? "warn" : "bad"), title: "How much the two covers look alike (0-100)" }, `covers ${Math.round(item.cover)}%`) : el("span", { class: "hint" }, "not compared"),
+          el("button", { type: "button", class: "linkish", onclick: e => { e.stopPropagation(); openFile(item); } }, "details")));
+    });
+    table.replaceChildren(el("div", { class: "lib-grid compare" }, tiles));
+    drawBar();
+    more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
+  }
+
   // small or large icons: the file's first page as a thumbnail (the browser loads the ones in sight only)
   function drawGrid() {
     const width = state.view === "small" ? 200 : 360;
@@ -609,6 +651,7 @@ async function drawLibrary(params) {
   }
   function drawTable() {
     if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); return; }
+    if (state.view === "compare") { drawCompare(); return; }
     if (state.view !== "details") { drawGrid(); return; }
     const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onclick: () => { openFile(item); } },
       el("td", { onclick: e => e.stopPropagation() }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
@@ -664,6 +707,10 @@ async function drawLibrary(params) {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
     fill(bar, panelButton,
       el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, not only the ones shown" }, `Tick all ${state.count}`),
+      state.view === "compare" ? el("button", { disabled: !state.items.length, title: "Tick the files on screen (the ones loaded so far)",
+        onclick: () => { state.items.forEach(i => state.ticked.add(i.file_id)); drawTable(); } }, `Tick the ${state.items.length} shown`) : null,
+      state.view === "compare" ? el("label", { class: "tick", title: "List only the files you have not confirmed yet (the filter Review: not confirmed): the ones you confirm leave the list" },
+        el("input", { type: "checkbox", checked: state.facets.has(NOT_CONFIRMED), onchange: e => { e.target.checked ? state.facets.add(NOT_CONFIRMED) : state.facets.delete(NOT_CONFIRMED); changed(); } }), " only not confirmed") : null,
       n ? el("button", { onclick: () => { state.ticked.clear(); drawTable(); } }, "Clear ticks") : null,
       el("span", { class: "hint" }, n ? `${n} ticked` : "none ticked"),
       el("button", { disabled: !target.length || !canChange(), title: "Choose the album of the ticked files (or of the file you are looking at): search, an address, a whole series by volume, Comic Vine",
@@ -675,7 +722,7 @@ async function drawLibrary(params) {
       el("button", { class: "primary", disabled: !target.length || !canChange(),
         title: canChange() ? "Set fields on the ticked files together (or on the file you are looking at, when none is ticked)" : "Read-only server: `api.allow_changes` lets you edit here",
         onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"),
-      el("span", { class: "viewmode", role: "group", "aria-label": "how the files are shown" }, [["details", "☰", "Details"], ["small", "▦", "Small icons"], ["large", "▩", "Large icons"]].map(([id, icon, text]) =>
+      el("span", { class: "viewmode", role: "group", "aria-label": "how the files are shown" }, [["details", "☰", "Details"], ["small", "▦", "Small icons"], ["large", "▩", "Large icons"], ["compare", "▥", "Compare covers with Bédéthèque"]].map(([id, icon, text]) =>
         el("button", { type: "button", title: text, "aria-pressed": String(state.view === id), class: state.view === id ? "on" : "",
           onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),
       el("details", { class: "acts actions" }, el("summary", { class: "btn" }, "Actions ▾"), el("div", { class: "menu" },

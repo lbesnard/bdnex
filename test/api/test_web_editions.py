@@ -210,3 +210,13 @@ def test_the_duplicates_page_leaves_different_editions_out_unless_asked(env, tmp
     assert web.get("/api/dupes/group", params={"key": hidden["key"]}).json()["item"]["key"] == hidden["key"]
     assert web.get("/api/dupes/group", params={"key": shown["key"]}).json()["item"] is None  # (not a group of the default view)
     assert web.get("/api/dupes/group", params={"key": shown["key"], "editions": "true"}).json()["item"]["key"] == shown["key"]
+
+
+def test_the_library_list_says_which_edition_a_file_is_so_the_page_shows_that_cover(env):
+    # the Library's "compare covers" view shows the cover of the chosen edition next to the file's own: it needs the choice in every row
+    settings, album, file_id = env
+    web = client(settings, allow_changes=True)
+    row = web.get("/api/browse/files").json()["items"][0]
+    assert row["file_id"] == file_id and row["edition"] is None and row["album_id"] == album  # (nothing chosen: the album's own cover)
+    assert web.post(f"/api/files/{file_id}/edition", json={"edition": "41070"}, headers=HEADERS).status_code == 200
+    assert web.get("/api/browse/files").json()["items"][0]["edition"] == "41070"
