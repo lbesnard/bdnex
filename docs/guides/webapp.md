@@ -105,7 +105,9 @@ In every reader (this one, the Review page's *Compare closely…* and the Duplic
 
 ## Three ways to look at the files
 
-The three buttons at the right of the Library toolbar choose how the files of a selection are shown, and the page remembers the choice: **details** (the table), **small icons** and **large icons** (the first page of each file, with its colour and a tick box; a click opens its card). The card shows the file's tags next to the album's values (a different value in red), the album's summary, and the buttons to confirm, unlink or choose another album.
+The three buttons at the right of the Library toolbar choose how the files of a selection are shown, and the page remembers the choice: **details** (the table), **small icons** and **large icons** (the first page of each file, with its colour and a tick box; a click opens its card) and **compare covers** (see below). The card shows the file's tags next to the album's values (a different value in red), the album's summary, and the buttons to confirm, unlink or choose another album.
+
+**Compare covers** is for confirming many matches at once. Choose a folder (for a big collection, a letter group such as D) and press the fourth view button: every file is a pair, its own first page on the left, the cover Bédéthèque shows for its album on the right (the cover of the edition you chose, once downloaded; "Bédéthèque: no cover saved" when the album has none), with a "covers 87%" mark where bdnex measured how much they look alike. Click a pair to tick it (shift-click ticks from the last tick to this one), or press "Tick the N shown", untick the pairs that differ, then "Confirm the N ticked". Tick "only not confirmed" to leave out what you already confirmed: the ones you confirm leave the list and the next ones come in, so you can go through a letter in pages of a hundred. "details" on a pair opens the file's card.
 
 ## Finding a file by a few letters
 

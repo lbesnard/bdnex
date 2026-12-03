@@ -47,6 +47,7 @@ class Row:
     category: str = ""
     spare: bool = False
     link: str = ""  # how it was linked: auto matched | medium match | doubtful | no album | manual ("" = worked out by the screen from `kind`)
+    edition: Optional[str] = None  # the site edition chosen for this file (None: the original's facts)
 
 
 def is_confirmed(row: "Row") -> bool:
