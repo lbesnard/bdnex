@@ -468,3 +468,21 @@ def test_every_row_of_the_library_says_the_kind_of_its_file_so_the_page_can_badg
     settings = shelf[0]
     got = client(settings).get("/api/browse/files").json()["items"]
     assert got and all(row["format"] in ("cbz", "cbr", "pdf") for row in got)
+
+
+def test_one_file_with_no_album_can_be_given_a_title_as_a_one_shot(shelf, make_cbz):
+    # (after an unlink, with nothing online: the form had no title box for it, so a one-shot could not be named)
+    settings, book, a, b = shelf
+    loose = make_cbz("Mon album.cbz", pages=2, directory=str(settings.collection_path))
+    with Library.for_settings(settings) as lib:
+        lib.add_file(loose)
+        fid = lib.get_file(loose)["id"]
+    web = client(settings, allow_changes=True)
+    form = web.post("/api/browse/bulk/form", json={"file_ids": [fid]}).json()
+    assert "title" in {f["key"] for f in form["fields"]} and form["kind"] is None
+    two = web.post("/api/browse/bulk/form", json={"file_ids": [fid, ids_of(web, folder="Series/Blueberry")["ids"][0]]}).json()
+    assert "title" not in {f["key"] for f in two["fields"]}  # (one title for different books would be a mistake)
+    done = web.post("/api/browse/bulk", json={"file_ids": [fid], "values": {"title": "Mon album"}, "kind": "oneshot"}, headers={"X-Requested-With": "bdnex"})
+    assert done.status_code == 200 and done.json()["created"] == 1
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_album(lib.get_file(loose)["album_id"])["title"] == "Mon album"

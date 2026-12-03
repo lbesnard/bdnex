@@ -201,7 +201,8 @@ def _name_of(path: str) -> str:
 
 def form_fields(one_album: bool = False) -> list[tuple[str, str, str]]:
     """The fields the form offers for many files: what they share, and the few that differ file to file (as the review screen's form).
-    For files of ONE album every field is there (title, ISBN, pages, the date too): a value on many albums would be a mistake, on one it is the edit."""
+    For files of ONE album every field is there (title, ISBN, pages, the date too): a value on many albums would be a mistake, on one it is the edit.
+    The same for ONE file that has no album yet (nothing online): its title is what makes the album that is written by hand."""
     if one_album:
         return [f for f in manual.FIELDS if f[0] != "volume"]  # (the number has a box of its own for each file)
     return [f for f in manual.FIELDS if f[0] in (*manual.SHARED, "category", "subseries", "cycle", "alternate_number")]
@@ -329,7 +330,7 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         chosen = {t.path for t in targets}
         albums = {t.album_id for t in targets}
         outside = sorted({f["path"] for a in albums if a is not None for f in lib.files_for_album(a) if f["path"] not in chosen})
-        return {"fields": [{"key": k, "label": label, "hint": hint, "shared": shared.get(k)} for k, label, hint in form_fields(len(albums) == 1 and None not in albums)],
+        return {"fields": [{"key": k, "label": label, "hint": hint, "shared": shared.get(k)} for k, label, hint in form_fields((len(albums) == 1 and None not in albums) or len(targets) == 1)],
                 "shared_with": len(outside),  # files outside the selection linked to the same album(s): a change would reach them too
                 "kind": shared.get("kind"), "files": files, "version_labels": labels.version_labels(settings, lib), "version_labels_remembered": labels.remembered(lib), "path_fields": sorted(tpl.form_fields_used(settings.paths)), "series_hint": folders_of.pop() if len(folders_of) == 1 else "",
                 "restorable": any(manual.is_site_album(lib, t.album_id) for t in targets)}
