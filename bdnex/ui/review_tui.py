@@ -1120,6 +1120,7 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
                  everything: bool = False, again: bool = False, verbose: int = 0, tree: Optional[bool] = None, resume: Optional[dict] = None):
         super().__init__()
         self.open_duplicates = False  # `bdnex review --duplicates` (set by `run`)
+        self.defer_start = False  # the table's own work waits for the duplicates screen it started on
         self.resume = resume  # `--continue`: the place saved when the screen was closed (``remember_place``), shown again once the screen is up
         self.pending_sort = None
         self.tree_pref = tree  # None: as it was left last time (``f`` toggles)
@@ -1226,9 +1227,13 @@ class ReviewApp(ColumnsMixin, ReviewComicvine, ReviewActions, ReviewOrganise, Re
         self.query_one("#meta").display = bool(self.view_extra.get("meta", True))  # the album's metadata is shown unless `d` hid it
         self.restore_layout()
         self.start_tips()
-        self.load_batch()  # (the folders and the album list start once the table is there: see `start_background`)
         if self.open_duplicates:  # `bdnex review --duplicates`: the screen of every group of duplicates is the first thing to see
+            # nothing else starts until it closes: weighing the first batch, reading the folder tree and the plan of the moves would share the one thread
+            # of the interpreter with it and make every key wait (seconds on a library of 17,000 files); it is not on screen anyway
+            self.defer_start = True
             self.call_after_refresh(self.action_duplicate_groups)
+        else:
+            self.load_batch()  # (the folders and the album list start once the table is there: see `start_background`)
 
     def on_unmount(self) -> None:
         self.give_back_the_log()

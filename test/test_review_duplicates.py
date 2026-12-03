@@ -346,7 +346,7 @@ def test_compare_opens_every_file_side_by_side_with_one_control_for_the_pages(gr
         screen = await open_screen(app, pilot)
         pick_group(screen, "Dolorès")
         await settle(app, pilot)
-        await pilot.press("c")
+        await pilot.press("p")
         await pilot.pause()
         compare = app.screen
         seen["screen"] = type(compare).__name__
@@ -368,6 +368,82 @@ def test_compare_opens_every_file_side_by_side_with_one_control_for_the_pages(gr
     assert seen["screen"] == "CompareScreen" and sorted(seen["totals"]) == [5, 8]
     assert seen["page"] == 7 and any(pane.startswith("end:") for pane in seen["panes"])  # the file with fewer pages says it ended while the other goes on
     assert "page 8 of 8" in seen["foot"] and seen["back"] == "DuplicatesScreen"
+
+
+def test_c_shows_the_covers_of_every_file_and_z_reads_the_one_chosen_full_size(groups):
+    """The review screen's `c` and `z`, for a group: every file's first page side by side under its name and answer, then the full-size reader."""
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        pick_group(screen, "Dolorès")
+        await settle(app, pilot)
+        await pilot.press("k")  # the first file is kept
+        await pilot.press("c")
+        await pilot.pause()
+        covers = app.screen
+        seen["screen"] = type(covers).__name__
+        await settle(app, pilot)
+        assert await wait_for(pilot, lambda: "reading" not in covers.query_one("#covpic0").render().plain)
+        seen["names"] = [covers.query_one(f"#covname{i}").render().plain for i in range(2)]
+        seen["waiting"] = [("reading" in covers.query_one(f"#covpic{i}").render().plain) for i in range(2)]
+        await pilot.press("right")
+        seen["picked"] = covers.at
+        await pilot.press("z")
+        await pilot.pause()
+        seen["zoom"] = type(app.screen).__name__
+        seen["zoom_file"] = app.screen.files[0]
+        await pilot.press("escape")
+        await settle(app, pilot)
+        seen["after_zoom"] = type(app.screen).__name__
+        await pilot.press("escape")
+        await settle(app, pilot)
+        seen["back"] = type(app.screen).__name__
+
+    drive(db, root, script)
+    assert seen["screen"] == "CoversScreen" and seen["picked"] == 1
+    assert "Dolores T01 bis.cbz" in seen["names"][0] and seen["names"][0].endswith("Keep")  # (the name and the answer of each file, the first one answered)
+    assert "Dolores T01.cbz" in seen["names"][1] and seen["names"][1].endswith("no answer yet")
+    assert seen["waiting"] == [False, False]  # both pictures were drawn (blocks of colour: no letters to read)
+    assert seen["zoom"] == "PageScreen" and seen["zoom_file"].endswith("Dolores T01.cbz")  # the second file, chosen with →
+    assert seen["after_zoom"] == "CoversScreen" and seen["back"] == "DuplicatesScreen"
+
+
+def test_z_on_the_screen_itself_reads_the_file_under_the_cursor_full_size(groups):
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        pick_group(screen, "Dolorès")
+        await settle(app, pilot)
+        await pilot.press("z")
+        await pilot.pause()
+        seen["screen"] = type(app.screen).__name__
+
+    drive(db, root, script)
+    assert seen["screen"] == "PageScreen"
+
+
+def test_the_screen_says_which_file_is_chosen_what_is_suggested_and_what_is_answered(groups):
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        pick_group(screen, "Dolorès")
+        await settle(app, pilot)
+        seen["before"] = screen.query_one("#dnote").render().plain
+        seen["labels"] = (screen.query_one("#dgroupslabel").render().plain, screen.query_one("#dfileslabel").render().plain)
+        await pilot.press("S")
+        await pilot.pause()
+        seen["after"] = screen.query_one("#dnote").render().plain
+
+    drive(db, root, script)
+    assert "suggested: keep" in seen["before"] and "S takes the suggestion" in seen["before"] and "nothing answered yet" in seen["before"]
+    assert "the file under the cursor" in seen["before"] and seen["labels"][0] == "Groups" and "choose a file" in seen["labels"][1]
+    assert "your answers:" in seen["after"] and "KEEP" in seen["after"] and "SPARE VERSION" in seen["after"] and "Ready: Enter resolves" in seen["after"]
 
 
 def test_f_narrows_the_groups_to_one_reason_and_d_lists_a_decided_group_again(groups):
@@ -492,3 +568,57 @@ def test_the_note_says_what_the_file_under_the_cursor_is_a_version_of_and_its_ve
 
     drive(db, root, script)
     assert "A version of this album" in seen["note"] and "Dolores T01.cbz" in seen["note"]  # the version it has, and its file: the way to it
+
+
+def test_r_reads_the_file_under_the_cursor(groups):
+    """It used to hand the reader a list of one tuple where it wants the tuple: `r` ended in an error."""
+    db, root, paths = groups
+    seen = {}
+
+    async def script(app, pilot, lib):
+        screen = await open_screen(app, pilot)
+        pick_group(screen, "Dolorès")
+        await settle(app, pilot)
+        await pilot.press("r")
+        await pilot.pause()
+        reader = app.screen
+        seen["screen"] = type(reader).__name__
+        await settle(app, pilot)
+        await pilot.pause()
+        seen["files"] = reader.files
+        await pilot.press("escape")
+        await settle(app, pilot)
+        seen["back"] = type(app.screen).__name__
+
+    drive(db, root, script)
+    assert seen["screen"] == "PageScreen" and seen["files"][0].endswith("Dolores T01 bis.cbz") and seen["back"] == "DuplicatesScreen"
+
+
+def test_opened_on_the_duplicates_nothing_else_starts_until_it_closes(groups):
+    """`bdnex review --duplicates` / `bdnex duplicates --review`: the folder tree, the plan of the moves and the first batch would share the interpreter
+    with this screen and make every key wait (seconds on a library of 17,000 files); they start when it is closed."""
+    import asyncio
+
+    from bdnex.config import load_config
+    from bdnex.ui import review_tui
+
+    from test_review_tui import FakeSource
+
+    db, root, paths = groups
+    seen = {}
+
+    async def go():
+        with Library(db, root=root) as lib:
+            app = review_tui.ReviewApp(lib, load_config().settings, FakeSource(), 50, (), False, True, tree=True, resume=None)  # (everything: the table has rows)
+            app.open_duplicates = True
+            async with app.run_test(size=(180, 50)) as pilot:
+                await settle(app, pilot)
+                seen["during"] = (type(app.screen).__name__, app.defer_start, app.background_started, len(app.rows), app.fetcher)
+                await pilot.press("escape")
+                await settle(app, pilot)
+                await settle(app, pilot)
+                seen["after"] = (type(app.screen).__name__, app.defer_start, app.background_started, len(app.rows))
+
+    asyncio.run(go())
+    assert seen["during"] == ("DuplicatesScreen", True, False, 0, None)  # the screen alone
+    assert seen["after"][0] != "DuplicatesScreen" and seen["after"][1] is False and seen["after"][2] is True and seen["after"][3] > 0
