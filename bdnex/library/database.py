@@ -578,7 +578,7 @@ class Library:
         stub_series = self.series_id_of(stub_id)
         with self.conn:
             has_main = self.conn.execute("SELECT 1 FROM files WHERE album_id = ? AND spare = 0", (album_id,)).fetchone() is not None
-            self.conn.execute("UPDATE files SET album_id = ?, review = NULL, spare = CASE WHEN ? THEN 1 ELSE spare END WHERE album_id = ?",
+            self.conn.execute("UPDATE files SET album_id = ?, review = NULL, edition = NULL, spare = CASE WHEN ? THEN 1 ELSE spare END WHERE album_id = ?",
                               (album_id, has_main, stub_id))
             self.conn.execute("UPDATE file_attrs SET value = ? WHERE key = 'checked' AND value = ?", (f"other:{album_id}", f"other:{stub_id}"))
             self.conn.execute("UPDATE albums SET parent_id = ? WHERE parent_id = ?", (album_id, stub_id))
@@ -1036,6 +1036,8 @@ class Library:
                    ON CONFLICT(path) DO UPDATE SET
                        review = CASE WHEN excluded.album_id IS NOT NULL AND excluded.album_id IS NOT files.album_id
                                      THEN NULL ELSE files.review END,
+                       edition = CASE WHEN excluded.album_id IS NOT NULL AND excluded.album_id IS NOT files.album_id
+                                      THEN NULL ELSE files.edition END,
                        album_id = COALESCE(excluded.album_id, files.album_id),
                        md5 = excluded.md5, size = excluded.size, format = excluded.format,
                        page_count = excluded.page_count, corrupted = excluded.corrupted,
@@ -1095,7 +1097,8 @@ class Library:
         stored = self._store(path)
         with self.conn:
             before = self.conn.execute("SELECT album_id FROM files WHERE path = ?", (stored,)).fetchone()
-            self.conn.execute("UPDATE files SET album_id = ?, review = NULL WHERE path = ?", (album_id, stored))
+            self.conn.execute("UPDATE files SET album_id = ?, review = NULL, "
+                              "edition = CASE WHEN album_id IS ? THEN edition ELSE NULL END WHERE path = ?", (album_id, album_id, stored))  # (an edition belongs to its album)
             if before is not None and before["album_id"] is not None and before["album_id"] != album_id:
                 self.settle_spare(before["album_id"])  # the file left its album: if it was the main one, a spare version takes its place
 
@@ -1453,7 +1456,7 @@ class Library:
         return result
 
     # ---------------------------------------------------- spare versions, staging
-    FILE_FIELDS = frozenset({"spare", "cover_hash", "cover_score"})
+    FILE_FIELDS = frozenset({"spare", "cover_hash", "cover_score", "edition"})
 
     def set_file_fields(self, path, **fields: Any) -> None:
         """Set ``spare`` (an extra version of its album), ``cover_hash`` or ``cover_score``."""

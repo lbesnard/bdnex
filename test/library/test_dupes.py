@@ -1,5 +1,6 @@
 """The duplicates page's logic: the groups with facts and a suggestion, the decision checked first and applied, the resolved mark."""
 
+import json
 import shutil
 
 import pytest
@@ -240,3 +241,107 @@ def test_the_bulk_answer_leaves_identical_files_under_two_albums_to_a_person_and
             library.add_file(str(root / f"g{pages}-{name}.cbz"), album)
     assert len(dupes.best_of_identical(library, settings)) == 2
     assert len(dupes.best_of_identical(library, settings, limit=1)) == 1
+
+
+# ------------------------------------------------------------------------------------------------------------------- different editions
+def test_files_that_are_different_editions_are_two_books_not_listed_unless_asked(env):
+    from bdnex.library import editions
+
+    settings, library, album, paths, ids = env
+    album_row = library.get_album(album)
+    library.conn.execute("UPDATE albums SET extra = json_set(extra, '$.editions', json(?)) WHERE id = ?",
+                         (json.dumps([{"id": "1", "label": "Tome 1", "badge": "EO"}, {"id": "2", "label": "Tome 1 a2005"}]), album))
+    library.conn.commit()
+    dupes._groups_cache.clear()
+    assert dupes.listing(library, settings)["counts"]["open"] == 1  # (one group: they share their content and their album)
+    first, second, third = paths
+    editions.choose(library, second, "2")  # the 7-page file is another edition: it leaves the group of same-album files
+    dupes._groups_cache.clear()
+    page = dupes.listing(library, settings)
+    assert page["counts"]["open"] == 1 and all(len(item["files"]) >= 2 for item in page["items"])
+    shown = dupes.listing(library, settings, include_editions=True)
+    assert shown["counts"]["open"] == 1 and len(shown["items"][0]["files"]) == 3 and shown["items"][0]["why"] == "identical content"
+
+
+def test_identical_bytes_are_never_split_by_an_edition_choice(env):
+    from bdnex.library import editions
+
+    settings, library, album, paths, ids = env
+    library.conn.execute("UPDATE albums SET extra = json_set(extra, '$.editions', json(?)) WHERE id = ?",
+                         (json.dumps([{"id": "1", "label": "Tome 1", "badge": "EO"}, {"id": "2", "label": "Tome 1 a2005"}]), album))
+    library.conn.commit()
+    editions.choose(library, paths[1], "2")
+    dupes._groups_cache.clear()
+    groups = dupes.raw_groups(library)
+    assert any(g["why"] == "identical content" and {ids[1], ids[2]} <= {f["id"] for f in g["files"]} for g in groups)  # the two 7-page copies are the same bytes
+
+
+def test_a_group_nobody_chose_an_edition_for_is_left_alone_and_a_lone_file_drops_out(env):
+    from bdnex.library import editions
+
+    settings, library, album, paths, ids = env
+    library.conn.execute("UPDATE albums SET extra = json_set(extra, '$.editions', json(?)) WHERE id = ?",
+                         (json.dumps([{"id": "1", "label": "Tome 1", "badge": "EO"}, {"id": "2", "label": "Tome 1 a2005"}]), album))
+    library.conn.commit()
+    dupes._groups_cache.clear()
+    plain = dupes.separate_editions(library, [{"why": "same album", "files": [library.file_by_id(i) for i in ids]}])
+    assert len(plain) == 1 and len(plain[0]["files"]) == 3
+    editions.choose(library, paths[0], "2")
+    split = dupes.separate_editions(library, [{"why": "same album", "files": [library.file_by_id(i) for i in ids]}])
+    assert len(split) == 1 and {f["id"] for f in split[0]["files"]} == {ids[1], ids[2]}  # the 4-page file (an edition of its own) drops out
+
+
+def test_different_editions_leave_the_page_by_default_and_come_back_with_the_tick(env, make_cbz, tmp_path):
+    """Three different files of one album: the same-album group of three; once one is another edition, the group is the other two (or gone
+    when only that file differs from a lone pair), and ``include_editions`` brings the three back."""
+    from bdnex.library import editions
+
+    settings, library, _, _, _ = env
+    other = library.add_album(AlbumInfo("b", "9", "Ange", series=SeriesInfo("b", "s9", "Gunnm"), volume=1, year=1995,
+                                        extra={"editions": [{"id": "1", "label": "Tome 1", "badge": "EO"}, {"id": "2", "label": "Tome 1 a2005"}]}))
+    names = []
+    for name, pages in (("g1.cbz", 3), ("g2.cbz", 5), ("g3.cbz", 9)):
+        path = str(tmp_path / "comics" / name)
+        shutil.copy(make_cbz(name, pages=pages), path)
+        library.add_file(path, other)
+        names.append(path)
+
+    def mine(**kw):
+        dupes._groups_cache.clear()
+        return [g for g in dupes.raw_groups(library, **kw) if g["files"][0]["album_id"] == other]
+
+    (whole,) = mine()
+    assert len(whole["files"]) == 3
+    editions.choose(library, names[2], "2")
+    (hidden,) = mine()
+    assert [f["path"] for f in hidden["files"]] == names[:2]  # two copies of the original, the reprint is another book
+    (back,) = mine(include_editions=True)
+    assert len(back["files"]) == 3
+    editions.choose(library, names[1], "2")  # now a lone original against two reprints: two reprints are the pair
+    (pair,) = mine()
+    assert [f["path"] for f in pair["files"]] == names[1:]
+    page = dupes.listing(library, settings)["items"]
+    assert not any(item["files"][0]["path"] == names[0] for item in page if len(item["files"]) == 1)
+
+
+def test_the_duplicates_command_and_the_page_take_the_same_choice(env, make_cbz, tmp_path, monkeypatch):
+    import io
+
+    from bdnex.library import editions
+    from bdnex.ui import duplicates_cmd
+
+    settings, library, _, _, _ = env
+    other = library.add_album(AlbumInfo("b", "9", "Ange", series=SeriesInfo("b", "s9", "Gunnm"), volume=1, year=1995,
+                                        extra={"editions": [{"id": "1", "label": "Tome 1", "badge": "EO"}, {"id": "2", "label": "Tome 1 a2005"}]}))
+    for name, pages in (("h1.cbz", 3), ("h2.cbz", 9)):
+        path = str(tmp_path / "comics" / name)
+        shutil.copy(make_cbz(name, pages=pages), path)
+        library.add_file(path, other)
+    editions.choose(library, str(tmp_path / "comics" / "h2.cbz"), "2")
+    library.close()
+    monkeypatch.setenv("BDNEX_CONFIG", str(tmp_path / "bdnex.yaml"))
+    (tmp_path / "bdnex.yaml").write_text(f"config_version: 2\ncollection_path: {tmp_path / 'comics'}\nlibrary: {settings.library_path}\n")
+    plain, with_editions = io.StringIO(), io.StringIO()
+    duplicates_cmd.run([], out=plain)
+    duplicates_cmd.run(["--editions"], out=with_editions)
+    assert "h1.cbz" not in plain.getvalue() and "h1.cbz" in with_editions.getvalue() and "h2.cbz" in with_editions.getvalue()

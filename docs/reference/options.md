@@ -115,8 +115,8 @@ write:
   workers: 0                             # files written at once by write / move (0: the cores less one, at most 4; 1: one by one)
 
 paths:
-  oneshot: 'OneShot/$language/$title - $authors/$title - $authors'
-  series: 'Series/$series/$series - T$volume:02 - $title'
+  oneshot: 'OneShot/$language/$title - $authors/$title - $authors%ifdef{edition, [$edition]}'
+  series: 'Series/$series/$series - T$volume:02 - $title%ifdef{edition, [$edition]}'
   rules: []                              # other templates for some albums, first match wins (see below)
   missing_field: ask                     # an empty value in a template: ask | placeholder | skip
   placeholder: Unknown                   # what `placeholder` writes

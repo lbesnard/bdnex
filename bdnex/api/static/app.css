@@ -594,3 +594,10 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
 dialog.ask { width: min(460px, 92vw); max-width: 92vw; height: fit-content; max-height: 80dvh; margin: auto; border: 1px solid var(--line); border-radius: 14px; padding: 18px; overflow-y: auto; }
 dialog.ask .ask-text { margin: 0 0 14px; white-space: pre-line; overflow-wrap: anywhere; }
 dialog.ask .ask-actions { justify-content: flex-end; }
+
+/* the editions of an album: the file's cover first, then each edition's */
+#dialog .editions { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.editions figure { margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
+.editions figure.chosen { border-color: var(--ok); } .editions figure.best { box-shadow: 0 0 0 2px var(--ok); } .editions figure.mine { background: var(--tile); }
+.editions .cover { border-radius: 6px; } .editions figcaption { font-size: 13px; display: flex; flex-direction: column; gap: 3px; } .editions figcaption .tag { margin-left: 4px; }
+.edition-line { align-items: center; gap: 8px; margin: 2px 0; }

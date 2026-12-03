@@ -172,3 +172,58 @@ def test_the_same_low_cover_without_a_pinned_album_is_flagged(tmp_path):
     path = cbz_with_cover(tmp_path, FILE, 7)
     env.session.run([path])
     assert env.lib.get_file(path)["review"]
+
+
+# ------------------------------------------------------------------------------------------------------------------ another edition
+REPRINT_URL = "https://www.bedetheque.com/media/Couvertures/Couv_999999.jpg"
+EDITIONS = [{"id": "245127", "label": "Tome 1", "badge": "EO", "cover_url": COVER_URL},
+            {"id": "999999", "label": "Tome 1 a2016", "cover_url": REPRINT_URL}]
+
+
+def with_editions(monkeypatch, editions_list=EDITIONS):
+    from bdnex.library import editions
+
+    real = editions.editions_of
+    monkeypatch.setattr(editions, "editions_of", lambda library, album: editions_list if album else real(library, album))
+
+
+def test_a_file_with_a_reprints_cover_is_that_edition_and_nothing_is_asked(tmp_path, monkeypatch):
+    with_editions(monkeypatch)
+    web = web_with_cover(1)
+    web.pages[REPRINT_URL] = jpeg(art(2))
+    env = env_for(web, Prompter(), download=True)
+    path = cbz_with_cover(tmp_path, FILE, 2)
+    result = env.session.run([path]).results[0]
+    row = env.lib.get_file(path)
+    assert env.session.prompter.asked == [] and result.outcome == TAGGED
+    assert row["edition"] == "999999" and row["cover_score"] > 40 and row["review"] is None
+    assert "a2016" in result.note and "the cover differs" not in result.note
+
+
+def test_a_cover_that_is_no_edition_still_asks_as_before(tmp_path, monkeypatch):
+    with_editions(monkeypatch)
+    web = web_with_cover(1)
+    web.pages[REPRINT_URL] = jpeg(art(3))
+    env = env_for(web, Prompter("keep"), download=True)
+    path = cbz_with_cover(tmp_path, FILE, 2)
+    result = env.session.run([path]).results[0]
+    assert len(env.session.prompter.asked) == 1 and env.lib.get_file(path)["edition"] is None and "the cover differs" in result.note
+
+
+def test_the_original_cover_matching_never_looks_at_the_other_editions(tmp_path, monkeypatch):
+    with_editions(monkeypatch)
+    web = web_with_cover(1)
+    web.pages[REPRINT_URL] = jpeg(art(1))
+    env = env_for(web, Prompter(), download=True)
+    path = cbz_with_cover(tmp_path, FILE, 1)
+    env.session.run([path])
+    assert REPRINT_URL not in web.calls and env.lib.get_file(path)["edition"] is None
+
+
+def test_a_preview_or_a_pinned_album_does_not_choose_an_edition(tmp_path, monkeypatch):
+    with_editions(monkeypatch)
+    web = web_with_cover(1)
+    web.pages[REPRINT_URL] = jpeg(art(2))
+    env = env_for(web, Prompter("keep"), download=True, pretend=True)
+    env.session.run([cbz_with_cover(tmp_path, FILE, 2)])
+    assert REPRINT_URL not in web.calls

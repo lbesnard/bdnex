@@ -76,6 +76,7 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
     "duplicates": [
         ("bdnex duplicates", "the same book in several files, found by name and size"),
         ("bdnex duplicates --covers", "also compare the first pages (reads every file: slow on a big library)"),
+        ("bdnex duplicates --editions", "also the files you chose different editions for (the original and a reprint: two books, left out by default)"),
         ("bdnex duplicates --review", "decide them in the terminal: the duplicates screen, one group at a time (answer each file, then Enter)"),
     ],
     "edit": [
@@ -104,6 +105,9 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex check --quality --workers 4 series:nains", "the same, four files at a time, for one series"),
         ("bdnex check --inherit", "new volumes that lack the collection you set by hand on the rest of their series"),
         ("bdnex check --inherit --fix", "ask, series by series, whether to use it"),
+        ("bdnex check --editions", "files whose album has several editions (the original and reprints): the one each file's cover looks like"),
+        ("bdnex check --editions --fetch series:gunnm", "download the covers of those editions first (it reaches the site), for one series"),
+        ("bdnex check --editions --fix", "record the editions the cover is sure of"),
     ],
     "write": [
         ("bdnex write -n", "preview: which files would get a ComicInfo.xml"),

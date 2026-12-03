@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Optional
 
 from bdnex.importer import confirm, covers
+from bdnex.library import editions
 from bdnex.importer.session_types import SKIPPED, ImportResult, NeedsTerminal, album_label
 
 logger = logging.getLogger(__name__)
@@ -198,6 +199,29 @@ class CoverPass:
             self.library.flag_review(path, confirm.review_reason(evidence))
             result.note = "; ".join(n for n in (result.note, f"the match looks {evidence.verdict}: `bdnex review` to look at it") if n)
 
+    def _is_another_edition(self, result: ImportResult, album: dict, local: bytes) -> bool:
+        """The file's cover is not the album's (the original's) but may be a reprint's: weigh it against the album's other editions. When one
+        of them is clearly it, the file is that edition (kept with the file) and nothing is flagged; else nothing changes here."""
+        if self.pretend or self.pinned is not None or not self.settings.cover.download:
+            return False
+        try:
+            options = editions.editions_of(self.library, album)
+            if len(options) < 2:
+                return False
+            fetch = getattr(self.source, "fetch_cover", None)
+            if fetch is not None:
+                editions.download_covers(self.settings, self.source, album, options, limit=editions.TRY_LIMIT, stop=lambda: self._cover_off)
+            best = editions.suggest(editions.rank(self.settings, album, options, local, None))
+        except (covers.CoverError, OSError, *self.source.fetch_errors) as err:
+            logger.debug(f"{result.path}: editions not weighed ({err})")
+            return False
+        if best is None or best.score < self.settings.cover.match_percentage:
+            return False
+        self.library.set_file_fields(result.path, edition=str(best.edition["id"]), cover_score=best.score)
+        self.detail(f"    cover: {best.score:.0f}%  the {editions.name(best.edition)} edition  {os.path.basename(result.path)}")
+        result.note = "; ".join(n for n in (result.note, f"its cover is the {editions.name(best.edition)} edition's ({best.score:.0f}%)") if n)
+        return True
+
     def _check_cover(self, result: ImportResult) -> None:
         """Keep the album's cover as a file; and, with ``cover.check``, compare the file's cover with it: below
         ``cover.match_percentage`` it is probably the wrong album. The score is kept with the file
@@ -231,6 +255,8 @@ class CoverPass:
         self.detail(f"    cover: {score:.0f}%  {os.path.basename(path)}")  # it arrives later than the match: the name says whose
         threshold = self.settings.cover.match_percentage
         if score >= threshold:
+            return
+        if self._is_another_edition(result, album, local):
             return
         choice, decided = "keep", False
         asking = self.prompter is not None and self.auto != "all" and not self.pretend and self._ask_covers
