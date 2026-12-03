@@ -231,6 +231,112 @@ class CompareScreen(Pictures, Modal):
             self.place(sequence, region.x + 1, region.y)
 
 
+class CoversScreen(Pictures, Modal):
+    """``c``: the first page of every file of the group side by side, drawn the way ``cover.picture`` says (the same drawing as the review screen's
+    ``c``: text, or a real picture in kitty / iTerm2 / sixel), each under its name and answer. ← → choose a file, ``z`` (or Enter) reads it full size
+    with zoom, Esc closes."""
+
+    BINDINGS = [Binding("escape", "close", "Close"), Binding("c", "close", "Close", show=False), Binding("q", "close", "Close", show=False),
+                Binding("left", "pick(-1)", "Previous file"), Binding("right", "pick(1)", "Next file"),
+                Binding("z", "zoom", "Full size, with zoom"), Binding("enter", "zoom", "Full size", show=False)]
+    CSS = """
+    CoversScreen { align: center middle; background: $surface; }
+    #covview { width: 100%; height: 100%; }
+    #covhead, #covfoot { height: 1; padding: 0 1; }
+    #covgrid { height: 1fr; }
+    .covcol { width: 1fr; height: 100%; padding: 0 1; }
+    .covname { height: 2; }
+    .covpic { height: 1fr; }
+    """
+
+    def __init__(self, title: str, files: list[dict], answers: dict, suggested: Optional[int], at: int = 0) -> None:
+        super().__init__()
+        self.title_text, self.files, self.answers, self.suggested = title, files[:COVERS_MAX], answers, suggested
+        self.at, self.token = max(0, min(at, len(self.files) - 1)), 0
+        self.deletes_kitty = False
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="covview"):
+            yield Label(Text("Covers: " + self.title_text, style="bold"), id="covhead")
+            with Horizontal(id="covgrid"):
+                for index, _ in enumerate(self.files):
+                    with Vertical(classes="covcol"):
+                        yield Static("", id=f"covname{index}", classes="covname")
+                        yield Static(Text("reading…", style="dim"), id=f"covpic{index}", classes="covpic")
+            yield Label(Text("← → choose a file · z or Enter: full size, with zoom · c / Esc: close", style="dim"), id="covfoot")
+
+    def on_mount(self) -> None:
+        self.deletes_kitty = picture_mode(self.app) == "kitty"
+        self.names()
+        self.run_worker(partial(self.load, *self.pane_size(), picture_mode(self.app)), thread=True, group="covers")
+
+    def pane_size(self) -> tuple[int, int]:
+        size = self.app.size
+        return max(12, (size.width - 2) // max(1, len(self.files)) - 3), max(8, size.height - 6)
+
+    def names(self) -> None:
+        for index, file in enumerate(self.files):
+            star = "★ " if self.suggested == file["file_id"] and len(self.files) > 1 else ""
+            answer = self.answers.get(file["file_id"])
+            word, colour = (ANSWERS[answer["action"]] if answer else ("no answer yet", "dim"))
+            head = Text((("▶ " if index == self.at else "  ") + star + file["name"]), style="bold reverse" if index == self.at else "bold")
+            head.append("\n" + word, style=f"bold {colour}" if answer else "dim")
+            self.query_one(f"#covname{index}", Static).update(head)
+
+    def load(self, columns: int, rows: int, how: str) -> None:
+        shown = []
+        for index, file in enumerate(self.files):
+            try:
+                text, _, sequence = render_page(file["path"], file["format"], 0, columns, rows, how)
+                shown.append((index, text or Text("the first page could not be read", style="yellow"), sequence))
+            except Exception as err:  # a picture is a help: say why, never end the program
+                shown.append((index, Text(f"could not read the picture: {err}"[:columns * 3], style="yellow"), None))
+        try:
+            self.app.call_from_thread(self.shown, shown)
+        except Exception:  # closed while the thread read
+            pass
+
+    def shown(self, shown: list) -> None:
+        if not self.is_attached:
+            return
+        sequences = []
+        for index, text, sequence in shown:
+            self.query_one(f"#covpic{index}", Static).update(text)
+            if sequence:
+                sequences.append((index, sequence))
+        self.clear_graphic()
+        if sequences:
+            self.call_after_refresh(self.draw_graphics, sequences)
+
+    def draw_graphics(self, sequences: list) -> None:
+        if not self.is_attached:
+            return
+        for index, sequence in sequences:
+            region = self.query_one(f"#covpic{index}", Static).region
+            self.place(sequence, region.x + 1, region.y)
+
+    def action_pick(self, step: int) -> None:
+        self.at = max(0, min(self.at + step, len(self.files) - 1))
+        self.names()
+
+    def action_zoom(self) -> None:
+        from bdnex.ui.review_tui import PageScreen
+
+        file = self.files[self.at]
+        self.clear_graphic()
+        self.app.push_screen(PageScreen(file["name"], (file["path"], file["format"], None)))
+
+    def on_screen_resume(self, *_) -> None:
+        """Back from the full-size reader: the covers are drawn again (a real picture is wiped when a screen is pushed over it)."""
+        if self.is_attached:
+            self.run_worker(partial(self.load, *self.pane_size(), picture_mode(self.app)), thread=True, group="covers")
+
+    def action_close(self) -> None:
+        self.clear_graphic()
+        self.dismiss(self.at)
+        self.redraw_after()
+
+
 class DuplicatesScreen(Modal):
     """The groups on the left, the files of the open group on the right; the answers are staged until the group is resolved."""
 
@@ -246,7 +352,8 @@ class DuplicatesScreen(Modal):
         Binding("a", "resolved", "Show the resolved"), Binding("o", "match", "Match with an album"), Binding("e", "edit", "Edit"),
         Binding("r", "read", "Read"), Binding("i", "settle", "Settle identical copies"), Binding("f5", "refresh", "Read again", show=False),
         Binding("tab", "swap", "Groups / files", show=False),
-        Binding("c", "compare", "Compare the pages"), Binding("f", "reason", "Filter by reason"), Binding("d", "reopen", "Decide again", show=False),
+        Binding("c", "covers", "Covers"), Binding("z", "read", "Full size, with zoom"), Binding("p", "compare", "Compare the pages"),
+        Binding("f", "reason", "Filter by reason"), Binding("d", "reopen", "Decide again", show=False),
         Binding("g", "komga", "Open in Komga", show=False),
     ]
     CSS = """
@@ -254,7 +361,9 @@ class DuplicatesScreen(Modal):
     #dupscreen { width: 100%; height: 100%; }
     #dtop { height: 1; padding: 0 1; background: $boost; }
     #dmain { height: 1fr; }
-    #dgroups { width: 44; border-right: tall $accent 40%; }
+    #dleft { width: 44; border-right: tall $accent 40%; }
+    #dgroupslabel, #dfileslabel { height: 1; padding: 0 1; background: $boost; }
+    #dgroups { height: 1fr; }
     #dright { width: 1fr; }
     #dhead { height: auto; padding: 0 1; }
     #dcovers { height: auto; padding: 0 1; }
@@ -282,14 +391,17 @@ class DuplicatesScreen(Modal):
         with Vertical(id="dupscreen"):
             yield Static("", id="dtop")
             with Horizontal(id="dmain"):
-                yield DataTable(id="dgroups", cursor_type="row", zebra_stripes=True)
+                with Vertical(id="dleft"):
+                    yield Label(Text("Groups", style="bold"), id="dgroupslabel")
+                    yield DataTable(id="dgroups", cursor_type="row", zebra_stripes=True)
                 with Vertical(id="dright"):
                     yield Static("", id="dhead")
                     yield Static("", id="dcovers")
+                    yield Label(Text("Files of this group:  ↑ ↓ choose a file, then answer it  (k keep · s spare · v another version · t trash)", style="bold"), id="dfileslabel")
                     yield DataTable(id="dfiles", cursor_type="row", zebra_stripes=True)
                     yield Static("", id="dnote")
             yield Static(Text("k keep · s spare version · v another version · t trash · u clear · S the suggestion · Enter resolve · n not a duplicate · "
-                              "[ ] groups · c compare pages · r read · o match with an album · e edit · g Komga · f filter · a resolved · i settle identical · Esc back", style="dim"), id="dkeys")
+                              "[ ] groups · c covers · z full size · p compare pages · o match with an album · e edit · g Komga · f filter · a resolved · i settle identical · Esc back", style="dim"), id="dkeys")
 
     def on_mount(self) -> None:
         self.query_one("#dgroups", DataTable).add_columns("", "Group")
@@ -396,7 +508,8 @@ class DuplicatesScreen(Modal):
                 label = Text(name + (f" “{answer['note']}”" if answer["action"] == "version" and answer.get("note") else ""), style=f"bold {colour}")
             suggested = "★ " if item["suggest"]["file_id"] == file["file_id"] and len(item["files"]) > 1 else ""
             flags = ("  damaged" if file["damaged"] else "") + ("  spare now" if file["spare"] else "") + ("" if file["exists"] else "  not on the disk")
-            files.add_row(label, Text(suggested + file["name"] + flags, style="red" if file["damaged"] else ""), file["format"].upper(),
+            style = ("bold " if answer and answer["action"] == "keep" else "") + (ANSWERS[answer["action"]][1] if answer else ("red" if file["damaged"] else ""))
+            files.add_row(label, Text(suggested + file["name"] + flags, style=style), file["format"].upper(),
                           str(file["pages"]) if file["pages"] is not None else "?", human_size(file["size"]), file.get("quality") or "", tags,
                           file.get("dest") or "", key=str(file["file_id"]))
         if item["files"]:
@@ -411,7 +524,27 @@ class DuplicatesScreen(Modal):
             return
         file = self.file_under_cursor()
         lines = Text()
+        answers = self.staged_of(item)
+        if len(item["files"]) > 1 and item["resolved"] is None:
+            lines.append(f"★ suggested: keep {self.name_of(item, item['suggest']['file_id'])} ({item['suggest']['reason']}) — S takes the suggestion\n", style="bold")
+        if item["resolved"] is None:
+            if answers:
+                lines.append("your answers:  ", style="dim")
+                for each in item["files"]:
+                    answer = answers.get(each["file_id"])
+                    if answer:
+                        word, colour = ANSWERS[answer["action"]]
+                        lines.append(f"{word.upper()} ", style=f"bold {colour}")
+                        lines.append(each["name"] + "   ", style=colour)
+                    else:
+                        lines.append("? ", style="bold yellow")
+                        lines.append(each["name"] + "   ", style="yellow")
+                lines.append("\n")
+            else:
+                lines.append("nothing answered yet: k / s / v / t on each file, or S for the suggestion\n", style="dim")
         if file is not None:
+            lines.append("▶ the file under the cursor: ", style="dim")
+            lines.append(file["name"] + "\n", style="bold")
             bad = dupes.tags_disagree(file)
             if bad:
                 lines.append("⚠ its own tags say: " + " · ".join(f"{name} “{mine}” (the album: {theirs})" for name, mine, theirs in bad) + "\n", style="yellow")
@@ -607,7 +740,7 @@ class DuplicatesScreen(Modal):
         if not file["exists"]:
             self.notify("This file is not on the disk.", severity="warning")
             return
-        self.app.push_screen(PageScreen(file["name"], [(file["path"], file["format"], None)]))
+        self.app.push_screen(PageScreen(file["name"], (file["path"], file["format"], None)))
 
     def action_match(self) -> None:
         """``o``: the album search, for the file under the cursor. It is linked at once (its page and cover are fetched in the background); then the group is read again."""
@@ -620,6 +753,7 @@ class DuplicatesScreen(Modal):
         if row.busy:
             self.notify("Still linking this file: wait for it to finish.", severity="warning")
             return
+        self.app.hub.load_list()  # (the album list is read when it is first wanted: the screen opened without it)
         self.app.push_screen(FuzzyScreen(self.app.hub, self.app.search_start(row), f"Which album is {file['name']}?", about=[file["name"]]),
                              lambda candidate: self.linked(row, candidate))
 
@@ -742,8 +876,21 @@ class DuplicatesScreen(Modal):
         if self.is_attached and self.groups:
             self.show_covers()
 
+    def action_covers(self) -> None:
+        """``c``: the first page of every file of the group, side by side (the review screen's ``c``, for a group), then ``z`` for one full size."""
+        item = self.group()
+        if item is None:
+            return
+        files = [f for f in item["files"] if f["exists"]]
+        if not files:
+            self.notify("None of these files is on the disk.", severity="warning", timeout=4)
+            return
+        under = self.file_under_cursor()
+        at = next((i for i, f in enumerate(files) if under is not None and f["file_id"] == under["file_id"]), 0)
+        self.app.push_screen(CoversScreen(dupes.album_label(item["common"]) or item["files"][0]["name"], files, self.staged_of(item), item["suggest"]["file_id"], at))
+
     def action_compare(self) -> None:
-        """``c``: every file of the group, page by page, side by side, one control for all of them (the web page's Compare)."""
+        """``p``: every file of the group, page by page, side by side, one control for all of them (the web page's Compare)."""
         item = self.group()
         if item is None:
             return

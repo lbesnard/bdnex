@@ -795,14 +795,18 @@ class Organizer:
 
         root = self.settings.require_collection()
         album = self.library.get_album(album_id)
-        mine = (self.library.get_file(path) or {}).get("edition")
+        stored = self.library._store(path)
+        mine = None
+        if album_id in self._chosen_albums():  # (nearly every album: no file of it has an edition chosen, so there is nothing to look up or compare)
+            row = self.library.conn.execute("SELECT edition FROM files WHERE path = ?", (stored,)).fetchone()
+            mine = row["edition"] if row else None
         rendered = self._render_main(path, album_id, album, mine)
         if isinstance(rendered, FileResult):
             return rendered
         *folders, name = rendered
         extension = f".{fmt}" if as_is or tagged_pdf else ".cbz"  # an untouched file keeps what it is
         main_path = str(root.joinpath(*folders, name + extension))
-        clash = self._another_edition_here(path, album, album_id, mine, folders, name)
+        clash = self._another_edition_here(path, album, album_id, mine, folders, name) if album_id in self._chosen_albums() else None
         if clash:
             return FileResult(path, FAILED, note=f"another edition of this album ({clash}) would be moved to the same name: put `$edition` in `paths.series` / "
                                                  "`paths.oneshot` (or a rule's template) in your configuration, for example `$title ($edition)`, so that two editions "
@@ -839,6 +843,15 @@ class Organizer:
         if not rendered.parts:
             return FileResult(path, SKIPPED, note="the path template is empty")
         return rendered.parts
+
+    _albums_with_editions: Optional[set] = None
+
+    def _chosen_albums(self) -> set:
+        """The albums at least one of whose files has an edition chosen, read once per run (a plan of 17,000 files must not ask for each)."""
+        if self._albums_with_editions is None:
+            self._albums_with_editions = {r[0] for r in self.library.conn.execute(
+                "SELECT DISTINCT album_id FROM files WHERE edition IS NOT NULL AND album_id IS NOT NULL")}
+        return self._albums_with_editions
 
     def _another_edition_here(self, path: str, album: dict, album_id: int, mine: Optional[str], folders: list, name: str) -> Optional[str]:
         """Another main file of the album, a different edition, that the template sends to the very same name (the template has no ``$edition``): the

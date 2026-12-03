@@ -580,6 +580,9 @@ class ReviewExtras:
 
     def duplicates_closed(self, changes) -> None:
         """Back from the duplicates screen: the files it trashed and the albums it changed are drawn again here."""
+        if self.defer_start:  # the screen the app started on is closed: the review table starts now
+            self.defer_start = False
+            self.load_batch()
         self.refresh_duplicates_chip()  # (decided, or not a duplicate: the number moved)
         if not changes:
             return

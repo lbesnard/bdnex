@@ -152,7 +152,7 @@ When you link a file to an album that **already has another file**, it is linked
 
 `G` opens it, as does the **⧉ Duplicates** chip at the top, next to *☰ Actions* (it shows how many groups wait), the *Duplicates* entry of the Actions panel (`A`), `bdnex review --duplicates` and `bdnex duplicates --review`. It shows every group of files that look like one book: the same bytes, several
 files for one album, a file kept as a spare version next to its main file (what the `_versions` folder holds), or a spare file with no main file.
-The groups are on the left (`✓` decided, `●` answers staged); on the right the **covers** of the open group's files side by side (the first page of each, drawn as in the page reader), each under its name and answer, and below them the files with their format, pages, size, sharpness,
+The groups are on the left (`✓` decided, `●` answers staged); under the covers a line says **what bdnex suggests**, one says **what you answered** for each file (`KEEP`, `TRASH`... in colour, `?` for a file with no answer yet) and one names **the file under the cursor** (`▶`); a file's row takes the colour of its answer; on the right the **covers** of the open group's files side by side (the first page of each, drawn as in the page reader), each under its name and answer, and below them the files with their format, pages, size, sharpness,
 whether **their own tags agree with the album** (`✓`, or `⚠` and the fields that differ: a quick way to spot a bad match) and where `move` would put
 them. The header gives the album's series, title, volume, who made it, publisher and year, and `★` marks the file bdnex would keep.
 
@@ -166,7 +166,9 @@ album, at least one file stays):
 | `Enter` | resolve the group; the next one comes up |
 | `n` | **not a duplicate**: the files are left alone and the group is not listed again |
 | `]` `[`, `Tab` | next / previous group; `Tab` moves between the groups and the files |
-| `c` | **compare**: the pages of every file of the group side by side (up to four), one control for all of them: `←` `→` turn every page, `Home` `End`, `PgUp` `PgDn` five pages; a file with fewer pages says *end* while the others go on |
+| `c` | **covers**: the first page of every file of the group side by side (up to four) in a popup, each under its name and answer, drawn the way `cover.picture` says (the same drawing as the review screen's `c`: text, or a real picture in kitty / iTerm2 / sixel). `←` `→` choose a file, `z` or `Enter` reads it full size with zoom (as `z` in the review screen's cover popup) |
+| `z` | the file under the cursor **full size**, with zoom (`+` `-`), panning and the pages turned with `←` `→` (the page reader: `r` does the same) |
+| `p` | **compare**: the pages of every file of the group side by side (up to four), one control for all of them: `←` `→` turn every page, `Home` `End`, `PgUp` `PgDn` five pages; a file with fewer pages says *end* while the others go on |
 | `o`, `e`, `r` | the review screen's tools on the file under the cursor: **link it to another album**, **edit its album**, **read it** (the page reader). When you come back the group is read again, and it disappears if its files are not a duplicate any more |
 | `g` | the file's **book in Komga**, opened in the browser (or its address copied over SSH): paired by file name and size, as `bdnex komga show` does; needs `komga.url` and `komga.api_key` |
 | `f` | only the groups found for one reason (identical bytes, the same album, a similar cover, a spare version…): press again for the next reason, then all |
