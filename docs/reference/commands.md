@@ -476,7 +476,7 @@ Examples:
 The same book in several files.
 
 ```text
-usage: bdnex duplicates [-h] [--covers] [--workers N] [--review]
+usage: bdnex duplicates [-h] [--covers] [--workers N] [--editions] [--review]
 
 ``bdnex duplicates``: the same book in several files.
 
@@ -486,6 +486,9 @@ options:
                on a big library)
   --workers N  files read with --covers at once (0: the cores less one; 1: one by
                one); default: `import.workers`
+  --editions   also list files you chose different editions for (the original and a
+               reprint of one album): they are two books, so they are left out by
+               default
   --review     decide them in the terminal: opens the review screen on its duplicates
                screen (`G`), one group at a time (the same as `bdnex review
                --duplicates`)
@@ -496,9 +499,10 @@ asks what to do about a duplicate when it meets one, and `bdnex trash` holds wha
 replaced. `--review` is the screen to decide them.
 
 Examples:
-  bdnex duplicates           the same book in several files, found by name and size
-  bdnex duplicates --covers  also compare the first pages (reads every file: slow on a big library)
-  bdnex duplicates --review  decide them in the terminal: the duplicates screen, one group at a time (answer each file, then Enter)
+  bdnex duplicates             the same book in several files, found by name and size
+  bdnex duplicates --covers    also compare the first pages (reads every file: slow on a big library)
+  bdnex duplicates --editions  also the files you chose different editions for (the original and a reprint: two books, left out by default)
+  bdnex duplicates --review    decide them in the terminal: the duplicates screen, one group at a time (answer each file, then Enter)
 ```
 
 ## Change the library

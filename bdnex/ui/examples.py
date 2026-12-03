@@ -76,6 +76,7 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
     "duplicates": [
         ("bdnex duplicates", "the same book in several files, found by name and size"),
         ("bdnex duplicates --covers", "also compare the first pages (reads every file: slow on a big library)"),
+        ("bdnex duplicates --editions", "also the files you chose different editions for (the original and a reprint: two books, left out by default)"),
         ("bdnex duplicates --review", "decide them in the terminal: the duplicates screen, one group at a time (answer each file, then Enter)"),
     ],
     "edit": [

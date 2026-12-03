@@ -158,9 +158,11 @@ def test_the_missing_covers_are_downloaded_by_a_task_in_the_background(env, monk
 def test_the_librarys_file_card_says_how_many_editions_and_which_one(env):
     settings, album, file_id = env
     web = client(settings, allow_changes=True)
-    assert web.get(f"/api/browse/file/{file_id}").json()["editions"] == {"count": 3, "chosen": None}
+    assert web.get(f"/api/browse/file/{file_id}").json()["editions"] == {"count": 3, "chosen": None, "chosen_id": None, "chosen_cover": False}
     web.post(f"/api/files/{file_id}/edition", json={"edition": "290587"}, headers=HEADERS)
-    assert web.get(f"/api/browse/file/{file_id}").json()["editions"] == {"count": 3, "chosen": "b2016"}
+    assert web.get(f"/api/browse/file/{file_id}").json()["editions"] == {"count": 3, "chosen": "b2016", "chosen_id": "290587", "chosen_cover": False}
+    save_covers(settings)  # the card then shows that edition's cover beside the file's, not the original's
+    assert web.get(f"/api/browse/file/{file_id}").json()["editions"]["chosen_cover"] is True
 
 
 def test_an_album_with_one_edition_has_nothing_for_the_card_to_offer(env, tmp_path):
@@ -174,7 +176,7 @@ def test_an_album_with_one_edition_has_nothing_for_the_card_to_offer(env, tmp_pa
             zf.writestr("page000.jpg", jpeg(art(4)))
         lib.add_file(str(path), lone)
         lone_file = lib.get_file(str(path))["id"]
-    assert client(settings).get(f"/api/browse/file/{lone_file}").json()["editions"] == {"count": 1, "chosen": None}
+    assert client(settings).get(f"/api/browse/file/{lone_file}").json()["editions"] == {"count": 1, "chosen": None, "chosen_id": None, "chosen_cover": False}
 
 
 def test_the_library_card_and_the_album_popup_share_the_editions_dialog():
@@ -184,3 +186,27 @@ def test_the_library_card_and_the_album_popup_share_the_editions_dialog():
     library, editions = (static / "library.js").read_text(), (static / "editions.js").read_text()
     assert "editionRow(item, info, refreshEditions)" in library and "editionBox," in library
     assert "function editionRow(item, info, again)" in editions and "editionDialog(item.file_id, item.album_id, onDone)" in editions
+
+
+def test_the_duplicates_page_leaves_different_editions_out_unless_asked(env, tmp_path):
+    import zipfile
+
+    settings, album, file_id = env
+    with Library.for_settings(settings) as lib:
+        for name, seed in (("x.cbz", 31), ("y.cbz", 32)):
+            path = tmp_path / "comics" / name
+            with zipfile.ZipFile(path, "w") as zf:
+                zf.writestr("page000.jpg", jpeg(art(seed)))
+                zf.writestr("page001.jpg", jpeg(art(seed + 100)))
+            lib.add_file(str(path), album)
+    web = client(settings, allow_changes=True)
+    (whole,) = web.get("/api/dupes").json()["items"]
+    assert len(whole["files"]) == 3  # three files of one album
+    web.post(f"/api/files/{file_id}/edition", json={"edition": "290587"}, headers=HEADERS)  # one of them is the 2016 reprint
+    (hidden,) = web.get("/api/dupes").json()["items"]
+    assert sorted(f["name"] for f in hidden["files"]) == ["x.cbz", "y.cbz"]  # the other two are still copies of the original
+    (shown,) = web.get("/api/dupes", params={"editions": "true"}).json()["items"]
+    assert len(shown["files"]) == 3
+    assert web.get("/api/dupes/group", params={"key": hidden["key"]}).json()["item"]["key"] == hidden["key"]
+    assert web.get("/api/dupes/group", params={"key": shown["key"]}).json()["item"] is None  # (not a group of the default view)
+    assert web.get("/api/dupes/group", params={"key": shown["key"], "editions": "true"}).json()["item"]["key"] == shown["key"]

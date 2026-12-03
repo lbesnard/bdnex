@@ -295,6 +295,7 @@ paths:
   should still sit next to the series it belongs to, instead of in the main series folder (or being treated as a spare version of
   another album it has nothing to do with). It has no rule: set it on the album by hand, with `e` in `bdnex` or
   `bdnex edit --set subseries=... id:ID`. Typically paired with `%ifdef`: `Series/$series/%ifdef{subseries,$subseries}/$title`.
+- **`$edition`**: which edition of its album a file is, when you chose one (`EO`, `a2005`, `b2016`, the letters of the album page); empty when you did not. It belongs to the **file**, not to the album: two files of one album can be two editions. Put it in the name so that they do not meet: `Series/$series/$series - T$volume:02 - $title%ifdef{edition, ($edition)}` gives `Gunnm - T01 - L'ange rouillé.cbz` and `Gunnm - T01 - L'ange rouillé (a2005).cbz`. If two editions of an album would be moved to the same name, `move` stops for those files with an error that says so (it never writes one over the other, nor sends one to the spare versions folder): add `$edition` to the template. See [Editions](checking-matches.md#editions).
 - **`$category`**: a hand-set kind of publication (BD, Manga, Comics...), apart from `kind` (series or one-shot): it lets Manga and Comics have
   their own top folders, `$category/$series/$series - T$volume:02 - $title`. Set it by hand (the bulk form of `bdnex`, or
   `bdnex edit --set category=Manga series:naruto`); it is empty until you do, so pair it with `%ifdef` while you are still sorting.

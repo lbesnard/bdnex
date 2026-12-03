@@ -357,7 +357,7 @@ def duplicates(library: Library, compute_covers: bool = False, progress=None, wo
     """
     # only what the groups and the report need: `SELECT *` would parse every file's embedded-metadata JSON for nothing
     rows = [library._file_row(r) for r in library.conn.execute(
-        "SELECT id, path, album_id, md5, size, format, page_count, spare, cover_hash FROM files")]
+        "SELECT id, path, album_id, md5, size, format, page_count, spare, cover_hash, edition FROM files")]
     if compute_covers:
         missing = [row for row in rows if not row.get("cover_hash") and os.path.exists(row["path"])]
         from bdnex.parallel import map_ordered

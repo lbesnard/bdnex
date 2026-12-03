@@ -27,50 +27,64 @@ function editionRow(item, info, again) {
 
 async function editionDialog(fileId, albumId, onClose) {
   const dialog = $("#dialog");
-  let timer = 0, asked = false;
+  let timer = 0, asked = false, last = null;
+  let pick;  // what the buttons chose and Save has not written yet: undefined = nothing, null = no edition, else the edition's number
   const stop = () => { clearTimeout(timer); timer = 0; };
   dialog.addEventListener("close", () => { stop(); if (onClose) onClose(); }, { once: true });
   const post = async (path, body) => {
     try { return await api(path, { method: "POST", body: body || {} }); }
     catch (e) { toast(e.message); return null; }
   };
-  const draw = async () => {
-    let data;
-    try { data = await api(`/api/files/${fileId}/editions`); } catch (e) { alert(e.message); return; }
+  const show = data => {  // the dialog from what the server said; a choice not saved yet is shown as chosen
     if (!dialog.open) return;
     const by = data.suggestion ? data.suggestion.id : null;
-    if (data.missing && !asked && canChange()) {  // the covers still to download: one task, in the background
-      asked = true;
-      const queued = await post(`/api/files/${fileId}/editions/covers`);
-      if (queued && queued.queued) toast(`Downloading ${queued.missing} cover(s) in the background`);
-    }
-    const choose = async id => {
-      if (await post(`/api/files/${fileId}/edition`, { edition: id })) { toast(id ? "Edition chosen" : "No edition chosen"); draw(); }
-    };
-    const cards = data.editions.map(e => el("figure", { class: "edition" + (e.chosen ? " chosen" : "") + (e.id === by ? " best" : "") },
+    const now = pick === undefined ? (data.editions.find(e => e.chosen) || {}).id || null : pick;  // the edition shown as the file's
+    const changed = pick !== undefined && pick !== ((data.editions.find(e => e.chosen) || {}).id || null);
+    const select = id => { pick = id; show(last); };
+    const cards = data.editions.map(e => el("figure", { class: "edition" + (e.id === now ? " chosen" : "") + (e.id === by ? " best" : "") },
       cover(e.has_cover ? `/api/albums/${albumId}/editions/${e.id}/cover` : null, e.name),
       el("figcaption", {}, el("strong", {}, e.name), e.original ? el("span", { class: "tag" }, "original") : null,
-        e.chosen ? el("span", { class: "tag ok" }, "chosen") : null, e.id === by ? el("span", { class: "tag ok" }, "looks like the file") : null,
+        e.id === now ? el("span", { class: "tag ok" }, changed ? "selected" : "chosen") : null, e.id === by ? el("span", { class: "tag ok" }, "looks like the file") : null,
         el("div", { class: "hint" }, [e.publisher, e.printed || e.date].filter(Boolean).join(" · ")),
         el("div", { class: "hint" }, [e.pages ? `${e.pages} pages` : null, e.weight, e.format].filter(Boolean).join(" · ")),
         e.isbn ? el("div", { class: "hint" }, "ISBN " + e.isbn) : null,
         e.pages_agree === true ? el("div", { class: "hint ok" }, `as many pages as the file (${data.file.pages})`) : null,
         e.pages_agree === false ? el("div", { class: "hint" }, `the file has ${data.file.pages} pages`) : null,
         e.score != null ? el("div", { class: "hint" }, `cover ${e.score.toFixed(0)}%`) : (e.has_cover ? null : el("div", { class: "hint" }, "cover not downloaded yet")),
-        canChange() && !e.chosen ? el("button", { type: "button", class: e.id === by ? "primary" : "", onclick: () => choose(e.id) }, "This is it") : null)));
+        canChange() && e.id !== now ? el("button", { type: "button", class: e.id === by ? "primary" : "", onclick: () => select(e.id) }, "This is it") : null)));
+    const save = async () => {
+      if (!await post(`/api/files/${fileId}/edition`, { edition: pick })) return;
+      toast(pick ? "Edition saved" : "No edition chosen");
+      dialog.close();  // (the page behind reads the file again when it closes)
+    };
     dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
       el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, `Which edition is ${data.file.name}?`),
         data.album ? el("p", { class: "hint" }, label(data.album), " — ", data.editions.length, " editions. The covers of the editions are compared with the first page of the file.") : null,
         el("div", { class: "row", style: "margin:8px 0" },
-          canChange() ? el("button", { type: "button", class: "primary", disabled: !by, title: by ? "" : "No edition stands out yet: download the covers, or choose by hand",
-            onclick: async () => { const r = await post(`/api/files/${fileId}/edition/auto`); if (r) { toast(`Edition ${r.name} (cover ${r.score.toFixed(0)}%)`); draw(); } } }, "Match by cover") : null,
-          canChange() && data.file.edition ? el("button", { type: "button", onclick: () => choose(null) }, "Not chosen (the original's facts)") : null,
+          canChange() ? el("button", { type: "button", disabled: !by, title: by ? "Select the edition the cover looks like (then Save)" : "No edition stands out yet: download the covers, or choose by hand",
+            onclick: () => select(by) }, "Match by cover") : null,
+          canChange() && now ? el("button", { type: "button", onclick: () => select(null) }, "Not chosen (the original's facts)") : null,
           data.missing ? el("span", { class: "hint" }, canChange() ? `${data.missing} cover(s) downloading…` : `${data.missing} cover(s) not downloaded: turn on api.allow_changes to fetch them`) : null),
         el("div", { class: "editions" },
           el("figure", { class: "edition mine" }, cover(`/api/files/${fileId}/cover`, "file"), el("figcaption", {}, el("strong", {}, "The file"), el("div", { class: "hint" }, `${data.file.pages ?? "?"} pages`))),
-          cards)));
+          cards),
+        canChange() ? el("div", { class: "row ask-actions", style: "margin-top:14px; justify-content:flex-end" },
+          el("button", { type: "button", onclick: () => dialog.close() }, changed ? "Cancel" : "Close"),
+          el("button", { type: "button", class: "primary", disabled: !changed, onclick: save }, "Save")) : null));
+  };
+  const draw = async () => {
+    let data;
+    try { data = await api(`/api/files/${fileId}/editions`); } catch (e) { alert(e.message); return; }
+    if (!dialog.open) return;
+    last = data;
+    if (data.missing && !asked && canChange()) {  // the covers still to download: one task, in the background
+      asked = true;
+      const queued = await post(`/api/files/${fileId}/editions/covers`);
+      if (queued && queued.queued) toast(`Downloading ${queued.missing} cover(s) in the background`);
+    }
+    show(data);
     stop();
-    if (data.missing && canChange()) timer = setTimeout(draw, EDITION_POLL_MS);  // the covers arrive one by one: look again
+    if (data.missing && canChange()) timer = setTimeout(draw, EDITION_POLL_MS);  // the covers arrive one by one: look again (a choice not saved is kept)
   };
   dialog.replaceChildren(el("div", { style: "padding:18px" }, "Looking at the editions…"));
   if (!dialog.open) dialog.showModal();

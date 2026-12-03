@@ -301,7 +301,8 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         options = editions.editions_of(lib, album)  # offline: the album's data or its stored page
         chosen = editions.find(options, file.get("edition"))
         return {**details_of(file, album), "same_album": twins.same_album(lib, file),  # (its album's other files and version links, to go there)
-                "editions": {"count": len(options), "chosen": editions.name(chosen) if chosen else None}}
+                "editions": {"count": len(options), "chosen": editions.name(chosen) if chosen else None, "chosen_id": str(chosen["id"]) if chosen else None,
+                             "chosen_cover": bool(chosen and album and editions.cover_file(settings, album, chosen))}}  # (the card shows that edition's cover once it is on disk)
 
     @app.get("/api/browse/ids", dependencies=guarded,
              summary="The ids of every file of a selection (to tick them all), at most 2000")
