@@ -141,3 +141,29 @@ def test_a_spare_of_the_same_edition_as_the_main_file_stays_a_spare(env):
     assert "another book" not in text
     with Library(db) as lib:
         assert lib.get_file(paths["known"])["spare"] == 1
+
+
+def test_the_plain_check_finds_it_and_check_fix_frees_it(env):
+    from bdnex.library.health import check, fix
+
+    db, settings, paths = env
+    with Library(db) as lib:
+        lib.set_file_fields(paths["known"], spare=1, edition="41070")
+        lib.set_file_fields(paths["odd"], spare=0, edition="2521")
+        lib.conn.commit()
+        found = {f.key: f for f in check(lib, settings)}
+        assert "spare-editions" in found and found["spare-editions"].fixable and found["spare-editions"].items == [paths["known"]]
+        assert any("main file" in line for line in fix(lib, settings, list(found.values())))
+        assert lib.get_file(paths["known"])["spare"] == 0
+        assert "spare-editions" not in {f.key for f in check(lib, settings)}
+
+
+def test_the_plain_check_leaves_a_spare_of_the_same_edition_alone(env):
+    from bdnex.library.health import check
+
+    db, settings, paths = env
+    with Library(db) as lib:
+        lib.set_file_fields(paths["known"], spare=1, edition="41070")
+        lib.set_file_fields(paths["odd"], spare=0, edition="41070")
+        lib.conn.commit()
+        assert "spare-editions" not in {f.key for f in check(lib, settings)}
