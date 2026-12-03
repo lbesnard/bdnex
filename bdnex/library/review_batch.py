@@ -410,6 +410,12 @@ def propose_for_series_address(source, address: str, paths: list[str], found=Non
         # a series with one album and no volume number (a one-shot, a collected edition) and one file: that album. A number in the file's
         # name (`- 03`) cannot match a page that numbers nothing, and the address was given on purpose; the plan is shown before anything is linked.
         proposal.mapping[paths[0]] = albums[0]
+    unnumbered = [album for album in albums if album.volume is None]
+    if not proposal.mapping and len(paths) == 1 and volumes[paths[0]] is None and len(unnumbered) == 1:
+        # one file with no number, and the page lists numbered volumes plus ONE album with no number (the integral `INT`, a one-shot edition of the
+        # series: `Domu - Rêves d'enfants.cbr` against volumes 1-3 and `INT Domu`): that one. The address was given on purpose, and the plan is shown
+        # before anything is linked. With several unnumbered albums (an integral and a special) it cannot tell them apart: the person picks.
+        proposal.mapping[paths[0]] = unnumbered[0]
     if not proposal.mapping:
         listed = sorted(by_volume)
         asked = sorted({v for v in volumes.values() if v is not None})

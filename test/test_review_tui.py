@@ -2165,3 +2165,21 @@ def test_a_comic_vine_volume_found_from_o_goes_to_every_marked_file_not_only_the
     drive(db, script)
     assert len(read) == 1 and len(read[0]) == 3  # one reading for the three marked files
     assert "3 of 3 file(s) find their issue" in seen["question"] and "3 marked files" in seen["heading"]
+
+
+def test_a_file_with_no_number_takes_the_one_unnumbered_album_of_a_series_page_that_also_lists_volumes():
+    # Domu: the page lists volumes 1 to 3 and the integral (`INT Domu`); the file is the integral and its name has no number
+    import pytest
+
+    volumes = [Candidate(str(4936 + n), f"https://www.bedetheque.com/BD-Domu-Reves-d-enfants-Tome-{n}-{4936 + n}.html", "domu", n) for n in (1, 2, 3)]
+    integral = Candidate("2475", "https://www.bedetheque.com/BD-Domu-Reves-d-enfants-INT-Domu-2475.html", "domu", None)
+    address = "https://www.bedetheque.com/serie-593-BD-Domu-Reves-d-enfants.html"
+    got = batch.propose_for_series_address(None, address, ["/x/Domu - Rêves d'enfants (Katsuhiro Otomo).cbr"], found=("593", "Domu", [*volumes, integral]))
+    assert list(got.mapping.values()) == [integral]
+    with pytest.raises(batch.NoVolumeFound):  # a file that names a volume the page does not have is not the integral
+        batch.propose_for_series_address(None, address, ["/x/Domu - T05.cbr"], found=("593", "Domu", [*volumes, integral]))
+    with pytest.raises(batch.NoVolumeFound):  # two files cannot both be it
+        batch.propose_for_series_address(None, address, ["/x/Domu a.cbr", "/x/Domu b.cbr"], found=("593", "Domu", [*volumes, integral]))
+    special = Candidate("77", "https://www.bedetheque.com/BD-Domu-Reves-d-enfants-HS-Special-77.html", "domu", None)
+    with pytest.raises(batch.NoVolumeFound):  # an integral AND a special: it cannot tell which
+        batch.propose_for_series_address(None, address, ["/x/Domu.cbr"], found=("593", "Domu", [*volumes, integral, special]))
