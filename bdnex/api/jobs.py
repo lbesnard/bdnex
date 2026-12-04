@@ -13,6 +13,7 @@ import ctypes
 import io
 import itertools
 import json
+import logging
 import os
 import re
 import threading
@@ -30,6 +31,9 @@ class JobError(ValueError):
 
 class Busy(RuntimeError):
     """Another job is running."""
+
+
+logger = logging.getLogger("bdnex.api.jobs")
 
 
 @dataclass
@@ -490,6 +494,7 @@ class JobManager:
     def _run(self, job: Job, function: Callable) -> None:
         log = _Log(job, self._lock)
         job.thread_id = threading.get_ident()
+        logger.warning("task started: #%s %s", job.id, job.label)  # a warning only so that `docker logs` shows it by default: a hang is often a long task
         status = "failed"
         try:
             from bdnex.ui import prompts
@@ -532,6 +537,7 @@ class JobManager:
                     with contextlib.suppress(RuntimeError):  # already released by a first try that was cut short
                         self._running.release()
                 job.status = status
+                logger.warning("task %s: #%s %s (%.0f s)", status, job.id, job.label, (job.finished or time.time()) - (job.started or job.finished or time.time()))
                 self._save()
                 self._dispatch()  # the next one in the queue starts now
                 return

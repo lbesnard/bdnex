@@ -297,3 +297,30 @@ def test_the_first_page_of_a_file_is_kept_on_disk_and_made_again_when_it_is_gone
     assert web.get(f"/api/files/{fid}/cover?width=360").content == first.content and len(opened) == 2
     big = web.get(f"/api/files/{fid}/cover?width=700")  # past the kept size: read from the file, as before (here it is gone: no picture)
     assert big.status_code == 404
+
+
+def test_a_slow_request_and_a_task_are_logged_as_warnings_so_docker_logs_shows_them(env, monkeypatch, caplog):
+    """A server that "does not answer" leaves nothing to read in `docker logs` unless the slow requests and long tasks are named."""
+    import time
+
+    from bdnex.api import app as app_module
+
+    settings, book, album = env
+    monkeypatch.setattr(app_module, "SLOW_REQUEST", 0.0)
+    with caplog.at_level("WARNING", logger="bdnex.api"):
+        assert client(settings).get("/api/health").status_code == 200
+    assert any("slow request: GET /api/health took" in r.getMessage() for r in caplog.records)
+
+    from bdnex.api.jobs import JobManager
+
+    caplog.clear()
+    jobs = JobManager(settings)
+    with caplog.at_level("WARNING", logger="bdnex.api"):
+        jobs.submit("Say hello", lambda out: out.write("hi\n") and None)
+        for _ in range(100):
+            if any("task done" in r.getMessage() or "task failed" in r.getMessage() for r in caplog.records):
+                break
+            time.sleep(0.05)
+    messages = [r.getMessage() for r in caplog.records]
+    assert any(m.startswith("task started:") and "Say hello" in m for m in messages)
+    assert any(m.startswith(("task done:", "task failed:")) and "Say hello" in m for m in messages)

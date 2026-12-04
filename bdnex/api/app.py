@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import logging
 import os
 import shlex
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -124,6 +126,9 @@ class ReviewAnswer(BaseModel):
     action: str                 # keep | unlink | rematch | album
     album: Optional[str] = None  # `album`: the album's number at the source, or its page address
     interactive: bool = False    # `rematch`: let the task ask which album, on the page
+
+
+SLOW_REQUEST = 3.0  # seconds: a request slower than this is logged as a warning
 
 
 def create_app(settings: Settings, token: Optional[str] = None, allow_changes: Optional[bool] = None,
@@ -344,7 +349,11 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             return Response("the request is too big", status_code=413)
         if "chunked" in request.headers.get("transfer-encoding", "").lower():  # no length to check: the body could be any size
             return Response("send the body with a Content-Length", status_code=411)
+        began = time.monotonic()
         response = await call_next(request)
+        took = time.monotonic() - began
+        if took >= SLOW_REQUEST:  # what `docker logs` shows when the page "does not answer": which request, how long
+            logging.getLogger("bdnex.api").warning("slow request: %s %s took %.1f s (status %s)", request.method, request.url.path, took, response.status_code)
         if getattr(request.state, "change", False) and response.status_code < 400:
             who = (username if password else "token" if token else "local") + "@" + client(request)
             history.record(who, request.method, request.url.path, response.status_code, getattr(request.state, "detail", None))

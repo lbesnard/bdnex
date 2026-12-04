@@ -50,6 +50,12 @@ A library of tens of thousands of files needs about 0.5 GB for the page; raise `
 `write.workers` above 1, since each file is held whole in memory. If the container is killed for memory, `docker inspect bdnex --format
 '{{.State.OOMKilled}}'` says `true`.
 
+## When the page does not answer
+
+`docker logs --timestamps bdnex` shows the start-up line, every task that starts or ends (`task started: #3 ...`) and every request that took 3 s or more (`slow request: ... took 41.2 s`). A long task or one slow request just before the silence is the first thing to look for. Ordinary requests are not logged; `bdnex serve -v` (add `-v` to the container's command) logs more.
+
+Then check the host (`uptime`, `free -h`, `df -h`, `dmesg -T | tail`), `docker inspect bdnex --format '{{.State.OOMKilled}} {{.RestartCount}}'`, and that `/comics` still lists (a stalled network mount freezes everything that reads it).
+
 ## The library file and Docker volumes
 
 The library (`/data/bdnex.sqlite`) is kept in SQLite's write-ahead-log mode (`library_wal: true`): the page's reads and a task's writes do not
