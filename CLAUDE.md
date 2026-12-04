@@ -36,10 +36,12 @@ About 1900 tests; the whole suite takes ~6 minutes, so run the tests of what you
   `--move` / `--copy` / `--no-move` win for one run.
 
 ## Safety rules (the ones that cost the most when forgotten)
-- **Never touch the user's real library, comics or the real site from a session.** A bdnex of this code opens the real library
-  read-write and *upgrades* it. Work on copies in the scratchpad. `flaresolverr_fetch` (`bdnex/fetchers.py`, config `fetch.*`) is the
-  user's own code: never run it against the site, never change its behaviour or endpoint setup (a failure-handling bug may be fixed with a
-  test that fakes `requests.post`), never put their endpoint address in the repo. `init --mirror` is never run for real either.
+- **This is the user's own machine, not production: their real library (`~/.local/share/bdnex/bdnex.sqlite`) may be used to test, read and write**
+  (they said so). Still prefer a copy in the scratchpad for anything that upgrades the schema, rewrites many rows or could be hard to undo: a bdnex of
+  this code *upgrades* the library it opens, and an older bdnex then refuses it. Do not move, rewrite or delete their comic files without being asked.
+  `flaresolverr_fetch` (`bdnex/fetchers.py`, config `fetch.*`) is the user's own code: never run it against the site, never change its behaviour or
+  endpoint setup (a failure-handling bug may be fixed with a test that fakes `requests.post`), never put their endpoint address in the repo.
+  `init --mirror` is never run for real either.
 - **Tests never touch the real home** (autouse `isolated_home` in `test/conftest.py`; it also switches the automatic cover check off).
   `FakeWeb` (`test/helpers.py`) serves fixtures and a real picture. A bug found by reading code gets a test that fails without the fix.
 - **Precision before coverage**: a wrong match costs more than an unasked one. `--auto=all` never asks and applies only strong matches
