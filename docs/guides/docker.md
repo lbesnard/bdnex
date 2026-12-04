@@ -80,7 +80,7 @@ After changing `compose.yaml` run `docker compose up -d` (it recreates the conta
 
 ## The first time
 
-The album list (what file names are matched against) is downloaded by the command line, once:
+On an empty library the web page opens a window that does this for you (album list, import, fetch: see the [Quick start](quickstart.md)). The same by the command line, once:
 
 ```bash
 docker compose exec bdnex bdnex init
