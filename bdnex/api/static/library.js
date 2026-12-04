@@ -274,6 +274,9 @@ function libraryDialogs(host) {
         el("div", { class: "row" }, el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => String(i + 1))) }, "Number them 1, 2, 3…"),
           el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => "HS " + (i + 1))) }, "Hors-série HS 1, HS 2…")),
         el("div", { class: "bulk-files" }, form.files.map((f, i) => el("div", { class: "row" }, numbers[i], el("span", {}, f.name, el("small", { class: "hint" }, ` [${f.kind || "no album"}]`))))),
+        form.without_album ? el("p", { class: "hint" }, form.without_album === ids.length
+          ? `${form.without_album === 1 ? "This file has" : `These ${form.without_album} files have`} no album yet: saving writes one by hand for each (titled after the file name unless you type a title), with what you fill in.`
+          : `${form.without_album} of these files have no album yet: they are left alone unless you type a title or choose the kind Series (link them first, or edit them on their own).`) : null,
         form.shared_with > 0 ? el("label", { class: "tick" }, only, ` Only ${ids.length > 1 ? "these files" : "this file"}: ${form.shared_with} other file(s) share ${ids.length > 1 ? "their" : "its"} album, so a change would reach them. Ticked, ${ids.length > 1 ? "these get" : "it gets"} an album of ${ids.length > 1 ? "their" : "its"} own (a copy: same series, credits and page) and only ${ids.length > 1 ? "they change" : "it changes"}.`) : null,
         el("label", { class: "tick" }, mark, " also confirm these files' matches (ticked for you when you say which album they are: series, title, volume, kind; a category confirms nothing)"),
         problem, el("div", { class: "row d-actions" }, el("button", { class: "primary", type: "button", onclick: save }, "Save"), el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));

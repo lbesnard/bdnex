@@ -386,6 +386,7 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         albums = {t.album_id for t in targets}
         outside = sorted({f["path"] for a in albums if a is not None for f in lib.files_for_album(a) if f["path"] not in chosen})
         return {"fields": [{"key": k, "label": label, "hint": hint, "shared": shared.get(k)} for k, label, hint in form_fields((len(albums) == 1 and None not in albums) or len(targets) == 1)],
+                "without_album": sum(1 for t in targets if t.album_id is None),  # the form says what saving does for them
                 "shared_with": len(outside),  # files outside the selection linked to the same album(s): a change would reach them too
                 "kind": shared.get("kind"), "files": files, "version_labels": labels.version_labels(settings, lib), "version_labels_remembered": labels.remembered(lib), "path_fields": sorted(tpl.form_fields_used(settings.paths)), "series_hint": folders_of.pop() if len(folders_of) == 1 else "",
                 "restorable": any(manual.is_site_album(lib, t.album_id) for t in targets)}

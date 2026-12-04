@@ -276,8 +276,14 @@ def test_a_category_alone_changes_only_the_category_confirms_nothing_and_leaves_
     assert explicit.json()["marked"] == 1  # confirming is there when you ask for it
     identity = web.post("/api/browse/bulk", json={**ask, "file_ids": ids[:1], "values": {"title": "Fort Navajo 2"}}, headers=HEADERS)
     assert identity.json()["marked"] == 1  # a title says which album it is: that is a review
-    only_loose = web.post("/api/browse/bulk", json={**ask, "file_ids": ids[2:]}, headers=HEADERS)
-    assert only_loose.status_code == 400 and "none of these files has an album" in only_loose.json()["detail"]
+    only_loose = web.post("/api/browse/bulk", json={**ask, "file_ids": ids[2:], "values": {"writer": "Moebius", "category": "Manga"}}, headers=HEADERS)
+    assert only_loose.status_code == 200 and only_loose.json()["created"] == 1 and only_loose.json()["skipped"] == 0  # nothing else to edit: it gets an album, not a refusal
+    with Library.for_settings(settings, readonly=True) as lib:
+        made = lib.get_album(lib.get_file(loose)["album_id"])
+    assert made["title"] == "Loose - 01" and made["credits"]["Writer"] == ["Moebius"] and made["category"] == "Manga"
+    form = web.post("/api/browse/bulk/form", json={"file_ids": ids[:1]}).json()
+    assert form["without_album"] == 0
+    assert web.post("/api/browse/bulk/form", json={"file_ids": ids[2:]}).json()["without_album"] == 0  # (it has one now)
 
 
 def test_the_form_offers_the_version_names_and_makes_the_files_versions_of_their_album(shelf, make_cbz):
