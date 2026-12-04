@@ -205,7 +205,7 @@ def test_the_forms_colour_the_fields_that_decide_where_a_file_goes_and_say_so_at
 
 def test_the_library_toolbar_stays_in_view_while_a_long_list_scrolls_on_a_big_screen_and_a_phone():
     lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
-    assert "fill(bar, panelButton," in lib and 'el("div", { class: "lib-main" }, chips, checkNote, status, bar, detail, table, more)' in lib
+    assert "fill(bar, panelButton," in lib and 'el("div", { class: "lib-main" }, searchForm, chips, checkNote, status, bar, detail, table, more)' in lib
     assert ".lib-bar { position: sticky; top: 46px" in css and ".lib-bar { top: 50px; box-shadow: 0 -60px 0 var(--bg)" in css
 
 
@@ -400,4 +400,4 @@ def test_an_albums_popup_has_an_address_of_its_own_and_back_closes_it():
     assert "albumAddress(id, dialog);" in script and 'history.pushState(null, "", mine)' in script and "history.back();" in script
     assert "if (skipRoute) { skipRoute = false; return; }" in script  # (our own history.back() is not a navigation to draw)
     assert "if (albumOpen !== null && album !== albumOpen)" in script and "await albumDialog(Number(album))" in script
-    assert 'history.replaceState(null, "", "#/albums")' in script  # (a pasted address leaves the plain list behind)
+    assert 'history.replaceState(null, "", "#/library")' in script  # (a pasted address leaves the Library behind: the albums list is the Library)

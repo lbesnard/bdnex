@@ -36,7 +36,7 @@ a question waits: the tab title changes to "❓ bdnex: waiting for you", a banne
 and, if you press **Notify me** (browsers only allow notifications on HTTPS or localhost), a notification appears when the tab
 is in the background. The same questions can be answered from a phone. Two tasks can not run unasked: `reset` only starts when the page can ask
 you to confirm, and "Empty the trash" asks "Delete them for good?" (untick the box and it goes ahead, after the page's own
-"cannot be taken back" confirmation). `init` has no preview: it downloads the album list (about 70 MB). Editing is on the page too (Albums, then **Edit**; the Settings view
+"cannot be taken back" confirmation). `init` has no preview: it downloads the album list (about 70 MB). Editing is on the page too (open an album, then **Edit**; the Settings view
 edits the configuration); `missing`, `stats --by`, `candidates`, `mark` and `aliases` stay on the command line. The list of earlier runs is kept next to the library
 (`<library>.jobs.json`, the last 30 runs, 300 lines each), so it survives a restart; a task that was running when the server
 stopped is listed as "interrupted" (what it already did stays done: run it again to continue). With `watch.enabled` the server also runs an import of the sources by itself (see [Importing](importing.md#watching-the-sources-watchenabled)).

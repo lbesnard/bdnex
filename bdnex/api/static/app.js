@@ -228,8 +228,8 @@ const VIEWS = {
     };
     render(...header("Your library", o.collection ? o.collection : "No collection folder is set yet."),
       el("div", { class: "tiles" },
-        tile(o.albums, "albums", "#/albums"), tile(o.series, "series", "#/series"), tile(o.files, "files", "#/files"),
-        tile(o.oneshots, "one-shots", "#/albums"),
+        tile(o.albums, "albums", "#/library"), tile(o.series, "series", "#/series"), tile(o.files, "files", "#/files"),
+        tile(o.oneshots, "one-shots", "#/library?facet=Kind%3Aoneshot"),
         tile(o.review, "to review", "#/review", true), tile(o.corrupted, "damaged files", "#/health", true),
         ...(o.to_check != null ? [tile(o.to_check, "folders to check", "#/library?check=1", true)] : []),
         tile(o.untagged, "files without an album", "#/files", true), tile(o.partial, "albums to fetch", "#/tasks", true)),
@@ -245,24 +245,7 @@ const VIEWS = {
 
   dupes: { name: "Duplicates", icon: "⧉", async draw() { await drawDupes(); } },
 
-  albums: { name: "Albums", icon: "▦", async draw(q = "", offset = 0, previous = []) {
-    const mine = ++drawToken;
-    const data = await api("/api/albums", { params: { q, limit: 60, offset } });
-    if (mine !== drawToken) return;
-    const items = [...previous, ...data.items];
-    const cards = items.map(a => el("div", { class: "card", tabindex: 0, onclick: () => albumDialog(a.id), onkeydown: e => { if (e.key === "Enter") albumDialog(a.id); } },
-      el("div", { class: "cover" }, a.partial ? el("span", { class: "badge" }, "not fetched") : null, cover(`/api/albums/${a.id}/cover`, a.title)),
-      el("div", { class: "meta" }, el("div", { class: "t" }, a.series ? `${a.series}${a.volume != null ? " T" + a.volume : ""}` : a.title),
-        el("div", { class: "s" }, [a.series ? a.title : null, a.year].filter(Boolean).join(" · ")))));
-    const next = offset + data.items.length;
-    render(...header("Albums", `${data.count} match${data.count === 1 ? "" : "es"}`),
-      searchBox("series:nains year:2010..2015 ^genre:humour", q, v => VIEWS.albums.draw(v, 0)),
-      q.trim() && data.count && canChange() ? el("div", { class: "row", style: "margin-top:8px" }, el("button", { onclick: () => bulkEdit(q, data.count) }, `Edit these ${data.count} album(s)…`)) : null,
-      el("p", { class: "hint" }, rich("Same terms as `bdnex ls`: field:value, ranges, ::regex, ^ to exclude.")),
-      cards.length ? el("div", { class: "grid" }, cards) : el("p", { class: "hint" }, "No album."),
-      next < data.count ? el("div", { class: "more" }, el("button", { onclick: () => VIEWS.albums.draw(q, next, items) }, `Show more (${data.count - next})`)) : null);
-  } },
-
+  // (`#/albums?q=…` is the Library with that search: one list for everything, see `route`)
   people: { name: "People", icon: "☺", async draw(q = "", offset = 0, ticked = new Map()) {
     const mine = ++drawToken;
     const data = await api("/api/people", { params: { q, limit: 100, offset } });
@@ -717,33 +700,6 @@ function editForm(a, dialog, note, fileId) {
       el("button", { class: "primary", type: "submit" }, "Save"), el("button", { type: "button", onclick: () => albumDialog(a.id) }, "Cancel")));
 }
 
-async function bulkEdit(q, count) {
-  const dialog = $("#dialog");
-  const names = ["publisher", "language", "format", "year", "month", "day", "pages", "isbn", "genres", "credits.Writer", "credits.Penciller", "credits.Colorist", "series", "title", "summary"];
-  const rows = el("div", {}), out = el("pre", { class: "log", hidden: true });
-  const addRow = () => rows.append(el("div", { class: "row role" }, el("select", {}, names.map(n => el("option", { value: n }, n))), el("input", { type: "text", placeholder: "value (lists: a; b). Empty clears it", "aria-label": "value" })));
-  addRow();
-  const items = () => [...rows.children].map(r => `${r.querySelector("select").value}=${r.querySelector("input").value}`);
-  const send = async preview => {
-    out.hidden = false; out.textContent = preview ? "Checking…" : "Saving…";
-    try {
-      const r = await api("/api/edit", { method: "POST", body: { q, set: items(), preview } });
-      out.textContent = `${r.matched} album(s) found, ${r.changed} would change${r.skipped ? `, ${r.skipped} skipped (one-shots have no series)` : ""}.\n\n` + r.changes.join("\n") +
-        (preview ? "\n\nNot saved yet." : r.stored ? "\n\nSaved." : "\n\nNothing to save.");
-      if (!preview && r.stored) {  // done: the dialog goes, the result is said where the page is
-        dialog.close();
-        toast(`${r.changed} album(s) changed. The files keep their old tags until you write them (Tasks page).`);
-        route();
-      }
-    } catch (e) { out.textContent = e.message; }
-  };
-  dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
-    el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Change every album of this search"), el("p", { class: "hint" }, rich(`Search: \`${q}\` (${count} album(s)). Each line sets one field on all of them.`)),
-      rows, el("div", { class: "row", style: "margin-top:8px" }, el("button", { onclick: addRow }, "Add a field")), out,
-      el("div", { class: "row d-actions" }, el("button", { onclick: () => send(true) }, "Preview"), el("button", { class: "primary", disabled: !canChange(), onclick: async () => (await askYes(`Change ${count} album(s)?`, "Change them", true)) && send(false) }, "Save"))));
-  dialog.showModal();
-}
-
 // What was asked of the people page is done at once, or (a task is running) behind the task: then the page waits for it to end.
 async function afterChange(done, what, redraw) {
   if (!done.queued) { toast(what + " The files keep their old tags until you write them (Tasks page).", false); refreshBadge(); redraw(); return; }
@@ -854,7 +810,7 @@ function albumAddress(id, dialog) {
       setTimeout(() => { skipRoute = false; }, 500);  // (no hashchange came: do not swallow a later one)
     } else {
       albumPushed = false;
-      if (opened !== null && location.hash === `#/albums/${opened}`) history.replaceState(null, "", "#/albums");  // opened from a pasted address: nothing to go back to
+      if (opened !== null && location.hash === `#/albums/${opened}`) history.replaceState(null, "", "#/library");  // opened from a pasted address: nothing to go back to
     }
   }, { once: true });
 }
@@ -1126,7 +1082,7 @@ async function refreshBadge() {
   drawWaiting();
 }
 function drawNav() {
-  const here = (location.hash.slice(2).split("?")[0] || "overview").split("/")[0];
+  const here = ((location.hash.slice(2).split("?")[0] || "overview").split("/")[0]).replace("albums", "library");
   $("#nav").replaceChildren(el("div", { class: "nav-extras" },
     el("button", { type: "button", class: "nav-extra", onclick: () => { const t = $("#theme-toggle"); if (t) { t.click(); drawNav(); } } },
       "◐ Theme: " + ({ light: "day", dark: "night" }[(() => { try { return localStorage.getItem("bdnex.theme"); } catch (e) { return null; } })()] || "system")),
@@ -1230,13 +1186,18 @@ async function route() {
   const album = id === "albums" ? (path.split("/")[1] || "") : "";
   if (albumOpen !== null && album !== albumOpen) { albumOpen = null; albumPushed = false; $("#dialog").close(); }  // Back / another address: the popup goes
   const params = new URLSearchParams(query || "");
-  const entry = VIEWS[id] || VIEWS.overview;
+  if (id === "albums" && !album) {  // the albums page is the Library with a search: `#/albums?q=…` links open it (`#/albums/12`, an album's popup, opens over the Library)
+    const q = params.get("q");
+    history.replaceState(null, "", "#/library" + (q ? "?q=" + encodeURIComponent(q) : ""));
+    return route();
+  }
+  const entry = VIEWS[id === "albums" ? "library" : id] || VIEWS.overview;
   if (id === "library" && typeof libraryRestore === "function" && libraryRestore(params)) { drawNav(); return; }  // Back / Forward inside the Library
   following += 1; if (stopFollowKeys) stopFollowKeys(); drawToken += 1;  // leaving a job's page: its polling and its keys end with it
   drawNav(); loading();
   try {  // a link such as #/albums?q=series:nains or #/series?name=nains opens the view already filtered
     if (id === "albums") {
-      await entry.draw(params.get("q") || "");
+      await entry.draw(new URLSearchParams());
       if (/^\d+$/.test(album) && albumOpen !== album) await albumDialog(Number(album));  // #/albums/12: the album's popup over the list
     }
     else if (id === "series") await entry.draw(params.get("name") || "", params.get("missing") === "1");

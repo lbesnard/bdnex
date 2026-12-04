@@ -178,6 +178,17 @@ def parse_facets(raw: list[str]) -> list[tuple[str, tuple[str, str]]]:
     return selections
 
 
+def search_of(q: str) -> list[tuple[str, list[str]]]:
+    """The selection a search text makes (nothing for an empty one); a quote left open is a 400."""
+    import shlex
+
+    try:
+        terms = shlex.split(q)
+    except ValueError as err:
+        raise HTTPException(400, f"bad query: {err}") from err
+    return [("search", terms)] if terms else []
+
+
 def row_json(row) -> dict[str, Any]:
     return {"file_id": row.file_id, "path": row.path, "name": row.path.rsplit("/", 1)[-1], "folder": row.folder, "album": row.album,
             "album_id": row.album_id, "album_url": row.album_url, "score": row.score, "cover": row.cover, "link": row.link,
@@ -320,8 +331,9 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
              summary="The files of a selection: some folders, and filters `Group:value` (folders are alternatives, values of one group too, groups go together)")
     def browse_files(folder: list[str] = Query([], description="a stored folder, repeat for several"),
                      facet: list[str] = Query([], description="`Group:value`, repeat for several"),
+                     q: str = Query("", description="a search in the language of `bdnex ls` (`series:nains year:2010..2015`): only the files of the albums it finds"),
                      limit: int = Query(100, ge=1, le=max_limit), offset: int = Query(0, ge=0), lib: Library = Depends(library_dep)):
-        selections = [("folder", value) for value in folder] + parse_facets(facet)
+        selections = [("folder", value) for value in folder] + parse_facets(facet) + search_of(q)
         try:
             rows = browse.rows_for_many(lib, settings, selections, None, limit, offset)
         except ValueError as err:
@@ -350,8 +362,8 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
 
     @app.get("/api/browse/ids", dependencies=guarded,
              summary="The ids of every file of a selection (to tick them all), at most 2000")
-    def browse_ids(folder: list[str] = Query([]), facet: list[str] = Query([]), lib: Library = Depends(library_dep)):
-        selections = [("folder", value) for value in folder] + parse_facets(facet)
+    def browse_ids(folder: list[str] = Query([]), facet: list[str] = Query([]), q: str = Query(""), lib: Library = Depends(library_dep)):
+        selections = [("folder", value) for value in folder] + parse_facets(facet) + search_of(q)
         try:
             rows = browse.rows_for_many(lib, settings, selections, None, MAX_TICKED, 0)
         except ValueError as err:

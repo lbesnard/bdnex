@@ -649,3 +649,27 @@ def test_the_facts_of_the_known_albums_are_read_once_until_the_library_file_chan
     with Library.for_settings(settings, readonly=True) as lib:
         bedetheque._kept_facts(lib)
     assert len(calls) == 4  # written: read again
+
+
+def test_a_search_of_the_albums_lists_the_files_of_the_albums_it_finds(shelf):
+    """The Albums page is the Library with a search: the same words as `bdnex ls`, combined with folders and filters, and the ids to tick."""
+    settings, book, a, b = shelf
+    web = client(settings)
+    got = web.get("/api/browse/files", params={"q": "series:blueberry volume:2"}).json()
+    assert got["count"] == 1 and names(got) == ["Blueberry - T02.cbz"]
+    both = web.get("/api/browse/files", params={"q": "series:blueberry"}).json()
+    assert both["count"] == 2
+    assert web.get("/api/browse/files", params={"q": "series:blueberry", "facet": "Colour:red"}).json()["count"] <= 2
+    assert web.get("/api/browse/files", params={"q": "series:blueberry", "folder": "Manga"}).json()["count"] == 0  # (a search narrows a folder)
+    ids = web.get("/api/browse/ids", params={"q": "series:blueberry volume:1"}).json()
+    assert ids["count"] == 1 and len(ids["ids"]) == 1 and not ids["truncated"] and ids["ids"][0] != got["items"][0]["file_id"]  # (the first volume, not the second)
+    assert web.get("/api/browse/files", params={"q": "series:nothingatall"}).json()["count"] == 0
+    assert web.get("/api/browse/files", params={"q": "  "}).json()["count"] == 3  # (an empty search is no search)
+
+
+def test_a_search_that_cannot_be_read_is_a_400_not_a_crash(shelf):
+    settings, book, a, b = shelf
+    web = client(settings)
+    assert web.get("/api/browse/files", params={"q": '"series:blue'}).status_code == 400
+    assert web.get("/api/browse/files", params={"q": "year:abc..def"}).status_code == 400
+    assert web.get("/api/browse/ids", params={"q": '"open'}).status_code == 400
