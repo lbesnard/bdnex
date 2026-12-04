@@ -28,6 +28,27 @@ def details(extra: dict) -> list[str]:
     return lines
 
 
+def _set_complete(args, out) -> int:
+    """``--complete`` / ``--not-complete``: only when the words name exactly one series (a loose word must never mark several)."""
+    if args.complete and args.not_complete:
+        print("--complete and --not-complete together: choose one", file=sys.stderr)
+        return 2
+    if not args.name:
+        print("Give the words of the series name: `bdnex series nains --complete`", file=sys.stderr)
+        return 2
+    settings = context.settings()
+    if settings is None:
+        return 1
+    with Library.for_settings(settings) as library:
+        rows = library.series_overview(args.name)
+        if len(rows) != 1:
+            print(("No series with that name." if not rows else f"{len(rows)} series match, give more of the name: " + ", ".join(r["name"] for r in rows[:8])), file=sys.stderr)
+            return 1
+        library.set_series_complete(rows[0]["id"], args.complete)
+    print(f"{rows[0]['name']}: " + ("complete (by you)" if args.complete else "not marked complete any more"), file=out)
+    return 0
+
+
 def run(argv: list[str], out=sys.stdout) -> int:
     parser = argparse.ArgumentParser(
         prog="bdnex series", description=__doc__,
@@ -37,7 +58,11 @@ def run(argv: list[str], out=sys.stdout) -> int:
     parser.add_argument("--missing", action="store_true", help="only the series that lack albums")
     parser.add_argument("-l", "--long", action="store_true", help="list the missing albums, with their address")
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
+    parser.add_argument("--complete", action="store_true", help="say that the ONE series the words name is complete: nothing is missing from it, whatever the site lists")
+    parser.add_argument("--not-complete", action="store_true", help="take that back")
     args = parser.parse_args(argv)
+    if args.complete or args.not_complete:
+        return _set_complete(args, out)
     settings = context.settings()
     if settings is None:
         return 1

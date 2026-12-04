@@ -431,6 +431,7 @@ function libraryDialogs(host) {
 let libraryRestore = null, libraryShellNode = null;
 const libraryShell = () => libraryShellNode;
 
+const FAVORITES = "Other:favorites";  // the filter of the heart
 const NOT_CONFIRMED = "Review:not confirmed";  // the filter group and value of browse.GROUPS
 
 async function drawLibrary(params) {
@@ -656,7 +657,7 @@ async function drawLibrary(params) {
         onclick: () => { openFile(item); } },
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
-          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), readOver(item), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
+          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), readOver(item), heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
       el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
       state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
     table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
@@ -672,7 +673,7 @@ async function drawLibrary(params) {
         onclick: e => tick(index, e.target.checked, e.shiftKey) })),
       el("td", {}, dot(item.level)),
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
-      el("td", {}, formatBadge(item.format), " ", item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
+      el("td", {}, heart(item, drawTable), formatBadge(item.format), " ", item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
         el("div", { class: "sub" }, item.album || "no album"), item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : null),
       el("td", {}, item.album || el("span", { class: "hint" }, "no album")),
       el("td", {}, item.link || ""), el("td", {}, item.score != null ? item.score.toFixed(0) : ""), el("td", {}, item.review ? item.review.replace(/^checked=/, "") : ""),
@@ -738,6 +739,9 @@ async function drawLibrary(params) {
       el("button", { class: "primary", disabled: !target.length || !canChange(),
         title: canChange() ? "Set fields on the ticked files together (or on the file you are looking at, when none is ticked)" : "Read-only server: `api.allow_changes` lets you edit here",
         onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"),
+      el("button", { type: "button", class: "fav-filter" + (state.facets.has(FAVORITES) ? " on" : ""), "aria-pressed": String(state.facets.has(FAVORITES)),
+        title: "Only the files you marked with the heart (the filter Other: favorites)",
+        onclick: () => { state.facets.has(FAVORITES) ? state.facets.delete(FAVORITES) : state.facets.add(FAVORITES); changed(); } }, state.facets.has(FAVORITES) ? "♥ Favorites" : "♡ Favorites"),
       el("span", { class: "viewmode", role: "group", "aria-label": "how the files are shown" }, [["details", "☰", "Details"], ["small", "▦", "Small icons"], ["large", "▩", "Large icons"], ["compare", "▥", "Compare covers with Bédéthèque"]].map(([id, icon, text]) =>
         el("button", { type: "button", title: text, "aria-pressed": String(state.view === id), class: state.view === id ? "on" : "",
           onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),
@@ -801,7 +805,7 @@ async function drawLibrary(params) {
         el("figure", { class: "has-read" }, el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover`, "file"), readOver(item)), el("figcaption", {}, "the file")),
         albumFigure),
       el("div", { class: "r-text" },
-        el("h3", {}, dot(item.level), " ", item.album || "(no album)"),
+        el("h3", {}, dot(item.level), " ", item.album || "(no album)", " ", heart(item, () => { drawDetail(); drawTable(); })),
         el("p", { class: "path" }, item.path),
         sameBox,
         editionBox,

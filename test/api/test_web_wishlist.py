@@ -1,0 +1,177 @@
+"""The wishlist: albums you want and have no file for. Wished for offline, read by a task, cleared by the file that arrives."""
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from api.test_web_more import FILE, HEADERS, client, env, wait  # noqa: E402,F401
+from bdnex import wishlist  # noqa: E402
+from bdnex.api import link_api  # noqa: E402
+from bdnex.importer.bedetheque import Bedetheque  # noqa: E402
+from bdnex.library import Library  # noqa: E402
+from bdnex.ui import wish_cmd  # noqa: E402
+from helpers import FakeWeb, _a_cover  # noqa: E402
+
+NAINS = "https://www.bedetheque.com/BD-Nains-Tome-1-Redwin-de-la-Forge-245127.html"
+
+
+@pytest.fixture(autouse=True)
+def fresh_list():
+    link_api._index.update(key=None, list=None)
+
+
+def wish(web, *albums, fetch=False):
+    return web.post("/api/wishlist", json={"albums": list(albums), "fetch": fetch}, headers=HEADERS)
+
+
+def test_a_wished_album_is_listed_with_no_file_and_nothing_read(env):
+    settings, _, _ = env
+    web = client(settings, allow_changes=True)
+    got = wish(web, NAINS)
+    assert got.status_code == 200, got.text
+    assert got.json()["added"][0]["already"] is False and got.json()["job"] is None
+    items = web.get("/api/wishlist").json()["items"]
+    assert len(items) == 1 and items[0]["url"] == NAINS and "Nains" in items[0]["label"]
+    assert items[0]["read"] is False and items[0]["added"]  # only what the album list says: its page is read afterwards
+    assert wish(web, NAINS).json()["added"][0]["already"] is True  # twice is one wish
+    assert len(web.get("/api/wishlist").json()["items"]) == 1
+
+
+def test_a_wish_is_a_change_and_needs_the_permission(env):
+    settings, _, _ = env
+    assert wish(client(settings), NAINS).status_code == 403
+    web = client(settings, allow_changes=True)
+    assert web.post("/api/wishlist", json={"albums": []}, headers=HEADERS).status_code == 400
+
+
+def test_an_album_you_already_have_is_refused_with_a_reason(env):
+    settings, path, _ = env
+    web = client(settings, allow_changes=True)
+    wish(web, NAINS)
+    with Library.for_settings(settings) as lib:
+        wanted = wishlist.rows(lib)[0]["album_id"]
+        lib.set_file_album(path, wanted)  # the file arrives
+    got = wish(web, NAINS).json()
+    assert got["added"] == [] and "already have" in got["messages"][0]
+
+
+def test_something_that_is_not_an_album_is_said(env):
+    settings, _, _ = env
+    got = wish(client(settings, allow_changes=True), "not an album").json()
+    assert got["added"] == [] and "not an album of the list" in got["messages"][0]
+
+
+def test_a_file_linked_to_the_album_grants_the_wish_whatever_linked_it(env):
+    settings, path, _ = env
+    web = client(settings, allow_changes=True)
+    wish(web, NAINS)
+    with Library.for_settings(settings) as lib:
+        album_id = wishlist.rows(lib)[0]["album_id"]
+        lib.set_file_album(path, album_id)
+    assert web.get("/api/wishlist").json()["items"] == []
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_album(album_id) is not None  # the album stays: it is the file's now
+
+
+def test_a_new_file_registered_on_the_album_grants_it_too(env, make_cbz, tmp_path):
+    settings, _, _ = env
+    web = client(settings, allow_changes=True)
+    wish(web, NAINS)
+    other = make_cbz("Nains - T01 bis.cbz", pages=2, directory=str(tmp_path / "comics"))
+    with Library.for_settings(settings) as lib:
+        lib.add_file(other, wishlist.rows(lib)[0]["album_id"])
+    assert web.get("/api/wishlist").json()["items"] == []
+
+
+def test_taking_a_wish_back_forgets_the_record_and_undo_puts_it_back(env):
+    settings, _, _ = env
+    web = client(settings, allow_changes=True)
+    wish(web, NAINS)
+    album_id = web.get("/api/wishlist").json()["items"][0]["album_id"]
+    assert web.delete(f"/api/wishlist/{album_id}", headers=HEADERS).status_code == 200
+    assert web.get("/api/wishlist").json()["items"] == []
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_album(album_id) is None  # nothing of yours was on it: the record goes
+    assert web.delete(f"/api/wishlist/{album_id}", headers=HEADERS).status_code == 404
+    assert web.post("/api/undo", headers=HEADERS).status_code == 200
+    assert len(web.get("/api/wishlist").json()["items"]) == 1
+
+
+def test_a_wish_can_be_found_with_a_query(env):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert [r["url"] for r in lib.query(["attr:wanted"], files=False)] == [NAINS]
+
+
+def test_the_task_reads_the_page_and_downloads_the_cover(env, monkeypatch):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None)
+        monkeypatch.setattr(source, "fetch_cover", lambda url: _a_cover())
+        said = []
+        done = wishlist.fetch(lib, settings, source, say=said.append)
+        assert done["read"] == 1 and done["covers"] == 1 and done["failed"] == 0, said
+        row = wishlist.rows(lib)[0]
+        assert row["read"] is True and row["has_cover"] is True and row["added"]  # still wanted, now with its details
+        assert wishlist.fetch(lib, settings, source, say=said.append) == {"read": 0, "covers": 0, "failed": 0}  # nothing left to read
+
+
+def test_a_cover_that_failed_is_asked_again_and_a_picture_is_checked_before_it_is_kept(env, monkeypatch):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None)
+        said = []
+        monkeypatch.setattr(source, "fetch_cover", lambda url: b"<html>not a picture</html>")
+        done = wishlist.fetch(lib, settings, source, say=said.append)
+        assert done == {"read": 1, "covers": 0, "failed": 0} and any("cover not downloaded" in line for line in said)
+        assert said[0].startswith("[1/1] reading") and wishlist.rows(lib)[0]["has_cover"] is False  # the page is read, the "cover" is not kept
+        monkeypatch.setattr(source, "fetch_cover", lambda url: _a_cover())
+        assert wishlist.fetch(lib, settings, source, say=said.append) == {"read": 0, "covers": 1, "failed": 0}  # the next run only asks for the cover
+        assert wishlist.rows(lib)[0]["has_cover"] is True
+
+
+def test_a_page_that_cannot_be_read_is_left_for_the_next_time(env):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+
+    class Down(Bedetheque):
+        def album_info(self, url, recache=False, album_fresh=False):
+            raise OSError("down")
+
+    with Library.for_settings(settings) as lib:
+        done = wishlist.fetch(lib, settings, Down(lib, fetch=FakeWeb(), sleep=lambda s: None), say=lambda line: None)
+        assert done["failed"] == 1 and wishlist.rows(lib)[0]["read"] is False
+
+
+def test_the_command_lists_adds_and_removes(env, capsys):
+    import io
+
+    def call(*argv):
+        out = io.StringIO()
+        return wish_cmd.run(list(argv), out=out), out.getvalue()
+
+    assert call() == (0, call()[1]) and "Nothing wanted" in call()[1]
+    code, said = call("add", "245127", "nope")
+    assert code == 1 and "wanted:" in said and "nope" in capsys.readouterr().err  # the second is refused, the first is kept
+    listed = call()[1]
+    assert "Nains" in listed and "page not read yet" in listed
+    number = listed.split()[0]
+    assert call("rm", number)[0] == 0 and call("rm", number)[0] == 1
+    assert "Nothing wanted" in call()[1]
+
+
+def test_a_wished_album_is_not_counted_as_part_of_the_library(env):
+    settings, _, _ = env
+    web = client(settings, allow_changes=True)
+    before = web.get("/api/overview").json()
+    stats = web.get("/api/stats").json()
+    series = [s["name"] for s in web.get("/api/series").json()["items"]]
+    wish(web, NAINS)
+    after = web.get("/api/overview").json()
+    assert (after["albums"], after["series"], after["partial"], after["decades"]) == (before["albums"], before["series"], before["partial"], before["decades"])
+    assert web.get("/api/stats").json()["albums"] == stats["albums"]
+    assert [s["name"] for s in web.get("/api/series").json()["items"]] == series  # no series of its own with nothing owned

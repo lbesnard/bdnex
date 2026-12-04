@@ -395,4 +395,20 @@ MIGRATIONS = [
     );
     CREATE INDEX idx_person_splits_person ON person_splits(person_id);
     """,
+    # --- version 25 ------------------------------------------------------
+    # The wishlist: an album you want, and have no file for, carries the album mark `wanted` (its value is the day it was added), kept in `album_attrs`
+    # like every mark (so `attr:wanted` finds them, and an album that carries a mark is never swept away as unused). Once a file is linked to the album
+    # the wish is granted and the mark goes by itself: the triggers do it, whatever code linked the file (an import, the page, the review screen).
+    """
+    CREATE TRIGGER wanted_got_a_file AFTER INSERT ON files WHEN NEW.album_id IS NOT NULL
+    BEGIN DELETE FROM album_attrs WHERE album_id = NEW.album_id AND key = 'wanted'; END;
+    CREATE TRIGGER wanted_got_an_album AFTER UPDATE OF album_id ON files WHEN NEW.album_id IS NOT NULL
+    BEGIN DELETE FROM album_attrs WHERE album_id = NEW.album_id AND key = 'wanted'; END;
+    """,
+    # --- version 26 ------------------------------------------------------
+    # `series.complete`: you say a series is complete (you have what you want of it: no integrale, no special, a series the site lists more of than exists).
+    # Nothing reads or writes it but you; a series page read again never touches it (`add_series` does not name the column).
+    """
+    ALTER TABLE series ADD COLUMN complete INTEGER NOT NULL DEFAULT 0;
+    """,
 ]

@@ -92,6 +92,14 @@ class FileSpare(BaseModel):
     spare: bool = True
 
 
+class SeriesComplete(BaseModel):
+    complete: bool = True
+
+
+class FileFavorite(BaseModel):
+    favorite: bool = True
+
+
 class FileTrash(BaseModel):
     reason: str = "moved to the trash from the web page"
 
@@ -283,7 +291,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         """index.html with a version on its script and style addresses: a browser keeping an old `app.css` beside a newer
         page (or the reverse) draws it broken, so a changed file is a new address."""
         page = (STATIC / "index.html").read_text(encoding="utf-8")
-        for name in ("app.css", "app.js", "library.js", "dupes.js", "editions.js", "paths.js", "theme.js"):
+        for name in ("app.css", "app.js", "library.js", "dupes.js", "editions.js", "paths.js", "wishlist.js", "theme.js"):
             stamp = f"{(STATIC / name).stat().st_mtime_ns:x}"
             page = page.replace(f'/static/{name}"', f'/static/{name}?v={stamp}"')
         return page
@@ -608,6 +616,17 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             return {"spare": body.spare, "note": "`move` puts it in the spare versions folder" if body.spare else "`move` puts it with its album"}
         return file_change(request, file_id, act, "Spare version" if body.spare else "Not a spare version")
 
+    @app.post("/api/files/{file_id}/favorite", dependencies=guarded,
+              summary="**Change:** put the heart on a file, or take it off (the mark `favorite`: `attr:favorite`, and the Library's Favorites filter)")
+    def file_favorite(file_id: int, body: FileFavorite, request: Request):
+        def act(lib, row):
+            if body.favorite:
+                lib.set_attr("file", row["id"], "favorite", "yes")
+            else:
+                lib.remove_attr("file", row["id"], "favorite")
+            return {"favorite": body.favorite}
+        return file_change(request, file_id, act, "Favorite" if body.favorite else "Not a favorite")
+
     @app.post("/api/files/{file_id}/unlink", dependencies=guarded, summary="**Change:** forget which album a file belongs to")
     def file_unlink(file_id: int, request: Request):
         def act(lib, row):
@@ -654,6 +673,18 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             rows = [r for r in rows if r["missing"]]
         return {"count": len(rows), "items": rows}
 
+    @app.post("/api/series/{series_id}/complete", dependencies=guarded,
+              summary="**Change:** say a series is complete (nothing is missing from it, whatever the site lists), or not")
+    def series_complete(series_id: int, body: SeriesComplete, request: Request):
+        can_change(request)
+        if jobs.busy():
+            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
+        with Library.for_settings(settings) as lib, journal.record(lib, "Series complete" if body.complete else "Series not complete"):
+            if not lib.set_series_complete(series_id, body.complete):
+                raise HTTPException(404, f"no series {series_id}")
+        request.state.detail = {"series_id": series_id, "complete": body.complete}
+        return {"complete": body.complete}
+
     @app.get("/api/people", dependencies=guarded, summary="Authors: each credited name once, with the albums they have by role")
     def people(q: str = Query("", description="part of a name"), limit: int = Query(100, ge=1, le=MAX_LIMIT),
                offset: int = Query(0, ge=0), lib: Library = Depends(library)):
@@ -670,17 +701,18 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         mine = {r["source_id"]: dict(r) for r in lib.conn.execute(
             "SELECT a.id, a.source_id, a.title, a.volume, a.cover_file, a.url, "
             "(SELECT COUNT(*) FROM files f WHERE f.album_id = a.id) AS files FROM albums a WHERE a.series_id = ?", (series_id,))}
+        wished = lib.wished_ids()
         volumes = []
         for entry in known if known is not None else []:
             have = mine.pop(str(entry["source_id"]), None)
             volumes.append({"volume": entry.get("volume"), "title": entry.get("title"), "url": entry.get("url"),
                             "album_id": have["id"] if have else None, "owned": bool(have and have["files"]),
-                            "has_cover": bool(have and have["cover_file"])})
+                            "wanted": bool(have and have["id"] in wished), "has_cover": bool(have and have["cover_file"])})
         for have in mine.values():  # albums of the series the source's list does not show (or no list at all)
             volumes.append({"volume": have["volume"], "title": have["title"], "url": have["url"], "album_id": have["id"],
-                            "owned": bool(have["files"]), "has_cover": bool(have["cover_file"])})
+                            "owned": bool(have["files"]), "wanted": have["id"] in wished, "has_cover": bool(have["cover_file"])})
         volumes.sort(key=lambda v: (v["volume"] is None, v["volume"] or 0, v["title"] or ""))
-        return {"id": row["id"], "name": row["name"], "url": row["url"], "list_known": known is not None, "volumes": volumes}
+        return {"id": row["id"], "name": row["name"], "url": row["url"], "list_known": known is not None, "complete": bool(row["complete"]), "volumes": volumes}
 
     @app.get("/api/trash", dependencies=guarded, summary="Files waiting in the trash")
     def trash(lib: Library = Depends(library)):
@@ -712,10 +744,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                 "to_check": to_check_count(lib),
                 "formats": {r[0]: r[1] for r in lib.conn.execute("SELECT format, COUNT(*) FROM files GROUP BY format ORDER BY 2 DESC")},
                 "decades": {str(r[0]) + "s": r[1] for r in lib.conn.execute(
-                    "SELECT (year / 10) * 10 AS decade, COUNT(*) FROM albums WHERE year IS NOT NULL GROUP BY decade ORDER BY decade")},
+                    f"SELECT (year / 10) * 10 AS decade, COUNT(*) FROM albums WHERE year IS NOT NULL AND id NOT IN ({lib.WISHED}) GROUP BY decade ORDER BY decade")},
                 "review": count(f"SELECT COUNT(*) FROM files f WHERE f.review IS NOT NULL AND NOT {browse.CONFIRMED_SQL}"),
-                "partial": count("SELECT COUNT(*) FROM albums WHERE COALESCE(json_extract(extra, '$.partial'), 0) = 1"),
-                "with_cover": count("SELECT COUNT(*) FROM albums WHERE cover_file IS NOT NULL"),
+                "partial": count(f"SELECT COUNT(*) FROM albums WHERE COALESCE(json_extract(extra, '$.partial'), 0) = 1 AND id NOT IN ({lib.WISHED})"),
+                "with_cover": count(f"SELECT COUNT(*) FROM albums WHERE cover_file IS NOT NULL AND id NOT IN ({lib.WISHED})"),
                 **journal.status(lib),
             }
 
@@ -856,6 +888,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     from bdnex.api import link_api
 
     link_api.register(app, settings, guarded, library, can_change, jobs, allow_changes)
+
+    from bdnex.api import wish_api
+
+    wish_api.register(app, settings, guarded, can_change, jobs, allow_changes, link_api.source_of)
 
     @app.get("/api/review", dependencies=guarded, summary="Matches that wait for a look (a different cover, or what the album page says)")
     def review(lib: Library = Depends(library)):

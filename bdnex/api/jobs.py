@@ -272,6 +272,8 @@ SPECS: dict[str, Spec] = {
     "apply-album": Spec("Use this album for one file (import --album)", True,
                         lambda o, s: _import_args(["--album", _album_ref(o), "--database-only", *_preview(o)], _one_path(o, s)),
                         listed=False),
+    "wish-fetch": Spec("Read the pages and covers of the wanted albums (wish fetch)", True, _simple("wish_cmd", lambda o, s: ["fetch"]),
+                       preview=False, listed=False),
     "komga-show": Spec("Compare the library with Komga (read only)", False, _komga_command("show"), fields=("query",)),
     "komga-push": Spec("Send the library's metadata to Komga", True, _komga_command("push"), fields=("query",)),
     "reset": Spec("Forget the whole library (reset)", True,

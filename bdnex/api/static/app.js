@@ -51,7 +51,7 @@ const calls = new Map();  // what the page is waiting for now: id -> { what, sin
 const WHAT = [[/\/browse\/link\/plan/, "Reading the album page(s) to plan the links"], [/\/browse\/link\/apply/, "Linking the files to their albums"],
   [/\/browse\/decide/, "Confirming or unlinking the ticked files"], [/\/browse\/bulk/, "Saving the changes to the ticked files"],
   [/\/browse\/candidates/, "Looking for the likely albums"], [/\/browse\/tree/, "Loading the folder tree"], [/\/browse\/files/, "Loading the files"],
-  [/\/browse\/facets/, "Loading the filters"], [/\/albumlist\/search/, "Searching the album list"], [/\/comicvine\//, "Asking Comic Vine"],
+  [/\/browse\/facets/, "Loading the filters"], [/\/albumlist\/search/, "Searching the album list"], [/\/wishlist/, "Updating the wishlist"], [/\/comicvine\//, "Asking Comic Vine"],
   [/\/albums\/\d+\/edit/, "Saving the album"], [/\/albums\/\d+\/cover|\/files\/\d+\/cover/, "Loading a cover"], [/\/albums/, "Loading the albums"],
   [/\/series/, "Loading the series"], [/\/jobs/, "Talking to the tasks"], [/\/overview/, "Loading the overview"], [/\/login|\/logout/, "Logging in or out"]];
 const whatIs = (path, method) => (WHAT.find(([re]) => re.test(path)) || [0, `${method} ${path.split("?")[0]}`])[1];
@@ -279,7 +279,7 @@ const VIEWS = {
         el("button", { disabled: to >= data.count, onclick: () => VIEWS.people.draw(q, to, ticked) }, "Next ›")));
   } },
 
-  series: { name: "Series", icon: "☰", async draw(name = "", onlyMissing = false) {
+  series: { name: "Series", icon: "☰", async draw(name = "", onlyMissing = false, openId = null) {
     const mine = ++drawToken;
     const data = await api("/api/series", { params: { name, missing: onlyMissing } });
     if (mine !== drawToken) return;
@@ -288,22 +288,23 @@ const VIEWS = {
       el("input", { type: "search", placeholder: "words of the series name", value: name, "aria-label": "series name" }),
       el("label", { class: "hint" }, only, " only incomplete"), el("button", { class: "primary", type: "submit" }, "Search"));
     const rows = data.items.map(s => {
-      const pct = s.known ? Math.round(100 * s.owned / s.known) : 100;
+      const pct = s.known && !s.complete ? Math.round(100 * s.owned / s.known) : 100;
       const body = el("div", {});
       let opened = false;
       const head = el("div", { class: "s-head", onclick: async () => {
         if (opened) { body.replaceChildren(); opened = false; return; }
         opened = true; body.replaceChildren(el("p", { class: "hint" }, "Loading…"));
-        try { body.replaceChildren(await seriesVolumes(s.id)); } catch (e) { body.replaceChildren(el("p", { class: "err" }, e.message)); }
+        try { body.replaceChildren(await seriesVolumes(s.id, () => VIEWS.series.draw(name, onlyMissing, s.id))); } catch (e) { body.replaceChildren(el("p", { class: "err" }, e.message)); }
       } }, el("strong", {}, s.name),
-        el("span", { class: "tag " + (s.known == null ? "" : s.missing.length ? "warn" : "ok") },
-          s.known == null ? "list unknown" : s.missing.length ? `missing ${s.missing.length}` : "complete"),
+        el("span", { class: "tag " + (s.complete || (s.known != null && !s.missing.length) ? "ok" : s.known == null ? "" : "warn"), title: s.complete ? "You said this series is complete" : "" },
+          s.complete ? "complete (by you)" : s.known == null ? "list unknown" : s.missing.length ? `missing ${s.missing.length}` : "complete"),
         el("div", { class: "meter" + (s.missing && s.missing.length ? " partial" : "") }, el("i", { style: `width:${pct}%` })),
         el("span", { class: "hint", style: "margin:0;min-width:64px;text-align:right" }, s.known == null ? `${s.owned}` : `${s.owned} / ${s.known}`));
       return el("div", { class: "panel" }, head, body);
     });
     render(...header("Series", "Click a series to see which volumes you have."), form, el("div", { class: "series" }, rows.length ? rows : el("p", { class: "hint" }, "No series.")));
     if (data.items.length === 1) $(".s-head", view).click();  // a search that finds one series opens it
+    else if (openId != null) { const at = data.items.findIndex(s => s.id === openId); if (at >= 0) view.querySelectorAll(".s-head")[at].click(); }  // (back where you were after a change)
   } },
 
   review: { name: "Review", icon: "✓", async draw() {  // (factsTable and compareDialog are below)
@@ -886,15 +887,44 @@ function albumAddress(id, dialog) {
   }, { once: true });
 }
 
-async function seriesVolumes(id) {
+// The heart of a file (the mark `favorite`): transparent until you press it. `redraw` draws the list again once the server has answered.
+function heart(item, redraw) {
+  const on = !!item.favorite;
+  return el("button", { type: "button", class: "heart" + (on ? " on" : ""), "aria-pressed": String(on), disabled: !canChange(),
+    title: !canChange() ? "Read-only server: `api.allow_changes` lets you mark favorites" : on ? "A favorite: click to take the heart off" : "Mark as a favorite",
+    onclick: async e => {
+      e.stopPropagation();
+      try { await api(`/api/files/${item.file_id}/favorite`, { method: "POST", body: { favorite: !on } }); item.favorite = !on; redraw(); } catch (err) { alert(err.message); }
+    } }, on ? "♥" : "♡");
+}
+
+async function seriesVolumes(id, redraw) {
   const s = await api("/api/series/" + id);
   const tiles = s.volumes.map(v => {
     const text = v.volume != null ? String(v.volume) : "·";
     const tip = `${v.title || ""}${v.owned ? "" : " (missing)"}`;
     if (v.owned && v.album_id) return el("button", { class: "vol", title: tip, onclick: () => albumDialog(v.album_id) }, text);
-    return el(safeUrl(v.url) ? "a" : "span", { class: "vol missing", title: tip, href: safeUrl(v.url), target: safeUrl(v.url) ? "_blank" : null, rel: safeUrl(v.url) ? "noopener" : null }, text);
+    const page = el(safeUrl(v.url) ? "a" : "span", { class: "vol missing" + (v.wanted ? " wanted" : ""), title: tip, href: safeUrl(v.url), target: safeUrl(v.url) ? "_blank" : null, rel: safeUrl(v.url) ? "noopener" : null }, text);
+    if (!v.url) return page;
+    // a missing volume can go on the wishlist (offline; its details are read afterwards by a task), and come off it again
+    const want = el("button", { type: "button", class: "heart small" + (v.wanted ? " on" : ""), "aria-pressed": String(!!v.wanted), disabled: !canChange(),
+      title: !canChange() ? "Read-only server: `api.allow_changes` lets you use the wishlist" : v.wanted ? "On your wishlist: click to take it off" : "Want it: put it on your wishlist",
+      onclick: async () => {
+        try {
+          if (v.wanted) await api(`/api/wishlist/${v.album_id}`, { method: "DELETE" });
+          else { const got = await api("/api/wishlist", { method: "POST", body: { albums: [v.url], fetch: true } }); if (!got.added.length) { alert(got.messages.join("\n") || "Not added."); return; } v.album_id = got.added[0].album_id; }
+          v.wanted = !v.wanted;
+          want.classList.toggle("on", v.wanted); want.setAttribute("aria-pressed", String(v.wanted)); want.textContent = v.wanted ? "♥" : "♡"; page.classList.toggle("wanted", v.wanted);
+        } catch (err) { alert(err.message); }
+      } }, v.wanted ? "♥" : "♡");
+    return el("span", { class: "vol-wrap" }, page, want);
   });
-  return el("div", {}, el("div", { class: "vols" }, tiles), el("p", { class: "legend" }, s.list_known ? "Filled: you have it. Dashed: missing (opens its page)." : "The list of volumes is unknown: run `bdnex import --fetch`."));
+  // you decide when a series is complete (no integrale wanted, a series the site lists more of than exists): nothing is missing from it then
+  const done = el("button", { type: "button", disabled: !canChange(), busy: "Saving…",
+    title: canChange() ? "" : "Read-only server: `api.allow_changes` lets you change this",
+    onclick: async () => { await api(`/api/series/${id}/complete`, { method: "POST", body: { complete: !s.complete } }); redraw(); } },
+    s.complete ? "Not complete after all" : "Mark this series as complete");
+  return el("div", {}, el("div", { class: "vols" }, tiles), el("div", { class: "row" }, done), el("p", { class: "legend" }, s.list_known ? "Filled: you have it. Dashed: missing (opens its page). ♡ puts a missing volume on your wishlist." : "The list of volumes is unknown: run `bdnex import --fetch`."));
 }
 
 

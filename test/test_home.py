@@ -133,7 +133,7 @@ def test_an_older_library_is_upgraded_not_refused_when_bdnex_opens_the_screen(se
         lib.add_file(make_cbz("a.cbz"), lib.add_album(AlbumInfo("b", "1", "T")))
     old = sqlite3.connect(settings.library_path)  # as it was one schema ago: v18, no journal columns
     for trigger in ("albums_new", "albums_changed", "credits_added", "credits_removed", "credits_moved", "genres_added", "genres_removed", "people_renamed",
-                    "publishers_renamed", "series_changed", "files_changed"):
+                    "publishers_renamed", "series_changed", "files_changed", "wanted_got_a_file", "wanted_got_an_album"):
         old.execute(f"DROP TRIGGER {trigger}")  # (v23's triggers, then its columns)
     for table, column in (("albums", "changed_at"), ("files", "changed_at"), ("files", "written_at"), ("files", "komga_at")):
         old.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
@@ -141,6 +141,7 @@ def test_an_older_library_is_upgraded_not_refused_when_bdnex_opens_the_screen(se
         old.execute(f"ALTER TABLE operations DROP COLUMN {column}")
     old.execute("DROP TABLE undo_log")  # (v20's table: the library is made as it was before v19 and v20)
     old.execute("ALTER TABLE files DROP COLUMN edition")  # (and v21's column)
+    old.execute("ALTER TABLE series DROP COLUMN complete")  # (v26's column)
     old.execute("DROP TABLE person_splits")  # (v24's table, then v22's)
     old.execute("DROP TABLE person_aliases")
     old.execute("PRAGMA user_version = 18")

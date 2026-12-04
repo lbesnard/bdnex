@@ -1,0 +1,72 @@
+"""The wishlist on the web page: albums you want and do not have yet (``bdnex wish``, the logic is ``bdnex/wishlist.py``).
+
+Wishing for an album is offline: its record comes from the album list. Its page and its cover are read afterwards by a task (``wish-fetch``, queued
+behind whatever runs), because pages come through your page fetcher and take seconds each. A file linked to the album grants the wish: the mark goes
+by itself (triggers of the schema), so there is nothing to clean."""
+
+from __future__ import annotations
+
+from fastapi import HTTPException, Request
+from pydantic import BaseModel, Field
+
+from bdnex import wishlist
+from bdnex.library import Library, journal
+
+MAX_ALBUMS = 100
+
+
+class Wish(BaseModel):
+    albums: list[str] = Field(max_length=MAX_ALBUMS)  # album page addresses or numbers (an empty list is refused by the handler, after the guard: every writing route answers 403 first)
+    fetch: bool = True  # read their pages afterwards (a task)
+
+
+def register(app, settings, guarded, can_change, jobs, allow_changes, source_of) -> None:
+    @app.get("/api/wishlist", dependencies=guarded, summary="The albums you want and do not have yet, oldest wish first")
+    def wishlist_items():
+        if not settings.library_path.exists():
+            return {"items": []}
+        with Library.for_settings(settings, readonly=True) as lib:
+            return {"items": wishlist.rows(lib)}
+
+    @app.post("/api/wishlist", dependencies=guarded,
+              summary="**Change:** wish for albums (by address or number; offline), then a task reads their pages and covers")
+    def wishlist_add(body: Wish, request: Request):
+        can_change(request)
+        if not body.albums:
+            raise HTTPException(400, "give at least one album")
+
+        def do():
+            added, messages = [], []
+            with Library.for_settings(settings) as lib, journal.record(lib, f"Wish for {len(body.albums)} album(s)"):
+                source = source_of(settings, lib)
+                for text in body.albums:
+                    try:
+                        added.append(wishlist.add(lib, source, text))
+                    except wishlist.Refused as err:
+                        messages.append(str(err))
+            return {"added": added, "messages": messages}
+
+        if jobs.busy() or jobs.queued():  # a task runs: the wishes wait their turn behind it
+            job = jobs.submit(f"Wish for {len(body.albums)} album(s)", lambda log: do())
+            request.state.detail = {"queued": True, "job": job.id}
+            return {"added": [], "messages": [], "job": None, "queued": job.id}
+        done = do()
+        request.state.detail = {"added": len(done["added"])}
+        done["job"] = None
+        if body.fetch and done["added"]:
+            from bdnex.api.jobs import Busy, JobError
+
+            try:
+                done["job"] = jobs.start("wish-fetch", {"preview": False}, allow_changes=allow_changes, queue=True).id
+            except (JobError, Busy) as err:
+                done["messages"].append(f"their pages were not requested ({err}): `bdnex wish fetch` does it")
+        return done
+
+    @app.delete("/api/wishlist/{album_id}", dependencies=guarded, summary="**Change:** take a wish back")
+    def wishlist_remove(album_id: int, request: Request):
+        can_change(request)
+        with Library.for_settings(settings) as lib, journal.record(lib, "Take an album off the wishlist"):
+            if not wishlist.remove(lib, album_id):
+                raise HTTPException(404, f"album {album_id} is not wanted")
+        request.state.detail = {"album_id": album_id}
+        return {"removed": album_id}

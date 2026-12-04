@@ -374,18 +374,22 @@ Examples:
 What you have of each series, and what is missing.
 
 ```text
-usage: bdnex series [-h] [--missing] [-l] [--json] [name ...]
+usage: bdnex series [-h] [--missing] [-l] [--json] [--complete] [--not-complete]
+                    [name ...]
 
 ``bdnex series``: what you have of each series, and what is missing.
 
 positional arguments:
-  name        words of the series name (case and accents ignored)
+  name            words of the series name (case and accents ignored)
 
 options:
-  -h, --help  show this help message and exit
-  --missing   only the series that lack albums
-  -l, --long  list the missing albums, with their address
-  --json      print the result as JSON
+  -h, --help      show this help message and exit
+  --missing       only the series that lack albums
+  -l, --long      list the missing albums, with their address
+  --json          print the result as JSON
+  --complete      say that the ONE series the words name is complete: nothing is
+                  missing from it, whatever the site lists
+  --not-complete  take that back
 
 The albums a series has come from its page, read when one of its albums is fetched
 (`bdnex import --fetch`). Until then only what you own is known.
@@ -394,6 +398,7 @@ Examples:
   bdnex series                     what you have of each series
   bdnex series --missing           only the series that lack albums
   bdnex series nains --missing -l  the missing albums of one series, with their address
+  bdnex series nains --complete    say a series is complete (no integrale wanted...): nothing is missing from it any more
 ```
 
 ### `bdnex missing`
@@ -503,6 +508,37 @@ Examples:
   bdnex duplicates --covers    also compare the first pages (reads every file: slow on a big library)
   bdnex duplicates --editions  also the files you chose different editions for (the original and a reprint: two books, left out by default)
   bdnex duplicates --review    decide them in the terminal: the duplicates screen, one group at a time (answer each file, then Enter)
+```
+
+### `bdnex wish`
+
+The albums you want and do not have yet: add them, and their details are read; a file linked to one clears it.
+
+```text
+usage: bdnex wish [-h] [{ls,add,rm,fetch}] [ALBUM ...]
+
+``bdnex wish``: the albums you want and do not have yet.
+
+positional arguments:
+  {ls,add,rm,fetch}  ls: the wanted albums (the default); add ALBUM...: wish for
+                     albums; rm ALBUM...: take a wish back; fetch: read their pages
+  ALBUM              for add: an album's page address or its number on the site; for
+                     rm: its number in this library (`ls` shows it)
+
+options:
+  -h, --help         show this help message and exit
+
+A wanted album is a record with no file, marked `wanted` (`bdnex ls attr:wanted` lists
+them too). When a file is linked to it, by an import or by hand, the wish is granted
+and the mark goes by itself. `add` makes the record from the album list, offline;
+`fetch` then reads each album's page and downloads its cover (slow: the pages come
+through your page fetcher).
+
+Examples:
+  bdnex wish add 245127  want an album: its page address or its number on the site (the record comes from the album list, offline)
+  bdnex wish             the wanted albums, with their number
+  bdnex wish fetch       read their pages and download their covers (slow: it reaches the site)
+  bdnex wish rm 1234     not wanted any more
 ```
 
 ## Change the library

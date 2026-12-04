@@ -28,6 +28,8 @@ bdnex series                    # every series: "Nains  3 of 26 albums  ·  miss
 bdnex series --missing          # only the series that lack albums
 bdnex series nains --long       # the missing albums, with their address
 bdnex series --json
+bdnex series nains --complete     # you are done with it (no integrale wanted...): nothing is missing from it any more
+bdnex series nains --not-complete  # take that back
 ```
 
 With `--long`, `bdnex series` also shows what the series page said: genres, status, origin, language, rating.

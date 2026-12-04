@@ -29,6 +29,7 @@ GROUPS: tuple[tuple[str, tuple[Command, ...]], ...] = (
         Command("missing", "missing_cmd", "the albums of your series you do not have yet, as a shopping list (--new: what appeared lately)"),
         Command("stats", "stats_cmd", "how much the library holds: albums read or only matched, files, formats, sizes"),
         Command("duplicates", "duplicates_cmd", "the same book in several files"),
+        Command("wish", "wish_cmd", "the albums you want and do not have yet: add them, and their details are read; a file linked to one clears it"),
     )),
     ("Change the library", (
         Command("edit", "edit_cmd", "change the metadata of albums or series by hand (kept across re-imports)"),

@@ -60,12 +60,19 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex series", "what you have of each series"),
         ("bdnex series --missing", "only the series that lack albums"),
         ("bdnex series nains --missing -l", "the missing albums of one series, with their address"),
+        ("bdnex series nains --complete", "say a series is complete (no integrale wanted...): nothing is missing from it any more"),
     ],
     "missing": [
         ("bdnex missing", "the missing volumes of every series, with their address"),
         ("bdnex missing --as list > wanted.txt", "one line each, to print or paste"),
         ("bdnex missing nains --as markdown", "a checklist of one series"),
         ("bdnex missing --new", "what appeared in your series in the last 60 days"),
+    ],
+    "wish": [
+        ("bdnex wish add 245127", "want an album: its page address or its number on the site (the record comes from the album list, offline)"),
+        ("bdnex wish", "the wanted albums, with their number"),
+        ("bdnex wish fetch", "read their pages and download their covers (slow: it reaches the site)"),
+        ("bdnex wish rm 1234", "not wanted any more"),
     ],
     "stats": [
         ("bdnex stats", "how much the library holds"),
