@@ -1700,13 +1700,14 @@ class Library:
     def people_summary(self, text: str = "", limit: int = 100, offset: int = 0) -> dict[str, Any]:
         """The people credited in the library (each name is one row of ``people``), most albums first, with the albums
         they have by role. ``text`` filters by name (case and accents do not matter)."""
-        like = "%" + fold(text).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        where = "WHERE fold(p.name) LIKE ? ESCAPE '\\'"
+        words = [w for w in re.split(r"[\s,]+", fold(text)) if w] or [""]  # (every word must be in the name, in any order: "paolo serp" finds "Serpieri, Paolo Eleuteri")
+        likes = ["%" + w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" for w in words]
+        where = "WHERE " + " AND ".join("fold(p.name) LIKE ? ESCAPE '\\'" for _ in likes)
         total = self.conn.execute(f"SELECT COUNT(*) FROM people p {where} AND EXISTS (SELECT 1 FROM album_credits c WHERE c.person_id = p.id)",
-                                  (like,)).fetchone()[0]
+                                  likes).fetchone()[0]
         rows = self.conn.execute(
             f"SELECT p.id, p.name, COUNT(DISTINCT c.album_id) AS albums FROM people p JOIN album_credits c ON c.person_id = p.id {where} "
-            "GROUP BY p.id ORDER BY albums DESC, p.name LIMIT ? OFFSET ?", (like, limit, offset)).fetchall()
+            "GROUP BY p.id ORDER BY albums DESC, p.name LIMIT ? OFFSET ?", (*likes, limit, offset)).fetchall()
         items = [{"id": r["id"], "name": r["name"], "albums": r["albums"], "roles": {}, "also": []} for r in rows]
         by_id = {item["id"]: item for item in items}
         if by_id:

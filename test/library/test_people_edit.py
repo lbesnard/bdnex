@@ -101,3 +101,13 @@ def test_the_list_of_people_says_the_other_spellings_of_each(lib):
     lib.merge_people(person(lib, "Serpieri, Paolo Eleuteri"), [person(lib, "Serpieri")])
     (item,) = lib.people_summary()["items"]
     assert item["name"] == "Serpieri, Paolo Eleuteri" and item["also"] == ["Serpieri"] and item["albums"] == 2
+
+
+def test_a_name_is_found_by_its_words_in_any_order_as_the_pickers_of_the_forms_ask(lib):
+    album(lib, 1, {"Writer": ["Serpieri, Paolo Eleuteri"]})
+    album(lib, 2, {"Writer": ["Moebius"], "Colorist": ["Serpieri, Paolo Eleuteri"]})
+    found = lambda text: [p["name"] for p in lib.people_summary(text)["items"]]  # noqa: E731
+    assert found("paolo serp") == ["Serpieri, Paolo Eleuteri"]
+    assert found("Serpieri, Paolo") == ["Serpieri, Paolo Eleuteri"] and found("eleuteri paolo serpieri") == ["Serpieri, Paolo Eleuteri"]
+    assert found("serp moeb") == [] and found("") == ["Serpieri, Paolo Eleuteri", "Moebius"] and found("  ,  ") == found("")
+    assert lib.people_summary("paolo serp")["count"] == 1 and lib.people_summary("100%")["count"] == 0  # (a % is a letter, not a wildcard)

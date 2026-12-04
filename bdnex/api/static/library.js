@@ -204,7 +204,8 @@ function libraryDialogs(host) {
         if (restored.has(f.key)) { restored.delete(f.key); input.classList.remove("restoring"); input.placeholder = holder(f); back.textContent = "Restore"; return; }
         restored.add(f.key); cleared.delete(f.key); input.value = ""; input.classList.add("restoring"); input.classList.remove("emptied"); input.placeholder = "(will go back to the site's value)"; back.textContent = "Keep"; } }, "Restore") : null;
       const used = (form.path_fields || []).includes(f.key);
-      return el("div", { class: "bulk-row" + (used ? " in-paths" : ""), title: used ? PATH_HINT : null }, el("label", {}, f.label), input, clear, back);
+      const person = ["writer", "artist", "inker", "colorist", "letterer", "coverartist"].includes(f.key);  // (a name of someone already in the library is chosen from a list)
+      return el("div", { class: "bulk-row" + (used ? " in-paths" : ""), title: used ? PATH_HINT : null }, el("label", {}, f.label), person ? personPicker(input) : input, clear, back);
     });
     syncSeries();  // (all of them already one-shots: the series name starts grey)
     const numbers = form.files.map(f => el("input", { type: "text", value: f.number, size: 6, "aria-label": "volume of " + f.name }));

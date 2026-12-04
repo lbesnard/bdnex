@@ -598,6 +598,50 @@ const pathNote = n => n ? el("p", { class: "hint pathnote" }, el("span", { class
 const ROLES = ["Writer", "Penciller", "Inker", "Colorist", "Letterer", "CoverArtist", "Editor", "Translator"];
 const splitList = text => text.split(";").map(s => s.trim()).filter(Boolean);
 
+// A box of names that suggests the people already in the library as you type (the words in any order: `paolo serp`), as a fuzzy finder does.
+// Names are separated by `;` (a name has a comma: `Serpieri, Paolo Eleuteri`), so the word being typed is what follows the last `;`. Choosing one puts
+// it there and a `; ` after it, ready for the next. A name that is not in the list is simply typed: it is a new person, and the last line says so.
+// Returns the box to put in the form (the input is inside it).
+function personPicker(input) {
+  const list = el("ul", { class: "combo-list", role: "listbox", hidden: true });
+  const box = el("div", { class: "combo" }, input, list);
+  let shown = [], at = -1, token = 0, timer = null;
+  input.setAttribute("autocomplete", "off");
+  const word = () => input.value.slice(input.value.lastIndexOf(";") + 1).trim();
+  const close = () => { list.hidden = true; at = -1; token += 1; };
+  const take = name => {
+    const keep = input.value.slice(0, input.value.lastIndexOf(";") + 1).trim();
+    input.value = (keep ? keep + " " : "") + name + "; ";
+    close(); input.dispatchEvent(new Event("input", { bubbles: true })); input.focus();
+  };
+  const mark = () => [...list.children].forEach((li, i) => li.classList.toggle("on", i === at));
+  const draw = (items, typed) => {
+    shown = items.map(p => ({ name: p.name, hint: `${p.albums} album(s)` }));
+    if (typed && !items.some(p => p.name.toLowerCase() === typed.toLowerCase())) shown.push({ name: typed, hint: "new person", fresh: true });
+    list.replaceChildren(...shown.map((p, i) => el("li", { role: "option", class: p.fresh ? "fresh" : "", onmousedown: e => { e.preventDefault(); take(p.name); } },
+      el("span", {}, p.fresh ? `Add “${p.name}”` : p.name), el("small", { class: "hint" }, p.hint))));
+    list.hidden = !shown.length; at = -1;
+  };
+  const ask = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const mine = ++token, typed = word();
+      try { const got = await api("/api/people", { params: { q: typed, limit: 8 } }); if (mine === token && document.activeElement === input) draw(got.items, typed); } catch (e) { close(); }
+    }, 120);
+  };
+  input.addEventListener("input", ask);
+  input.addEventListener("focus", ask);
+  input.addEventListener("blur", () => setTimeout(close, 120));
+  input.addEventListener("keydown", e => {
+    if (list.hidden) { if (e.key === "ArrowDown") ask(); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); at = (at + 1) % shown.length; mark(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); at = (at - 1 + shown.length) % shown.length; mark(); }
+    else if (e.key === "Enter" && at >= 0) { e.preventDefault(); take(shown[at].name); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  });
+  return box;
+}
+
 function editForm(a, dialog, note, fileId) {
   // opened from a file that shares its album with others: a new number would change them all, so this file can take an album of its own
   const shared = fileId != null && (a.files || []).length > 1;
@@ -642,7 +686,7 @@ function editForm(a, dialog, note, fileId) {
     const r = el("input", { type: "text", value: role, list: "roles", placeholder: "role", "aria-label": "role" });
     const n = el("input", { type: "text", value: names.join("; "), placeholder: "names, separated by ; (Name, First is one name)", "aria-label": "names" });
     const key = { Writer: "writer", Penciller: "artist", Colorist: "colorist" }[role];  // the credits a template can use ($authors, $writer…)
-    roleRows.append(el("div", { class: "row role" + (key && inPaths.has(key) ? " in-paths" : ""), title: key && inPaths.has(key) ? PATH_HINT : null }, r, n));
+    roleRows.append(el("div", { class: "row role" + (key && inPaths.has(key) ? " in-paths" : ""), title: key && inPaths.has(key) ? PATH_HINT : null }, r, personPicker(n)));
   };
   for (const [role, names] of Object.entries(a.credits || {})) addRole(role, names);
   const roleList = el("datalist", { id: "roles" }, ROLES.map(r => el("option", { value: r })));

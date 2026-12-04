@@ -401,3 +401,13 @@ def test_an_albums_popup_has_an_address_of_its_own_and_back_closes_it():
     assert "if (skipRoute) { skipRoute = false; return; }" in script  # (our own history.back() is not a navigation to draw)
     assert "if (albumOpen !== null && album !== albumOpen)" in script and "await albumDialog(Number(album))" in script
     assert 'history.replaceState(null, "", "#/library")' in script  # (a pasted address leaves the Library behind: the albums list is the Library)
+
+
+def test_the_name_fields_of_the_forms_suggest_the_people_of_the_library():
+    """The credits of the album's form and the writer, artist… of the Library's form are a picker: the people already known are chosen from a list, a new
+    name is just typed. The clicks are checked in a browser; this keeps the pieces together (names stay `;`-separated, a name has a comma)."""
+    app, lib, css = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
+    assert "function personPicker(input)" in app and '"/api/people", { params: { q: typed, limit: 8 } }' in app and 'input.value.lastIndexOf(";")' in app
+    assert ", r, personPicker(n)));" in app  # (the credit rows of the album's form)
+    assert 'person ? personPicker(input) : input' in lib and '"writer", "artist", "inker", "colorist", "letterer", "coverartist"' in lib
+    assert ".combo-list" in css
