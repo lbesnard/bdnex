@@ -32,3 +32,14 @@ def short_path(path: str, root: Optional[str]) -> str:
         if path.startswith(root):
             return path[len(root):]
     return path
+
+
+def process_memory() -> str:
+    """What this process holds in memory now (``"3.1 GB"``), or ``""`` where it cannot be read (not Linux). Logged beside a task and a slow request: a server that
+    stops answering because the machine swaps needs the growth to be seen task by task."""
+    try:
+        with open("/proc/self/statm") as statm:
+            pages = int(statm.read().split()[1])
+        return human_size(pages * os.sysconf("SC_PAGE_SIZE"))
+    except (OSError, ValueError, IndexError):
+        return ""

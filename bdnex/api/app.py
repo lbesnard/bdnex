@@ -27,6 +27,7 @@ from bdnex.api import auth, settings_api
 from bdnex.api.history import History
 from bdnex.api.watch import Watcher
 from bdnex.api.jobs import SPECS, Busy, JobError, JobManager
+from bdnex.formatting import process_memory
 from bdnex.config import Settings, user_config_path
 from bdnex.api.browse_api import details_of
 from bdnex.library import Library, browse, journal
@@ -353,7 +354,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         response = await call_next(request)
         took = time.monotonic() - began
         if took >= SLOW_REQUEST:  # what `docker logs` shows when the page "does not answer": which request, how long
-            logging.getLogger("bdnex.api").warning("slow request: %s %s took %.1f s (status %s)", request.method, request.url.path, took, response.status_code)
+            logging.getLogger("bdnex.api").warning("slow request: %s %s took %.1f s (status %s, server memory %s)", request.method, request.url.path, took, response.status_code, process_memory() or "?")
         if getattr(request.state, "change", False) and response.status_code < 400:
             who = (username if password else "token" if token else "local") + "@" + client(request)
             history.record(who, request.method, request.url.path, response.status_code, getattr(request.state, "detail", None))
