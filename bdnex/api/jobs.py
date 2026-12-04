@@ -13,6 +13,7 @@ import ctypes
 import io
 import itertools
 import json
+import logging
 import os
 import re
 import threading
@@ -30,6 +31,13 @@ class JobError(ValueError):
 
 class Busy(RuntimeError):
     """Another job is running."""
+
+
+from bdnex.api import memtrace  # noqa: E402
+from bdnex.formatting import give_back_memory, mebibytes, process_memory  # noqa: E402
+
+logger = logging.getLogger("bdnex.api.jobs")
+task_logger = logging.getLogger("bdnex.task")
 
 
 @dataclass
@@ -361,6 +369,8 @@ class _Log(io.TextIOBase):
                 self._partial = ""
 
     def _add(self, line: str) -> None:
+        if line.strip():
+            task_logger.info("#%s %s", self.job.id, line)  # `docker logs` shows what each task says, as the page's Tasks card does
         self.job.lines.append(line)
         if len(self.job.lines) > MAX_LINES:
             del self.job.lines[0]
@@ -368,6 +378,7 @@ class _Log(io.TextIOBase):
 
 
 STORED_JOBS = 30     # earlier runs kept across a restart
+KEEP_FINISHED = 60   # finished runs kept in memory (each holds up to MAX_LINES lines of output): the Tasks page lists these
 STORED_LINES = 300   # lines kept of each
 
 
@@ -490,6 +501,7 @@ class JobManager:
     def _run(self, job: Job, function: Callable) -> None:
         log = _Log(job, self._lock)
         job.thread_id = threading.get_ident()
+        logger.warning("task started: #%s %s (server memory %s)", job.id, job.label, process_memory() or "?")  # a warning only so that `docker logs` shows it by default: a hang is often a long task
         status = "failed"
         try:
             from bdnex.ui import prompts
@@ -514,6 +526,13 @@ class JobManager:
         finally:
             self._finish(job, log, status)
 
+    def _forget_old(self) -> None:
+        """Keep the last :data:`KEEP_FINISHED` finished runs: a server up for days held the output of every task it ever ran (5,000 lines for a chatty one)."""
+        with self._lock:
+            finished = sorted((j for j in self.jobs.values() if j.status not in ("running", "queued")), key=lambda j: j.id)
+            for old in finished[:-KEEP_FINISHED]:
+                del self.jobs[old.id]
+
     def _finish(self, job: Job, log, status: str) -> None:
         """Put away a run that is over. A cancel injects ``KeyboardInterrupt`` into the job's thread at any moment: one sent just as the
         run ended could land in here and leave the slot taken (every later job "busy") or the status at "running" for ever. So no
@@ -532,7 +551,14 @@ class JobManager:
                     with contextlib.suppress(RuntimeError):  # already released by a first try that was cut short
                         self._running.release()
                 job.status = status
+                before = process_memory() or "?"
+                kept, alive, in_use, blocks = give_back_memory()
+                logger.warning("task %s: #%s %s (%.0f s, server memory %s, %s after giving back what is free, %s Python objects alive, %s malloc in use, %s Python blocks)",
+                               status, job.id, job.label, (job.finished or time.time()) - (job.started or job.finished or time.time()), before,
+                               mebibytes(kept) if kept else "?", f"{alive:,}", mebibytes(in_use) if in_use else "?", f"{blocks:,}")
+                memtrace.report(f"task #{job.id}")
                 self._save()
+                self._forget_old()
                 self._dispatch()  # the next one in the queue starts now
                 return
             except KeyboardInterrupt:

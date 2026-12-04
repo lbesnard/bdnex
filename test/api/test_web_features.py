@@ -71,7 +71,7 @@ def test_the_review_queue_and_the_first_page_of_a_file(env):
         lib.set_cover_file(item["album"]["id"], "bedetheque/10.png")
     assert web.get("/api/review").json()["items"][0]["album"]["has_cover"] is True
     picture = web.get(f"/api/files/{item['file_id']}/cover")
-    assert picture.status_code == 200 and picture.headers["content-type"] == "image/png" and picture.content[:4] == b"\x89PNG"
+    assert picture.status_code == 200 and picture.headers["content-type"] == "image/jpeg" and picture.content[:3] == b"\xff\xd8\xff"  # (kept as a small JPEG)
     assert web.get("/api/files/999/cover").status_code == 404
 
 
@@ -273,3 +273,235 @@ def test_a_piece_of_work_submitted_while_a_task_runs_waits_and_gives_its_result(
             break
         time.sleep(0.05)
     assert job.status == "done" and job.result == {"linked": 2}
+
+
+def test_the_first_page_of_a_file_is_kept_on_disk_and_made_again_when_it_is_gone(env, monkeypatch):
+    # (a RAR or a PDF is slow to open: the page asked for it again at every visit; now the archive is opened once, the picture lives in cover.dir/files)
+    from bdnex.importer import covers
+
+    settings, book, album = env
+    with Library.for_settings(settings, readonly=True) as lib:
+        fid = lib.get_file(str(book))["id"]
+    opened = []
+    real = covers.front_cover
+    monkeypatch.setattr(covers, "front_cover", lambda path, fmt: opened.append(path) or real(path, fmt))
+    web = client(settings)
+    first = web.get(f"/api/files/{fid}/cover?width=360")
+    small = web.get(f"/api/files/{fid}/cover?width=120")
+    assert first.status_code == small.status_code == 200 and len(small.content) < len(first.content) and len(opened) == 1  # opened once; a small tile gets a smaller picture
+    kept = list((settings.cover_path / "files").rglob(f"{fid}-*.jpg"))
+    assert len(kept) == 1 and kept[0].read_bytes() == first.content
+    kept[0].unlink()  # lost (a cleaned folder, a new container with an empty volume): made again by itself
+    assert web.get(f"/api/files/{fid}/cover").status_code == 200 and len(opened) == 2 and kept[0].exists()
+    os.unlink(book)  # the file is not there (a drive not mounted): the kept picture is still shown
+    assert web.get(f"/api/files/{fid}/cover?width=360").content == first.content and len(opened) == 2
+    big = web.get(f"/api/files/{fid}/cover?width=700")  # past the kept size: read from the file, as before (here it is gone: no picture)
+    assert big.status_code == 404
+
+
+def test_a_slow_request_and_a_task_are_logged_as_warnings_so_docker_logs_shows_them(env, monkeypatch, caplog):
+    """A server that "does not answer" leaves nothing to read in `docker logs` unless the slow requests and long tasks are named."""
+    import time
+
+    from bdnex.api import app as app_module
+
+    settings, book, album = env
+    monkeypatch.setattr(app_module, "SLOW_REQUEST", 0.0)
+    with caplog.at_level("WARNING", logger="bdnex.api"):
+        assert client(settings).get("/api/health").status_code == 200
+    assert any("slow request: GET /api/health took" in r.getMessage() for r in caplog.records)
+
+    from bdnex.api.jobs import JobManager
+
+    caplog.clear()
+    jobs = JobManager(settings)
+    with caplog.at_level("WARNING", logger="bdnex.api"):
+        jobs.submit("Say hello", lambda out: out.write("hi\n") and None)
+        for _ in range(100):
+            if any("task done" in r.getMessage() or "task failed" in r.getMessage() for r in caplog.records):
+                break
+            time.sleep(0.05)
+    messages = [r.getMessage() for r in caplog.records]
+    assert any(m.startswith("task started:") and "Say hello" in m for m in messages)
+    assert any(m.startswith(("task done:", "task failed:")) and "Say hello" in m and "after giving back what is free" in m and "Python objects alive" in m and "malloc in use" in m and "Python blocks" in m for m in messages)
+
+
+def test_requests_and_the_output_of_tasks_are_logged_and_a_task_keeps_the_servers_log_setup(env, caplog, monkeypatch):
+    """`docker logs` shows each request (not the pictures), what a task says, and keeps doing so after a task that sets up logging itself."""
+    import logging
+    import time
+
+    from bdnex.api.jobs import JobManager
+    from bdnex.ui import output
+
+    settings, book, album = env
+    with caplog.at_level("INFO", logger="bdnex"):
+        client(settings).get("/api/health")
+        client(settings).get("/static/app.js")
+    got = [r.getMessage() for r in caplog.records]
+    assert any(m.startswith("GET /api/health 200 ") and " ms (server memory " in m for m in got)
+    assert not any("/static/app.js" in m for m in got)  # the page's own files are only there at debug level
+
+    caplog.clear()
+    monkeypatch.setattr(output, "SERVER_OWNS_LOGGING", True)
+    before = list(logging.getLogger().handlers)
+    jobs = JobManager(settings)
+
+    def work(out):
+        output.setup_logging(2)  # what `import` does first
+        out.write("Reading 3 files\n")
+
+    with caplog.at_level("INFO", logger="bdnex"):
+        jobs.submit("Say hello", work)
+        for _ in range(100):
+            if any(r.getMessage().startswith(("task done", "task failed")) for r in caplog.records):
+                break
+            time.sleep(0.05)
+    assert logging.getLogger().handlers == before  # the task did not replace the server's handler
+    assert any(r.getMessage().endswith("Reading 3 files") and r.name == "bdnex.task" for r in caplog.records)
+
+
+def test_a_picture_that_makes_the_server_grow_is_logged_with_the_growth(env, caplog, monkeypatch):
+    """The pictures are not logged (a page asks for hundreds), unless one of them is where the memory went."""
+    from bdnex.api import app as app_module
+
+    settings, book, album = env
+    held = iter([100 << 20, 100 << 20, 190 << 20])  # at start, after the first picture, after the second
+    monkeypatch.setattr(app_module, "process_bytes", lambda: next(held, 190 << 20))
+    web = client(settings)
+    with caplog.at_level("INFO", logger="bdnex"):
+        web.get("/static/app.js")                                   # the same size as before: not logged
+        web.get("/static/app.css")                                  # +90 MB: logged, with the growth
+    got = [r.getMessage() for r in caplog.records]
+    assert not any("/static/app.js" in m for m in got)
+    assert any("/static/app.css" in m and ", +90" in m for m in got)
+
+
+def test_covers_not_yet_kept_are_read_a_few_at_a_time_and_each_file_once(env):
+    """A page of covers asks for dozens at once: opening that many archives together piles up memory (a PDF can be hundreds of MB)."""
+    import threading
+    import time
+
+    from bdnex.library import filecovers
+
+    settings, book, album = env
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=200, height=300)
+    png = page.get_pixmap(dpi=40).tobytes("png")
+    now, peak, reads = [0], [0], []
+    lock = threading.Lock()
+
+    def opening(file_id):
+        def read_first_page():
+            with lock:
+                now[0] += 1
+                peak[0] = max(peak[0], now[0])
+                reads.append(file_id)
+            time.sleep(0.05)
+            with lock:
+                now[0] -= 1
+            return png
+        return read_first_page
+
+    rows = [{"id": n, "size": 10, "mtime": 1.0, "path": f"/x/{n}.cbz"} for n in range(1, 9)]
+    work = [threading.Thread(target=filecovers.get, args=(settings, rows[n % 8], opening(rows[n % 8]["id"]))) for n in range(16)]  # each file asked twice
+    for thread in work:
+        thread.start()
+    for thread in work:
+        thread.join()
+    assert peak[0] <= filecovers.OPENING_AT_ONCE
+    assert sorted(reads) == list(range(1, 9))  # the second request for a file found the picture the first had just kept
+
+
+def test_giving_memory_back_hands_a_freed_heap_to_the_system():
+    """After a task the server hands back what it freed: the allocator would keep it, and the size on `docker stats` only ever grew."""
+    import sys
+
+    from bdnex.formatting import give_back_memory, process_bytes
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("reads /proc and glibc")
+    junk = [bytearray(1000) for _ in range(150_000)]  # ~150 MB in many small pieces: what a parsed page leaves behind
+    grown = process_bytes()
+    del junk
+    kept, alive, in_use, blocks = give_back_memory()
+    assert kept and alive > 0 and in_use > 0 and blocks > 0
+    assert kept < grown - (50 << 20)
+
+
+def test_memory_tracing_says_what_python_holds_and_at_level_2_which_line_grew(caplog, monkeypatch):
+    import tracemalloc
+
+    from bdnex.api import memtrace
+
+    memtrace.start()
+    try:
+        with caplog.at_level("WARNING", logger="bdnex.api.memtrace"):
+            memtrace.report("first")  # (level 1: the total only, at once)
+        assert any(r.getMessage().startswith("memory after first: Python holds") for r in caplog.records)
+        assert not any("by line of code" in r.getMessage() for r in caplog.records)
+
+        monkeypatch.setenv("BDNEX_TRACE_MEMORY", "2")
+        caplog.clear()
+        with caplog.at_level("WARNING", logger="bdnex.api.memtrace"):
+            memtrace.report("second").join()  # (the first look at the lines has nothing to compare with)
+            kept = [bytes(10_000) for _ in range(300)]  # ~3 MB held from one line of this test
+            memtrace.report("third").join()
+        text = "\n".join(r.getMessage() for r in caplog.records)
+        assert "nothing to compare with yet" in text
+        assert "memory by line of code, after third:" in text and "test_web_features.py" in text and "MiB" in text  # the line that holds it is named
+        assert kept
+    finally:
+        tracemalloc.stop()
+        memtrace._before = None
+
+
+
+def test_a_server_keeps_the_output_of_the_last_finished_tasks_only(env, monkeypatch):
+    import time
+
+    from bdnex.api import jobs as jobs_module
+    from bdnex.api.jobs import JobManager
+
+    settings, book, album = env
+    monkeypatch.setattr(jobs_module, "KEEP_FINISHED", 5)
+    manager = JobManager(settings)
+    for n in range(12):
+        manager.submit(f"Task {n}", lambda out: out.write("line\\n") and None)
+        for _ in range(200):
+            if not manager.busy() and not manager.queued():
+                break
+            time.sleep(0.02)
+    for _ in range(150):  # (the last task is forgotten a moment after it frees the slot, which is what the loop above waits for)
+        if len(manager.jobs) == 5:
+            break
+        time.sleep(0.02)
+    assert len(manager.jobs) == 5
+    assert [job.label for job in manager.all()] == [f"Task {n}" for n in (11, 10, 9, 8, 7)]  # the newest are the ones kept
+
+
+def test_server_memory_in_the_log_is_always_in_mebibytes():
+    """`1.0 GiB` for everything between 1024 and 1126 MiB made the figures of a log useless for seeing a change."""
+    from bdnex.formatting import mebibytes
+
+    assert mebibytes(1023 * 2**20 + 2**19) == "1023.5 MiB"
+    assert mebibytes(1030 * 2**20) == "1030.0 MiB"  # (not "1.0 GiB")
+    assert mebibytes(0) == "0.0 MiB"
+
+
+def test_malloc_in_use_follows_what_is_held_not_the_size_of_the_process():
+    """The number that tells a leak from fragmentation: it rises when somebody keeps memory and falls when it is freed."""
+    import sys
+
+    from bdnex.formatting import malloc_in_use, trim_heap
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("glibc")
+    before = malloc_in_use()
+    held = [bytes(2_000_000) for _ in range(20)]  # 40 MB
+    assert malloc_in_use() - before > 30 << 20
+    del held
+    trim_heap(force=True)
+    assert malloc_in_use() - before < 10 << 20

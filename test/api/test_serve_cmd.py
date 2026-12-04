@@ -50,3 +50,12 @@ def test_a_public_address_with_a_password_starts_and_the_login_is_passed_on(conf
     monkeypatch.setenv("BDNEX_USER", "me")
     assert serve_cmd.run(["--host", "0.0.0.0"]) == 0
     assert seen["app"]["password"] == "pw" and seen["app"]["username"] == "me"
+
+
+def test_the_server_owns_the_log_setup_while_it_runs_only(config, monkeypatch):
+    from bdnex.ui import output
+
+    seen = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: seen.append(output.SERVER_OWNS_LOGGING))
+    assert serve_cmd.run([]) == 0
+    assert seen == [True] and output.SERVER_OWNS_LOGGING is False

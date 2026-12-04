@@ -160,6 +160,17 @@ function autoLoad(box) {
   new MutationObserver(() => { watcher.unobserve(box); watcher.observe(box); }).observe(box, { childList: true });
 }
 
+// The kind of a file as a small coloured badge with a picture, as file managers do: a zip of pictures (cbz), a rar of pictures (cbr), a PDF, an e-book.
+// The colour and the glyph say it at a glance in a long list; the word stays for a screen reader and for a kind that has no picture of its own.
+const FORMATS = { cbz: ["\u{1F4E6}", "cbz", "CBZ: a zip archive of pictures"], cbr: ["\u{1F5DC}", "cbr", "CBR: a rar archive of pictures"],
+                  pdf: ["\u{1F4D5}", "pdf", "PDF"], epub: ["\u{1F4D6}", "epub", "EPUB"], cb7: ["\u{1F4E6}", "cbz", "CB7: a 7-zip archive of pictures"] };
+function formatBadge(format) {
+  const kind = String(format || "").toLowerCase().replace(/^\./, "");
+  if (!kind) return null;
+  const [glyph, css, hint] = FORMATS[kind] || ["\u{1F4C4}", "other", kind.toUpperCase()];
+  return el("span", { class: "fmt fmt-" + css, title: hint }, el("span", { "aria-hidden": "true" }, glyph), " " + kind.toUpperCase());
+}
+
 function cover(path, fallbackText) {
   const box = el("div", { class: "cover" });
   const img = el("img", { alt: "", loading: "lazy" });
@@ -430,7 +441,7 @@ const VIEWS = {
         const box = el("input", { type: "checkbox", checked: true, "aria-label": "tick " + i.path.split("/").pop(), onchange: () => {
           box.checked ? pick.ids.add(i.file_id) : pick.ids.delete(i.file_id); all.checked = pick.ids.size === items.length; count(); } });
         rowBoxes.push([box, i.file_id]);
-        return el("tr", {}, el("td", {}, box), el("td", {}, i.path.split("/").pop()), el("td", {}, i.id ? label(i) : el("span", { class: "hint" }, "no album")), el("td", { class: "hint" }, i.format || ""));
+        return el("tr", {}, el("td", {}, box), el("td", {}, i.path.split("/").pop()), el("td", {}, i.id ? label(i) : el("span", { class: "hint" }, "no album")), el("td", { class: "hint" }, formatBadge(i.format)));
       });
       found.replaceChildren(items.length ? el("div", { class: "panel scroll task-files" }, el("table", { class: "lib-table" },
         el("thead", {}, el("tr", {}, el("th", {}, all), el("th", {}, "File"), el("th", {}, "Album"), el("th", {}, ""))), el("tbody", {}, rows)))
@@ -525,7 +536,7 @@ const VIEWS = {
       f.id ? el("button", { onclick: () => post(f, "spare", { spare: !f.spare }) }, f.spare ? "Not a spare version" : "Mark as spare version") : null,
       f.id ? el("button", { onclick: async () => (await askYes(`Forget which album ${f.path} belongs to?`, "Unlink", true)) && post(f, "unlink") }, "Unlink from its album") : null,
       el("button", { class: "danger", onclick: async () => (await askYes(`Move ${f.path} to the trash? (Restore it from the Trash page.)`, "Move to the trash", true)) && post(f, "trash", { reason: "moved to the trash from the Files page" }) }, "Move to the trash")));
-    const rows = data.items.map(f => el("tr", {}, el("td", {}, f.path), el("td", {}, f.format), el("td", {}, size(f.size)),
+    const rows = data.items.map(f => el("tr", {}, el("td", {}, f.path), el("td", {}, formatBadge(f.format)), el("td", {}, size(f.size)),
       el("td", {}, f.corrupted ? el("span", { class: "tag bad" }, "damaged") : "", f.spare ? el("span", { class: "tag" }, "spare") : "", f.review ? el("span", { class: "tag warn" }, "to review") : ""),
       el("td", {}, actions(f))));
     const to = offset + data.items.length;
@@ -690,7 +701,9 @@ function editForm(a, dialog, note, fileId) {
       if (!r.changed) { out.textContent = "Nothing differs from what is stored."; return; }
       if (preview) { out.textContent = r.changes.join("\n") + "\n\nNot saved yet."; return; }
       if (shared && only.checked) { dialog.close(); return; }  // this file now has another album: the page draws itself again
-      albumDialog(a.id, "Saved. The files still have their old tags until you write them.");
+      dialog.close();  // saved: the popup goes, as every other Save does; the page behind reads its albums again
+      toast("Saved. The files keep their old tags until you write them (Tasks page).");
+      route();
     } catch (e) { out.textContent = e.message; }
   };
   return el("form", { class: "edit", onsubmit: e => { e.preventDefault(); send(false); } },
@@ -812,7 +825,7 @@ async function albumDialog(id, note) {
         note ? el("p", { class: "hint ok" }, note) : null,
         el("dl", {}, rows.filter(r => r[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, Array.isArray(v) || v instanceof Node ? v : String(v))])),
         a.summary ? el("p", {}, a.summary) : null, el("h3", {}, `Files (${a.files.length})`),
-        a.files.map(f => el("div", { style: "margin:4px 0" }, el("div", { class: "hint" }, `${f.format} · ${size(f.size)} — ${f.path}`), editionLine(f, a), f.id != null ? komgaButton(f.id) : null)))));
+        a.files.map(f => el("div", { style: "margin:4px 0" }, el("div", { class: "hint" }, formatBadge(f.format), ` ${size(f.size)} — ${f.path}`), editionLine(f, a), f.id != null ? komgaButton(f.id) : null)))));
   if (!dialog.open) dialog.showModal();
   albumAddress(id, dialog);
 }

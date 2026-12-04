@@ -8,6 +8,7 @@ import sys
 
 from bdnex.config import LOCAL_HOSTS
 from bdnex.ui import context
+from bdnex.ui import output
 from bdnex.ui.output import add_verbosity, setup_logging
 
 
@@ -52,5 +53,16 @@ def run(argv: list[str]) -> int:
     print(f"bdnex serving the library on http://{host}:{port}/  (API documentation: /docs)  "
           + ("[changes allowed]" if allow else "[read-only: add --allow-changes (or api.allow_changes: true) to run tasks and edit]") + ("  [token required]" if token else "")
           + ("  [login required]" if password else ""), file=sys.stderr)
-    uvicorn.run(create_app(settings, token=token, allow_changes=allow, password=password, username=username), host=host, port=port, log_level="warning")
+    app = create_app(settings, token=token, allow_changes=allow, password=password, username=username)
+    from bdnex.api import memtrace
+
+    if memtrace.wanted():
+        memtrace.start()
+        print("bdnex: following Python memory (BDNEX_TRACE_MEMORY): the server is slower and holds more; at the end of each task it says what Python holds"
+              + (", and which lines of code hold more (a few minutes later)" if memtrace.level() >= 2 else ""), file=sys.stderr)
+    output.SERVER_OWNS_LOGGING = True  # the tasks it runs keep this log setup (`docker logs` shows the server's lines and each task's output)
+    try:
+        uvicorn.run(app, host=host, port=port, log_level="warning")
+    finally:
+        output.SERVER_OWNS_LOGGING = False
     return 0

@@ -6,13 +6,14 @@ file (keep / unlink) is the existing ``POST /api/review/{id}/decide``.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
 import time
 from typing import Any, Optional
 
-from fastapi import Depends, HTTPException, Query, Request
+from fastapi import Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from bdnex.library import Library, browse, bulk, folders, journal, labels, manual
@@ -48,6 +49,7 @@ class CheckCache:
         self.stamp: Optional[tuple] = None
         self.checks: dict[str, dict] = {}
         self.known = False
+        self.version = 0  # grows with each answer: what was built from an older one is out of date
         self.running = False
         self.finished = -self.MIN_GAP  # (when the last one ended: the first one may start at once)
         self.took = 0.0  # seconds the last one took
@@ -72,6 +74,7 @@ class CheckCache:
                 found = folders.to_check(lib, browse.plan(lib, settings))
             with self.lock:
                 self.checks, self.stamp, self.known = found, stamp, True
+                self.version += 1
         except Exception as err:  # (a template that cannot say, a library that cannot be read: no marker, the tree still shows)
             logging.getLogger(__name__).info("the folders to check could not be worked out: %s", err)
         finally:
@@ -106,6 +109,38 @@ class CheckCache:
 
 
 CHECKS = CheckCache()
+
+
+class StampCache:
+    """The answer to a question about the library, kept until the library file changes (and, for a key that says so, until the folders to check do).
+
+    The front page asks the same two questions (the folder tree and the overview) every couple of seconds while a task runs, and each one reads
+    every file of the library: seconds of CPU on a big collection, with no change in between. The library file's own stamp (``CheckCache.stamp_of``:
+    date and size of the file and its write-ahead log) tells when something was written. What is kept is only ever read, never changed."""
+
+    SETTLED = 1_000_000_000  # nanoseconds: a write is only trusted to show in the stamp once the file has stood still this long
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.items: dict[Any, tuple] = {}
+
+    def get(self, settings, key, compute):
+        stamp = CheckCache.stamp_of(settings)  # read before the answer is worked out: a write during the work leaves a stamp that is already old
+        if stamp is None:
+            return compute()
+        with self.lock:
+            hit = self.items.get(key)
+            if hit is not None and hit[0] == stamp:
+                return hit[1]
+        value = compute()
+        newest = max((part[0] for part in stamp[1:] if part), default=0)
+        if time.time_ns() - newest > self.SETTLED:  # a file dated a moment ago may be written again within the clock's step: not kept yet
+            with self.lock:
+                self.items[key] = (stamp, value)  # the keys are a handful, never a request's own words
+        return value
+
+
+ANSWERS = StampCache()
 
 
 def tree(library: Library, strong: float, checks: Optional[dict[str, dict]] = None, ready: bool = True) -> dict[str, Any]:
@@ -147,7 +182,7 @@ def row_json(row) -> dict[str, Any]:
     return {"file_id": row.file_id, "path": row.path, "name": row.path.rsplit("/", 1)[-1], "folder": row.folder, "album": row.album,
             "album_id": row.album_id, "album_url": row.album_url, "score": row.score, "cover": row.cover, "link": row.link,
             "level": browse.level_of(row.link, row.previous), "review": row.previous, "why": row.why, "facts": row.facts,
-            "dest": row.dest, "spare": row.spare, "edition": row.edition, "kind": row.album_kind, "volume": row.volume, "category": row.category}
+            "dest": row.dest, "spare": row.spare, "format": row.format, "edition": row.edition, "kind": row.album_kind, "volume": row.volume, "category": row.category}
 
 
 def details_of(file: dict[str, Any], album: Optional[dict[str, Any]], cover_exists: bool = False) -> dict[str, Any]:
@@ -201,7 +236,8 @@ def _name_of(path: str) -> str:
 
 def form_fields(one_album: bool = False) -> list[tuple[str, str, str]]:
     """The fields the form offers for many files: what they share, and the few that differ file to file (as the review screen's form).
-    For files of ONE album every field is there (title, ISBN, pages, the date too): a value on many albums would be a mistake, on one it is the edit."""
+    For files of ONE album every field is there (title, ISBN, pages, the date too): a value on many albums would be a mistake, on one it is the edit.
+    The same for ONE file that has no album yet (nothing online): its title is what makes the album that is written by hand."""
     if one_album:
         return [f for f in manual.FIELDS if f[0] != "volume"]  # (the number has a box of its own for each file)
     return [f for f in manual.FIELDS if f[0] in (*manual.SHARED, "category", "subseries", "cycle", "alternate_number")]
@@ -223,8 +259,12 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
     @app.get("/api/browse/tree", dependencies=guarded,
              summary="The folders of the collection, with what each needs (confirmed / doubtful / medium counts, green cyan orange red)")
     def browse_tree(lib: Library = Depends(library_dep)):
-        checks, ready = CHECKS.get(settings)
-        return tree(lib, strong, checks, ready)
+        # (this also starts the background look at the folders when the library has changed, except while a task runs: it is pure Python, takes the
+        # interpreter from the page and from the task, and the library changes all the time then: the first tree after the task asks for it)
+        checks, ready = CHECKS.get(settings, refresh=not (jobs is not None and (jobs.busy() or jobs.queued())))
+        # What is kept is the finished JSON: turning a tree of thousands of folders into text is most of what a repeated question costs.
+        body = ANSWERS.get(settings, ("tree", strong, ready, CHECKS.version), lambda: json.dumps(tree(lib, strong, checks, ready), ensure_ascii=False).encode())
+        return Response(content=body, media_type="application/json")
 
     @app.post("/api/version-labels", dependencies=guarded,
               summary="**Change:** remember a name for \"another version of this album\" (it is offered next time, here and in the review screen)")
@@ -329,7 +369,7 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         chosen = {t.path for t in targets}
         albums = {t.album_id for t in targets}
         outside = sorted({f["path"] for a in albums if a is not None for f in lib.files_for_album(a) if f["path"] not in chosen})
-        return {"fields": [{"key": k, "label": label, "hint": hint, "shared": shared.get(k)} for k, label, hint in form_fields(len(albums) == 1 and None not in albums)],
+        return {"fields": [{"key": k, "label": label, "hint": hint, "shared": shared.get(k)} for k, label, hint in form_fields((len(albums) == 1 and None not in albums) or len(targets) == 1)],
                 "shared_with": len(outside),  # files outside the selection linked to the same album(s): a change would reach them too
                 "kind": shared.get("kind"), "files": files, "version_labels": labels.version_labels(settings, lib), "version_labels_remembered": labels.remembered(lib), "path_fields": sorted(tpl.form_fields_used(settings.paths)), "series_hint": folders_of.pop() if len(folders_of) == 1 else "",
                 "restorable": any(manual.is_site_album(lib, t.album_id) for t in targets)}
