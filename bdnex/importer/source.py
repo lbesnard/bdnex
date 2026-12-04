@@ -14,7 +14,7 @@ from typing import Callable, Optional, Protocol, runtime_checkable
 from bdnex.library.models import AlbumInfo
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)  # (slots: 373,000 of them are kept in memory; a `__dict__` each was about a third of their size)
 class Candidate:
     """One possible album for a file name, found without any network access."""
 

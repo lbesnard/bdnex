@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from typing import Any
 
 from fastapi import Depends, HTTPException, Query, Request
@@ -43,23 +44,34 @@ class Apply(BaseModel):
     fetch: bool = True  # read the pages of the new links afterwards (a task)
 
 
+SIGNATURE_EVERY = 5.0  # seconds between looks at whether the stored sitemaps changed (a reading of a few rows)
+
+
 def album_list(settings):
-    """The album list, loaded once (a few seconds, 370,000 albums) and searched from memory. Not kept with its library connection."""
+    """The album list, loaded once (a few seconds, 370,000 albums) and searched from memory. Not kept with its library connection. Built again when the
+    stored sitemaps change (`bdnex init`, an import that fetched them again): it used to be kept for good, so the search missed the new albums and the old
+    list stayed in memory beside the new one."""
     from bdnex.importer.album_search import AlbumList
     from bdnex.importer.registry import create_source, offline_settings
 
     key = str(settings.library_path)
     with _lock:
-        if _index["key"] == key and _index["list"] is not None:
+        now = time.monotonic()
+        if _index["key"] == key and _index["list"] is not None and now - _index.get("checked", 0.0) < SIGNATURE_EVERY:
             return _index["list"]
         with Library.for_settings(settings, readonly=True) as lib:
             source = create_source(settings.source, lib, offline_settings(settings))
             if not source.is_ready() or not hasattr(source, "catalogue"):
                 raise HTTPException(409, "The album list is not downloaded yet: run `bdnex init` first.")
+            signature = source._sitemap_signature() if hasattr(source, "_sitemap_signature") else ""
+            if _index["key"] == key and _index["list"] is not None and _index.get("signature") == signature:
+                _index["checked"] = now  # the same sitemaps: the list in memory is still the album list
+                return _index["list"]
+            _index.update(key=None, list=None)  # (let go of the old list first: the new one must not be built beside it)
             found = AlbumList(source)
             found.load_series()  # (before the library closes)
         found.source = None  # (the library is closed: nothing may use the source again)
-        _index.update(key=key, list=found)
+        _index.update(key=key, list=found, signature=signature, checked=now)
         return found
 
 
