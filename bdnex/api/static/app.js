@@ -263,18 +263,33 @@ const VIEWS = {
       next < data.count ? el("div", { class: "more" }, el("button", { onclick: () => VIEWS.albums.draw(q, next, items) }, `Show more (${data.count - next})`)) : null);
   } },
 
-  people: { name: "People", icon: "☺", async draw(q = "", offset = 0) {
+  people: { name: "People", icon: "☺", async draw(q = "", offset = 0, ticked = new Map()) {
     const mine = ++drawToken;
     const data = await api("/api/people", { params: { q, limit: 100, offset } });
     if (mine !== drawToken) return;
-    const rows = data.items.map(p => el("tr", {}, el("td", {}, el("a", { href: albumsWith("author", p.name) }, p.name)), el("td", {}, String(p.albums)),
-      el("td", {}, Object.entries(p.roles).flatMap(([role, n], i) => [i ? " · " : "", filterLink(role.toLowerCase() in { writer: 1, penciller: 1, inker: 1, colorist: 1, letterer: 1, coverartist: 1 } ? role.toLowerCase() : "author", p.name, `${role} ${n}`, `${p.name} as ${role}`)]))));
+    const again = () => VIEWS.people.draw(q, offset, ticked);
+    const merge = el("button", { type: "button", class: "primary", disabled: true, onclick: () => mergeDialog([...ticked.values()], () => VIEWS.people.draw(q, offset)) });
+    const sync = () => {
+      merge.textContent = ticked.size ? `Merge the ${ticked.size} ticked…` : "Merge ticked…";
+      merge.disabled = ticked.size < 2 || !canChange();
+      merge.title = !canChange() ? "Turn on api.allow_changes to change people" : ticked.size < 2 ? "Tick two or more spellings of one person" : "Make the ticked names one person";
+    };
+    const rows = data.items.map(p => {
+      const box = el("input", { type: "checkbox", "aria-label": "tick " + p.name, onchange: e => { e.target.checked ? ticked.set(p.id, p) : ticked.delete(p.id); sync(); } });
+      box.checked = ticked.has(p.id);
+      return el("tr", {}, el("td", {}, box),
+        el("td", {}, el("a", { href: albumsWith("author", p.name) }, p.name), (p.also || []).length ? el("div", { class: "hint", style: "margin:0" }, "also: ", p.also.join(", ")) : null,
+          canChange() ? el("button", { type: "button", title: "Change this name", "aria-label": "rename " + p.name, onclick: () => renameDialog(p, again), style: "margin-left:8px;padding:0 6px;border:0;background:none;cursor:pointer;font-size:1rem" }, "✎") : null),
+        el("td", {}, String(p.albums)),
+        el("td", {}, Object.entries(p.roles).flatMap(([role, n], i) => [i ? " · " : "", filterLink(role.toLowerCase() in { writer: 1, penciller: 1, inker: 1, colorist: 1, letterer: 1, coverartist: 1 } ? role.toLowerCase() : "author", p.name, `${role} ${n}`)])));
+    });
+    sync();
     const to = offset + data.items.length;
-    render(...header("People", `${data.count} credited name(s). Each name is one entry: the same person under two spellings is two entries.`),
-      searchBox("part of a name", q, v => VIEWS.people.draw(v, 0)),
-      el("div", { class: "panel scroll", style: "margin-top:12px" }, data.items.length ? el("table", {}, el("thead", {}, el("tr", {}, ["Name", "Albums", "Roles"].map(h => el("th", {}, h)))), el("tbody", {}, rows)) : "Nobody found."),
-      el("div", { class: "more" }, el("button", { disabled: offset === 0, onclick: () => VIEWS.people.draw(q, Math.max(0, offset - 100)) }, "‹ Previous"), " ",
-        el("button", { disabled: to >= data.count, onclick: () => VIEWS.people.draw(q, to) }, "Next ›")));
+    render(...header("People", `${data.count} credited name(s). Each name is one entry: the same person under two spellings is two entries. Tick them and merge, or change a name with ✎.`),
+      el("div", { class: "row" }, searchBox("part of a name", q, v => VIEWS.people.draw(v, 0)), merge),
+      el("div", { class: "panel scroll", style: "margin-top:12px" }, data.items.length ? el("table", {}, el("thead", {}, el("tr", {}, ["", "Name", "Albums", "Roles"].map(h => el("th", {}, h)))), el("tbody", {}, rows)) : "Nobody found."),
+      el("div", { class: "more" }, el("button", { disabled: offset === 0, onclick: () => VIEWS.people.draw(q, Math.max(0, offset - 100), ticked) }, "‹ Previous"), " ",
+        el("button", { disabled: to >= data.count, onclick: () => VIEWS.people.draw(q, to, ticked) }, "Next ›")));
   } },
 
   series: { name: "Series", icon: "☰", async draw(name = "", onlyMissing = false) {
@@ -726,6 +741,66 @@ async function bulkEdit(q, count) {
     el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Change every album of this search"), el("p", { class: "hint" }, rich(`Search: \`${q}\` (${count} album(s)). Each line sets one field on all of them.`)),
       rows, el("div", { class: "row", style: "margin-top:8px" }, el("button", { onclick: addRow }, "Add a field")), out,
       el("div", { class: "row d-actions" }, el("button", { onclick: () => send(true) }, "Preview"), el("button", { class: "primary", disabled: !canChange(), onclick: async () => (await askYes(`Change ${count} album(s)?`, "Change them", true)) && send(false) }, "Save"))));
+  dialog.showModal();
+}
+
+// What was asked of the people page is done at once, or (a task is running) behind the task: then the page waits for it to end.
+async function afterChange(done, what, redraw) {
+  if (!done.queued) { toast(what + " The files keep their old tags until you write them (Tasks page).", false); refreshBadge(); redraw(); return; }
+  toast("A task is running: the change waits for it.");
+  for (let i = 0; i < 600; i++) {
+    await new Promise(r => setTimeout(r, 1000));
+    const job = await api("/api/jobs/" + done.queued);
+    if (job.status === "done" || job.status === "failed" || job.status === "cancelled") {
+      if (job.status !== "done") { alert((job.lines || []).slice(-3).join("\n") || "The change could not be made."); return; }
+      toast(what + " The files keep their old tags until you write them (Tasks page).", false); refreshBadge(); redraw(); return;
+    }
+  }
+}
+
+function renameDialog(person, redraw) {
+  const dialog = $("#dialog"), box = el("input", { type: "text", value: person.name, "aria-label": "name", style: "width:100%" }), problem = el("p", { class: "err", role: "alert" });
+  const save = async () => {
+    const name = box.value.trim();
+    if (!name || name === person.name) { dialog.close(); return; }
+    problem.textContent = "";
+    try {
+      const done = await api("/api/people/rename", { method: "POST", body: { id: person.id, name } });
+      dialog.close();
+      await afterChange(done, done.merged ? `“${person.name}” and “${name}” are one person now.` : `Renamed to “${name}”.`, redraw);
+    } catch (e) { problem.textContent = e.message; }
+  };
+  box.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+  dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+    el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Change a name"),
+      el("p", { class: "hint" }, `${person.albums} album(s). The old name is remembered, so a later import of “${person.name}” credits the new one. If the new name is already someone else’s, the two become one person.`),
+      box, problem, el("div", { class: "row d-actions", style: "justify-content:flex-end" }, el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"), el("button", { type: "button", class: "primary", onclick: save }, "Save"))));
+  dialog.showModal(); box.focus(); box.select();
+}
+
+function mergeDialog(people, redraw) {
+  const dialog = $("#dialog"), ordered = [...people].sort((a, b) => b.albums - a.albums || a.name.localeCompare(b.name));
+  let keep = ordered[0];
+  const name = el("input", { type: "text", value: keep.name, "aria-label": "name to keep", style: "width:100%" }), problem = el("p", { class: "err", role: "alert" });
+  const radios = ordered.map((p, i) => {
+    const radio = el("input", { type: "radio", name: "keep", checked: i === 0, onchange: () => { keep = p; name.value = p.name; } });
+    return el("label", { class: "row", style: "gap:8px;margin:4px 0" }, radio, el("span", {}, el("strong", {}, p.name), el("span", { class: "hint", style: "margin:0 0 0 8px" }, `${p.albums} album(s)`)));
+  });
+  const save = async () => {
+    const final = name.value.trim();
+    problem.textContent = "";
+    try {
+      const done = await api("/api/people/merge", { method: "POST", body: { keep_id: keep.id, ids: ordered.filter(p => p.id !== keep.id).map(p => p.id) } });
+      if (!done.queued && final && final !== keep.name) await api("/api/people/rename", { method: "POST", body: { id: keep.id, name: final } });
+      dialog.close();
+      await afterChange(done, `${ordered.length} spellings are “${done.queued ? keep.name : final || keep.name}” now.`, redraw);
+    } catch (e) { problem.textContent = e.message; }
+  };
+  dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+    el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, `Make ${ordered.length} names one person`),
+      el("p", { class: "hint" }, "Their credits, in every album and role, become the chosen one’s. The other names are remembered as spellings of him, so a later import does not bring them back. Undo takes it back."),
+      el("p", {}, "Keep:"), ...radios, el("p", { style: "margin-bottom:4px" }, "Written as:"), name, problem,
+      el("div", { class: "row d-actions", style: "justify-content:flex-end" }, el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"), el("button", { type: "button", class: "primary", onclick: save }, "Merge"))));
   dialog.showModal();
 }
 

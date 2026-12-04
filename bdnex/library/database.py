@@ -407,7 +407,54 @@ class Library:
         row = self.conn.execute(f"SELECT id FROM {table} WHERE name = ?", (name,)).fetchone()
         if row:
             return row["id"]
+        if table == "people":  # a spelling that was merged into another person, or renamed, is that person
+            alias = self.conn.execute("SELECT person_id FROM person_aliases WHERE alias = ?", (name,)).fetchone()
+            if alias:
+                return alias["person_id"]
         return self.conn.execute(f"INSERT INTO {table}(name) VALUES (?)", (name,)).lastrowid
+
+    # ---------------------------------------------------------------- people
+    def merge_people(self, keep_id: int, other_ids: list[int]) -> dict[str, int]:
+        """Make the people ``other_ids`` the person ``keep_id``: their credits (in every album and role) become his, the name of each is remembered
+        as another spelling of him (a later import of that spelling credits him), and they are removed. ``{"merged": people, "credits": rows moved}``."""
+        others = sorted({int(i) for i in other_ids} - {int(keep_id)})
+        keep = self.conn.execute("SELECT id, name FROM people WHERE id = ?", (keep_id,)).fetchone()
+        if keep is None:
+            raise LookupError(f"no person {keep_id}")
+        moved = 0
+        with self.conn:
+            for other_id in others:
+                other = self.conn.execute("SELECT id, name FROM people WHERE id = ?", (other_id,)).fetchone()
+                if other is None:
+                    raise LookupError(f"no person {other_id}")
+                moved += self.conn.execute("UPDATE OR IGNORE album_credits SET person_id = ? WHERE person_id = ?", (keep["id"], other_id)).rowcount
+                self.conn.execute("DELETE FROM album_credits WHERE person_id = ?", (other_id,))  # (the credits he already had: the same album and role twice)
+                self.conn.execute("UPDATE OR REPLACE person_aliases SET person_id = ? WHERE person_id = ?", (keep["id"], other_id))
+                self.conn.execute("INSERT OR REPLACE INTO person_aliases(alias, person_id) VALUES (?, ?)", (other["name"], keep["id"]))
+                self.conn.execute("DELETE FROM people WHERE id = ?", (other_id,))
+            self.conn.execute("DELETE FROM person_aliases WHERE alias = ?", (keep["name"],))  # (his own name needs no alias)
+        return {"merged": len(others), "credits": moved}
+
+    def rename_person(self, person_id: int, name: str) -> dict[str, Any]:
+        """Give the person another name. The old name is remembered as another spelling. When the new name already belongs to someone else, the two
+        become one person (under that name): ``{"id": who he is now, "name": his name, "merged": bool}``."""
+        name = " ".join(str(name).split())
+        if not name:
+            raise ValueError("a name cannot be empty")
+        person = self.conn.execute("SELECT id, name FROM people WHERE id = ?", (person_id,)).fetchone()
+        if person is None:
+            raise LookupError(f"no person {person_id}")
+        if person["name"] == name:
+            return {"id": person["id"], "name": name, "merged": False}
+        same = self.conn.execute("SELECT id FROM people WHERE name = ? AND id != ?", (name, person_id)).fetchone()
+        if same:
+            self.merge_people(same["id"], [person_id])
+            return {"id": same["id"], "name": name, "merged": True}
+        with self.conn:
+            self.conn.execute("UPDATE people SET name = ? WHERE id = ?", (name, person_id))
+            self.conn.execute("DELETE FROM person_aliases WHERE alias = ?", (name,))
+            self.conn.execute("INSERT OR REPLACE INTO person_aliases(alias, person_id) VALUES (?, ?)", (person["name"], person_id))
+        return {"id": person_id, "name": name, "merged": False}
 
     # ---------------------------------------------------------------- series
     def add_series(self, info: SeriesInfo) -> int:
@@ -1642,10 +1689,12 @@ class Library:
         rows = self.conn.execute(
             f"SELECT p.id, p.name, COUNT(DISTINCT c.album_id) AS albums FROM people p JOIN album_credits c ON c.person_id = p.id {where} "
             "GROUP BY p.id ORDER BY albums DESC, p.name LIMIT ? OFFSET ?", (like, limit, offset)).fetchall()
-        items = [{"id": r["id"], "name": r["name"], "albums": r["albums"], "roles": {}} for r in rows]
+        items = [{"id": r["id"], "name": r["name"], "albums": r["albums"], "roles": {}, "also": []} for r in rows]
         by_id = {item["id"]: item for item in items}
         if by_id:
             marks = ",".join("?" * len(by_id))
+            for r in self.conn.execute(f"SELECT person_id, alias FROM person_aliases WHERE person_id IN ({marks}) ORDER BY alias", list(by_id)):
+                by_id[r["person_id"]]["also"].append(r["alias"])
             for r in self.conn.execute(f"SELECT person_id, role, COUNT(*) AS n FROM album_credits WHERE person_id IN ({marks}) GROUP BY person_id, role", list(by_id)):
                 by_id[r["person_id"]]["roles"][r["role"]] = r["n"]
         return {"count": total, "items": items}

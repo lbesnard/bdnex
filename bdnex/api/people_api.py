@@ -1,0 +1,68 @@
+"""Changing people on the web page: another name for one, or two spellings made one person.
+
+The credits move in the library at once, and what each was called is remembered (``person_aliases``), so the next import does not make the old spelling
+again. The comic files keep their old tags until you write them (Tasks page). Each change is one step Undo takes back."""
+
+from __future__ import annotations
+
+from fastapi import HTTPException, Request
+from pydantic import BaseModel, Field
+
+from bdnex.library import Library, journal
+
+MAX_PEOPLE = 200  # people merged in one go
+
+
+class Rename(BaseModel):
+    id: int
+    name: str = Field(min_length=1, max_length=300)
+
+
+class Merge(BaseModel):
+    keep_id: int
+    ids: list[int] = Field(max_length=MAX_PEOPLE)  # (an empty list is refused by the handler, after the guard: every writing route answers 403 first)
+
+
+def register(app, settings, guarded, can_change, jobs) -> None:
+    def work(request: Request, label, change):
+        """Do ``change(library)`` as one undoable step. While a task runs it waits its turn behind it (``{"queued": job}``), like linking and confirming."""
+        can_change(request)
+
+        def do():
+            with Library.for_settings(settings) as lib:
+                try:
+                    with journal.record(lib, label):
+                        return change(lib)
+                except LookupError as err:
+                    raise HTTPException(404, str(err)) from err
+                except ValueError as err:
+                    raise HTTPException(400, str(err)) from err
+
+        if jobs.busy() or jobs.queued():
+            job = jobs.submit(label, lambda log: {"result": do()})
+            request.state.detail = {"queued": True, "job": job.id}
+            return {"queued": job.id}
+        return do()
+
+    @app.post("/api/people/rename", dependencies=guarded,
+              summary="**Change:** another name for a person (the old one is remembered; a name already taken makes the two one person)")
+    def people_rename(body: Rename, request: Request):
+        def change(lib):
+            old = lib.conn.execute("SELECT name FROM people WHERE id = ?", (body.id,)).fetchone()
+            done = lib.rename_person(body.id, body.name)
+            request.state.detail = {"id": body.id, "from": old["name"] if old else None, "to": done["name"], "merged": done["merged"]}
+            return done
+
+        return work(request, f"Rename a person to “{' '.join(body.name.split())[:60]}”", change)
+
+    @app.post("/api/people/merge", dependencies=guarded,
+              summary="**Change:** make several people one (`ids` become `keep_id`: their credits, and their names as other spellings)")
+    def people_merge(body: Merge, request: Request):
+        def change(lib):
+            if not set(body.ids) - {body.keep_id}:
+                raise ValueError("choose at least one other person to merge into him")
+            done = lib.merge_people(body.keep_id, body.ids)
+            request.state.detail = {"keep_id": body.keep_id, "ids": body.ids, **done}
+            return done
+
+        return work(request, f"Merge {len(set(body.ids) - {body.keep_id})} people", change)
