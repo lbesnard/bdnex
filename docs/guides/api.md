@@ -96,7 +96,9 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | endpoint | returns |
 | --- | --- |
 | `/api/albums?q=&limit=&offset=` | albums matching `q`, paged (`limit` up to 1000, 100 by default): `count` is how many match in all, `items` one window (cut in the database, so a big library is not read to show 100 albums) |
-| `/api/people?q=&limit=&offset=` | every credited name once (a name is one row of the library's `people` table), most albums first, with the number of albums by role |
+| `/api/people?q=&limit=&offset=` | every credited name once (a name is one row of the library's `people` table), most albums first, with the number of albums by role and the other spellings (`also`) |
+| `POST /api/people/rename` `{id, name}` | **change**: another name for a person; the old one is remembered; a name already taken makes the two one person. One undoable step; waits behind a running task (`{"queued": job}`) |
+| `POST /api/people/merge` `{keep_id, ids}` | **change**: make `ids` the person `keep_id` (their credits become his, their names his other spellings). One undoable step; waits behind a running task |
 | `/api/albums/{id}` | one album with its credits, genres, files and your `marks` (the album's, and each file's) |
 | `POST /api/albums/{id}/edit` | **change (a preview is not):** edit an album's fields by hand: `{"preview": true, "fields": {"title": "…", "credits": {"Writer": ["A"]}}}`; answers `changes` (as `bdnex edit -n` prints them) and, when stored, the new album. A bad value is `400` with the reason. `"only_file": FILE_ID` : when other files share the album, that file gets an album of its own (a copy) first, so only it changes (three files of one site page can be volumes 1, 2, 3) |
 | `POST /api/edit` | **change (a preview is not):** `{"q": "series:nains", "set": ["publisher=Soleil"], "preview": true}`, as `bdnex edit QUERY --set`; at most 2000 albums, never an empty query |

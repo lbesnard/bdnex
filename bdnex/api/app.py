@@ -798,6 +798,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
 
     paths_api.register(app, settings, guarded, library, can_change, jobs, allow_changes)
 
+    from bdnex.api import people_api
+
+    people_api.register(app, settings, guarded, can_change, jobs)
+
     from bdnex.api import link_api
 
     link_api.register(app, settings, guarded, library, can_change, jobs, allow_changes)

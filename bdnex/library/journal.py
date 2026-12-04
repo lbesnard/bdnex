@@ -15,7 +15,7 @@ import sqlite3
 import zlib
 from typing import Any, Iterator, Optional
 
-TABLES = ("publishers", "people", "genres", "series", "albums", "album_credits", "album_genres", "files", "file_attrs", "album_attrs")  # parents first
+TABLES = ("publishers", "people", "person_aliases", "genres", "series", "albums", "album_credits", "album_genres", "files", "file_attrs", "album_attrs")  # parents first
 KEEP = 50  # entries kept
 
 

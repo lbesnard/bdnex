@@ -331,4 +331,15 @@ MIGRATIONS = [
     """
     ALTER TABLE files ADD COLUMN edition TEXT;
     """,
+    # --- version 22 ------------------------------------------------------
+    # `person_aliases`: a name that now stands for another person. Merging two spellings of one author (`Serpieri` into `Serpieri, Paolo Eleuteri`) or
+    # renaming one remembers the old name here, so that the next import or reparse, which finds the old spelling in the album page, credits the person
+    # you chose instead of making the old name again. `alias` is compared without regard to case.
+    """
+    CREATE TABLE person_aliases (
+        alias     TEXT PRIMARY KEY COLLATE NOCASE,
+        person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE
+    );
+    CREATE INDEX idx_person_aliases_person ON person_aliases(person_id);
+    """,
 ]
