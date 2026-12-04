@@ -58,7 +58,8 @@ def run(argv: list[str]) -> int:
 
     if memtrace.wanted():
         memtrace.start()
-        print("bdnex: following Python memory (BDNEX_TRACE_MEMORY): the server is slower, and says what grows at the end of each task", file=sys.stderr)
+        print("bdnex: following Python memory (BDNEX_TRACE_MEMORY): the server is slower and holds more; at the end of each task it says what Python holds"
+              + (", and which lines of code hold more (a few minutes later)" if memtrace.level() >= 2 else ""), file=sys.stderr)
     output.SERVER_OWNS_LOGGING = True  # the tasks it runs keep this log setup (`docker logs` shows the server's lines and each task's output)
     try:
         uvicorn.run(app, host=host, port=port, log_level="warning")

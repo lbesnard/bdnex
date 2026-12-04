@@ -52,7 +52,7 @@ A library of tens of thousands of files needs about 0.5 GB for the page; raise `
 
 If `docker stats` shows the memory climbing over days (the server's log lines end with `server memory …`), one setting to try is `MALLOC_ARENA_MAX: "2"` under `environment:`. It makes the C library share a few memory pools between the server's threads instead of keeping one per thread. It is not in the default file because it was not shown to change anything on a real library; it is harmless to try.
 
-To find out where the memory goes, add `BDNEX_TRACE_MEMORY: "1"` under `environment:` for a while. The server then follows every Python allocation (it runs about twice as slowly) and, at the end of each task, logs what Python holds (`memory after task #12: Python holds 310 MiB`) and the lines of code that hold more than at the end of the task before. If the server's size keeps growing while "Python holds" does not, what grows is not Python's (a picture or archive library, or the memory allocator).
+To find out where the memory goes, add `BDNEX_TRACE_MEMORY: "1"` under `environment:` for a while (and keep `mem_limit` at 3g or more). The server then follows every Python allocation (it holds a few hundred MB more and runs several times slower) and, at the end of each task, logs what Python holds (`memory after task #12: Python holds 310.4 MiB`). If the server's size keeps growing while "Python holds" does not, what grows is not Python's (a picture or archive library, or the memory allocator). With `"2"` it also logs, a few minutes after each task and in a thread of its own, the lines of code that hold more than after the task before.
 
 ## When the page does not answer
 
