@@ -57,7 +57,7 @@ Read more: [Querying the library](queries.md), [Maintaining](maintaining.md#seri
 | Cover wall | ➖ | ➖ | ✅ |
 | A series and its volumes (owned, missing); say a series is complete | ✅ | `series`, `series NAME --complete` | ✅ Series view |
 | Shopping list of missing volumes | ➖ | `missing` | ➖ |
-| Mark a file as a favorite (♡), list the favorites | ➖ | `mark`, `ls attr:favorite` | ✅ Library heart and Favorites filter |
+| Mark a file as a favorite (♡), list the favorites | ➖ | `mark`, `ls attr:favorite` | ✅ Library heart, Mark as favorite, filter Favorite |
 | Wishlist: albums you want and do not have yet (offline; their details are read afterwards, and a file you get for one clears it) | ➖ | `wish` | ✅ Wishlist view |
 | Statistics (formats, sizes, by genre, year...) | ➖ | `stats --by` | ✅ Overview |
 | Health report (damaged files, doubtful covers, albums to fetch) | ✅ | `check` | ✅ Health view |

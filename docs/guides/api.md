@@ -111,7 +111,8 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | `GET /api/wishlist` | the albums you want and have no file for (`bdnex wish`): label, series, volume, year, publisher, address, the day wished, `read` (their page was read), `has_cover` |
 | `POST /api/wishlist` | **change:** `{"albums": ["245127", "https://…-245127.html"], "fetch": true}`: wish for albums (offline: the record comes from the album list); answers `added`, `messages` (an album you already have is refused with its reason) and `job` (the `wish-fetch` task that reads their pages and covers; queued behind a running task) |
 | `POST /api/series/{id}/complete` | **change:** `{"complete": true}` says you are done with the series (nothing is missing from it, whatever the site lists), `false` takes it back; `/api/series` and `/api/series/{id}` say `complete` |
-| `POST /api/files/{id}/favorite` | **change:** `{"favorite": true}` puts the heart (the file mark `favorite`) on a file, `false` takes it off; the Library's files and a file's card say `favorite`, and the filter is `Other:favorites` |
+| `POST /api/favorites` | **change:** `{"file_ids": [1, 2], "favorite": true}`: the heart on several files, one step for Undo (a file that does not exist changes none) |
+| `POST /api/files/{id}/favorite` | **change:** `{"favorite": true}` puts the heart (the file mark `favorite`) on a file, `false` takes it off; the Library's files and a file's card say `favorite`, and the filter is `Favorite:yes` |
 | `DELETE /api/wishlist/{album_id}` | **change:** take a wish back (404 when the album is not wished for) |
 | `/api/stats?q=` | what `bdnex stats --json` prints: albums (read or only matched), files (linked, damaged, flagged, by format), stored pages; `q` limits it to a query. **Breaking:** the old flat counts are gone (`/api/overview` has the front page's) |
 | `/api/fields` | the fields a query can use, each with its kind and a line of help (`bdnex fields`) |

@@ -431,7 +431,6 @@ function libraryDialogs(host) {
 let libraryRestore = null, libraryShellNode = null;
 const libraryShell = () => libraryShellNode;
 
-const FAVORITES = "Other:favorites";  // the filter of the heart
 const NOT_CONFIRMED = "Review:not confirmed";  // the filter group and value of browse.GROUPS
 
 async function drawLibrary(params) {
@@ -739,9 +738,14 @@ async function drawLibrary(params) {
       el("button", { class: "primary", disabled: !target.length || !canChange(),
         title: canChange() ? "Set fields on the ticked files together (or on the file you are looking at, when none is ticked)" : "Read-only server: `api.allow_changes` lets you edit here",
         onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"),
-      el("button", { type: "button", class: "fav-filter" + (state.facets.has(FAVORITES) ? " on" : ""), "aria-pressed": String(state.facets.has(FAVORITES)),
-        title: "Only the files you marked with the heart (the filter Other: favorites)",
-        onclick: () => { state.facets.has(FAVORITES) ? state.facets.delete(FAVORITES) : state.facets.add(FAVORITES); changed(); } }, state.facets.has(FAVORITES) ? "♥ Favorites" : "♡ Favorites"),
+      // the heart for the ticked files (or the file you look at): all of them hearted already, it takes the hearts off. The filter is Favorite: yes, in the Filters.
+      (() => {
+        const files = target.map(id => state.items.find(i => i.file_id === id)).filter(Boolean), every = files.length && files.every(f => f.favorite);
+        return el("button", { type: "button", disabled: !target.length || !canChange(), busy: "Saving…",
+          title: canChange() ? "Put the heart on the ticked files (or on the file you are looking at); on files that all have it, take it off. List them with the filter Favorite: yes" : "Read-only server: `api.allow_changes` lets you mark favorites",
+          onclick: async () => { await api("/api/favorites", { method: "POST", body: { file_ids: target, favorite: !every } }); files.forEach(f => { f.favorite = !every; }); drawTable(); drawBar(); if (state.current) drawDetail(); } },
+          every ? "♥ Not favorite" : "♡ Mark as favorite");
+      })(),
       el("span", { class: "viewmode", role: "group", "aria-label": "how the files are shown" }, [["details", "☰", "Details"], ["small", "▦", "Small icons"], ["large", "▩", "Large icons"], ["compare", "▥", "Compare covers with Bédéthèque"]].map(([id, icon, text]) =>
         el("button", { type: "button", title: text, "aria-pressed": String(state.view === id), class: state.view === id ? "on" : "",
           onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),

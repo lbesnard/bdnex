@@ -47,7 +47,7 @@ Tick folders or filters to list their files.
 folders and filters. The address keeps the selection, so you can
 bookmark it; `#/albums?q=…` links (a name in a credit, for instance) open the Library with that search.
 
-**Favorites.** The transparent heart ♡ on a file (a row, an icon, its card) marks it as a favorite; **♡ Favorites** in the toolbar lists only those. It is the mark `favorite` (`bdnex ls --files attr:favorite`); Undo takes it back, and it needs `api.allow_changes`.
+**Favorites.** The transparent heart ♡ on a file (a row, an icon, its card) marks it as a favorite; **Mark as favorite** in the toolbar hearts the ticked files (or the file you are looking at) at once, and the filter **Favorite: yes** (in the Filters) lists only those. It is the mark `favorite` (`bdnex ls --files attr:favorite`); Undo takes it back, and it needs `api.allow_changes`.
 
 **Three ways to look at the files** (buttons at the right of the toolbar; the page remembers your choice): the table, small or large icons.
 

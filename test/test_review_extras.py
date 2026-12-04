@@ -288,7 +288,7 @@ def test_the_filters_list_albums_by_state_series_genre_and_a_click_shows_their_f
         seen["choices"] = [c for c in app.facet_choices if c[0] == "Series"]
 
     drive(db, root, script)
-    assert seen["groups"][:4] == ["Colour", "Link", "Review", "Other"] and "Series" in seen["groups"]
+    assert seen["groups"][:5] == ["Colour", "Link", "Review", "Favorite", "Other"] and "Series" in seen["groups"]
     assert seen["states"]["duplicates"] == "2" and seen["states"]["confirmed"] == "1"
     assert seen["dups"] == ["Klezmer T05 main.cbz", "Klezmer T05 spare.cbz"] and seen["tintin"] == 3
     assert ("Series", "Klezmer", 2) in seen["choices"]

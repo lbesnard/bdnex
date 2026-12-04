@@ -42,11 +42,12 @@ def test_the_heart_is_a_change_that_marks_the_file_and_the_list_says_so(env):
 def test_the_favorites_filter_lists_only_the_hearts_and_counts_them(env):
     settings, path, _ = env
     web = client(settings, allow_changes=True)
-    assert listed(web, "Other:favorites") == []
+    assert listed(web, "Favorite:yes") == []
     heart(web, file_id(settings, path))
-    assert [i["path"] for i in listed(web, "Other:favorites")] == [path]
-    other = {v["value"]: v["count"] for v in next(g for g in web.get("/api/browse/facets").json()["groups"] if g["name"] == "Other")["values"]}
-    assert other["favorites"] == 1
+    assert [i["path"] for i in listed(web, "Favorite:yes")] == [path]
+    counts = {v["value"]: v["count"] for v in next(g for g in web.get("/api/browse/facets").json()["groups"] if g["name"] == "Favorite")["values"]}
+    assert counts["yes"] == 1  # a filter group of its own: yes lists the hearts, no the others
+    assert len(listed(web, "Favorite:no")) == len(listed(web)) - 1
 
 
 def test_a_heart_is_one_step_that_undo_takes_back(env):
@@ -68,3 +69,23 @@ def test_a_missing_volume_says_when_it_is_on_the_wishlist(env):
         series = lib.conn.execute("SELECT series_id FROM albums WHERE id = ?", (wished["id"],)).fetchone()[0]
     volumes = web.get(f"/api/series/{series}").json()["volumes"]
     assert [v["wanted"] for v in volumes if v["url"] == NAINS] == [True] and not any(v["owned"] for v in volumes if v["url"] == NAINS)
+
+
+def test_several_files_get_the_heart_in_one_undoable_step(env, make_cbz, tmp_path):
+    settings, path, album = env
+    other = make_cbz("Autre.cbz", pages=2, directory=str(tmp_path / "comics"))
+    with Library.for_settings(settings) as lib:
+        lib.add_file(other, album)
+    ids = [file_id(settings, path), file_id(settings, other)]
+    assert client(settings).post("/api/favorites", json={"file_ids": ids}, headers=HEADERS).status_code == 403
+    web = client(settings, allow_changes=True)
+    assert web.post("/api/favorites", json={"file_ids": []}, headers=HEADERS).status_code == 400
+    assert web.post("/api/favorites", json={"file_ids": ids + [9999]}, headers=HEADERS).status_code == 404
+    assert [i["favorite"] for i in listed(web)] == [False, False]  # the refused call changed nothing
+    assert web.post("/api/favorites", json={"file_ids": ids}, headers=HEADERS).json() == {"files": 2, "favorite": True}
+    assert [i["favorite"] for i in listed(web, "Favorite:yes")] == [True, True]
+    assert web.post("/api/undo", headers=HEADERS).status_code == 200  # both at once
+    assert listed(web, "Favorite:yes") == []
+    web.post("/api/favorites", json={"file_ids": ids}, headers=HEADERS)
+    web.post("/api/favorites", json={"file_ids": ids, "favorite": False}, headers=HEADERS)
+    assert listed(web, "Favorite:yes") == []

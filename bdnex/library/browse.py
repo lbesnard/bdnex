@@ -37,25 +37,25 @@ OTHERS = (("duplicates", "several files for one album"), ("versions", "a version
           ("to inherit", "an album of a series whose other albums share a collection, cycle or category you set by hand, and it has none"),
           ("values differ", "a series whose albums hold several hand-set collections, cycles or categories: check them by hand"),
           ("tags to write", "the album changed since the file's tags were written (`write`, `move`, an import): write them again"),
-          ("Komga to update", "the album changed since the book was sent to Komga (`komga push`): send it again"),
-          ("favorites", "the files you marked with the heart (the mark `favorite`)"))
+          ("Komga to update", "the album changed since the book was sent to Komga (`komga push`): send it again"))
+FAVORITE = (("yes", "the files you marked with the heart (the mark `favorite`)"), ("no", "the others"))
+FAVORITE_SQL = {"yes": "f.id IN (SELECT file_id FROM file_attrs WHERE key = 'favorite')", "no": "f.id NOT IN (SELECT file_id FROM file_attrs WHERE key = 'favorite')"}
 ADDED = (("last day", "put in the library in the last 24 hours"), ("last 7 days", "put in the library in the last week"),
          ("last 30 days", "put in the library in the last month"))
 ADDED_SQL = {"last day": "f.added >= datetime('now', '-1 day')", "last 7 days": "f.added >= datetime('now', '-7 days')",
              "last 30 days": "f.added >= datetime('now', '-30 days')"}  # (`added` is when the file was first registered, in UTC)
 QUALITY = tuple((name, text) for name, _, text in _quality.TIERS) + ((_quality.NOT_MEASURED, "`bdnex check --quality` measures the files that were not"),)
-DESCRIBED = {name: text for group in (LINKS, COLOURS, REVIEWS, OTHERS, ADDED, QUALITY) for name, text in group}
-NO_LETTERS = ("Colour", "Link", "Review", "Other", "Added", "Quality")  # short groups: always a plain list, with what each value means
+DESCRIBED = {name: text for group in (LINKS, COLOURS, REVIEWS, OTHERS, FAVORITE, ADDED, QUALITY) for name, text in group}
+NO_LETTERS = ("Colour", "Link", "Review", "Favorite", "Other", "Added", "Quality")  # short groups: always a plain list, with what each value means
 LATEST_CHANGE = ("(CASE WHEN a.changed_at IS NULL THEN f.changed_at WHEN f.changed_at IS NULL THEN a.changed_at "
                  "WHEN a.changed_at > f.changed_at THEN a.changed_at ELSE f.changed_at END)")  # when the album or the file last changed (NULL: not since schema v23)
 OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM files WHERE album_id IS NOT NULL GROUP BY album_id HAVING COUNT(*) > 1))",
              "versions": "a.relation IS NOT NULL", "damaged": "f.corrupted = 1",
              "to inherit": inherit.TO_INHERIT_SQL, "values differ": inherit.DIFFER_SQL,
              "tags to write": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.written_at IS NULL OR {LATEST_CHANGE} > f.written_at))",
-             "favorites": "f.id IN (SELECT file_id FROM file_attrs WHERE key = 'favorite')",
              "Komga to update": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.komga_at IS NULL OR {LATEST_CHANGE} > f.komga_at))"}
 JOINS = "FROM files f LEFT JOIN albums a ON a.id = f.album_id LEFT JOIN series s ON s.id = a.series_id"
-GROUPS = ("Colour", "Link", "Review", "Other", "Added", "Quality", "Kind", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
+GROUPS = ("Colour", "Link", "Review", "Favorite", "Other", "Added", "Quality", "Kind", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
 COLOUR_OF = {"auto matched": "cyan", "manual": "cyan", "medium match": "orange", "doubtful": "red", "no album": "red"}  # for a file not confirmed
 
 
@@ -118,6 +118,8 @@ def _text_condition(group: str, value: str, strong: float = 90.0) -> tuple[str, 
                 "no album online": f"({CONFIRMED_SQL} AND f.album_id IS NULL)"}[value], []
     if group == "Other":
         return OTHER_SQL[value], []
+    if group == "Favorite":
+        return FAVORITE_SQL[value], []
     if group == "Added":
         return ADDED_SQL[value], []
     if group == "Quality":
@@ -152,6 +154,7 @@ def facets(library, strong: float = 90.0) -> dict[str, list[tuple[str, int]]]:
     found["Review"] = [("confirmed", total(lambda link, ok, none: ok)), ("not confirmed", total(lambda link, ok, none: not ok)),
                        ("no album online", total(lambda link, ok, none: ok and none))]
     found["Other"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {OTHER_SQL[name]}").fetchone()[0]) for name, _ in OTHERS]
+    found["Favorite"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {FAVORITE_SQL[name]}").fetchone()[0]) for name, _ in FAVORITE]
     found["Added"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {ADDED_SQL[name]}").fetchone()[0]) for name, _ in ADDED]
     found["Quality"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {_text_condition('Quality', name)[0]}", _text_condition("Quality", name)[1]).fetchone()[0])
                         for name, _ in QUALITY]
