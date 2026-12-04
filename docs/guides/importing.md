@@ -351,7 +351,7 @@ bdnex review series:nains            # only some of them (same terms as `bdnex l
 bdnex review --list                  # just list them, and why
 bdnex check --matches                # weigh every match against its album page and list the ones that look wrong
 bdnex check --matches --fix          # the same, and flag them; then `bdnex review` goes through them
-bdnex review --list --json           # the flagged files with the reason, for a script or an assistant
+bdnex review --list --json           # the flagged files with the reason, for a script
 ```
 
 ### Saying which album it is: `import --album`
@@ -376,7 +376,7 @@ album page works, even a very recent one; a number must be in the album list (`b
 ```bash
 bdnex candidates --low                       # the files whose match is in doubt, each with its best albums
 bdnex candidates series:nains --limit 8      # chosen files, whatever their state
-bdnex candidates --low --json                # for a script or an assistant
+bdnex candidates --low --json                # for a script
 bdnex candidates --low --limit 3 --cover     # also compare the covers (saved ones are read from disk)
 bdnex candidates --low series:nains          # a query narrows it: the same terms as `bdnex ls --files`
 ```
@@ -387,7 +387,7 @@ of the album list (`*` is the one now linked) with their score and the evidence 
 volume, year and authors. Only an album whose page was read has a year and credits to weigh; the others say
 `page not read`, so a candidate that looks right is worth a `bdnex import --fetch` before you decide. Nothing is
 requested and nothing changes (with `--cover`, one cover per candidate is requested, politely). To redo a file:
-`bdnex import --match --force FILE`. See [Checking the matches](checking-matches.md) for the whole procedure, by hand or with an assistant.
+`bdnex import --match --force FILE`. See [Checking the matches](checking-matches.md) for the whole procedure.
 
 `--cover` compares the file's cover with each candidate's (needs OpenCV, see [covers](#checking-covers)) and marks the
 candidate most like it. An album whose page was not read has no known cover address: the usual one, built from the
