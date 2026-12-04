@@ -191,8 +191,12 @@ def details_of(file: dict[str, Any], album: Optional[dict[str, Any]], cover_exis
     from bdnex.ui.describe import credits_line
 
     embedded = file.get("embedded") or {}
+    changed = max([v for v in ((album or {}).get("changed_at"), file.get("changed_at")) if v], default=None)  # (when the album or the file last changed, as the filters read it)
+    owed = lambda sent: bool(album) and bool(changed) and (not sent or changed > sent)  # noqa: E731
     out: dict[str, Any] = {"file": {"size": file.get("size"), "pages": file.get("page_count"),
-                                    "says": {k: str(embedded[k])[:120] for k in ("Series", "Title", "Number", "Year", "Publisher", "Writer") if embedded.get(k)}},
+                                    "says": {k: str(embedded[k])[:120] for k in ("Series", "Title", "Number", "Year", "Publisher", "Writer") if embedded.get(k)},
+                                    "written": file.get("written_at"), "komga": file.get("komga_at"),
+                                    "owed": {"tags": owed(file.get("written_at")), "komga": owed(file.get("komga_at"))}},
                            "album": None}
     if album:
         out["album"] = {"id": album.get("id"), "title": album.get("title"), "series": (album.get("series_record") or {}).get("name") or album.get("series"),

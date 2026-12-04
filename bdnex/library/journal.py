@@ -23,9 +23,12 @@ class Conflict(Exception):
     """The rows of the entry are not as it left them: something else changed them since."""
 
 
+DERIVED = ("changed_at", "written_at", "komga_at")  # kept by triggers and by `write` / `komga push`, not part of an edit: noting them would make a redo refuse (an undo moves `changed_at` again)
+
+
 def _columns(conn, table: str) -> list[str]:
     """The columns that can be noted (a BLOB cannot be a JSON value: none of these tables has one)."""
-    return [row[1] for row in conn.execute(f"PRAGMA table_info({table})") if (row[2] or "").upper() != "BLOB"]
+    return [row[1] for row in conn.execute(f"PRAGMA table_info({table})") if (row[2] or "").upper() != "BLOB" and row[1] not in DERIVED]
 
 
 def _object(prefix: str, columns: list[str]) -> str:

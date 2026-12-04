@@ -886,7 +886,16 @@ function factsTable(item) {
     el("table", {}, el("thead", {}, el("tr", {}, el("th", {}), el("th", {}, "The file says"), el("th", {}, "The album says"))),
       el("tbody", {}, rows.map(([name, mine, theirs, skip]) => el("tr", { class: differ(mine, theirs, skip) ? "differs" : null },
         el("th", {}, name), el("td", {}, mine ?? "·"), el("td", {}, theirs ?? "·"))))),
-    a.summary ? el("p", { class: "hint summary" }, a.summary, a.summary.length >= 400 ? "…" : "") : null);
+    a.summary ? el("p", { class: "hint summary" }, a.summary, a.summary.length >= 400 ? "…" : "") : null,
+    f.written !== undefined ? syncLine(f) : null);
+}
+
+// When the tags of the file were last written and its book in Komga last sent, in UTC; "changed since" when the album was changed after (what the two
+// Library filters *tags to write* and *Komga to update* list).
+function syncLine(f) {
+  const when = v => v ? v.slice(0, 16).replace("T", " ") + " UTC" : "never";
+  const part = (label, v, owed) => el("span", { class: owed ? "err" : "" }, `${label}: ${when(v)}` + (owed ? " — the album changed since" : ""));
+  return el("p", { class: "hint", style: "margin:4px 0 0" }, part("Tags written", f.written, f.owed && f.owed.tags), " · ", part("Sent to Komga", f.komga, f.owed && f.owed.komga));
 }
 
 // A basic reader: the pages of a file one at a time (← → keys, taps on the sides, a swipe), and a grid of the first pages to look at the
