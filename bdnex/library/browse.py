@@ -35,7 +35,9 @@ COLOURS = (("green", "confirmed: you decided (kept, linked, or no album online)"
 REVIEWS = (("confirmed", "you decided"), ("not confirmed", "not yet"), ("no album online", "confirmed with no album: nothing exists online for it"))
 OTHERS = (("duplicates", "several files for one album"), ("versions", "a version or child of another album"), ("damaged", "the file is damaged"),
           ("to inherit", "an album of a series whose other albums share a collection, cycle or category you set by hand, and it has none"),
-          ("values differ", "a series whose albums hold several hand-set collections, cycles or categories: check them by hand"))
+          ("values differ", "a series whose albums hold several hand-set collections, cycles or categories: check them by hand"),
+          ("tags to write", "the album changed since the file's tags were written (`write`, `move`, an import): write them again"),
+          ("Komga to update", "the album changed since the book was sent to Komga (`komga push`): send it again"))
 ADDED = (("last day", "put in the library in the last 24 hours"), ("last 7 days", "put in the library in the last week"),
          ("last 30 days", "put in the library in the last month"))
 ADDED_SQL = {"last day": "f.added >= datetime('now', '-1 day')", "last 7 days": "f.added >= datetime('now', '-7 days')",
@@ -43,9 +45,13 @@ ADDED_SQL = {"last day": "f.added >= datetime('now', '-1 day')", "last 7 days": 
 QUALITY = tuple((name, text) for name, _, text in _quality.TIERS) + ((_quality.NOT_MEASURED, "`bdnex check --quality` measures the files that were not"),)
 DESCRIBED = {name: text for group in (LINKS, COLOURS, REVIEWS, OTHERS, ADDED, QUALITY) for name, text in group}
 NO_LETTERS = ("Colour", "Link", "Review", "Other", "Added", "Quality")  # short groups: always a plain list, with what each value means
+LATEST_CHANGE = ("(CASE WHEN a.changed_at IS NULL THEN f.changed_at WHEN f.changed_at IS NULL THEN a.changed_at "
+                 "WHEN a.changed_at > f.changed_at THEN a.changed_at ELSE f.changed_at END)")  # when the album or the file last changed (NULL: not since schema v23)
 OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM files WHERE album_id IS NOT NULL GROUP BY album_id HAVING COUNT(*) > 1))",
              "versions": "a.relation IS NOT NULL", "damaged": "f.corrupted = 1",
-             "to inherit": inherit.TO_INHERIT_SQL, "values differ": inherit.DIFFER_SQL}
+             "to inherit": inherit.TO_INHERIT_SQL, "values differ": inherit.DIFFER_SQL,
+             "tags to write": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.written_at IS NULL OR {LATEST_CHANGE} > f.written_at))",
+             "Komga to update": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.komga_at IS NULL OR {LATEST_CHANGE} > f.komga_at))"}
 JOINS = "FROM files f LEFT JOIN albums a ON a.id = f.album_id LEFT JOIN series s ON s.id = a.series_id"
 GROUPS = ("Colour", "Link", "Review", "Other", "Added", "Quality", "Kind", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
 COLOUR_OF = {"auto matched": "cyan", "manual": "cyan", "medium match": "orange", "doubtful": "red", "no album": "red"}  # for a file not confirmed

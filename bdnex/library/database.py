@@ -413,6 +413,22 @@ class Library:
                 return alias["person_id"]
         return self.conn.execute(f"INSERT INTO {table}(name) VALUES (?)", (name,)).lastrowid
 
+    # ------------------------------------------------------ what needs pushing
+    def mark_written(self, file_ids: list[int]) -> None:
+        """These files' tags are now what the library says (`write`, `move`, an import: ``files.written_at``)."""
+        self._mark("written_at", file_ids)
+
+    def mark_komga(self, file_ids: list[int]) -> None:
+        """These files' books in Komga are now what the library says (`komga push`: ``files.komga_at``)."""
+        self._mark("komga_at", file_ids)
+
+    def _mark(self, column: str, file_ids: list[int]) -> None:
+        ids = sorted({int(i) for i in file_ids if i is not None})
+        with self.conn:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start:start + 500]
+                self.conn.execute(f"UPDATE files SET {column} = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id IN ({','.join('?' * len(chunk))})", chunk)
+
     # ---------------------------------------------------------------- people
     def merge_people(self, keep_id: int, other_ids: list[int]) -> dict[str, int]:
         """Make the people ``other_ids`` the person ``keep_id``: their credits (in every album and role) become his, the name of each is remembered
@@ -565,18 +581,20 @@ class Library:
                 "SELECT id FROM albums WHERE source = ? AND source_id = ?",
                 (info.source, info.source_id)).fetchone()["id"]
 
-            # credits and genres are replaced wholesale: the source is authoritative
-            self.conn.execute("DELETE FROM album_credits WHERE album_id = ?", (album_id,))
-            for role, names in info.credits.items():
-                for name in names:
-                    self.conn.execute(
-                        "INSERT OR IGNORE INTO album_credits(album_id, person_id, role) VALUES (?, ?, ?)",
-                        (album_id, self._get_or_create("people", name), role))
-            self.conn.execute("DELETE FROM album_genres WHERE album_id = ?", (album_id,))
-            for genre in info.genres:
-                self.conn.execute(
-                    "INSERT OR IGNORE INTO album_genres(album_id, genre_id) VALUES (?, ?)",
-                    (album_id, self._get_or_create("genres", genre)))
+            # credits and genres are replaced wholesale: the source is authoritative. Only when they differ: a page read again that says the same
+            # must not look like a change (the tags and Komga would be thought out of date: `albums.changed_at`, schema v23)
+            credits = {(self._get_or_create("people", name), role) for role, names in info.credits.items() for name in names}
+            had = {(r["person_id"], r["role"]) for r in self.conn.execute("SELECT person_id, role FROM album_credits WHERE album_id = ?", (album_id,))}
+            if credits != had:
+                self.conn.execute("DELETE FROM album_credits WHERE album_id = ?", (album_id,))
+                for person_id, role in sorted(credits):
+                    self.conn.execute("INSERT OR IGNORE INTO album_credits(album_id, person_id, role) VALUES (?, ?, ?)", (album_id, person_id, role))
+            genres = {self._get_or_create("genres", genre) for genre in info.genres}
+            had_genres = {r["genre_id"] for r in self.conn.execute("SELECT genre_id FROM album_genres WHERE album_id = ?", (album_id,))}
+            if genres != had_genres:
+                self.conn.execute("DELETE FROM album_genres WHERE album_id = ?", (album_id,))
+                for genre_id in sorted(genres):
+                    self.conn.execute("INSERT OR IGNORE INTO album_genres(album_id, genre_id) VALUES (?, ?)", (album_id, genre_id))
         self._absorb_alias_stub(info, album_id)
         return album_id
 

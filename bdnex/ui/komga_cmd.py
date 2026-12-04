@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
+from typing import Optional
 
 from bdnex import komga
 from bdnex.library import Library
@@ -86,7 +88,10 @@ def run(argv: list[str], out=sys.stdout, prompter=None, session=None) -> int:
 
     _show(plan, found, args, out, on)
     todo = [step for step in plan if step["payload"]]
-    if args.pretend or not todo:
+    if args.pretend:
+        return 0
+    if not todo:
+        _remember(settings, plan, found["pairs"], set(), args)  # everything compared is as the library says: the Library stops listing it
         return 0
     if not args.yes:
         if prompter is None:
@@ -95,7 +100,30 @@ def run(argv: list[str], out=sys.stdout, prompter=None, session=None) -> int:
         if not prompter.confirm(f"Send {len(todo)} change(s) to Komga?"):
             print("Nothing sent.", file=out)
             return 1
-    return _send(client, todo, out, on)
+    done: set = set()
+    code = _send(client, todo, out, on, done)
+    _remember(settings, plan, found["pairs"], done, args)
+    return code
+
+
+def _remember(settings, plan, pairs, done, args) -> None:
+    """The files whose book (and series, when there was something to say about it) is now as the library says: ``files.komga_at``. Only after a
+    full push: with ``--fields`` or ``--only`` something was left as Komga had it. A step that failed leaves its files as they were."""
+    if args.pretend or args.fields or args.only:
+        return
+    steps = {(step["kind"], step["id"]): step for step in plan}
+    in_step = []
+    for file, book, _ in pairs:
+        if any(steps.get(key) and steps[key]["payload"] and key not in done for key in (("book", book["id"]), ("series", book["seriesId"]))):
+            continue
+        in_step.append(file["file_id"])
+    if not in_step:
+        return
+    try:
+        with Library.for_settings(settings) as library:
+            library.mark_komga(in_step)
+    except Exception as err:  # (a help for the filters, never a reason for a push to fail)
+        logging.getLogger(__name__).debug("could not note what Komga holds: %s", err)
 
 
 def _inspect(client, found, books, albums, args, out, on) -> int:
@@ -282,7 +310,7 @@ def _short(value) -> str:
 GIVE_UP_AFTER = 5  # failures in a row: the server is down, or the key is refused: asking the other thousands would only repeat it
 
 
-def _send(client, todo, out, on) -> int:
+def _send(client, todo, out, on, done: Optional[set] = None) -> int:
     failed = row = sent = 0
     for number, step in enumerate(todo):
         send = client.patch_book if step["kind"] == "book" else client.patch_series
@@ -292,6 +320,8 @@ def _send(client, todo, out, on) -> int:
                 print(results.block("skipped", f"{step['kind']}  {step['label']}", [f"Komga refused {', '.join(left_out)}: left out, the rest was sent"], on), file=out)
             sent += 1
             row = 0
+            if done is not None:
+                done.add((step["kind"], step["id"]))
         except komga.KomgaError as err:
             failed += 1
             row += 1

@@ -569,3 +569,51 @@ def test_a_series_update_leaves_out_a_refused_field_too():
     session = Refusing(body)
     assert komga.Client(CONFIG, session).patch_series("s1", {"title": "T", "titleLock": True, "language": "xx", "languageLock": True}) == ["language"]
     assert session.calls[1] == {"title": "T", "titleLock": True}
+
+
+# ------------------------------------------------------------------- remembering what Komga holds (`files.komga_at`)
+def komga_at(cmd_env):
+    from bdnex.config import load_config
+
+    with Library.for_settings(load_config().settings, readonly=True) as lib:
+        return lib.conn.execute("SELECT komga_at FROM files").fetchone()[0]
+
+
+def test_a_full_push_remembers_when_the_book_was_made_what_the_library_says(cmd_env):
+    assert komga_at(cmd_env) is None
+    send(["push", "-y"], cmd_env)
+    assert komga_at(cmd_env)
+
+
+def test_a_preview_a_partial_push_and_a_failed_push_remember_nothing(cmd_env):
+    send(["push", "-n"], cmd_env)
+    send(["push", "-y", "--fields", "title"], cmd_env)
+    send(["push", "-y", "--only", "books"], cmd_env)
+    assert komga_at(cmd_env) is None  # something was left as Komga had it, or nothing was sent
+
+    class Refusing(FakeSession):
+        def request(self, method, url, **kwargs):
+            if method == "PATCH":
+                self.calls.append((method, url, kwargs.get("json")))
+                return FakeResponse("no", 500)
+            return super().request(method, url, **kwargs)
+
+    session = Refusing([book("b1", cmd_env["url"], cmd_env["size"])], series_meta={"title": "Old"})
+    komga_cmd.run(["push", "-y"], out=io.StringIO(), prompter=Answer(True), session=session)
+    assert komga_at(cmd_env) is None  # the book was not updated: the Library still lists the file
+
+
+def test_a_push_that_finds_nothing_to_send_still_remembers_that_komga_is_as_the_library_says(cmd_env):
+    _, _, first, _ = send(["push", "-y"], cmd_env)
+    sent = {p: body for m, p, body in first.calls if m == "PATCH"}
+    from bdnex.config import load_config
+
+    with Library.for_settings(load_config().settings) as lib:
+        lib.conn.execute("UPDATE files SET komga_at = NULL")  # (as if it were not known)
+        lib.conn.commit()
+    session = FakeSession([book("b1", cmd_env["url"], cmd_env["size"], metadata=sent["api/v1/books/b1/metadata"])],
+                          series_meta=sent["api/v1/series/s1/metadata"])
+    out = io.StringIO()
+    komga_cmd.run(["push", "-y"], out=out, prompter=Answer(True), session=session)
+    assert not [c for c in session.calls if c[0] == "PATCH"]  # nothing differs
+    assert komga_at(cmd_env)
