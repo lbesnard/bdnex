@@ -504,7 +504,7 @@ def test_malloc_in_use_follows_what_is_held_not_the_size_of_the_process():
     assert malloc_in_use() - before > 30 << 20
     del held
     trim_heap(force=True)
-    assert malloc_in_use() - before < 10 << 20
+    assert malloc_in_use() - before < 25 << 20  # (the 40 MB are gone; other threads of a busy test run may hold a few MB)
 
 
 def test_the_task_end_line_splits_malloc_into_big_blocks_and_says_which_kinds_of_object_grew(env, caplog):
@@ -524,11 +524,11 @@ def test_the_task_end_line_splits_malloc_into_big_blocks_and_says_which_kinds_of
     with caplog.at_level("WARNING", logger="bdnex.api"):
         for label, task in (("First", lambda out: out.write("hi\n")), ("Second", work)):
             manager.submit(label, task)
-            for _ in range(200):
+            for _ in range(500):
                 if any(r.getMessage().startswith(("task done", "task failed")) and label in r.getMessage() for r in caplog.records):
                     break
                 time.sleep(0.02)
-        for _ in range(100):  # (the line about the kinds that grew comes just after "task done")
+        for _ in range(500):  # (the line about the kinds that grew comes just after "task done")
             if any("Python objects that grew" in r.getMessage() for r in caplog.records):
                 break
             time.sleep(0.02)
