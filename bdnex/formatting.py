@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from typing import Optional
 
 
@@ -93,8 +94,26 @@ def trim_heap(force: bool = False) -> bool:
     return False
 
 
-def give_back_memory() -> tuple[int, int]:
-    """Collect garbage and ask the C library to hand its free memory back to the system. ``(bytes held afterwards, Python objects alive)``.
+def malloc_in_use() -> int:
+    """Bytes the C allocator has handed out and not got back (``mallinfo2``: every library that uses ``malloc``, Python's large objects included), or 0
+    where it cannot be read. Unlike the size of the process it does not move with fragmentation or with free pages the allocator kept: a number that
+    keeps rising from task to task is memory somebody holds (a leak), whatever the library."""
+    try:
+        import ctypes
+
+        class Info(ctypes.Structure):
+            _fields_ = [(name, ctypes.c_size_t) for name in ("arena", "ordblks", "smblks", "hblks", "hblkhd", "usmblks", "fsmblks", "uordblks", "fordblks", "keepcost")]
+
+        libc = ctypes.CDLL("libc.so.6")
+        libc.mallinfo2.restype = Info
+        info = libc.mallinfo2()
+        return int(info.uordblks + info.hblkhd)
+    except (OSError, AttributeError):
+        return 0
+
+
+def give_back_memory() -> tuple[int, int, int, int]:
+    """Collect garbage and ask the C library to hand its free memory back to the system. ``(bytes held afterwards, Python objects alive, bytes malloc has handed out, small blocks Python holds)``.
 
     A server that parsed big pages keeps what it freed (the allocator holds on to it), so its size only ever grows. Said at the end of a task,
     the two numbers tell a leak (objects alive keep rising from task to task) from memory that was only not given back (they stay level)."""
@@ -104,6 +123,6 @@ def give_back_memory() -> tuple[int, int]:
         gc.collect()
         alive = len(gc.get_objects())
         trim_heap(force=True)
-        return process_bytes(), alive
+        return process_bytes(), alive, malloc_in_use(), sys.getallocatedblocks()
     except Exception:  # a help for reading the log, never a reason for a task to fail
-        return 0, 0
+        return 0, 0, 0, 0

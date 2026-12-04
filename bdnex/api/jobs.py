@@ -552,9 +552,10 @@ class JobManager:
                         self._running.release()
                 job.status = status
                 before = process_memory() or "?"
-                kept, alive = give_back_memory()
-                logger.warning("task %s: #%s %s (%.0f s, server memory %s, %s after giving back what is free, %s Python objects alive)", status, job.id, job.label,
-                               (job.finished or time.time()) - (job.started or job.finished or time.time()), before, mebibytes(kept) if kept else "?", f"{alive:,}")
+                kept, alive, in_use, blocks = give_back_memory()
+                logger.warning("task %s: #%s %s (%.0f s, server memory %s, %s after giving back what is free, %s Python objects alive, %s malloc in use, %s Python blocks)",
+                               status, job.id, job.label, (job.finished or time.time()) - (job.started or job.finished or time.time()), before,
+                               mebibytes(kept) if kept else "?", f"{alive:,}", mebibytes(in_use) if in_use else "?", f"{blocks:,}")
                 memtrace.report(f"task #{job.id}")
                 self._save()
                 self._forget_old()

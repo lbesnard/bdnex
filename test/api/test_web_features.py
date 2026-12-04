@@ -323,7 +323,7 @@ def test_a_slow_request_and_a_task_are_logged_as_warnings_so_docker_logs_shows_t
             time.sleep(0.05)
     messages = [r.getMessage() for r in caplog.records]
     assert any(m.startswith("task started:") and "Say hello" in m for m in messages)
-    assert any(m.startswith(("task done:", "task failed:")) and "Say hello" in m and "after giving back what is free" in m and "Python objects alive" in m for m in messages)
+    assert any(m.startswith(("task done:", "task failed:")) and "Say hello" in m and "after giving back what is free" in m and "Python objects alive" in m and "malloc in use" in m and "Python blocks" in m for m in messages)
 
 
 def test_requests_and_the_output_of_tasks_are_logged_and_a_task_keeps_the_servers_log_setup(env, caplog, monkeypatch):
@@ -426,8 +426,8 @@ def test_giving_memory_back_hands_a_freed_heap_to_the_system():
     junk = [bytearray(1000) for _ in range(150_000)]  # ~150 MB in many small pieces: what a parsed page leaves behind
     grown = process_bytes()
     del junk
-    kept, alive = give_back_memory()
-    assert kept and alive > 0
+    kept, alive, in_use, blocks = give_back_memory()
+    assert kept and alive > 0 and in_use > 0 and blocks > 0
     assert kept < grown - (50 << 20)
 
 
@@ -489,3 +489,19 @@ def test_server_memory_in_the_log_is_always_in_mebibytes():
     assert mebibytes(1023 * 2**20 + 2**19) == "1023.5 MiB"
     assert mebibytes(1030 * 2**20) == "1030.0 MiB"  # (not "1.0 GiB")
     assert mebibytes(0) == "0.0 MiB"
+
+
+def test_malloc_in_use_follows_what_is_held_not_the_size_of_the_process():
+    """The number that tells a leak from fragmentation: it rises when somebody keeps memory and falls when it is freed."""
+    import sys
+
+    from bdnex.formatting import malloc_in_use, trim_heap
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("glibc")
+    before = malloc_in_use()
+    held = [bytes(2_000_000) for _ in range(20)]  # 40 MB
+    assert malloc_in_use() - before > 30 << 20
+    del held
+    trim_heap(force=True)
+    assert malloc_in_use() - before < 10 << 20
