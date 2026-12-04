@@ -1130,7 +1130,7 @@ async function startJob(command, options, box) {
   } catch (e) { alert(e.message); }
 }
 
-async function followJob(id, box) {
+async function followJob(id, box, onDone) {  // `onDone(status)`: called once the task is over (done, failed, cancelled)
   box = box || view;
   if (polling) clearTimeout(polling);
   if (stopFollowKeys) stopFollowKeys();
@@ -1169,7 +1169,7 @@ async function followJob(id, box) {
     }
     status.textContent = waitingFor ? "waiting for you" : job.status === "queued" ? "queued: waits for the running task" : job.status;
     status.className = "tag " + (job.status === "done" ? "ok" : live ? "warn" : "bad");
-    if (live) polling = setTimeout(tick, waitingFor ? 1000 : 700); else { stopKeys(); asking.replaceChildren(); cancel.disabled = true; refreshBadge(); }
+    if (live) polling = setTimeout(tick, waitingFor ? 1000 : 700); else { stopKeys(); asking.replaceChildren(); cancel.disabled = true; refreshBadge(); if (onDone) onDone(job.status); }
   };
   tick();
 }

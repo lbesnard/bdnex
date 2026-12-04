@@ -4,15 +4,16 @@
 // the server takes it off the list, so there is nothing to tick off here. Everything from the server goes through textContent.
 (() => {
   // the same window as "Choose the album of a file": search the album list, or give an address or a number. Each hit adds one album and stays open.
-  function addDialog(redraw) {
+  function addDialog(redraw) {  // `redraw(jobId)`: the page again, following the task that reads the new albums
     const dialog = $("#dialog"), problem = el("p", { class: "err" }), done = el("p", { class: "hint ok" });
-    let added = 0;
+    let added = 0, job = null;
     const wish = async (albums, button) => {
       problem.textContent = "";
       try {
         const got = await api("/api/wishlist", { method: "POST", body: { albums, fetch: true } });
         if (got.queued) { done.textContent = "A task is running: your wish waits behind it."; return true; }
         added += got.added.length;
+        if (got.job) job = got.job;
         if (got.messages.length) problem.textContent = got.messages.join(" · ");
         if (got.added.length) done.textContent = `${added} album(s) added. Their details are read by a task, in the background.`;
         return got.added.length > 0;
@@ -50,20 +51,20 @@
           address, el("button", { class: "primary", type: "submit", disabled: !canChange() }, "Want it"))),
       done, problem, el("div", { class: "row d-actions" }, el("button", { type: "button", onclick: () => dialog.close() }, "Close"))));
     sections[0].open = true;
-    dialog.addEventListener("close", () => { if (added) redraw(); }, { once: true });
+    dialog.addEventListener("close", () => { if (added) redraw(job); }, { once: true });
     dialog.showModal();
     input.focus();
   }
 
-  async function drawWishlist() {
+  async function drawWishlist(follow = null) {  // `follow`: the id of a task to show here while it reads the details
     const mine = ++drawToken;
     const got = await api("/api/wishlist");
     if (mine !== drawToken) return;
-    const items = got.items, unread = items.filter(i => !i.read).length;
+    const items = got.items, unread = items.filter(i => !i.read).length, progress = el("div", {});
     const remove = item => async () => {
       if (!(await askYes(`Take ${item.label} off the wishlist?`, "Remove"))) return;
       await api(`/api/wishlist/${item.album_id}`, { method: "DELETE" });
-      await drawWishlist();
+      await drawWishlist(follow);
     };
     // a click opens the album's own window: its authors and genres (each a link to the albums you have with them), its summary, its page
     const card = item => el("div", { class: "wish" }, el("a", { href: "#/albums/" + item.album_id, class: "thumb wish-cover", title: "Details", onclick: e => { e.preventDefault(); albumDialog(item.album_id); } },
@@ -76,10 +77,13 @@
     render(...header("Wishlist", "Albums you want and do not have yet. When a file is linked to one (an import, or by hand) it leaves this list by itself."),
       el("div", { class: "row" },
         el("button", { type: "button", class: "primary", disabled: !canChange(), title: canChange() ? "" : "Read-only server: `api.allow_changes` lets you add", onclick: () => addDialog(drawWishlist) }, "Add albums…"),
-        unread ? el("button", { type: "button", disabled: !canChange(), title: "Read the pages and download the covers (a task: it reaches the site)",
-          onclick: () => startJob("wish-fetch", { preview: false }) }, `Read their details (${unread})`) : null),
+        unread ? el("button", { type: "button", disabled: !canChange() || follow != null, busy: "Starting…", title: "Read the pages and download the covers (a task: it reaches the site). Adding an album starts it by itself: this is for the ones that failed or were added while another task ran.",
+          onclick: async () => { const job = await api("/api/jobs", { method: "POST", body: { command: "wish-fetch", queue: true, preview: false } }); await drawWishlist(job.id); } }, `Read their details (${unread})`) : null),
+      progress,
       items.length ? el("div", { class: "panel wishes" }, items.map(card))
         : el("div", { class: "panel" }, "Nothing wanted yet. “Add albums…” searches the album list; the missing volumes of a series are in ", el("a", { href: "#/series" }, "Series"), "."));
+    // the task that reads the details shows here, not on the Tasks page; the list is drawn again when it is done (the tags "not read yet" go)
+    if (follow != null) followJob(follow, progress, status => { if (status === "done") drawWishlist(); });
   }
 
   // the page goes after Series in the menu
