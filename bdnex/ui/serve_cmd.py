@@ -39,6 +39,13 @@ def run(argv: list[str]) -> int:
         print("`bdnex serve` needs the API extra: pip install 'bdnex[api]'\n"
               "From a clone: uv run --extra api bdnex serve   (or once: uv sync --extra api)", file=sys.stderr)
         return 1
+    if args.allow_changes or settings.api.allow_changes:
+        if not settings.library_path.exists() and settings.library_path.parent.is_dir():
+            from bdnex.library import Library
+
+            with Library.for_settings(settings):  # a first run: the page offers to download the album list and import (an empty library to start from)
+                pass
+            print(f"Made an empty library: {settings.library_path}", file=sys.stderr)
     if not context.has_library(settings):
         return 1
     host, port = args.host or settings.api.host, args.port or settings.api.port

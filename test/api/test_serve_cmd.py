@@ -59,3 +59,26 @@ def test_the_server_owns_the_log_setup_while_it_runs_only(config, monkeypatch):
     monkeypatch.setattr("uvicorn.run", lambda app, **kw: seen.append(output.SERVER_OWNS_LOGGING))
     assert serve_cmd.run([]) == 0
     assert seen == [True] and output.SERVER_OWNS_LOGGING is False
+
+
+def test_with_changes_allowed_a_first_run_gets_an_empty_library_to_start_from(tmp_path, monkeypatch, capsys):
+    (tmp_path / "comics").mkdir()
+    path = tmp_path / "c.yaml"
+    path.write_text(f"config_version: 2\ncollection_path: {tmp_path}/comics\nlibrary: {tmp_path}/new.sqlite\n")
+    monkeypatch.setenv("BDNEX_CONFIG", str(path))
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: None)
+    assert serve_cmd.run([]) == 1 and not (tmp_path / "new.sqlite").exists()  # read-only: nothing is made, as before
+    assert serve_cmd.run(["--allow-changes"]) == 0 and (tmp_path / "new.sqlite").exists() and "empty library" in capsys.readouterr().err
+    from bdnex.config import load_config
+    from bdnex.library import Library
+
+    with Library.for_settings(load_config().settings, readonly=True) as lib:
+        assert lib.stats()["files"] == 0
+
+
+def test_a_folder_that_does_not_exist_is_not_made_up_for_the_library(tmp_path, monkeypatch):
+    path = tmp_path / "c.yaml"
+    path.write_text(f"config_version: 2\ncollection_path: {tmp_path}/comics\nlibrary: {tmp_path}/nowhere/lib.sqlite\n")
+    monkeypatch.setenv("BDNEX_CONFIG", str(path))
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: None)
+    assert serve_cmd.run(["--allow-changes"]) == 1 and not (tmp_path / "nowhere").exists()

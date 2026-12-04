@@ -15,12 +15,8 @@ the version you use. See the [roadmap](roadmap.md) for what exists and what is p
 
 ## The short way in
 
-1. `bdnex init`, once (downloads the album list).
-2. `bdnex import --match --auto=all ~/comics`: links what matches well.
-3. `bdnex` (a screen) or `bdnex serve` (a web page): look, fix, confirm.
-4. `bdnex write` or `bdnex move`: put the metadata in the files, and the files in order.
-
-[The workflow](guides/workflow.md) walks through it, [How do I…?](guides/cookbook.md) answers the common tasks, and
+New here? The [Quick start](guides/quickstart.md) takes you from an empty library to tagged files, in the web page or in a terminal.
+[The workflow](guides/workflow.md) explains each step, [How do I…?](guides/cookbook.md) answers the common tasks, and
 [Features by tool](guides/features.md) says what the command line, the review screen and the web page can each do.
 
 ```{toctree}
@@ -29,6 +25,7 @@ the version you use. See the [roadmap](roadmap.md) for what exists and what is p
 
 guides/install
 guides/docker
+guides/quickstart
 guides/workflow
 guides/concepts
 ```

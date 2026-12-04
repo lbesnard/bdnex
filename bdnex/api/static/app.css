@@ -632,3 +632,10 @@ dialog.ask .ask-actions { justify-content: flex-end; }
 .combo-list li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
 .combo-list li.on, .combo-list li:hover { background: var(--accent-bg, rgba(80, 120, 200, .18)); } .combo-list li.fresh { font-style: italic; }
 .combo-list small { margin: 0; white-space: nowrap; }
+
+/* the first-run dialog and the card of the Overview that opens it */
+dialog.firstrun { width: min(520px, 92vw); }
+dialog.firstrun h2 { margin: 0 0 10px; }
+dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
+.panel.setup { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.panel.setup p { margin: 4px 0 0; }

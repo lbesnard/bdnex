@@ -227,6 +227,9 @@ const VIEWS = {
         el("span", {}, k), el("span", {}, el("i", { style: `width:${Math.max(1, Math.round(100 * v / max))}%` })), el("span", {}, `${v}${unit || ""}`))));
     };
     render(...header("Your library", o.collection ? o.collection : "No collection folder is set yet."),
+      o.files === 0 || !o.album_list ? el("div", { class: "panel setup" }, el("div", {}, el("b", {}, "Set up your library"),
+        el("p", { class: "hint" }, o.album_list ? "Your library has no file yet." : "The album list is not downloaded yet.") ),
+        el("button", { type: "button", class: "primary", onclick: firstRun }, "Set up your library…")) : null,
       el("div", { class: "tiles" },
         tile(o.albums, "albums", "#/library"), tile(o.series, "series", "#/series"), tile(o.files, "files", "#/files"),
         tile(o.oneshots, "one-shots", "#/library?facet=Kind%3Aoneshot"),
@@ -1201,6 +1204,79 @@ function askYes(text, yes = "Yes", danger = false) {
   });
 }
 // A question with two answers and a way out: `"yes"`, `"no"`, or `null` (Escape: do nothing).
+// The first run: an empty library offers the three steps (the album list, linking the files, reading the album pages), each with a progress bar and a Skip.
+// The same dialog opens from the Overview's "Set up your library" card, so it can be run again.
+const FIRST_RUN_KEY = "bdnex.firstrun.skipped";
+function jobProgress(job) {
+  const lines = job.lines || [];
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = /(\d{1,3})%/.exec(lines[i]);
+    if (m) return { percent: Math.min(100, Number(m[1])), text: lines[i].replace(/\[[█░]*\]/, "").replace(/\s+/g, " ").trim() };
+  }
+  return { percent: null, text: lines.length ? lines[lines.length - 1].trim() : "" };
+}
+function firstRun() {
+  const o = app.overview || {};
+  const dialog = el("dialog", { class: "ask firstrun", "aria-label": "Set up your library" });
+  const body = el("div", {});
+  dialog.append(el("h2", {}, "Set up your library"), body);
+  const close = () => { try { localStorage.setItem(FIRST_RUN_KEY, "1"); } catch (e) { /* storage may be blocked */ } dialog.close(); };
+  dialog.addEventListener("close", async () => { dialog.remove(); await refreshBadge(); if (!location.hash || location.hash.startsWith("#/overview")) route(); });  // the Overview card follows what was set up
+  const steps = [];
+  if (!o.album_list) steps.push({
+    title: "1 · The album list",
+    text: "bdnex recognises your files from the list of every Bédéthèque album (about 70 MB, a minute or two). It is downloaded once.",
+    run: "Download the album list", skip: "Skip", job: { command: "init", queue: true, preview: false },
+  });
+  steps.push({
+    title: `${steps.length + 1} · Link your comics`,
+    text: `Records the files of ${o.collection || "your collection"} in the library and links each one to its album by its name. Only the strong matches are linked; the others wait for you in Review. No comic file is changed.`,
+    run: "Import and match", skip: "Skip", job: { command: "import", queue: true, preview: false, steps: ["match"], auto: "all", files: "database_only" },
+  }, {
+    title: `${steps.length + 2} · Read the album pages`,
+    text: "Downloads the page of each linked album: authors, publisher, summary. It reaches the site and can take hours for a big collection; it goes on if you close this window.",
+    run: "Fetch the details", skip: "Not now", job: { command: "import", queue: true, preview: false, steps: ["fetch"], auto: "all", files: "database_only" },
+  });
+  let at = 0;
+  const next = () => { at += 1; draw(); };
+  const draw = () => {
+    if (at >= steps.length) {
+      body.replaceChildren(el("p", {}, "That is all. Look at your library, check the doubtful matches, then write the tags and move the files when you are happy."),
+        el("div", { class: "row ask-actions" }, el("a", { class: "btn primary", href: "#/library", onclick: close }, "Open the Library"), el("button", { type: "button", onclick: close }, "Close")));
+      return;
+    }
+    const step = steps[at];
+    const go = el("button", { type: "button", class: "primary", disabled: !o.allow_changes, onclick: () => start(step) }, step.run);
+    body.replaceChildren(el("h3", {}, step.title), el("p", {}, step.text),
+      ...(o.allow_changes ? [] : [el("p", { class: "hint" }, "The page is read-only: turn on api.allow_changes (or start bdnex serve with --allow-changes) to run this from here, or use the command line (bdnex init, bdnex import --match --auto=all).")]),
+      el("div", { class: "row ask-actions" }, el("button", { type: "button", onclick: next }, step.skip), go));
+    go.focus();
+  };
+  const start = async step => {
+    const bar = el("progress", { max: 100 }), said = el("p", { class: "hint" }, "Starting…"), status = el("p", {});
+    body.replaceChildren(el("h3", {}, step.title), bar, said, status);
+    let job;
+    try { job = await api("/api/jobs", { method: "POST", body: step.job }); } catch (e) { status.textContent = e.message; body.append(el("div", { class: "row ask-actions" }, el("button", { type: "button", onclick: next }, "Skip"))); return; }
+    const tick = async () => {
+      if (!dialog.isConnected) return;  // closed: the job goes on without it
+      let now;
+      try { now = await api(`/api/jobs/${job.id}`, { params: { after: 0 } }); } catch (e) { setTimeout(tick, 2000); return; }
+      const progress = jobProgress(now);
+      if (progress.percent === null) bar.removeAttribute("value"); else bar.value = progress.percent;
+      said.textContent = now.status === "queued" ? "Waiting for the task that is running…" : progress.text || "Working…";
+      if (now.status === "queued" || now.status === "running") { setTimeout(tick, 1000); return; }
+      if (now.status === "done") { bar.value = 100; setTimeout(next, 600); return; }
+      status.replaceChildren(`It ${now.status === "cancelled" ? "was cancelled" : "failed"}: `, el("a", { href: "#/tasks?job=" + job.id, onclick: () => dialog.close() }, "see the output"), ".");
+      body.append(el("div", { class: "row ask-actions" }, el("button", { type: "button", onclick: next }, "Skip this step")));
+    };
+    tick();
+  };
+  dialog.addEventListener("cancel", () => { try { localStorage.setItem(FIRST_RUN_KEY, "1"); } catch (e) { /* storage may be blocked */ } });
+  document.body.append(dialog);
+  dialog.showModal();
+  draw();
+}
+
 function askChoice(text, yes, no) {
   return new Promise(resolve => {
     const box = el("dialog", { class: "ask", "aria-label": "Question" }, el("p", { class: "ask-text" }, text),
@@ -1263,6 +1339,12 @@ async function logout() {
 }
 function drawMode() {
   const o = app.overview;
+  if (o && !app.firstRunAsked) {  // an empty library, once per page load, unless it was closed before: the Overview's card opens it again
+    app.firstRunAsked = true;
+    let skipped = false;
+    try { skipped = localStorage.getItem(FIRST_RUN_KEY) === "1"; } catch (e) { /* storage may be blocked */ }
+    if (o.files === 0 && !o.busy && !skipped) firstRun();
+  }
   if (o && !app.updateAsked) {  // once per page load, and after the page is drawn: a slow or missing answer changes nothing
     app.updateAsked = true;
     api("/api/update").then(u => {

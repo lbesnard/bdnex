@@ -10,6 +10,12 @@ version (and the commit, when the code is not a release: useful in a bug report)
 When changes are allowed, **log in**, and never open the page to a network without a password ([Docker](docker.md#behind-traefik-or-any-proxy)).
 ```
 
+## First run
+
+On an empty library a window opens by itself: **1 · Download the album list** (a minute or two), **2 · Import and match** (links the files of your collection to their albums by name; strong matches
+only, no comic file is changed), **3 · Fetch the details** (reads each album's page; it reaches the site and can take hours, and goes on if you close the window). Each step has a progress
+bar and a **Skip**, and the **Set up your library…** card on the Overview opens the window again. Without `api.allow_changes` the window says how to turn it on. The [Quick start](quickstart.md) has the same steps for the terminal.
+
 ## The views
 
 | View | What it is for |
