@@ -94,22 +94,52 @@ def trim_heap(force: bool = False) -> bool:
     return False
 
 
+def _mallinfo():
+    import ctypes
+
+    class Info(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_size_t) for name in ("arena", "ordblks", "smblks", "hblks", "hblkhd", "usmblks", "fsmblks", "uordblks", "fordblks", "keepcost")]
+
+    libc = ctypes.CDLL("libc.so.6")
+    libc.mallinfo2.restype = Info
+    return libc.mallinfo2()
+
+
 def malloc_in_use() -> int:
     """Bytes the C allocator has handed out and not got back (``mallinfo2``: every library that uses ``malloc``, Python's large objects included), or 0
     where it cannot be read. Unlike the size of the process it does not move with fragmentation or with free pages the allocator kept: a number that
     keeps rising from task to task is memory somebody holds (a leak), whatever the library."""
     try:
-        import ctypes
-
-        class Info(ctypes.Structure):
-            _fields_ = [(name, ctypes.c_size_t) for name in ("arena", "ordblks", "smblks", "hblks", "hblkhd", "usmblks", "fsmblks", "uordblks", "fordblks", "keepcost")]
-
-        libc = ctypes.CDLL("libc.so.6")
-        libc.mallinfo2.restype = Info
-        info = libc.mallinfo2()
+        info = _mallinfo()
         return int(info.uordblks + info.hblkhd)
     except (OSError, AttributeError):
         return 0
+
+
+def malloc_in_big_blocks() -> tuple[int, int]:
+    """``(bytes, blocks)`` of what ``malloc_in_use`` holds in big blocks (each one its own mapping: a picture, a page, a buffer of a library), the rest being
+    the small ones of the heap. Which of the two grows from task to task says what to look for."""
+    try:
+        info = _mallinfo()
+        return int(info.hblkhd), int(info.hblks)
+    except (OSError, AttributeError):
+        return 0, 0
+
+
+_CENSUS: dict = {}  # type name -> how many objects of it were alive at the end of the last task
+
+
+def object_growth(top: int = 6, least: int = 100) -> list[tuple[str, int]]:
+    """The kinds of Python object (by type name) of which more are alive than at the end of the last task, most first: ``[(name, more)]``. Counting them is
+    cheap (no tracing), and a kind that keeps growing from one task to the next is what a leak is made of. The first call has nothing to compare with."""
+    import gc
+    from collections import Counter
+
+    now = Counter(type(obj).__name__ for obj in gc.get_objects())
+    grown = sorted(((name, count - _CENSUS.get(name, 0)) for name, count in now.items() if count - _CENSUS.get(name, 0) >= least), key=lambda item: -item[1]) if _CENSUS else []
+    _CENSUS.clear()
+    _CENSUS.update(now)
+    return grown[:top]
 
 
 def give_back_memory() -> tuple[int, int, int, int]:

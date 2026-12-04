@@ -34,7 +34,7 @@ class Busy(RuntimeError):
 
 
 from bdnex.api import memtrace  # noqa: E402
-from bdnex.formatting import give_back_memory, mebibytes, process_memory  # noqa: E402
+from bdnex.formatting import give_back_memory, malloc_in_big_blocks, mebibytes, object_growth, process_memory  # noqa: E402
 
 logger = logging.getLogger("bdnex.api.jobs")
 task_logger = logging.getLogger("bdnex.task")
@@ -553,9 +553,13 @@ class JobManager:
                 job.status = status
                 before = process_memory() or "?"
                 kept, alive, in_use, blocks = give_back_memory()
-                logger.warning("task %s: #%s %s (%.0f s, server memory %s, %s after giving back what is free, %s Python objects alive, %s malloc in use, %s Python blocks)",
+                big, big_blocks = malloc_in_big_blocks()
+                logger.warning("task %s: #%s %s (%.0f s, server memory %s, %s after giving back what is free, %s Python objects alive, %s malloc in use, %s of it in %s big blocks, %s Python blocks)",
                                status, job.id, job.label, (job.finished or time.time()) - (job.started or job.finished or time.time()), before,
-                               mebibytes(kept) if kept else "?", f"{alive:,}", mebibytes(in_use) if in_use else "?", f"{blocks:,}")
+                               mebibytes(kept) if kept else "?", f"{alive:,}", mebibytes(in_use) if in_use else "?", mebibytes(big) if in_use else "?", f"{big_blocks:,}", f"{blocks:,}")
+                grown = object_growth()
+                if grown:
+                    logger.warning("  Python objects that grew since the task before: %s", ", ".join(f"{name} +{more:,}" for name, more in grown))
                 memtrace.report(f"task #{job.id}")
                 self._save()
                 self._forget_old()
