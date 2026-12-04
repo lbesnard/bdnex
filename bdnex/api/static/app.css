@@ -639,3 +639,8 @@ dialog.firstrun h2 { margin: 0 0 10px; }
 dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 .panel.setup { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .panel.setup p { margin: 4px 0 0; }
+
+/* the Wishlist page */
+.wishes { display: flex; flex-direction: column; gap: 8px; }
+.wish { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.wish-cover { width: 54px; flex: none; } .wish-text { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }

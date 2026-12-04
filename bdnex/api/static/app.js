@@ -51,7 +51,7 @@ const calls = new Map();  // what the page is waiting for now: id -> { what, sin
 const WHAT = [[/\/browse\/link\/plan/, "Reading the album page(s) to plan the links"], [/\/browse\/link\/apply/, "Linking the files to their albums"],
   [/\/browse\/decide/, "Confirming or unlinking the ticked files"], [/\/browse\/bulk/, "Saving the changes to the ticked files"],
   [/\/browse\/candidates/, "Looking for the likely albums"], [/\/browse\/tree/, "Loading the folder tree"], [/\/browse\/files/, "Loading the files"],
-  [/\/browse\/facets/, "Loading the filters"], [/\/albumlist\/search/, "Searching the album list"], [/\/comicvine\//, "Asking Comic Vine"],
+  [/\/browse\/facets/, "Loading the filters"], [/\/albumlist\/search/, "Searching the album list"], [/\/wishlist/, "Updating the wishlist"], [/\/comicvine\//, "Asking Comic Vine"],
   [/\/albums\/\d+\/edit/, "Saving the album"], [/\/albums\/\d+\/cover|\/files\/\d+\/cover/, "Loading a cover"], [/\/albums/, "Loading the albums"],
   [/\/series/, "Loading the series"], [/\/jobs/, "Talking to the tasks"], [/\/overview/, "Loading the overview"], [/\/login|\/logout/, "Logging in or out"]];
 const whatIs = (path, method) => (WHAT.find(([re]) => re.test(path)) || [0, `${method} ${path.split("?")[0]}`])[1];

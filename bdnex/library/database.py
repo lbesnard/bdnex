@@ -591,8 +591,8 @@ class Library:
             owned = {r["source_id"] for r in self.conn.execute(
                 """SELECT DISTINCT a.source_id FROM albums a JOIN files f ON f.album_id = a.id
                    WHERE a.series_id = ?""", (series["id"],))}
-            if not owned and not self.conn.execute("SELECT 1 FROM albums WHERE series_id = ?", (series["id"],)).fetchone():
-                continue  # a series nothing is linked to
+            if not owned and not self.conn.execute(f"SELECT 1 FROM albums WHERE series_id = ? AND id NOT IN ({self.WISHED})", (series["id"],)).fetchone():
+                continue  # a series nothing is linked to (an album you only want does not make it yours)
             extra = json.loads(series["extra"])  # once: a series page can list hundreds of albums
             known = extra.get("albums")
             missing = None if known is None else [a for a in known if str(a["source_id"]) not in owned]
@@ -1780,14 +1780,23 @@ class Library:
                 by_id[r["person_id"]]["roles"][r["role"]] = r["n"]
         return {"count": total, "items": items}
 
+    # An album you only WANT (the wishlist: `bdnex/wishlist.py`) is a record with no file; it is not part of the library yet, so the counts and the Series
+    # page leave it out. The same fragment everywhere, so they agree.
+    WISHED = "SELECT album_id FROM album_attrs WHERE key = 'wanted'"
+
+    def wished_ids(self) -> set[int]:
+        return {r[0] for r in self.conn.execute(self.WISHED)}
+
     def stats(self) -> dict[str, int]:
         q = lambda sql: self.conn.execute(sql).fetchone()[0]  # noqa: E731
+        held = f"id NOT IN ({self.WISHED})"
         return {
             "files": q("SELECT COUNT(*) FROM files"),
             "corrupted": q("SELECT COUNT(*) FROM files WHERE corrupted = 1"),
             "untagged": q("SELECT COUNT(*) FROM files WHERE album_id IS NULL"),
-            "albums": q("SELECT COUNT(*) FROM albums"),
-            "series": q("SELECT COUNT(*) FROM series"),
-            "oneshots": q("SELECT COUNT(*) FROM albums WHERE kind = 'oneshot'"),
+            "albums": q(f"SELECT COUNT(*) FROM albums WHERE {held}"),
+            "series": q(f"SELECT COUNT(*) FROM series s WHERE NOT EXISTS (SELECT 1 FROM albums a WHERE a.series_id = s.id) "
+                        f"OR EXISTS (SELECT 1 FROM albums a WHERE a.series_id = s.id AND a.{held})"),
+            "oneshots": q(f"SELECT COUNT(*) FROM albums WHERE kind = 'oneshot' AND {held}"),
             "people": q("SELECT COUNT(*) FROM people"),
         }

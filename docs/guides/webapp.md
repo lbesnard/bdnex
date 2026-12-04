@@ -23,6 +23,7 @@ bar and a **Skip**, and the **Set up your library…** card on the Overview open
 | **Overview** | the numbers (albums, series, files, to review, damaged files...), files by format, albums by decade. Click a tile to see its files |
 | **Library** | **the main view**: your whole collection, to look at, check, edit and act on. [Below](#the-library) |
 | **Series** | each series with a progress bar; open one to see every volume, filled when you have it, dashed when you miss it |
+| **Wishlist** | albums you want and do not have yet: [add them from the album list](#wishlist) |
 | **People** | every credited name and their albums: [merge, rename, split](#people) |
 | **Review** | the doubtful matches, one card at a time: the file's cover beside the album's, then **Keep the match** or **Unlink** |
 | **Duplicates** | files that look like one book, a group at a time: compare them side by side, then keep, make a spare version, trash |
@@ -112,6 +113,12 @@ The People page lists every credited name, each a link to their albums. Three to
   A form about to save a name like that asks first whether it is two people.
 
 Each change is one step that Undo takes back, and needs `api.allow_changes`. The comic files keep their old tags until you write them (Tasks).
+
+## Wishlist
+
+For the albums you want to buy or find one day. **Add albums…** opens the same search of the album list as "Match with a different album…" (or give an album's address or number): **Want it** writes the album down from the list at once, offline, and
+a task then reads its page and downloads its cover (**Read their details** starts it again, for the pages that were not available). When a file is linked to a wished album, by an import or by hand, the wish is granted and the album leaves the list
+by itself; **Remove** takes a wish back. Each change is a step that Undo takes back, and needs `api.allow_changes`. The same list is `bdnex wish`. The missing volumes of a series you own are in **Series**.
 
 ## Tasks
 

@@ -499,12 +499,16 @@ def test_malloc_in_use_follows_what_is_held_not_the_size_of_the_process():
 
     if not sys.platform.startswith("linux"):
         pytest.skip("glibc")
+    # Four blocks over glibc's largest mmap threshold (32 MB): each is a mapping of its own, counted at once (and untouched, so they cost no real memory).
+    # Four, not one: in a busy test run other threads allocate and free while this measures (a thread left by an earlier test can give back tens of MB
+    # between the two readings), so one block's 40 MB was sometimes hidden by that noise. 160 MB is not.
     before = malloc_in_use()
-    held = bytes(40 << 20)  # one block over glibc's largest mmap threshold (32 MB): always its own mapping, so counted whatever ran before (smaller blocks may land in a thread's arena, which `mallinfo2` does not count)
-    assert malloc_in_use() - before > 30 << 20
+    held = [bytes(40 << 20) for _ in range(4)]
+    peak = malloc_in_use()
+    assert peak - before > 100 << 20
     del held
     trim_heap(force=True)
-    assert malloc_in_use() - before < 25 << 20  # (the 40 MB are gone; other threads of a busy test run may hold a few MB)
+    assert peak - malloc_in_use() > 100 << 20  # the mappings are given back as soon as they are freed
 
 
 def test_the_task_end_line_splits_malloc_into_big_blocks_and_says_which_kinds_of_object_grew(env, caplog):

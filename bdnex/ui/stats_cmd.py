@@ -50,7 +50,8 @@ def kind_of(name: str) -> str:
 
 def summary(library: Library, query: list[str]) -> dict:
     """What the library holds (``bdnex stats --json``, and ``GET /api/stats``). Raises ``QueryError``."""
-    albums = library.query(query)
+    wished = library.wished_ids()  # (an album you only want is not in the library yet)
+    albums = [a for a in library.query(query) if a["id"] not in wished]
     files = library.query(query, files=True, light=True)  # (only counted: the authors and genres of every file are not needed, and cost three times as much)
     cache = library.cache_summary()
     flagged = sum(1 for f in files if f.get("review"))

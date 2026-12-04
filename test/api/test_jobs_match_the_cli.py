@@ -14,7 +14,7 @@ from bdnex.api import jobs
 from bdnex.config import build_settings
 
 COMMAND_OF = {"check-fix": "check", "record": "import", "watch": "import", "trash-empty": "trash", "trash-restore": "trash",
-              "rematch": "import", "apply-album": "import", "komga-show": "komga", "duplicates-covers": "duplicates", "komga-push": "komga"}
+              "rematch": "import", "apply-album": "import", "komga-show": "komga", "duplicates-covers": "duplicates", "komga-push": "komga", "wish-fetch": "wish"}
 
 EVERYTHING = {
     "preview": True, "interactive": False, "query": ["series:nains"], "steps": ["match", "fetch"], "auto": "strong",

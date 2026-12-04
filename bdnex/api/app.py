@@ -283,7 +283,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         """index.html with a version on its script and style addresses: a browser keeping an old `app.css` beside a newer
         page (or the reverse) draws it broken, so a changed file is a new address."""
         page = (STATIC / "index.html").read_text(encoding="utf-8")
-        for name in ("app.css", "app.js", "library.js", "dupes.js", "editions.js", "paths.js", "theme.js"):
+        for name in ("app.css", "app.js", "library.js", "dupes.js", "editions.js", "paths.js", "wishlist.js", "theme.js"):
             stamp = f"{(STATIC / name).stat().st_mtime_ns:x}"
             page = page.replace(f'/static/{name}"', f'/static/{name}?v={stamp}"')
         return page
@@ -712,10 +712,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                 "to_check": to_check_count(lib),
                 "formats": {r[0]: r[1] for r in lib.conn.execute("SELECT format, COUNT(*) FROM files GROUP BY format ORDER BY 2 DESC")},
                 "decades": {str(r[0]) + "s": r[1] for r in lib.conn.execute(
-                    "SELECT (year / 10) * 10 AS decade, COUNT(*) FROM albums WHERE year IS NOT NULL GROUP BY decade ORDER BY decade")},
+                    f"SELECT (year / 10) * 10 AS decade, COUNT(*) FROM albums WHERE year IS NOT NULL AND id NOT IN ({lib.WISHED}) GROUP BY decade ORDER BY decade")},
                 "review": count(f"SELECT COUNT(*) FROM files f WHERE f.review IS NOT NULL AND NOT {browse.CONFIRMED_SQL}"),
-                "partial": count("SELECT COUNT(*) FROM albums WHERE COALESCE(json_extract(extra, '$.partial'), 0) = 1"),
-                "with_cover": count("SELECT COUNT(*) FROM albums WHERE cover_file IS NOT NULL"),
+                "partial": count(f"SELECT COUNT(*) FROM albums WHERE COALESCE(json_extract(extra, '$.partial'), 0) = 1 AND id NOT IN ({lib.WISHED})"),
+                "with_cover": count(f"SELECT COUNT(*) FROM albums WHERE cover_file IS NOT NULL AND id NOT IN ({lib.WISHED})"),
                 **journal.status(lib),
             }
 
@@ -856,6 +856,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     from bdnex.api import link_api
 
     link_api.register(app, settings, guarded, library, can_change, jobs, allow_changes)
+
+    from bdnex.api import wish_api
+
+    wish_api.register(app, settings, guarded, can_change, jobs, allow_changes, link_api.source_of)
 
     @app.get("/api/review", dependencies=guarded, summary="Matches that wait for a look (a different cover, or what the album page says)")
     def review(lib: Library = Depends(library)):

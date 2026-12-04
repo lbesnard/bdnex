@@ -20,7 +20,7 @@ What each view does is in [The web page](webapp.md).
 
 Everything that changes your library or your files is a **task**: `check --fix`, download the album list (`init`), record
 files as they are, **import** (match and read the pages of new files), `reparse`, write tags, move into the collection,
-`convert` PDFs, repair, undo a move, `relink` (the task of `bdnex relocate --find`: files moved by hand), `relocate`, `update` (read again the files that changed on the disk), empty the trash (and restore a file from the Trash page), `komga-show` / `komga-push` (compare with and send to [Komga](komga.md)), and `reset`. A task is
+`convert` PDFs, repair, undo a move, `relink` (the task of `bdnex relocate --find`: files moved by hand), `relocate`, `update` (read again the files that changed on the disk), empty the trash (and restore a file from the Trash page), `wish-fetch` (read the pages and covers of the wished albums), `komga-show` / `komga-push` (compare with and send to [Komga](komga.md)), and `reset`. A task is
 one of these commands run in the background, with the same code as the terminal. Each has a **Preview** (changes
 nothing: `-n`) and **Run for real**. Only one task runs at a time; the next ones wait in a queue (status `queued`) and start by themselves, in the order they were asked. You can watch the output, and cancel a running or a queued task.
 
@@ -108,6 +108,9 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | `/api/files?q=&limit=&offset=` | files matching `q` (the `--files` terms), with their absolute paths |
 | `/api/series?name=&missing=true` | series, what you own, and the albums you lack when the series page is known |
 | `/api/trash` | files waiting in the trash |
+| `GET /api/wishlist` | the albums you want and have no file for (`bdnex wish`): label, series, volume, year, publisher, address, the day wished, `read` (their page was read), `has_cover` |
+| `POST /api/wishlist` | **change:** `{"albums": ["245127", "https://…-245127.html"], "fetch": true}`: wish for albums (offline: the record comes from the album list); answers `added`, `messages` (an album you already have is refused with its reason) and `job` (the `wish-fetch` task that reads their pages and covers; queued behind a running task) |
+| `DELETE /api/wishlist/{album_id}` | **change:** take a wish back (404 when the album is not wished for) |
 | `/api/stats?q=` | what `bdnex stats --json` prints: albums (read or only matched), files (linked, damaged, flagged, by format), stored pages; `q` limits it to a query. **Breaking:** the old flat counts are gone (`/api/overview` has the front page's) |
 | `/api/fields` | the fields a query can use, each with its kind and a line of help (`bdnex fields`) |
 | `/api/health` | version, schema, whether a token or a login is required |
