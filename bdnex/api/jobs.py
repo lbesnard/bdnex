@@ -378,6 +378,7 @@ class _Log(io.TextIOBase):
 
 
 STORED_JOBS = 30     # earlier runs kept across a restart
+KEEP_FINISHED = 60   # finished runs kept in memory (each holds up to MAX_LINES lines of output): the Tasks page lists these
 STORED_LINES = 300   # lines kept of each
 
 
@@ -525,6 +526,13 @@ class JobManager:
         finally:
             self._finish(job, log, status)
 
+    def _forget_old(self) -> None:
+        """Keep the last :data:`KEEP_FINISHED` finished runs: a server up for days held the output of every task it ever ran (5,000 lines for a chatty one)."""
+        with self._lock:
+            finished = sorted((j for j in self.jobs.values() if j.status not in ("running", "queued")), key=lambda j: j.id)
+            for old in finished[:-KEEP_FINISHED]:
+                del self.jobs[old.id]
+
     def _finish(self, job: Job, log, status: str) -> None:
         """Put away a run that is over. A cancel injects ``KeyboardInterrupt`` into the job's thread at any moment: one sent just as the
         run ended could land in here and leave the slot taken (every later job "busy") or the status at "running" for ever. So no
@@ -549,6 +557,7 @@ class JobManager:
                                (job.finished or time.time()) - (job.started or job.finished or time.time()), before, human_size(kept) if kept else "?", f"{alive:,}")
                 memtrace.report(f"task #{job.id}")
                 self._save()
+                self._forget_old()
                 self._dispatch()  # the next one in the queue starts now
                 return
             except KeyboardInterrupt:

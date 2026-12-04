@@ -449,3 +449,23 @@ def test_memory_tracing_says_what_python_holds_and_which_line_grew(caplog):
     finally:
         tracemalloc.stop()
         memtrace._before = None
+
+
+def test_a_server_keeps_the_output_of_the_last_finished_tasks_only(env, monkeypatch):
+    import time
+
+    from bdnex.api import jobs as jobs_module
+    from bdnex.api.jobs import JobManager
+
+    settings, book, album = env
+    monkeypatch.setattr(jobs_module, "KEEP_FINISHED", 5)
+    manager = JobManager(settings)
+    for n in range(12):
+        manager.submit(f"Task {n}", lambda out: out.write("line\\n") and None)
+        for _ in range(200):
+            if not manager.busy() and not manager.queued():
+                break
+            time.sleep(0.02)
+    time.sleep(0.2)
+    assert len(manager.jobs) == 5
+    assert [job.label for job in manager.all()] == [f"Task {n}" for n in (11, 10, 9, 8, 7)]  # the newest are the ones kept
