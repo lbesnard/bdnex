@@ -64,11 +64,13 @@ async function editionDialog(fileId, albumId, onClose) {
           canChange() ? el("button", { type: "button", disabled: !by, title: by ? "Select the edition the cover looks like (then Save)" : "No edition stands out yet: download the covers, or choose by hand",
             onclick: () => select(by) }, "Match by cover") : null,
           canChange() && now ? el("button", { type: "button", onclick: () => select(null) }, "Not chosen (the original's facts)") : null,
-          data.missing ? el("span", { class: "hint" }, canChange() ? `${data.missing} cover(s) downloading…` : `${data.missing} cover(s) not downloaded: turn on api.allow_changes to fetch them`) : null),
+          data.missing ? (canChange()
+            ? el("span", { class: "hint", role: "status" }, el("span", { class: "spin small", "aria-hidden": "true" }), ` ${data.missing} cover(s) downloading…`)  // (a spinner, as the other dialogs show a wait)
+            : el("span", { class: "hint" }, `${data.missing} cover(s) not downloaded: turn on api.allow_changes to fetch them`)) : null),
         el("div", { class: "editions" },
           el("figure", { class: "edition mine" }, cover(`/api/files/${fileId}/cover`, "file"), el("figcaption", {}, el("strong", {}, "The file"), el("div", { class: "hint" }, `${data.file.pages ?? "?"} pages`))),
           cards),
-        canChange() ? el("div", { class: "row ask-actions", style: "margin-top:14px; justify-content:flex-end" },
+        canChange() ? el("div", { class: "row d-actions", style: "justify-content:flex-end" },
           el("button", { type: "button", onclick: () => dialog.close() }, changed ? "Cancel" : "Close"),
           el("button", { type: "button", class: "primary", disabled: !changed, onclick: save }, "Save")) : null));
   };

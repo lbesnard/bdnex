@@ -211,6 +211,7 @@ async function drawDupes() {
       const body = { key: item.key, choices: files.map(f => ({ file_id: f.file_id, action: choice[f.file_id].action, note: choice[f.file_id].action === "version" ? versionOf[f.file_id].value() : "" })) };
       try {
         const done = await api("/api/dupes/resolve", { method: "POST", body });
+        if (done.queued) { queuedDecision(item, done.queued, "Decision"); return; }  // a task is running: it is done when the task ends
         for (const f of files) if (choice[f.file_id].action === "version") await versionOf[f.file_id].keep();  // a new name: kept for next time when asked
         finish(item, `Resolved: ${[done.trashed ? done.trashed + " trashed" : "", done.main ? "1 kept" : "", done.spare ? done.spare + " spare" : "", done.versions ? done.versions + " version(s)" : ""].filter(Boolean).join(", ")}`);
       } catch (e) { return fail(e); }
@@ -283,7 +284,7 @@ async function drawDupes() {
             "⚠ its own tags say: " + bad.map(([name, mine, theirs]) => `${name} “${mine}” (the album: ${theirs})`).join(" · "));
           return file.album && Object.keys(file.says || {}).length ? el("div", { class: "dup-says ok", title: "What the file's own tags say matches the album" }, "✓ its own tags agree with the album") : null;
         })(),
-        el("div", { class: "dup-facts" }, [file.format.toUpperCase(), file.pages != null ? file.pages + " pages" : "pages ?", size(file.size), file.quality].filter(Boolean).join(" · ")),
+        el("div", { class: "dup-facts" }, formatBadge(file.format), " " + [file.pages != null ? file.pages + " pages" : "pages ?", size(file.size), file.quality].filter(Boolean).join(" · ")),
         el("div", { class: "dup-path", title: file.path }, el("b", {}, "now "), file.where),
         file.dest ? el("div", { class: "dup-path", title: file.dest }, el("b", {}, "goes to "), file.dest) : null,
         el("div", { class: "dup-tools" }, komgaButton(file.file_id),
@@ -301,11 +302,14 @@ async function drawDupes() {
           item.resolved ? el("span", { class: "tag ok" }, "resolved: " + item.resolved.how) : null)),
       el("div", { class: "dup-files", style: `--n:${files.length}` }, files.map(column)),
       item.resolved ? el("div", { class: "dup-foot" },
-        el("button", { type: "button", disabled: !canChange(), onclick: async () => { await api("/api/dupes/reopen", { method: "POST", body: { key: item.key } }); await load(true); } }, "Decide again"))
+        el("button", { type: "button", disabled: !canChange(), onclick: async () => { const got = await api("/api/dupes/reopen", { method: "POST", body: { key: item.key } }); if (got.queued) queuedDecision(item, got.queued, "Answer"); else await load(true); } }, "Decide again"))
       : el("div", { class: "dup-foot" },
         alone ? null : el("button", { type: "button", title: item.suggest.reason, onclick: () => { for (const f of files) pick(f, f.file_id === item.suggest.file_id ? "keep" : (item.relation === "identical" ? "trash" : "spare")); } }, "Use the suggestion"),
         el("button", { type: "button", disabled: !canChange(), title: alone ? "Leave it a spare version as it is: it is not listed again" : "These are different books (or fine as they are): they are not listed again", busy: "Saving…", onclick: async () => {
-          try { await api("/api/dupes/dismiss", { method: "POST", body: { key: item.key, how: alone ? "kept as they are" : "not a duplicate" } }); finish(item, alone ? "Left as it is" : "Marked as not a duplicate"); }
+          try {
+            const got = await api("/api/dupes/dismiss", { method: "POST", body: { key: item.key, how: alone ? "kept as they are" : "not a duplicate" } });
+            if (got.queued) queuedDecision(item, got.queued, "Answer"); else finish(item, alone ? "Left as it is" : "Marked as not a duplicate");
+          }
           catch (e) { return fail(e); } } }, alone ? "Leave it as it is" : "Not a duplicate"),
         resolve, note));
     if (!item.resolved) check();
@@ -345,6 +349,22 @@ async function drawDupes() {
       asked = got.item;
     }
     await recount();
+  }
+  // While a task runs the server queues a decision behind it (it answers `queued: <job>`). The group leaves the list as if decided; this follows the
+  // job and says when it is done, or why it was not (then the list is read again and the group is back, still to decide).
+  async function queuedDecision(item, job, what) {
+    toast(`${what} queued: it is done when the running task ends (see the Tasks page).`);
+    await finish(item, `${what} queued behind the running task`);
+    for (let waited = 0; waited < 7200; waited += 2) {
+      let info;
+      try { info = await api(`/api/jobs/${job}`, { params: { after: "0" } }); } catch (e) { return; }
+      if (info.status === "queued" || info.status === "running") { await new Promise(r => setTimeout(r, 2000)); continue; }
+      if (!list.isConnected) return;  // (the page was left)
+      if (info.status === "done") toast(`\u2713 ${what} done.`);
+      else toast(`${what} was not made: ${(info.lines.slice(-1)[0] || info.status)}`);
+      await load(true); refreshBadge();
+      return;
+    }
   }
   // a decided group leaves the list (the next one comes up); with "show the resolved ones" it stays, marked
   async function finish(item, text) {

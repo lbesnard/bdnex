@@ -9,9 +9,12 @@ cannot send, and a request from the page's own address.
 from __future__ import annotations
 
 import contextlib
+import functools
+import logging
 import os
 import shlex
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -24,6 +27,7 @@ from bdnex.api import auth, settings_api
 from bdnex.api.history import History
 from bdnex.api.watch import Watcher
 from bdnex.api.jobs import SPECS, Busy, JobError, JobManager
+from bdnex.formatting import mebibytes, process_bytes, process_memory, trim_heap
 from bdnex.config import Settings, user_config_path
 from bdnex.api.browse_api import details_of
 from bdnex.library import Library, browse, journal
@@ -123,6 +127,10 @@ class ReviewAnswer(BaseModel):
     action: str                 # keep | unlink | rematch | album
     album: Optional[str] = None  # `album`: the album's number at the source, or its page address
     interactive: bool = False    # `rematch`: let the task ask which album, on the page
+
+
+GROWTH_LOGGED = 20 << 20  # bytes: a request after which the server holds this much more than at the last one is logged even if it is a picture
+SLOW_REQUEST = 3.0  # seconds: a request slower than this is logged as a warning
 
 
 def create_app(settings: Settings, token: Optional[str] = None, allow_changes: Optional[bool] = None,
@@ -329,6 +337,8 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             raise err
         return JSONResponse({"detail": "the library is busy (a task is writing to it): try again in a moment"}, status_code=503, headers={"Retry-After": "5"})
 
+    memory_seen = [process_bytes()]
+
     @app.middleware("http")
     async def protect(request: Request, call_next):
         """Small bodies only, and headers that keep the page from being framed, sniffed or fed from elsewhere."""
@@ -343,7 +353,18 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             return Response("the request is too big", status_code=413)
         if "chunked" in request.headers.get("transfer-encoding", "").lower():  # no length to check: the body could be any size
             return Response("send the body with a Content-Length", status_code=411)
+        began = time.monotonic()
         response = await call_next(request)
+        took = time.monotonic() - began
+        quiet = request.url.path.startswith(("/static", "/healthz")) or request.url.path.endswith(("/cover", "/thumb")) or "/page/" in request.url.path
+        held = process_bytes()
+        grew = held and held - memory_seen[0] >= GROWTH_LOGGED  # a picture or a page that made the server grow is worth a line too
+        gain = f", +{mebibytes(held - memory_seen[0])}" if grew else ""
+        memory_seen[0] = held or memory_seen[0]
+        logging.getLogger("bdnex.api").log(logging.DEBUG if quiet and not grew else logging.INFO, "%s %s %s %.0f ms (server memory %s%s)",
+                                           request.method, request.url.path, response.status_code, took * 1000, mebibytes(held) if held else "?", gain)
+        if took >= SLOW_REQUEST:  # what `docker logs` shows when the page "does not answer": which request, how long
+            logging.getLogger("bdnex.api").warning("slow request: %s %s took %.1f s (status %s, server memory %s)", request.method, request.url.path, took, response.status_code, process_memory() or "?")
         if getattr(request.state, "change", False) and response.status_code < 400:
             who = (username if password else "token" if token else "local") + "@" + client(request)
             history.record(who, request.method, request.url.path, response.status_code, getattr(request.state, "detail", None))
@@ -682,19 +703,28 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
 
     @app.get("/api/overview", dependencies=guarded, summary="Counts and the state of the library, for the front page")
     def overview(lib: Library = Depends(library)):
-        count = lambda sql: lib.conn.execute(sql).fetchone()[0]  # noqa: E731
+        from bdnex.api import browse_api
+
+        def counted() -> dict[str, Any]:  # what only a change of the library changes: it reads every file, so it is kept until then
+            count = lambda sql: lib.conn.execute(sql).fetchone()[0]  # noqa: E731
+            return {
+                **lib.stats(),
+                "to_check": to_check_count(lib),
+                "formats": {r[0]: r[1] for r in lib.conn.execute("SELECT format, COUNT(*) FROM files GROUP BY format ORDER BY 2 DESC")},
+                "decades": {str(r[0]) + "s": r[1] for r in lib.conn.execute(
+                    "SELECT (year / 10) * 10 AS decade, COUNT(*) FROM albums WHERE year IS NOT NULL GROUP BY decade ORDER BY decade")},
+                "review": count(f"SELECT COUNT(*) FROM files f WHERE f.review IS NOT NULL AND NOT {browse.CONFIRMED_SQL}"),
+                "partial": count("SELECT COUNT(*) FROM albums WHERE COALESCE(json_extract(extra, '$.partial'), 0) = 1"),
+                "with_cover": count("SELECT COUNT(*) FROM albums WHERE cover_file IS NOT NULL"),
+                **journal.status(lib),
+            }
+
+        kept = browse_api.ANSWERS.get(settings, ("overview", browse_api.CHECKS.version, browse_api.CHECKS.known), counted)
         return {
-            **lib.stats(),
-            "to_check": to_check_count(lib),
-            "formats": {r[0]: r[1] for r in lib.conn.execute("SELECT format, COUNT(*) FROM files GROUP BY format ORDER BY 2 DESC")},
-            "decades": {str(r[0]) + "s": r[1] for r in lib.conn.execute(
-                "SELECT (year / 10) * 10 AS decade, COUNT(*) FROM albums WHERE year IS NOT NULL GROUP BY decade ORDER BY decade")},
-            "review": count(f"SELECT COUNT(*) FROM files f WHERE f.review IS NOT NULL AND NOT {browse.CONFIRMED_SQL}"),
-            "partial": count("SELECT COUNT(*) FROM albums WHERE COALESCE(json_extract(extra, '$.partial'), 0) = 1"),
-            "with_cover": count("SELECT COUNT(*) FROM albums WHERE cover_file IS NOT NULL"),
+            **kept,
             "collection": settings.collection_path,
             "sources": [{"name": src.alias, "path": src.folder, "mode": src.mode} for src in settings.import_.sources],
-            "allow_changes": allow_changes, "busy": jobs.busy(), "queued": jobs.queued(), **journal.status(lib), "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
+            "allow_changes": allow_changes, "busy": jobs.busy(), "queued": jobs.queued(), "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
             "watch": {"enabled": settings.watch.enabled, "every": settings.watch.interval, "last": watcher.last_job,
                       "sources": len(settings.import_.sources)},
         }
@@ -762,10 +792,20 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         from bdnex.importer import covers
         from bdnex.ui import thumbnail
 
+        from bdnex.library import filecovers
+
         row = lib.file_by_id(file_id)
         if row is None:
             raise HTTPException(404, f"no file {file_id}")
-        image = covers.front_cover(row["path"], row["format"]) if Path(row["path"]).exists() else None
+
+        @functools.lru_cache(maxsize=1)  # (one read of the archive per request, whatever path is taken below)
+        def first_page():
+            return covers.front_cover(row["path"], row["format"]) if Path(row["path"]).exists() else None
+        if width <= filecovers.WIDTH:  # the usual sizes: the kept small picture (made once, from the file, when it is not there)
+            kept = filecovers.get(settings, row, first_page)
+            if kept:
+                return Response(filecovers.scaled(kept, width), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+        image = first_page()
         small = thumbnail.small_png(image, width=width) if image else None
         if not small:
             raise HTTPException(404, "no first page could be read from this file")
@@ -786,6 +826,8 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         if number > count:  # (the reader clamps to the last page; a viewer asking past it is a mistake)
             raise HTTPException(404, f"this file has {count} page(s)")
         small = thumbnail.small_png(image, width=width) if image else None
+        del image
+        trim_heap()  # (the full-size page is freed: hand its memory back)
         if not small:
             raise HTTPException(404, "this page could not be read from the file")
         return Response(small[0], media_type="image/png", headers={"Cache-Control": "private, max-age=3600", "X-Page-Count": str(count)})

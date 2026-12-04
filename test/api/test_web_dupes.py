@@ -92,3 +92,34 @@ def test_one_group_can_be_asked_for_again_and_is_null_when_it_is_not_a_group_any
     key = web.get("/api/dupes").json()["items"][0]["key"]
     assert web.get("/api/dupes/group", params={"key": key}).json()["item"]["key"] == key
     assert web.get("/api/dupes/group", params={"key": "999-1000"}).json() == {"item": None}
+
+
+def test_a_decision_made_while_a_task_runs_waits_in_the_queue_instead_of_being_refused(twins, monkeypatch):
+    # (it was "a task is running: wait for it to finish, or cancel it": like linking and confirming, the decision waits behind the task and is made after it)
+    import threading
+    import time
+
+    from bdnex.api import jobs
+
+    settings, album, paths, ids = twins
+    release = threading.Event()
+    monkeypatch.setitem(jobs.SPECS, "slow", jobs.Spec("slow", False, lambda options, settings: (lambda out: release.wait(5) and 0, [])))
+    web = client(settings, allow_changes=True)
+    running = web.post("/api/jobs", json={"command": "slow"}).json()
+    key = web.get("/api/dupes").json()["items"][0]["key"]
+    body = {"key": key, "choices": [{"file_id": ids[0], "action": "spare", "note": ""}, {"file_id": ids[1], "action": "keep", "note": ""}]}
+    queued = web.post("/api/dupes/resolve", json=body, headers=HEADERS)
+    assert queued.status_code == 200 and queued.json()["queued"] and "resolved" not in queued.json()
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert not lib.get_file(paths[0])["spare"]  # nothing is written while the task runs
+    release.set()
+    for _ in range(200):
+        job = web.get(f"/api/jobs/{queued.json()['queued']}").json()
+        if job["status"] not in ("queued", "running"):
+            break
+        time.sleep(0.05)
+    assert job["status"] == "done" and job["result"]["resolved"] is True
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_file(paths[0])["spare"]  # made when its turn came
+    # a refusal that only comes at its turn fails the job and says why (the group is not a group any more)
+    assert web.get("/api/dupes", params={"state": "resolved"}).json()["counts"]["open"] == 0

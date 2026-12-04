@@ -461,3 +461,191 @@ def test_the_front_page_asks_for_the_first_answer_but_never_for_another(tmp_path
         if thread.name == "bdnex-to-check":
             thread.join(2)
     assert len(worked) == 1
+
+
+def test_every_row_of_the_library_says_the_kind_of_its_file_so_the_page_can_badge_it(shelf):
+    # (cbz / cbr / pdf are told apart at a glance by a coloured badge: the page needs the format of each row)
+    settings = shelf[0]
+    got = client(settings).get("/api/browse/files").json()["items"]
+    assert got and all(row["format"] in ("cbz", "cbr", "pdf") for row in got)
+
+
+def test_one_file_with_no_album_can_be_given_a_title_as_a_one_shot(shelf, make_cbz):
+    # (after an unlink, with nothing online: the form had no title box for it, so a one-shot could not be named)
+    settings, book, a, b = shelf
+    loose = make_cbz("Mon album.cbz", pages=2, directory=str(settings.collection_path))
+    with Library.for_settings(settings) as lib:
+        lib.add_file(loose)
+        fid = lib.get_file(loose)["id"]
+    web = client(settings, allow_changes=True)
+    form = web.post("/api/browse/bulk/form", json={"file_ids": [fid]}).json()
+    assert "title" in {f["key"] for f in form["fields"]} and form["kind"] is None
+    two = web.post("/api/browse/bulk/form", json={"file_ids": [fid, ids_of(web, folder="Series/Blueberry")["ids"][0]]}).json()
+    assert "title" not in {f["key"] for f in two["fields"]}  # (one title for different books would be a mistake)
+    done = web.post("/api/browse/bulk", json={"file_ids": [fid], "values": {"title": "Mon album"}, "kind": "oneshot"}, headers={"X-Requested-With": "bdnex"})
+    assert done.status_code == 200 and done.json()["created"] == 1
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_album(lib.get_file(loose)["album_id"])["title"] == "Mon album"
+
+
+def test_the_tree_and_the_overview_are_kept_until_the_library_changes(env, monkeypatch):
+    """The front page asks for both every couple of seconds while a task runs: each answer reads every file, so it is kept until something is written."""
+    import time
+
+    from api.test_web_features import client
+    from bdnex.api import browse_api
+    from bdnex.library import Library
+
+    settings, book, album = env
+    path = str(settings.library_path)
+
+    def age():  # the library file as it is when nothing has touched it for a while
+        for suffix in ("", "-wal"):
+            if os.path.exists(path + suffix):
+                old = time.time() - 60
+                os.utime(path + suffix, (old, old))
+
+    built = []
+    real = browse_api.tree
+    monkeypatch.setattr(browse_api, "tree", lambda *a, **k: built.append(1) or real(*a, **k))
+    monkeypatch.setattr(browse_api, "ANSWERS", browse_api.StampCache())
+    web = client(settings)
+
+    web.get("/api/browse/tree")
+    web.get("/api/browse/tree")
+    assert len(built) == 2  # the file was written a moment ago: not trusted yet
+
+    age()
+    first = web.get("/api/browse/tree").json()
+    assert len(built) == 3
+    assert web.get("/api/browse/tree").json() == first and len(built) == 3  # kept
+
+    kept = web.get("/api/overview").json()
+    with Library.for_settings(settings) as lib:
+        lib.set_meta("something", "new")
+    age()
+    after = web.get("/api/overview").json()
+    assert after["files"] == kept["files"] and web.get("/api/browse/tree").json() and len(built) == 4  # written: worked out again
+    assert web.get("/api/overview").json()["busy"] is False  # what is not about the library is never kept
+
+
+def test_a_letter_with_a_thousand_folders_lists_its_files(env, make_cbz):
+    """The letter L of the one-shots is every `L'`, `La` and `Le`: SQLite refuses a condition of a thousand ORs ("Expression tree is too large"),
+    and the page then kept showing the files of the folder chosen before."""
+    from bdnex.library import folders
+
+    settings, book, album = env
+    comics = str(settings.collection_path)
+    source = make_cbz("one.cbz", pages=2)
+    with Library.for_settings(settings) as lib:
+        for n in range(1100):
+            folder = f"{comics}/OneShot/L{n:04d}"
+            os.makedirs(folder)
+            os.link(source, f"{folder}/a.cbz")
+            lib.add_file(f"{folder}/a.cbz", None)
+        os.makedirs(f"{comics}/OneShot/Mars")
+        os.link(source, f"{comics}/OneShot/Mars/b.cbz")
+        lib.add_file(f"{comics}/OneShot/Mars/b.cbz", None)
+        os.makedirs(f"{comics}/Manga/Death Note")
+        os.link(source, f"{comics}/Manga/Death Note/c.cbz")
+        lib.add_file(f"{comics}/Manga/Death Note/c.cbz", None)
+    web = client(settings)
+    got = web.get("/api/browse/files", params={"folder": f"OneShot{folders.GROUP_SEP}L", "limit": 1}).json()
+    assert got["count"] == 1100  # (the album of the fixture and the other files are not in it)
+    chosen = web.get("/api/browse/files", params={"folder": [f"OneShot{folders.GROUP_SEP}L", "OneShot/L0001", "Manga/Death Note"], "limit": 1}).json()
+    assert chosen["count"] == 1101  # a folder inside the group, chosen too, is counted once; another folder adds its own file
+
+
+def test_many_folders_select_the_same_files_as_a_few(env):
+    import sqlite3
+
+    from bdnex.library import browse
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT)")
+    paths = [f"S/{name}/{n}.cbz" for name in ("a", "ab", "b", "b/c") for n in range(3)] + ["S/b.cbz", "T/a/x.cbz", "S/a/deep/er/y.cbz"]
+    conn.executemany("INSERT INTO files(path) VALUES (?)", [(p,) for p in paths])
+
+    def chosen(folders, many):
+        browse.ALTERNATIVES = 0 if many else 50
+        params: list = []
+        where = browse._in_folders(conn, folders, params)
+        return sorted(r[0] for r in conn.execute(f"SELECT f.path FROM files f WHERE {where}", params))
+
+    try:
+        for folders in (["S/a"], ["S/a", "S/b"], ["S/a", "S/a/deep", "S/b/c"], ["S/b", "S/b/c"], ["T/a", "S/ab"], ["S/zzz"]):
+            assert chosen(folders, many=True) == chosen(folders, many=False), folders
+    finally:
+        browse.ALTERNATIVES = 50
+
+
+def test_the_background_look_at_the_folders_waits_while_a_task_runs(env, monkeypatch):
+    """It is pure Python and takes the interpreter from the page and from the task (the link dialog took seconds while an import ran): the first tree
+    after the task asks for it."""
+    import threading
+
+    from api.test_web_features import client
+    from bdnex.api import browse_api, jobs
+
+    settings, book, album = env
+    asked = []
+    real = browse_api.CHECKS.get
+    monkeypatch.setattr(browse_api.CHECKS, "get", lambda settings_, wait=False, refresh=True: asked.append(refresh) or real(settings_, wait, refresh))
+    release = threading.Event()
+    monkeypatch.setitem(jobs.SPECS, "slow", jobs.Spec("slow", False, lambda options, settings_: (lambda out: release.wait(5) and 0, [])))
+    web = client(settings, allow_changes=True)
+    web.get("/api/browse/tree")
+    assert asked == [True]  # nothing runs: the look may start
+    web.post("/api/jobs", json={"command": "slow"})
+    asked.clear()
+    web.get("/api/browse/tree")
+    assert asked == [False]  # a task runs: the last answer will do
+    release.set()
+    import time
+
+    for _ in range(100):
+        if not web.get("/api/overview").json()["busy"]:
+            break
+        time.sleep(0.05)
+    asked.clear()
+    web.get("/api/browse/tree")
+    assert asked == [True]
+
+
+def test_the_facts_of_the_known_albums_are_read_once_until_the_library_file_changes(env, monkeypatch):
+    import os
+    import time
+
+    from bdnex.importer.bedetheque import bedetheque
+    from bdnex.library import Library
+
+    settings, book, album = env
+    path = str(settings.library_path)
+    calls = []
+    real = Library.known_facts
+    monkeypatch.setattr(Library, "known_facts", lambda self, source: calls.append(source) or real(self, source))
+    bedetheque._FACTS.clear()
+
+    def age():
+        old = time.time() - 60
+        for suffix in ("", "-wal"):
+            if os.path.exists(path + suffix):
+                os.utime(path + suffix, (old, old))
+
+    with Library.for_settings(settings, readonly=True) as lib:
+        bedetheque._kept_facts(lib)
+        bedetheque._kept_facts(lib)
+    assert len(calls) == 2  # the file was written a moment ago: nothing is kept yet
+    age()
+    with Library.for_settings(settings, readonly=True) as lib:
+        bedetheque._kept_facts(lib)
+        bedetheque._kept_facts(lib)
+    with Library.for_settings(settings, readonly=True) as lib:  # (another connection, the same file)
+        bedetheque._kept_facts(lib)
+    assert len(calls) == 3  # read once, then kept
+    with Library.for_settings(settings) as lib:
+        lib.set_meta("something", "new")
+    age()
+    with Library.for_settings(settings, readonly=True) as lib:
+        bedetheque._kept_facts(lib)
+    assert len(calls) == 4  # written: read again

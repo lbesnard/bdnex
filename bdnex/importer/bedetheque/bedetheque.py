@@ -225,6 +225,24 @@ class PageQueue:
             self._guessed.clear()
 
 
+_FACTS: dict = {}  # {"stamp": ..., "facts": ...}: the last answer, for the library file as it was then
+FACTS_SETTLED = 1.0  # seconds a library file must have stood still before its answer is kept (the clock's step: a second write could go unseen)
+
+
+def _kept_facts(library) -> dict:
+    """``library.known_facts(SOURCE)``, kept until the library file changes: each "which album is this file?" of the web page asked for it again (a quarter
+    of a second on a fast machine, seconds on a busy one), and the library does not change between two of them."""
+    stamp = library.file_stamp()
+    if stamp is not None and _FACTS.get("stamp") == stamp:
+        return _FACTS["facts"]
+    facts = library.known_facts(SOURCE)
+    newest = max((part[0] for part in stamp[1:] if part), default=0) if stamp else 0
+    if stamp is not None and time.time_ns() - newest > FACTS_SETTLED * 1e9:
+        _FACTS.clear()
+        _FACTS.update(stamp=stamp, facts=facts)
+    return facts
+
+
 class Bedetheque:
     """Look albums up on Bédéthèque, through the library cache.
 
@@ -628,7 +646,7 @@ class Bedetheque:
         """The year, publisher, series and credits of the albums whose page was read (loaded once, before the
         workers fork: a worker never touches the database). Albums read later in the run are not in it."""
         if getattr(self, "_facts", None) is None:
-            self._facts = self.library.known_facts(SOURCE)
+            self._facts = _kept_facts(self.library)
         return self._facts
 
     def guess_cover_url(self, candidate: Candidate) -> str:

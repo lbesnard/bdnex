@@ -972,6 +972,19 @@ class Library:
         return {self._resolve(r["path"]): r["value"] for r in self.conn.execute(
             "SELECT f.path, t.value FROM file_attrs t JOIN files f ON f.id = t.file_id WHERE t.key = ?", (key,))}
 
+    def file_stamp(self) -> Optional[tuple]:
+        """Changes whenever the library file (or its write-ahead log) is written: the date and size of both. ``None`` for an in-memory library."""
+        stamps = []
+        for suffix in ("", "-wal"):
+            try:
+                info = os.stat(f"{self.path}{suffix}")
+                stamps.append((info.st_mtime_ns, info.st_size))
+            except OSError:
+                if not suffix:
+                    return None
+                stamps.append(0)
+        return (str(self.path), *stamps)
+
     def known_facts(self, source: str) -> dict[str, dict[str, Any]]:
         """What the albums whose page was read say, by their id at the source: ``{source_id: {year, publisher,
         series, credits: {role: [names]}}}``. Three queries for the whole library (matching reads it once, before

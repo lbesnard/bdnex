@@ -34,21 +34,31 @@ writes in your comics folder belong to you, not to root.
 
 ## Limits: keep one container from taking the machine
 
-`compose.yaml` gives the container `cpus: 2` and `mem_limit: 2g`. Without a limit a container may use every CPU and all the memory of the
+`compose.yaml` gives the container `cpus: 2`, `mem_limit: 2g` and `memswap_limit: 2g` (the same value: the container may not use swap, which is what turns a memory spike into a host that stops answering). Without a limit a container may use every CPU and all the memory of the
 host: a runaway task (a long import on a small machine) then slows everything, even your ssh session. With the limit, bdnex slows down or is
 restarted (`restart: unless-stopped`) and the machine stays yours.
 
-To change them, edit the two lines in `compose.yaml` and apply them with `docker compose up -d` (no rebuild; the container is recreated). Check
+To change them, edit the lines in `compose.yaml` and apply them with `docker compose up -d` (no rebuild; the container is recreated). Check
 what is in force, and what it uses now:
 
 ```bash
-docker inspect bdnex --format 'cpus={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}}'   # 2000000000 and 2147483648
+docker inspect bdnex --format 'cpus={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}} memory+swap={{.HostConfig.MemorySwap}}'   # 2000000000, 2147483648 and 2147483648
 docker stats bdnex                                                                              # CPU %, memory, I/O (Ctrl-C to leave)
 ```
 
-A library of tens of thousands of files needs about 0.5 GB for the page; raise `mem_limit` (`3g`, `4g`) if you write PDFs of hundreds of MB with
+A library of tens of thousands of files needs about 0.5 GB for the page; raise `mem_limit` and `memswap_limit` together (`3g`, `4g`) if you write PDFs of hundreds of MB with
 `write.workers` above 1, since each file is held whole in memory. If the container is killed for memory, `docker inspect bdnex --format
 '{{.State.OOMKilled}}'` says `true`.
+
+If `docker stats` shows the memory climbing over days (the server's log lines end with `server memory …`), one setting to try is `MALLOC_ARENA_MAX: "2"` under `environment:`. It makes the C library share a few memory pools between the server's threads instead of keeping one per thread. It is not in the default file because it was not shown to change anything on a real library; it is harmless to try.
+
+To find out where the memory goes, add `BDNEX_TRACE_MEMORY: "1"` under `environment:` for a while (and keep `mem_limit` at 3g or more). The server then follows every Python allocation (it holds a few hundred MB more and runs several times slower) and, at the end of each task, logs what Python holds (`memory after task #12: Python holds 310.4 MiB`). If the server's size keeps growing while "Python holds" does not, what grows is not Python's (a picture or archive library, or the memory allocator). With `"2"` it also logs, a few minutes after each task and in a thread of its own, the lines of code that hold more than after the task before.
+
+## When the page does not answer
+
+`docker logs --timestamps bdnex` shows the start-up line, every request (`GET /api/albums 200 35 ms (server memory 212 MiB)`; not the pictures and the page's own files, unless one made the server grow by 20 MB or more: that line ends with `, +45 MiB`), what each task says (`#263 Reading 12 files...`), when a task starts and ends with the memory the server holds (at its end also what is left after the server gave back what is free, how many Python objects and small blocks are alive, and how much memory `malloc` has handed out and not got back: a number that keeps rising from one task to the next is memory somebody holds, a leak, while the size of the process alone also moves with fragmentation), and a warning for every request that took 3 s or more (`slow request: ... took 41.2 s`). A long task or one slow request just before the silence is the first thing to look for. The image starts the server with `-v`; add `-vv` to its command for more detail (every read, cache hit and download). What you run yourself with `docker exec bdnex bdnex ...` prints in your terminal, not in `docker logs`; add `--log-file /data/bdnex.log` to keep it.
+
+Then check the host (`uptime`, `free -h`, `df -h`, `dmesg -T | tail`), `docker inspect bdnex --format '{{.State.OOMKilled}} {{.RestartCount}}'`, and that `/comics` still lists (a stalled network mount freezes everything that reads it).
 
 ## The library file and Docker volumes
 
