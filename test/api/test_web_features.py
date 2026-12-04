@@ -505,3 +505,34 @@ def test_malloc_in_use_follows_what_is_held_not_the_size_of_the_process():
     del held
     trim_heap(force=True)
     assert malloc_in_use() - before < 10 << 20
+
+
+def test_the_task_end_line_splits_malloc_into_big_blocks_and_says_which_kinds_of_object_grew(env, caplog):
+    import time
+
+    from bdnex.api.jobs import JobManager
+    from bdnex.formatting import malloc_in_big_blocks, object_growth
+
+    settings, book, album = env
+    kept = []
+
+    def work(out):
+        kept.extend([n] for n in range(5000))  # a task that leaves 5,000 lists behind (a dict of numbers is not tracked by the collector)
+        out.write("hi\n")
+
+    manager = JobManager(settings)
+    with caplog.at_level("WARNING", logger="bdnex.api"):
+        for label, task in (("First", lambda out: out.write("hi\n")), ("Second", work)):
+            manager.submit(label, task)
+            for _ in range(200):
+                if any(r.getMessage().startswith(("task done", "task failed")) and label in r.getMessage() for r in caplog.records):
+                    break
+                time.sleep(0.02)
+        for _ in range(100):  # (the line about the kinds that grew comes just after "task done")
+            if any("Python objects that grew" in r.getMessage() for r in caplog.records):
+                break
+            time.sleep(0.02)
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("big blocks" in m and "Python blocks" in m for m in messages if m.startswith("task done"))
+    assert any(m.startswith("  Python objects that grew since the task before:") and "list +" in m for m in messages)  # (the first task had nothing to compare with)
+    assert malloc_in_big_blocks()[1] >= 0 and object_growth() is not None and kept
