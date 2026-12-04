@@ -496,7 +496,10 @@ async function drawLibrary(params) {
     const offset = append ? state.items.length : 0;
     fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), " Loading the files…"); status.className = "hint";
     let data;
-    try { data = await api("/api/browse/files?" + queryString(offset)); } catch (e) { status.textContent = e.message; status.className = "hint err"; return; }
+    try { data = await api("/api/browse/files?" + queryString(offset)); } catch (e) {
+      if (token === drawToken && !append) { state.items = []; state.count = 0; state.current = null; drawTable(); drawChips(); drawDetail(); }  // (not the files of the selection before, under the new one's name)
+      status.textContent = e.message; status.className = "hint err"; return;
+    }
     if (token !== drawToken) return;
     state.items = append ? [...state.items, ...data.items] : data.items;
     state.count = data.count;

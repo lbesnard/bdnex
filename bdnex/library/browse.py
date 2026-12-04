@@ -12,6 +12,8 @@ put below it), ``("facet", (group, value))``.
 
 from __future__ import annotations
 
+import bisect
+import json
 import os
 from typing import Any, Optional
 
@@ -295,6 +297,29 @@ def expand_groups(conn, folders: list[str]) -> list[str]:
     return out
 
 
+ALTERNATIVES = 50  # past this many folders a condition of one OR per folder gets too deep for SQLite ("Expression tree is too large": a letter of the tree holds a thousand)
+
+
+def _in_folders(conn, folders: list[str], params: list) -> str:
+    """The condition that a path is below one of ``folders`` (``params`` gets its values). A few folders: one range test each; many (the letter
+    ``L`` of the one-shots is a thousand folders, all the ``L'``, ``La`` and ``Le``): the files below them are found once and given as a list of ids."""
+    ranges: list[tuple[str, str]] = []
+    for low, high in sorted(prefix_range(folder) for folder in set(folders)):
+        if not ranges or low >= ranges[-1][1]:  # (a folder inside another one chosen too is already covered: the table looks for one range only)
+            ranges.append((low, high))
+    if len(ranges) <= ALTERNATIVES:
+        params += [value for pair in ranges for value in pair]
+        return "(" + " OR ".join("(f.path >= ? AND f.path < ?)" for _ in ranges) + ")"
+    lows = [low for low, _ in ranges]
+    ids = []
+    for file_id, path in conn.execute("SELECT id, path FROM files WHERE path >= ? AND path < ?", (lows[0], ranges[-1][1])):
+        at = bisect.bisect_right(lows, path) - 1  # the last range that starts at or before this path: the only one that can hold it
+        if at >= 0 and path < ranges[at][1]:
+            ids.append(file_id)
+    params.append(json.dumps(ids))  # one value, whatever the number (a read-only library cannot make a table)
+    return "f.id IN (SELECT value FROM json_each(?))"
+
+
 def rows_for_many(library, settings, selections: list, planned: Optional[dict[int, str]] = None, limit: int = LIMIT, offset: int = 0) -> Batch:
     """The files of several selections: folders (and organised folders) are alternatives, the values of one filter group are alternatives, and
     different kinds go together (these folders AND this genre AND not reviewed yet)."""
@@ -314,12 +339,7 @@ def rows_for_many(library, settings, selections: list, planned: Optional[dict[in
     if asked and not folders:
         parts.append("0")  # a letter group with no folder: no file (an empty list would mean "no folder chosen", the whole library)
     if folders and "" not in folders:
-        ranges = []
-        for folder in folders:
-            low, high = prefix_range(folder)
-            ranges.append("(f.path >= ? AND f.path < ?)")
-            params += [low, high]
-        parts.append("(" + " OR ".join(ranges) + ")")
+        parts.append(_in_folders(conn, folders, params))
     if moves:
         prefixes = [move.rstrip("/") + "/" if move else "" for move in moves]
         ids = [i for i, dest in (planned or {}).items() if any(not prefix or dest.startswith(prefix) for prefix in prefixes)]

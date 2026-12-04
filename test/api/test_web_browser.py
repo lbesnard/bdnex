@@ -527,3 +527,53 @@ def test_the_tree_and_the_overview_are_kept_until_the_library_changes(env, monke
     after = web.get("/api/overview").json()
     assert after["files"] == kept["files"] and web.get("/api/browse/tree").json() and len(built) == 4  # written: worked out again
     assert web.get("/api/overview").json()["busy"] is False  # what is not about the library is never kept
+
+
+def test_a_letter_with_a_thousand_folders_lists_its_files(env, make_cbz):
+    """The letter L of the one-shots is every `L'`, `La` and `Le`: SQLite refuses a condition of a thousand ORs ("Expression tree is too large"),
+    and the page then kept showing the files of the folder chosen before."""
+    from bdnex.library import folders
+
+    settings, book, album = env
+    comics = str(settings.collection_path)
+    source = make_cbz("one.cbz", pages=2)
+    with Library.for_settings(settings) as lib:
+        for n in range(1100):
+            folder = f"{comics}/OneShot/L{n:04d}"
+            os.makedirs(folder)
+            os.link(source, f"{folder}/a.cbz")
+            lib.add_file(f"{folder}/a.cbz", None)
+        os.makedirs(f"{comics}/OneShot/Mars")
+        os.link(source, f"{comics}/OneShot/Mars/b.cbz")
+        lib.add_file(f"{comics}/OneShot/Mars/b.cbz", None)
+        os.makedirs(f"{comics}/Manga/Death Note")
+        os.link(source, f"{comics}/Manga/Death Note/c.cbz")
+        lib.add_file(f"{comics}/Manga/Death Note/c.cbz", None)
+    web = client(settings)
+    got = web.get("/api/browse/files", params={"folder": f"OneShot{folders.GROUP_SEP}L", "limit": 1}).json()
+    assert got["count"] == 1100  # (the album of the fixture and the other files are not in it)
+    chosen = web.get("/api/browse/files", params={"folder": [f"OneShot{folders.GROUP_SEP}L", "OneShot/L0001", "Manga/Death Note"], "limit": 1}).json()
+    assert chosen["count"] == 1101  # a folder inside the group, chosen too, is counted once; another folder adds its own file
+
+
+def test_many_folders_select_the_same_files_as_a_few(env):
+    import sqlite3
+
+    from bdnex.library import browse
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT)")
+    paths = [f"S/{name}/{n}.cbz" for name in ("a", "ab", "b", "b/c") for n in range(3)] + ["S/b.cbz", "T/a/x.cbz", "S/a/deep/er/y.cbz"]
+    conn.executemany("INSERT INTO files(path) VALUES (?)", [(p,) for p in paths])
+
+    def chosen(folders, many):
+        browse.ALTERNATIVES = 0 if many else 50
+        params: list = []
+        where = browse._in_folders(conn, folders, params)
+        return sorted(r[0] for r in conn.execute(f"SELECT f.path FROM files f WHERE {where}", params))
+
+    try:
+        for folders in (["S/a"], ["S/a", "S/b"], ["S/a", "S/a/deep", "S/b/c"], ["S/b", "S/b/c"], ["T/a", "S/ab"], ["S/zzz"]):
+            assert chosen(folders, many=True) == chosen(folders, many=False), folders
+    finally:
+        browse.ALTERNATIVES = 50
