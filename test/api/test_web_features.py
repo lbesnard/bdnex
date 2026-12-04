@@ -429,3 +429,23 @@ def test_giving_memory_back_hands_a_freed_heap_to_the_system():
     kept, alive = give_back_memory()
     assert kept and alive > 0
     assert kept < grown - (50 << 20)
+
+
+def test_memory_tracing_says_what_python_holds_and_which_line_grew(caplog):
+    import tracemalloc
+
+    from bdnex.api import memtrace
+
+    memtrace.start()
+    try:
+        memtrace.report("first")  # (the first report only takes the picture to compare with)
+        kept = [bytes(10_000) for _ in range(300)]  # ~3 MB held from one line of this test
+        with caplog.at_level("WARNING", logger="bdnex.api.memtrace"):
+            memtrace.report("second")
+        text = "\n".join(r.getMessage() for r in caplog.records)
+        assert "memory after second: Python holds" in text
+        assert "test_web_features.py" in text and "MiB" in text  # the line that holds it is named
+        assert kept
+    finally:
+        tracemalloc.stop()
+        memtrace._before = None

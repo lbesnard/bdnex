@@ -54,6 +54,11 @@ def run(argv: list[str]) -> int:
           + ("[changes allowed]" if allow else "[read-only: add --allow-changes (or api.allow_changes: true) to run tasks and edit]") + ("  [token required]" if token else "")
           + ("  [login required]" if password else ""), file=sys.stderr)
     app = create_app(settings, token=token, allow_changes=allow, password=password, username=username)
+    from bdnex.api import memtrace
+
+    if memtrace.wanted():
+        memtrace.start()
+        print("bdnex: following Python memory (BDNEX_TRACE_MEMORY): the server is slower, and says what grows at the end of each task", file=sys.stderr)
     output.SERVER_OWNS_LOGGING = True  # the tasks it runs keep this log setup (`docker logs` shows the server's lines and each task's output)
     try:
         uvicorn.run(app, host=host, port=port, log_level="warning")
