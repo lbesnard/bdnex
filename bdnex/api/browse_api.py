@@ -48,6 +48,7 @@ class CheckCache:
         self.stamp: Optional[tuple] = None
         self.checks: dict[str, dict] = {}
         self.known = False
+        self.version = 0  # grows with each answer: what was built from an older one is out of date
         self.running = False
         self.finished = -self.MIN_GAP  # (when the last one ended: the first one may start at once)
         self.took = 0.0  # seconds the last one took
@@ -72,6 +73,7 @@ class CheckCache:
                 found = folders.to_check(lib, browse.plan(lib, settings))
             with self.lock:
                 self.checks, self.stamp, self.known = found, stamp, True
+                self.version += 1
         except Exception as err:  # (a template that cannot say, a library that cannot be read: no marker, the tree still shows)
             logging.getLogger(__name__).info("the folders to check could not be worked out: %s", err)
         finally:
@@ -106,6 +108,38 @@ class CheckCache:
 
 
 CHECKS = CheckCache()
+
+
+class StampCache:
+    """The answer to a question about the library, kept until the library file changes (and, for a key that says so, until the folders to check do).
+
+    The front page asks the same two questions (the folder tree and the overview) every couple of seconds while a task runs, and each one reads
+    every file of the library: seconds of CPU on a big collection, with no change in between. The library file's own stamp (``CheckCache.stamp_of``:
+    date and size of the file and its write-ahead log) tells when something was written. What is kept is only ever read, never changed."""
+
+    SETTLED = 1_000_000_000  # nanoseconds: a write is only trusted to show in the stamp once the file has stood still this long
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.items: dict[Any, tuple] = {}
+
+    def get(self, settings, key, compute):
+        stamp = CheckCache.stamp_of(settings)  # read before the answer is worked out: a write during the work leaves a stamp that is already old
+        if stamp is None:
+            return compute()
+        with self.lock:
+            hit = self.items.get(key)
+            if hit is not None and hit[0] == stamp:
+                return hit[1]
+        value = compute()
+        newest = max((part[0] for part in stamp[1:] if part), default=0)
+        if time.time_ns() - newest > self.SETTLED:  # a file dated a moment ago may be written again within the clock's step: not kept yet
+            with self.lock:
+                self.items[key] = (stamp, value)  # the keys are a handful, never a request's own words
+        return value
+
+
+ANSWERS = StampCache()
 
 
 def tree(library: Library, strong: float, checks: Optional[dict[str, dict]] = None, ready: bool = True) -> dict[str, Any]:
@@ -224,8 +258,8 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
     @app.get("/api/browse/tree", dependencies=guarded,
              summary="The folders of the collection, with what each needs (confirmed / doubtful / medium counts, green cyan orange red)")
     def browse_tree(lib: Library = Depends(library_dep)):
-        checks, ready = CHECKS.get(settings)
-        return tree(lib, strong, checks, ready)
+        checks, ready = CHECKS.get(settings)  # (this also starts the background look at the folders when the library has changed)
+        return ANSWERS.get(settings, ("tree", strong, ready, CHECKS.version), lambda: tree(lib, strong, checks, ready))
 
     @app.post("/api/version-labels", dependencies=guarded,
               summary="**Change:** remember a name for \"another version of this album\" (it is offered next time, here and in the review screen)")

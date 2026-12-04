@@ -703,19 +703,28 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
 
     @app.get("/api/overview", dependencies=guarded, summary="Counts and the state of the library, for the front page")
     def overview(lib: Library = Depends(library)):
-        count = lambda sql: lib.conn.execute(sql).fetchone()[0]  # noqa: E731
+        from bdnex.api import browse_api
+
+        def counted() -> dict[str, Any]:  # what only a change of the library changes: it reads every file, so it is kept until then
+            count = lambda sql: lib.conn.execute(sql).fetchone()[0]  # noqa: E731
+            return {
+                **lib.stats(),
+                "to_check": to_check_count(lib),
+                "formats": {r[0]: r[1] for r in lib.conn.execute("SELECT format, COUNT(*) FROM files GROUP BY format ORDER BY 2 DESC")},
+                "decades": {str(r[0]) + "s": r[1] for r in lib.conn.execute(
+                    "SELECT (year / 10) * 10 AS decade, COUNT(*) FROM albums WHERE year IS NOT NULL GROUP BY decade ORDER BY decade")},
+                "review": count(f"SELECT COUNT(*) FROM files f WHERE f.review IS NOT NULL AND NOT {browse.CONFIRMED_SQL}"),
+                "partial": count("SELECT COUNT(*) FROM albums WHERE COALESCE(json_extract(extra, '$.partial'), 0) = 1"),
+                "with_cover": count("SELECT COUNT(*) FROM albums WHERE cover_file IS NOT NULL"),
+                **journal.status(lib),
+            }
+
+        kept = browse_api.ANSWERS.get(settings, ("overview", browse_api.CHECKS.version, browse_api.CHECKS.known), counted)
         return {
-            **lib.stats(),
-            "to_check": to_check_count(lib),
-            "formats": {r[0]: r[1] for r in lib.conn.execute("SELECT format, COUNT(*) FROM files GROUP BY format ORDER BY 2 DESC")},
-            "decades": {str(r[0]) + "s": r[1] for r in lib.conn.execute(
-                "SELECT (year / 10) * 10 AS decade, COUNT(*) FROM albums WHERE year IS NOT NULL GROUP BY decade ORDER BY decade")},
-            "review": count(f"SELECT COUNT(*) FROM files f WHERE f.review IS NOT NULL AND NOT {browse.CONFIRMED_SQL}"),
-            "partial": count("SELECT COUNT(*) FROM albums WHERE COALESCE(json_extract(extra, '$.partial'), 0) = 1"),
-            "with_cover": count("SELECT COUNT(*) FROM albums WHERE cover_file IS NOT NULL"),
+            **kept,
             "collection": settings.collection_path,
             "sources": [{"name": src.alias, "path": src.folder, "mode": src.mode} for src in settings.import_.sources],
-            "allow_changes": allow_changes, "busy": jobs.busy(), "queued": jobs.queued(), **journal.status(lib), "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
+            "allow_changes": allow_changes, "busy": jobs.busy(), "queued": jobs.queued(), "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
             "watch": {"enabled": settings.watch.enabled, "every": settings.watch.interval, "last": watcher.last_job,
                       "sources": len(settings.import_.sources)},
         }

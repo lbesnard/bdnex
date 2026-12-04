@@ -486,3 +486,44 @@ def test_one_file_with_no_album_can_be_given_a_title_as_a_one_shot(shelf, make_c
     assert done.status_code == 200 and done.json()["created"] == 1
     with Library.for_settings(settings, readonly=True) as lib:
         assert lib.get_album(lib.get_file(loose)["album_id"])["title"] == "Mon album"
+
+
+def test_the_tree_and_the_overview_are_kept_until_the_library_changes(env, monkeypatch):
+    """The front page asks for both every couple of seconds while a task runs: each answer reads every file, so it is kept until something is written."""
+    import time
+
+    from api.test_web_features import client
+    from bdnex.api import browse_api
+    from bdnex.library import Library
+
+    settings, book, album = env
+    path = str(settings.library_path)
+
+    def age():  # the library file as it is when nothing has touched it for a while
+        for suffix in ("", "-wal"):
+            if os.path.exists(path + suffix):
+                old = time.time() - 60
+                os.utime(path + suffix, (old, old))
+
+    built = []
+    real = browse_api.tree
+    monkeypatch.setattr(browse_api, "tree", lambda *a, **k: built.append(1) or real(*a, **k))
+    monkeypatch.setattr(browse_api, "ANSWERS", browse_api.StampCache())
+    web = client(settings)
+
+    web.get("/api/browse/tree")
+    web.get("/api/browse/tree")
+    assert len(built) == 2  # the file was written a moment ago: not trusted yet
+
+    age()
+    first = web.get("/api/browse/tree").json()
+    assert len(built) == 3
+    assert web.get("/api/browse/tree").json() == first and len(built) == 3  # kept
+
+    kept = web.get("/api/overview").json()
+    with Library.for_settings(settings) as lib:
+        lib.set_meta("something", "new")
+    age()
+    after = web.get("/api/overview").json()
+    assert after["files"] == kept["files"] and web.get("/api/browse/tree").json() and len(built) == 4  # written: worked out again
+    assert web.get("/api/overview").json()["busy"] is False  # what is not about the library is never kept
