@@ -424,6 +424,9 @@ details.link-sec .link-body { padding: 4px 14px 12px; }
 .d-actions { position: sticky; bottom: 0; z-index: 4; background: var(--panel); margin: 12px 0 0; padding: 10px 0 12px; border-top: 1px solid var(--line); }
 
 .build { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; user-select: all; }
+.update { display: block; font-size: 12px; margin-top: 2px; color: var(--accent, #1d4f91); font-weight: 600; }
+.update[hidden] { display: none; }
+@media (max-width: 800px) { .update { display: none; } }
 .buildrow { display: flex; align-items: center; gap: 8px; }
 .ghicon { color: var(--muted); display: inline-flex; line-height: 0; }
 .ghicon:hover { color: var(--text, inherit); }
