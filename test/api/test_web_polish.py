@@ -35,3 +35,11 @@ def test_the_tasks_page_is_which_files_then_which_task_then_the_output_and_never
 def test_the_album_search_has_series_and_albums_boxes_and_a_status_strip():
     lib = read("library.js")
     assert "showSeries" in lib and "showAlbums" in lib and '"Link by volume"' in lib and "const working = text =>" in lib
+
+
+def test_the_side_bar_has_a_github_icon_beside_the_version():
+    page, css = read("index.html"), read("app.css")
+    row = page[page.index('class="buildrow"'):page.index("</aside>")]
+    assert 'id="build"' in row and 'class="ghicon"' in row and 'href="https://github.com/lbesnard/bdnex"' in row and "<svg" in row
+    assert row.index('id="build"') < row.index('class="ghicon"')  # the icon follows the version
+    assert "rel=\"noopener noreferrer\"" in row and ".ghicon" in css
