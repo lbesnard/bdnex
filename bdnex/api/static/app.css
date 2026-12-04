@@ -663,3 +663,5 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 .top-card .rank { position: absolute; top: 6px; right: 6px; z-index: 3; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 0 7px; font-size: 12px; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
 .top-card .cap { font-size: 13px; margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
 .tops-bar { position: sticky; bottom: 0; background: var(--panel); padding: 8px 0; align-items: center; }
+.wish-filters { align-items: center; } .wish-facts { font-size: 13px; color: var(--muted); }
+.wish-tags { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }

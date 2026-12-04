@@ -156,50 +156,104 @@
   }
 
   const picked = new Set();  // the wishes ticked to be taken off (by album id)
+  // what you looked at last (kept across redraws and visits): how it is sorted and filtered. The sorting, the filters and the paging are the server's, on the
+  // whole list, so the albums that load as you scroll go on from the same order.
+  const SORTS = [["added", "Date added"], ["title", "Title"], ["series", "Series"], ["year", "Year"], ["authors", "Author"], ["publisher", "Publisher"]];
+  const ui = (() => { try { return { sort: "added", desc: true, ...JSON.parse(localStorage.getItem("bdnex.wishlist") || "{}"), q: "", genre: "", year: "" }; } catch (e) { return { sort: "added", desc: true, q: "", genre: "", year: "" }; } })();
+  const remember = () => { try { localStorage.setItem("bdnex.wishlist", JSON.stringify({ sort: ui.sort, desc: ui.desc })); } catch (e) {} };
+  const PAGE = 60;
 
   async function drawWishlist(follow = null) {  // `follow`: the id of a task to show here while it reads the details
     const mine = ++drawToken;
-    const got = await api("/api/wishlist");
-    if (mine !== drawToken) return;
-    const items = got.items, unread = items.filter(i => !i.read).length, progress = el("div", {});
-    for (const id of [...picked]) if (!items.some(i => i.album_id === id)) picked.delete(id);  // (what left the list is no longer ticked)
-    const removeBar = el("div", { class: "row" });
+    const progress = el("div", {}), removeBar = el("div", { class: "row" }), status = el("p", { class: "hint", role: "status" });
+    const listBox = el("div", { class: "panel wishes" }), more = el("div", { class: "more" }), details = el("span");
+    let loaded = [], total = 0, count = 0, loading = false, unread = 0;
+
     const drawBar = () => {
       const n = picked.size;
-      removeBar.replaceChildren(...(items.length ? [
-        el("button", { type: "button", onclick: () => { items.forEach(i => picked.add(i.album_id)); drawList(); } }, `Tick all ${items.length}`),
-        n ? el("button", { type: "button", onclick: () => { picked.clear(); drawList(); } }, "Clear ticks") : null,
+      removeBar.replaceChildren(...(loaded.length ? [
+        el("button", { type: "button", onclick: () => { loaded.forEach(i => picked.add(i.album_id)); drawTicks(); } }, `Tick the ${loaded.length} shown`),
+        n ? el("button", { type: "button", onclick: () => { picked.clear(); drawTicks(); } }, "Clear ticks") : null,
         el("button", { type: "button", class: n ? "danger" : "", disabled: !n || !canChange(), busy: "Removing…", title: "Take the ticked albums off the wishlist (one step Undo takes back)",
-          onclick: async () => { if (!(await askYes(`Take ${n} album(s) off the wishlist?`, "Remove", true))) return; await api("/api/wishlist/remove", { method: "POST", body: { album_ids: [...picked] } }); picked.clear(); await drawWishlist(follow); } }, n ? `Remove the ${n} ticked` : "Remove the ticked")].filter(Boolean) : []));
+          onclick: async () => { if (!(await askYes(`Take ${n} album(s) off the wishlist?`, "Remove", true))) return; await api("/api/wishlist/remove", { method: "POST", body: { album_ids: [...picked] } }); picked.clear(); await drawWishlist(follow); } },
+          n ? `Remove the ${n} ticked` : "Remove the ticked")].filter(Boolean) : []));
     };
+    const drawTicks = () => { document.querySelectorAll("input[data-wish]").forEach(b => { b.checked = picked.has(Number(b.dataset.wish)); }); drawBar(); };
     const remove = item => async () => {
       if (!(await askYes(`Take ${item.label} off the wishlist?`, "Remove"))) return;
       await api(`/api/wishlist/${item.album_id}`, { method: "DELETE" });
       await drawWishlist(follow);
     };
     // a click opens the album's own window: its authors and genres (each a link to the albums you have with them), its summary, its page
-    const card = item => el("div", { class: "wish" }, el("input", { type: "checkbox", "data-wish": item.album_id, "aria-label": "tick " + item.label, checked: picked.has(item.album_id),
-        onchange: e => { e.target.checked ? picked.add(item.album_id) : picked.delete(item.album_id); drawBar(); } }), el("a", { href: "#/albums/" + item.album_id, class: "thumb wish-cover", title: "Details", onclick: e => { e.preventDefault(); albumDialog(item.album_id); } },
-        cover(item.has_cover ? `/api/albums/${item.album_id}/cover` : null, item.label)),
-      el("div", { class: "wish-text" }, el("a", { href: "#/albums/" + item.album_id, class: "wish-title", title: "Authors, genres, summary…", onclick: e => { e.preventDefault(); albumDialog(item.album_id); } }, item.label),
-        el("div", { class: "hint" }, [item.publisher, item.year].filter(Boolean).join(" · ") || null, (item.publisher || item.year) ? " · " : null, `wished on ${item.added || "?"}`),
-        item.read ? null : el("span", { class: "tag", title: "its page is read by a task: press “Read their details”" }, "details not read yet")),
+    const open = item => e => { e.preventDefault(); albumDialog(item.album_id); };
+    const card = item => el("div", { class: "wish" },
+      el("input", { type: "checkbox", "data-wish": item.album_id, "aria-label": "tick " + item.label, checked: picked.has(item.album_id), onchange: e => { e.target.checked ? picked.add(item.album_id) : picked.delete(item.album_id); drawBar(); } }),
+      el("a", { href: "#/albums/" + item.album_id, class: "thumb wish-cover", title: "Details", onclick: open(item) }, cover(item.has_cover ? `/api/albums/${item.album_id}/cover` : null, item.label)),
+      el("div", { class: "wish-text" },
+        el("a", { href: "#/albums/" + item.album_id, class: "wish-title", title: "Authors, genres, summary…", onclick: open(item) }, item.label),
+        el("div", { class: "wish-facts" }, ...[item.authors, item.year, item.publisher].filter(Boolean).flatMap((f, n) => n ? [" · ", String(f)] : [String(f)])),
+        el("div", { class: "wish-tags" }, ...item.genres.map(g => el("span", { class: "tag" }, g)), el("span", { class: "hint" }, `wished on ${item.added || "?"}`),
+          item.read ? null : el("span", { class: "tag", title: "its page is read by a task: press “Read their details”" }, "details not read yet"))),
       el("div", { class: "hit-act" }, safeUrl(item.url) ? el("a", { href: safeUrl(item.url), target: "_blank", rel: "noopener", title: "open its page on the site" }, "page ↗") : null,
         el("button", { type: "button", disabled: !canChange(), onclick: remove(item) }, "Remove")));
+
+    // ------------------------------------------------ the filters: words, sort, genre, year
+    const search = el("input", { type: "search", placeholder: "Search title, series, author, publisher…", value: ui.q, "aria-label": "search the wishlist", style: "min-width:230px" });
+    const sortBox = el("select", { "aria-label": "sort by", onchange: () => { ui.sort = sortBox.value; remember(); load(false); } }, SORTS.map(([v, t]) => el("option", { value: v }, t)));
+    sortBox.value = ui.sort;
+    const way = el("button", { type: "button", title: "Ascending or descending", onclick: () => { ui.desc = !ui.desc; remember(); way.textContent = ui.desc ? "↓" : "↑"; load(false); } }, ui.desc ? "↓" : "↑");
+    const genreBox = el("select", { "aria-label": "genre", onchange: () => { ui.genre = genreBox.value; load(false); } }, el("option", { value: "" }, "All genres"));
+    const yearBox = el("select", { "aria-label": "year", onchange: () => { ui.year = yearBox.value; load(false); } }, el("option", { value: "" }, "All years"));
+    let typing = 0;
+    search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { ui.q = search.value.trim(); load(false); }, 300); });
+    const facets = (box, all, pairs, current) => { box.replaceChildren(el("option", { value: "" }, all), ...pairs.map(([v, n]) => el("option", { value: String(v) }, `${v} (${n})`))); if (current && !pairs.some(([v]) => String(v) === current)) box.append(el("option", { value: current }, current)); box.value = current; };
+
+    // ------------------------------------------------ loading: the first page, then the next ones as the end comes near (the server sorts and filters)
+    async function load(append) {
+      if (loading) return;
+      loading = true;
+      const params = { sort: ui.sort, desc: String(ui.desc), limit: String(PAGE), offset: String(append ? loaded.length : 0) };
+      if (ui.q) params.q = ui.q;
+      if (ui.genre) params.genre = ui.genre;
+      if (ui.year) params.year = ui.year;
+      fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), " Loading the wishlist…");
+      let got;
+      try { got = await api("/api/wishlist", { params }); } catch (e) { status.className = "hint err"; status.textContent = e.message; loading = false; return; }
+      if (mine !== drawToken) return;
+      loading = false;
+      loaded = append ? loaded.concat(got.items) : got.items;
+      total = got.total; count = got.count; unread = got.unread;
+      for (const id of [...picked]) if (!loaded.some(i => i.album_id === id) && !append && count === total) picked.delete(id);  // (what left the list is no longer ticked)
+      if (!append) { facets(genreBox, "All genres", got.genres, ui.genre); facets(yearBox, "All years", got.years, ui.year); }
+      listBox.replaceChildren(...(loaded.length ? loaded.map(card) : [el("p", { class: "hint", style: "margin:8px" }, total ? "No album matches these filters." : "")]));
+      more.replaceChildren(...(count > loaded.length ? [el("button", { type: "button", onclick: () => load(true) }, `Show more (${count - loaded.length})`)] : []));
+      status.className = "hint"; status.textContent = total ? `${count} album(s)` + (count !== total ? ` of ${total}` : "") + (count > loaded.length ? `, ${loaded.length} shown` : "") : "";
+      details.replaceChildren(...(unread ? [readButton()] : []));
+      listBox.hidden = !total;
+      empty.hidden = !!total;
+      drawBar();
+    }
+    const readButton = () => el("button", { type: "button", disabled: !canChange() || follow != null, busy: "Starting…",
+      title: "Read the pages and download the covers (a task: it reaches the site). Adding an album starts it by itself: this is for the ones that failed or were added while another task ran.",
+      onclick: async () => { const job = await api("/api/jobs", { method: "POST", body: { command: "wish-fetch", queue: true, preview: false } }); await drawWishlist(job.id); } }, `Read their details (${unread})`);
+    const empty = el("div", { class: "panel", hidden: true }, "Nothing wanted yet. “Add albums…” searches the album list; the missing volumes of a series are in ", el("a", { href: "#/series" }, "Series"), ".");
+
     render(...header("Wishlist", "Albums you want and do not have yet. When a file is linked to one (an import, or by hand) it leaves this list by itself."),
       el("div", { class: "row" },
         el("button", { type: "button", class: "primary", disabled: !canChange(), title: canChange() ? "" : "Read-only server: `api.allow_changes` lets you add", onclick: () => addDialog(drawWishlist) }, "Add albums…"),
         el("button", { type: "button", disabled: !canChange(), title: canChange() ? "The readers' favourites of a month or a year on bdgest.com, and the albums the editors reviewed: you see the covers and untick" : "Read-only server: `api.allow_changes` lets you add",
-          onclick: () => topsDialog(drawWishlist) }, "Add from BDGest tops…"),
-        unread ? el("button", { type: "button", disabled: !canChange() || follow != null, busy: "Starting…", title: "Read the pages and download the covers (a task: it reaches the site). Adding an album starts it by itself: this is for the ones that failed or were added while another task ran.",
-          onclick: async () => { const job = await api("/api/jobs", { method: "POST", body: { command: "wish-fetch", queue: true, preview: false } }); await drawWishlist(job.id); } }, `Read their details (${unread})`) : null),
-      progress, removeBar,
-      items.length ? el("div", { class: "panel wishes" }, items.map(card))
-        : el("div", { class: "panel" }, "Nothing wanted yet. “Add albums…” searches the album list; the missing volumes of a series are in ", el("a", { href: "#/series" }, "Series"), "."));
-    const drawList = () => { document.querySelectorAll("input[data-wish]").forEach(b => { b.checked = picked.has(Number(b.dataset.wish)); }); drawBar(); };
-    drawBar();
-    // the task that reads the details shows here, not on the Tasks page; the list is drawn again when it is done (the tags "not read yet" go)
-    if (follow != null) followJob(follow, progress, status => { if (status === "done") drawWishlist(); });
+          onclick: () => topsDialog(drawWishlist) }, "Add from BDGest tops…"), details),
+      el("div", { class: "row wish-filters" }, search, el("label", { class: "hint" }, "Sort "), sortBox, way, genreBox, yearBox),
+      progress, status, removeBar, listBox, empty, more);
+    autoLoad(more);  // "Show more" presses itself when the end of the list comes near
+    load(false);
+
+    // A task that reads the details (started from here, or before this page was opened: after a reload it is still running) is shown in place, with its
+    // progress; the list is drawn again when it ends (the tags "not read yet" go).
+    if (follow == null) {
+      try { const running = (await api("/api/jobs")).items.find(j => j.command === "wish-fetch" && (j.status === "running" || j.status === "queued")); if (running && mine === drawToken) follow = running.id; } catch (e) { /* no jobs list: nothing to follow */ }
+    }
+    if (follow != null && mine === drawToken) { followJob(follow, progress, st => { if (st === "done") drawWishlist(); }); details.replaceChildren(...(unread ? [readButton()] : [])); }
   }
 
   // the page goes after Series in the menu

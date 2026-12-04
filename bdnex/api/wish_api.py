@@ -6,7 +6,9 @@ by itself (triggers of the schema), so there is nothing to clean."""
 
 from __future__ import annotations
 
-from fastapi import HTTPException, Request
+from typing import Optional
+
+from fastapi import HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from bdnex import wishlist
@@ -25,12 +27,17 @@ class Wish(BaseModel):
 
 
 def register(app, settings, guarded, can_change, jobs, allow_changes, source_of) -> None:
-    @app.get("/api/wishlist", dependencies=guarded, summary="The albums you want and do not have yet, oldest wish first")
-    def wishlist_items():
+    @app.get("/api/wishlist", dependencies=guarded,
+             summary="The albums you want and have no file for: searched (`q`), filtered by `genre` and `year`, sorted (`sort`: added, title, series, year, authors, publisher; `desc`) and paged (`limit`, `offset`)")
+    def wishlist_items(q: str = Query("", max_length=200), genre: str = Query("", max_length=100), year: Optional[int] = None,
+                       sort: str = Query("added"), desc: bool = False, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)):
         if not settings.library_path.exists():
-            return {"items": []}
+            return {"items": [], "total": 0, "count": 0, "unread": 0, "genres": [], "years": [], "offset": 0, "limit": limit}
         with Library.for_settings(settings, readonly=True) as lib:
-            return {"items": wishlist.rows(lib)}
+            try:
+                return wishlist.listing(lib, sort, desc, q, genre, year, limit, offset)
+            except ValueError as err:
+                raise HTTPException(400, str(err)) from err
 
     @app.post("/api/wishlist", dependencies=guarded,
               summary="**Change:** wish for albums (by address or number; offline), then a task reads their pages and covers")

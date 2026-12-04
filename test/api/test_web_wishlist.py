@@ -188,3 +188,71 @@ def test_a_wished_album_opens_in_the_album_window_with_what_says_it_is_wanted_an
         wishlist.fetch(lib, settings, Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None), say=lambda line: None)
     read = web.get(f"/api/albums/{album_id}").json()
     assert read["marks"]["wanted"] and not read["extra"].get("partial") and read["credits"]  # now it has its authors (and genres, summary) to show
+
+
+@pytest.fixture
+def many(env):
+    """Five wished albums with authors, genres and years, wished on different days."""
+    from bdnex.library import AlbumInfo, SeriesInfo
+
+    settings, _, _ = env
+    spec = [("Zorglub", "Zorglub", 2, 2010, "Franquin", ["Humour"], "2026-01-03", "Dupuis"),
+            ("Écho", "Les échos", 1, 1999, "Moebius", ["Science-fiction", "Humour"], "2026-01-01", "Casterman"),
+            ("Alpha", "Alpha", 1, 2020, "Hugo", ["Aventure"], "2026-01-05", "Delcourt"),
+            ("Alpha", "Alpha", 10, 2021, "Hugo", ["Aventure"], "2026-01-04", "Delcourt"),
+            (None, "Sans année", None, None, "Zed", [], "2026-01-02", None)]
+    with Library.for_settings(settings) as lib:
+        for n, (series, title, volume, year, author, genres, day, publisher) in enumerate(spec):
+            info = AlbumInfo("bedetheque", f"9{n}", title, series=SeriesInfo("bedetheque", f"s{n}", series) if series else None, volume=volume, year=year,
+                             credits={"Writer": [author]}, genres=genres, publisher=publisher, url=f"https://www.bedetheque.com/BD-X-9{n}.html",
+                             extra={"partial": n == 4})
+            lib.set_attr("album", lib.add_album(info), "wanted", day)
+    return settings
+
+
+def names(web, **params):
+    got = web.get("/api/wishlist", params=params).json()
+    return [i["label"] for i in got["items"]], got
+
+
+def test_the_wishlist_is_sorted_on_the_whole_list(many):
+    web = client(many, allow_changes=True)
+
+    def column(key, **params):
+        return [r[key] for r in web.get("/api/wishlist", params=params).json()["items"]]
+
+    assert column("added", sort="added") == ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05"]
+    assert column("added", sort="added", desc="true") == ["2026-01-05", "2026-01-04", "2026-01-03", "2026-01-02", "2026-01-01"]
+    assert column("year", sort="year") == [1999, 2010, 2020, 2021, None]  # no year: last
+    assert column("year", sort="year", desc="true") == [None, 2021, 2020, 2010, 1999]
+    assert column("label", sort="title") == sorted(column("label", sort="title"), key=lambda t: t.casefold().replace("é", "e")) and column("label", sort="title")[0].startswith("Alpha - T01")
+    assert [(r["series"], r["volume"]) for r in web.get("/api/wishlist", params={"sort": "series"}).json()["items"]][:2] == [("Alpha", 1), ("Alpha", 10)]  # 1 before 10
+    assert column("authors", sort="authors") == ["Franquin", "Hugo", "Hugo", "Moebius", "Zed"]
+    assert column("publisher", sort="publisher")[-1] is None  # none: last
+    assert web.get("/api/wishlist", params={"sort": "price"}).status_code == 400
+
+
+def test_the_wishlist_is_filtered_by_words_genre_and_year_and_the_filters_are_counted(many):
+    web = client(many, allow_changes=True)
+    first = web.get("/api/wishlist").json()
+    assert first["total"] == first["count"] == 5 and first["unread"] == 1
+    assert dict(first["genres"]) == {"Humour": 2, "Aventure": 2, "Science-fiction": 1} and first["years"] == [[2021, 1], [2020, 1], [2010, 1], [1999, 1]]
+    only = lambda **p: web.get("/api/wishlist", params=p).json()  # noqa: E731
+    assert only(genre="Humour")["count"] == 2 and only(genre="Humour")["total"] == 5  # the filter narrows the list, not what it counts
+    assert only(year=2020)["count"] == 1 and only(genre="Humour", year=1999)["count"] == 1 and only(genre="Aventure", year=1999)["count"] == 0
+    assert {i["series"] for i in only(q="alpha hugo")["items"]} == {"Alpha"}  # words in any of the fields, every word needed
+    assert only(q="moebius")["count"] == 1 and only(q="ECHO")["count"] == 1  # authors; case and accents do not matter
+    assert only(q="dupuis")["count"] == 1  # the publisher
+    assert only(q="nothing here")["count"] == 0
+
+
+def test_a_later_page_goes_on_from_the_same_order(many):
+    web = client(many, allow_changes=True)
+    everything = [i["album_id"] for i in web.get("/api/wishlist", params={"sort": "title", "desc": "true", "limit": 500}).json()["items"]]
+    paged = []
+    for offset in (0, 2, 4):
+        got = web.get("/api/wishlist", params={"sort": "title", "desc": "true", "limit": 2, "offset": offset}).json()
+        assert got["count"] == 5 and got["limit"] == 2
+        paged += [i["album_id"] for i in got["items"]]
+    assert paged == everything and len(set(paged)) == 5
+    assert web.get("/api/wishlist", params={"limit": 0}).status_code == 422

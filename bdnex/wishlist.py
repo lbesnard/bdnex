@@ -14,6 +14,7 @@ import logging
 from typing import Any, Optional
 
 from bdnex.library import Library
+from bdnex.library.query import fold
 
 MARK = "wanted"
 logger = logging.getLogger(__name__)
@@ -67,15 +68,65 @@ def label(library: Library, album_id: int) -> str:
     return describe(library.get_album(album_id) or {})
 
 
-def rows(library: Library) -> list[dict[str, Any]]:
-    """The wanted albums, oldest wish first: what the list says of them, the day they were added, and whether their page was read."""
+def _all(library: Library) -> list[dict[str, Any]]:
+    """Every wished album with what the library says of it, in three queries (a wishlist can hold thousands): the album list's own search for the fields,
+    one for the days, one for the genres and the covers."""
+    from bdnex.ui.describe import label as describe
+
+    conn = library.conn
+    added = {r[0]: r[1] for r in conn.execute("SELECT album_id, value FROM album_attrs WHERE key = ?", (MARK,))}
+    if not added:
+        return []
+    covered = {r[0] for r in conn.execute("SELECT id FROM albums WHERE cover_file IS NOT NULL AND id IN (SELECT album_id FROM album_attrs WHERE key = ?)", (MARK,))}
+    genres: dict[int, list[str]] = {}
+    for album_id, name in conn.execute("SELECT ag.album_id, g.name FROM album_genres ag JOIN genres g ON g.id = ag.genre_id "
+                                       "WHERE ag.album_id IN (SELECT album_id FROM album_attrs WHERE key = ?) ORDER BY g.name", (MARK,)):
+        genres.setdefault(album_id, []).append(name)
     found = []
     for row in library.query([f"attr:{MARK}"], files=False):
-        album = library.get_album(row["id"]) or {}
-        found.append({"album_id": row["id"], "label": label(library, row["id"]), "series": album.get("series"), "volume": album.get("volume"),
-                      "year": album.get("year"), "publisher": album.get("publisher"), "url": album.get("url"), "has_cover": bool(album.get("cover_file")),
-                      "added": library.attrs_of("album", row["id"]).get(MARK, ""), "read": not (album.get("extra") or {}).get("partial")})
-    return sorted(found, key=lambda r: (r["added"], r["album_id"]))
+        album_id = row["id"]
+        found.append({"album_id": album_id, "label": describe(row), "series": row.get("series"), "volume": row.get("volume"), "year": row.get("year"),
+                      "publisher": row.get("publisher"), "authors": row.get("authors") or None, "genres": genres.get(album_id, []), "url": row.get("url"),
+                      "has_cover": album_id in covered, "added": added.get(album_id, ""), "read": not row.get("partial")})
+    return found
+
+
+def rows(library: Library) -> list[dict[str, Any]]:
+    """The wanted albums, oldest wish first: what the list says of them, the day they were added, and whether their page was read."""
+    return sorted(_all(library), key=lambda r: (r["added"], r["album_id"]))
+
+
+SORTS = {"added": lambda r: (r["added"], r["album_id"]),
+         "title": lambda r: (fold(r["label"]),),
+         "series": lambda r: (fold(r["series"] or r["label"]), r["volume"] if r["volume"] is not None else 10**6, fold(r["label"])),
+         "year": lambda r: (r["year"] is None, r["year"] or 0, fold(r["label"])),
+         "authors": lambda r: (not r["authors"], fold(r["authors"] or ""), fold(r["label"])),
+         "publisher": lambda r: (not r["publisher"], fold(r["publisher"] or ""), fold(r["label"]))}
+
+
+def listing(library: Library, sort: str = "added", desc: bool = False, q: str = "", genre: str = "", year: Optional[int] = None,
+            limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    """The wishlist as the page shows it: filtered (words of the title, series, authors or publisher, one genre, one year), sorted, and cut into a
+    page. The sort and the filters are done here, on the whole list, so that a page loaded later (the list loads as you scroll) goes on from the same
+    order. ``genres`` and ``years`` count what the whole wishlist holds, for the page's filters. Raises ``ValueError`` for an unknown sort."""
+    if sort not in SORTS:
+        raise ValueError(f"sort by {', '.join(SORTS)}")
+    every = _all(library)
+    words = [fold(w) for w in q.split()]
+    shown = [r for r in every
+             if all(w in fold(" ".join(filter(None, [r["label"], r["series"], r["authors"], r["publisher"]]))) for w in words)
+             and (not genre or genre in r["genres"]) and (year is None or r["year"] == year)]
+    shown.sort(key=SORTS[sort], reverse=desc)
+    genres: dict[str, int] = {}
+    years: dict[int, int] = {}
+    for r in every:
+        for name in r["genres"]:
+            genres[name] = genres.get(name, 0) + 1
+        if r["year"]:
+            years[r["year"]] = years.get(r["year"], 0) + 1
+    return {"total": len(every), "count": len(shown), "unread": sum(1 for r in every if not r["read"]), "offset": offset, "limit": limit,
+            "items": shown[offset:offset + limit], "genres": sorted(genres.items(), key=lambda kv: (-kv[1], fold(kv[0]))),
+            "years": sorted(years.items(), reverse=True)}
 
 
 def fetch(library: Library, settings, source, say=print) -> dict[str, int]:
