@@ -339,7 +339,7 @@ def test_requests_and_the_output_of_tasks_are_logged_and_a_task_keeps_the_server
         client(settings).get("/api/health")
         client(settings).get("/static/app.js")
     got = [r.getMessage() for r in caplog.records]
-    assert any(m.startswith("GET /api/health 200 ") and m.endswith(" ms") for m in got)
+    assert any(m.startswith("GET /api/health 200 ") and " ms (server memory " in m for m in got)
     assert not any("/static/app.js" in m for m in got)  # the page's own files are only there at debug level
 
     caplog.clear()

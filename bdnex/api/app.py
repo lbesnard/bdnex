@@ -354,7 +354,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         response = await call_next(request)
         took = time.monotonic() - began
         quiet = request.url.path.startswith(("/static", "/healthz")) or request.url.path.endswith(("/cover", "/thumb")) or "/page/" in request.url.path
-        logging.getLogger("bdnex.api").log(logging.DEBUG if quiet else logging.INFO, "%s %s %s %.0f ms", request.method, request.url.path, response.status_code, took * 1000)
+        logging.getLogger("bdnex.api").log(logging.DEBUG if quiet else logging.INFO, "%s %s %s %.0f ms (server memory %s)", request.method, request.url.path, response.status_code, took * 1000, process_memory() or "?")
         if took >= SLOW_REQUEST:  # what `docker logs` shows when the page "does not answer": which request, how long
             logging.getLogger("bdnex.api").warning("slow request: %s %s took %.1f s (status %s, server memory %s)", request.method, request.url.path, took, response.status_code, process_memory() or "?")
         if getattr(request.state, "change", False) and response.status_code < 400:
