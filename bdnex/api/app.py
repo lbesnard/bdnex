@@ -729,6 +729,14 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                       "sources": len(settings.import_.sources)},
         }
 
+    @app.get("/api/update", dependencies=guarded, summary="A newer release than this bdnex, if GitHub knows one (api.check_updates)")
+    def update_available():
+        from bdnex.api import updates
+
+        if not settings.api.check_updates:
+            return {"enabled": False, "newer": None}
+        return {"enabled": True, "newer": updates.newer(build["version"])}
+
     @app.get("/api/undo", dependencies=guarded, summary="The step Undo would take back and the one Redo would do again (the library's own edits)")
     def undo_status(lib: Library = Depends(library)):
         return journal.status(lib)

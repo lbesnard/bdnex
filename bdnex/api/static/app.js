@@ -1263,6 +1263,13 @@ async function logout() {
 }
 function drawMode() {
   const o = app.overview;
+  if (o && !app.updateAsked) {  // once per page load, and after the page is drawn: a slow or missing answer changes nothing
+    app.updateAsked = true;
+    api("/api/update").then(u => {
+      const link = $("#update");
+      if (link && u && u.newer) { link.textContent = `v${u.newer.version} available`; link.href = u.newer.url; link.title = `A newer bdnex release: v${u.newer.version}`; link.hidden = false; }
+    }).catch(() => {});
+  }
   const stamp = $("#build");
   if (stamp && o && o.build) { stamp.textContent = o.build.label; stamp.title = o.build.commit ? `bdnex ${o.build.version}, ${o.build.ahead ? o.build.ahead + " commit(s) after it, " : ""}commit ${o.build.commit}${o.build.dirty ? " (with changes not committed)" : ""}` : `bdnex ${o.build.version}`; }
   drawUndo(o);
