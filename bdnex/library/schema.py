@@ -405,4 +405,10 @@ MIGRATIONS = [
     CREATE TRIGGER wanted_got_an_album AFTER UPDATE OF album_id ON files WHEN NEW.album_id IS NOT NULL
     BEGIN DELETE FROM album_attrs WHERE album_id = NEW.album_id AND key = 'wanted'; END;
     """,
+    # --- version 26 ------------------------------------------------------
+    # `series.complete`: you say a series is complete (you have what you want of it: no integrale, no special, a series the site lists more of than exists).
+    # Nothing reads or writes it but you; a series page read again never touches it (`add_series` does not name the column).
+    """
+    ALTER TABLE series ADD COLUMN complete INTEGER NOT NULL DEFAULT 0;
+    """,
 ]

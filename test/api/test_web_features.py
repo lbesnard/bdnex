@@ -492,23 +492,27 @@ def test_server_memory_in_the_log_is_always_in_mebibytes():
 
 
 def test_malloc_in_use_follows_what_is_held_not_the_size_of_the_process():
-    """The number that tells a leak from fragmentation: it rises when somebody keeps memory and falls when it is freed."""
+    """The number that tells a leak from fragmentation: it rises when somebody keeps memory and falls when it is freed.
+
+    Measured in a fresh process: malloc's counter is the whole process's, and in a busy test run other threads (the album list being built, a task)
+    move it by tens or hundreds of MB while this measures, in either direction. That made this test fail now by too little, now by too much."""
+    import subprocess
     import sys
 
-    from bdnex.formatting import malloc_in_use, trim_heap
+    from bdnex.formatting import malloc_in_use
 
-    if not sys.platform.startswith("linux"):
+    if not sys.platform.startswith("linux") or not malloc_in_use():
         pytest.skip("glibc")
-    # Four blocks over glibc's largest mmap threshold (32 MB): each is a mapping of its own, counted at once (and untouched, so they cost no real memory).
-    # Four, not one: in a busy test run other threads allocate and free while this measures (a thread left by an earlier test can give back tens of MB
-    # between the two readings), so one block's 40 MB was sometimes hidden by that noise. 160 MB is not.
-    before = malloc_in_use()
-    held = [bytes(40 << 20) for _ in range(4)]
-    peak = malloc_in_use()
-    assert peak - before > 100 << 20
-    del held
-    trim_heap(force=True)
-    assert peak - malloc_in_use() > 100 << 20  # the mappings are given back as soon as they are freed
+    code = (
+        "from bdnex.formatting import malloc_in_use, trim_heap\n"
+        "before = malloc_in_use()\n"
+        "held = bytes(40 << 20)\n"  # over glibc's largest mmap threshold (32 MB): a mapping of its own, counted at once
+        "peak = malloc_in_use()\n"
+        "del held\n"
+        "trim_heap(force=True)\n"
+        "print(peak - before, peak - malloc_in_use())\n")
+    rose, fell = map(int, subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60).stdout.split())
+    assert rose > 30 << 20 and fell > 30 << 20  # (the 40 MB: up when held, down when given back)
 
 
 def test_the_task_end_line_splits_malloc_into_big_blocks_and_says_which_kinds_of_object_grew(env, caplog):

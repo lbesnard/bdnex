@@ -92,6 +92,10 @@ class FileSpare(BaseModel):
     spare: bool = True
 
 
+class SeriesComplete(BaseModel):
+    complete: bool = True
+
+
 class FileFavorite(BaseModel):
     favorite: bool = True
 
@@ -669,6 +673,18 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             rows = [r for r in rows if r["missing"]]
         return {"count": len(rows), "items": rows}
 
+    @app.post("/api/series/{series_id}/complete", dependencies=guarded,
+              summary="**Change:** say a series is complete (nothing is missing from it, whatever the site lists), or not")
+    def series_complete(series_id: int, body: SeriesComplete, request: Request):
+        can_change(request)
+        if jobs.busy():
+            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
+        with Library.for_settings(settings) as lib, journal.record(lib, "Series complete" if body.complete else "Series not complete"):
+            if not lib.set_series_complete(series_id, body.complete):
+                raise HTTPException(404, f"no series {series_id}")
+        request.state.detail = {"series_id": series_id, "complete": body.complete}
+        return {"complete": body.complete}
+
     @app.get("/api/people", dependencies=guarded, summary="Authors: each credited name once, with the albums they have by role")
     def people(q: str = Query("", description="part of a name"), limit: int = Query(100, ge=1, le=MAX_LIMIT),
                offset: int = Query(0, ge=0), lib: Library = Depends(library)):
@@ -696,7 +712,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             volumes.append({"volume": have["volume"], "title": have["title"], "url": have["url"], "album_id": have["id"],
                             "owned": bool(have["files"]), "wanted": have["id"] in wished, "has_cover": bool(have["cover_file"])})
         volumes.sort(key=lambda v: (v["volume"] is None, v["volume"] or 0, v["title"] or ""))
-        return {"id": row["id"], "name": row["name"], "url": row["url"], "list_known": known is not None, "volumes": volumes}
+        return {"id": row["id"], "name": row["name"], "url": row["url"], "list_known": known is not None, "complete": bool(row["complete"]), "volumes": volumes}
 
     @app.get("/api/trash", dependencies=guarded, summary="Files waiting in the trash")
     def trash(lib: Library = Depends(library)):

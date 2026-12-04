@@ -575,6 +575,11 @@ class Library:
             else:
                 album["seen"] = today
 
+    def set_series_complete(self, series_id: int, complete: bool) -> bool:
+        """Say a series is complete (or not). Returns False when there is no such series."""
+        with self.conn:
+            return self.conn.execute("UPDATE series SET complete = ? WHERE id = ?", (int(complete), series_id)).rowcount > 0
+
     def series_overview(self, terms: Iterable[str] = ()) -> list[dict[str, Any]]:
         """Every series with what you have of it and, when its page was read, what is missing.
 
@@ -596,7 +601,9 @@ class Library:
             extra = json.loads(series["extra"])  # once: a series page can list hundreds of albums
             known = extra.get("albums")
             missing = None if known is None else [a for a in known if str(a["source_id"]) not in owned]
-            rows.append({"id": series["id"], "name": series["name"], "url": series["url"], "owned": len(owned),
+            if series["complete"]:  # you said so: nothing is missing, whatever the site lists
+                missing = []
+            rows.append({"id": series["id"], "name": series["name"], "url": series["url"], "owned": len(owned), "complete": bool(series["complete"]),
                          "known": None if known is None else len(known), "missing": missing,
                          "extra": {k: v for k, v in extra.items() if k != "albums"}})
         return rows

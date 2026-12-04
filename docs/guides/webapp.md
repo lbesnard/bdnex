@@ -22,7 +22,7 @@ bar and a **Skip**, and the **Set up your library…** card on the Overview open
 |---|---|
 | **Overview** | the numbers (albums, series, files, to review, damaged files...), files by format, albums by decade. Click a tile to see its files |
 | **Library** | **the main view**: your whole collection, to look at, check, edit and act on. [Below](#the-library) |
-| **Series** | each series with a progress bar; open one to see every volume, filled when you have it, dashed when you miss it, with a ♡ to put a missing one on the [wishlist](#wishlist) |
+| **Series** | each series with a progress bar; open one to see every volume, filled when you have it, dashed when you miss it, with a ♡ to put a missing one on the [wishlist](#wishlist), and **Mark this series as complete** when nothing more is wanted (no integrale, say) |
 | **Wishlist** | albums you want and do not have yet: [add them from the album list](#wishlist) |
 | **People** | every credited name and their albums: [merge, rename, split](#people) |
 | **Review** | the doubtful matches, one card at a time: the file's cover beside the album's, then **Keep the match** or **Unlink** |

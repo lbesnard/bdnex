@@ -60,6 +60,7 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex series", "what you have of each series"),
         ("bdnex series --missing", "only the series that lack albums"),
         ("bdnex series nains --missing -l", "the missing albums of one series, with their address"),
+        ("bdnex series nains --complete", "say a series is complete (no integrale wanted...): nothing is missing from it any more"),
     ],
     "missing": [
         ("bdnex missing", "the missing volumes of every series, with their address"),

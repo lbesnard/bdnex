@@ -374,18 +374,22 @@ Examples:
 What you have of each series, and what is missing.
 
 ```text
-usage: bdnex series [-h] [--missing] [-l] [--json] [name ...]
+usage: bdnex series [-h] [--missing] [-l] [--json] [--complete] [--not-complete]
+                    [name ...]
 
 ``bdnex series``: what you have of each series, and what is missing.
 
 positional arguments:
-  name        words of the series name (case and accents ignored)
+  name            words of the series name (case and accents ignored)
 
 options:
-  -h, --help  show this help message and exit
-  --missing   only the series that lack albums
-  -l, --long  list the missing albums, with their address
-  --json      print the result as JSON
+  -h, --help      show this help message and exit
+  --missing       only the series that lack albums
+  -l, --long      list the missing albums, with their address
+  --json          print the result as JSON
+  --complete      say that the ONE series the words name is complete: nothing is
+                  missing from it, whatever the site lists
+  --not-complete  take that back
 
 The albums a series has come from its page, read when one of its albums is fetched
 (`bdnex import --fetch`). Until then only what you own is known.
@@ -394,6 +398,7 @@ Examples:
   bdnex series                     what you have of each series
   bdnex series --missing           only the series that lack albums
   bdnex series nains --missing -l  the missing albums of one series, with their address
+  bdnex series nains --complete    say a series is complete (no integrale wanted...): nothing is missing from it any more
 ```
 
 ### `bdnex missing`

@@ -279,7 +279,7 @@ const VIEWS = {
         el("button", { disabled: to >= data.count, onclick: () => VIEWS.people.draw(q, to, ticked) }, "Next ›")));
   } },
 
-  series: { name: "Series", icon: "☰", async draw(name = "", onlyMissing = false) {
+  series: { name: "Series", icon: "☰", async draw(name = "", onlyMissing = false, openId = null) {
     const mine = ++drawToken;
     const data = await api("/api/series", { params: { name, missing: onlyMissing } });
     if (mine !== drawToken) return;
@@ -288,22 +288,23 @@ const VIEWS = {
       el("input", { type: "search", placeholder: "words of the series name", value: name, "aria-label": "series name" }),
       el("label", { class: "hint" }, only, " only incomplete"), el("button", { class: "primary", type: "submit" }, "Search"));
     const rows = data.items.map(s => {
-      const pct = s.known ? Math.round(100 * s.owned / s.known) : 100;
+      const pct = s.known && !s.complete ? Math.round(100 * s.owned / s.known) : 100;
       const body = el("div", {});
       let opened = false;
       const head = el("div", { class: "s-head", onclick: async () => {
         if (opened) { body.replaceChildren(); opened = false; return; }
         opened = true; body.replaceChildren(el("p", { class: "hint" }, "Loading…"));
-        try { body.replaceChildren(await seriesVolumes(s.id)); } catch (e) { body.replaceChildren(el("p", { class: "err" }, e.message)); }
+        try { body.replaceChildren(await seriesVolumes(s.id, () => VIEWS.series.draw(name, onlyMissing, s.id))); } catch (e) { body.replaceChildren(el("p", { class: "err" }, e.message)); }
       } }, el("strong", {}, s.name),
-        el("span", { class: "tag " + (s.known == null ? "" : s.missing.length ? "warn" : "ok") },
-          s.known == null ? "list unknown" : s.missing.length ? `missing ${s.missing.length}` : "complete"),
+        el("span", { class: "tag " + (s.complete || (s.known != null && !s.missing.length) ? "ok" : s.known == null ? "" : "warn"), title: s.complete ? "You said this series is complete" : "" },
+          s.complete ? "complete (by you)" : s.known == null ? "list unknown" : s.missing.length ? `missing ${s.missing.length}` : "complete"),
         el("div", { class: "meter" + (s.missing && s.missing.length ? " partial" : "") }, el("i", { style: `width:${pct}%` })),
         el("span", { class: "hint", style: "margin:0;min-width:64px;text-align:right" }, s.known == null ? `${s.owned}` : `${s.owned} / ${s.known}`));
       return el("div", { class: "panel" }, head, body);
     });
     render(...header("Series", "Click a series to see which volumes you have."), form, el("div", { class: "series" }, rows.length ? rows : el("p", { class: "hint" }, "No series.")));
     if (data.items.length === 1) $(".s-head", view).click();  // a search that finds one series opens it
+    else if (openId != null) { const at = data.items.findIndex(s => s.id === openId); if (at >= 0) view.querySelectorAll(".s-head")[at].click(); }  // (back where you were after a change)
   } },
 
   review: { name: "Review", icon: "✓", async draw() {  // (factsTable and compareDialog are below)
@@ -897,7 +898,7 @@ function heart(item, redraw) {
     } }, on ? "♥" : "♡");
 }
 
-async function seriesVolumes(id) {
+async function seriesVolumes(id, redraw) {
   const s = await api("/api/series/" + id);
   const tiles = s.volumes.map(v => {
     const text = v.volume != null ? String(v.volume) : "·";
@@ -918,7 +919,12 @@ async function seriesVolumes(id) {
       } }, v.wanted ? "♥" : "♡");
     return el("span", { class: "vol-wrap" }, page, want);
   });
-  return el("div", {}, el("div", { class: "vols" }, tiles), el("p", { class: "legend" }, s.list_known ? "Filled: you have it. Dashed: missing (opens its page). ♡ puts a missing volume on your wishlist." : "The list of volumes is unknown: run `bdnex import --fetch`."));
+  // you decide when a series is complete (no integrale wanted, a series the site lists more of than exists): nothing is missing from it then
+  const done = el("button", { type: "button", disabled: !canChange(), busy: "Saving…",
+    title: canChange() ? "" : "Read-only server: `api.allow_changes` lets you change this",
+    onclick: async () => { await api(`/api/series/${id}/complete`, { method: "POST", body: { complete: !s.complete } }); redraw(); } },
+    s.complete ? "Not complete after all" : "Mark this series as complete");
+  return el("div", {}, el("div", { class: "vols" }, tiles), el("div", { class: "row" }, done), el("p", { class: "legend" }, s.list_known ? "Filled: you have it. Dashed: missing (opens its page). ♡ puts a missing volume on your wishlist." : "The list of volumes is unknown: run `bdnex import --fetch`."));
 }
 
 
