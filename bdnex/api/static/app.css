@@ -644,3 +644,10 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 .wishes { display: flex; flex-direction: column; gap: 8px; }
 .wish { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .wish-cover { width: 54px; flex: none; } .wish-text { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+
+/* the heart of a file (transparent until pressed) and the wishlist heart of a missing volume */
+.heart { background: transparent; border: 0; box-shadow: none; padding: 0 4px; font-size: 18px; line-height: 1; color: var(--muted); cursor: pointer; }
+.heart:hover:not(:disabled) { color: #d6336c; } .heart.on { color: #d6336c; } .heart:disabled { cursor: default; opacity: .6; }
+.thumb > .heart { position: absolute; z-index: 3; top: 22px; right: 2px; text-shadow: 0 0 3px rgba(255,255,255,.9); }
+.heart.small { font-size: 14px; padding: 0 2px; } .vol-wrap { display: inline-flex; align-items: center; gap: 0; }
+.fav-filter { background: transparent; } .fav-filter.on { color: #d6336c; border-color: #d6336c; }

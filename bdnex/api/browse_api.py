@@ -339,7 +339,8 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         except ValueError as err:
             raise HTTPException(400, str(err)) from err
         browse.fill_destinations(lib, settings, rows)
-        return {"count": rows.total, "offset": offset, "limit": limit, "items": [row_json(row) for row in rows]}
+        hearts = browse.favorite_ids(lib, [row.file_id for row in rows])
+        return {"count": rows.total, "offset": offset, "limit": limit, "items": [{**row_json(row), "favorite": row.file_id in hearts} for row in rows]}
 
 
     @app.get("/api/browse/file/{file_id}", dependencies=guarded,
@@ -356,7 +357,7 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
 
         options = editions.editions_of(lib, album)  # offline: the album's data or its stored page
         chosen = editions.find(options, file.get("edition"))
-        return {**details_of(file, album), "same_album": twins.same_album(lib, file),  # (its album's other files and version links, to go there)
+        return {**details_of(file, album), "favorite": file_id in browse.favorite_ids(lib, [file_id]), "same_album": twins.same_album(lib, file),  # (its album's other files and version links, to go there)
                 "editions": {"count": len(options), "chosen": editions.name(chosen) if chosen else None, "chosen_id": str(chosen["id"]) if chosen else None,
                              "chosen_cover": bool(chosen and album and editions.cover_file(settings, album, chosen))}}  # (the card shows that edition's cover once it is on disk)
 

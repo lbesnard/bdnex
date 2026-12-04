@@ -886,15 +886,39 @@ function albumAddress(id, dialog) {
   }, { once: true });
 }
 
+// The heart of a file (the mark `favorite`): transparent until you press it. `redraw` draws the list again once the server has answered.
+function heart(item, redraw) {
+  const on = !!item.favorite;
+  return el("button", { type: "button", class: "heart" + (on ? " on" : ""), "aria-pressed": String(on), disabled: !canChange(),
+    title: !canChange() ? "Read-only server: `api.allow_changes` lets you mark favorites" : on ? "A favorite: click to take the heart off" : "Mark as a favorite",
+    onclick: async e => {
+      e.stopPropagation();
+      try { await api(`/api/files/${item.file_id}/favorite`, { method: "POST", body: { favorite: !on } }); item.favorite = !on; redraw(); } catch (err) { alert(err.message); }
+    } }, on ? "♥" : "♡");
+}
+
 async function seriesVolumes(id) {
   const s = await api("/api/series/" + id);
   const tiles = s.volumes.map(v => {
     const text = v.volume != null ? String(v.volume) : "·";
     const tip = `${v.title || ""}${v.owned ? "" : " (missing)"}`;
     if (v.owned && v.album_id) return el("button", { class: "vol", title: tip, onclick: () => albumDialog(v.album_id) }, text);
-    return el(safeUrl(v.url) ? "a" : "span", { class: "vol missing", title: tip, href: safeUrl(v.url), target: safeUrl(v.url) ? "_blank" : null, rel: safeUrl(v.url) ? "noopener" : null }, text);
+    const page = el(safeUrl(v.url) ? "a" : "span", { class: "vol missing" + (v.wanted ? " wanted" : ""), title: tip, href: safeUrl(v.url), target: safeUrl(v.url) ? "_blank" : null, rel: safeUrl(v.url) ? "noopener" : null }, text);
+    if (!v.url) return page;
+    // a missing volume can go on the wishlist (offline; its details are read afterwards by a task), and come off it again
+    const want = el("button", { type: "button", class: "heart small" + (v.wanted ? " on" : ""), "aria-pressed": String(!!v.wanted), disabled: !canChange(),
+      title: !canChange() ? "Read-only server: `api.allow_changes` lets you use the wishlist" : v.wanted ? "On your wishlist: click to take it off" : "Want it: put it on your wishlist",
+      onclick: async () => {
+        try {
+          if (v.wanted) await api(`/api/wishlist/${v.album_id}`, { method: "DELETE" });
+          else { const got = await api("/api/wishlist", { method: "POST", body: { albums: [v.url], fetch: true } }); if (!got.added.length) { alert(got.messages.join("\n") || "Not added."); return; } v.album_id = got.added[0].album_id; }
+          v.wanted = !v.wanted;
+          want.classList.toggle("on", v.wanted); want.setAttribute("aria-pressed", String(v.wanted)); want.textContent = v.wanted ? "♥" : "♡"; page.classList.toggle("wanted", v.wanted);
+        } catch (err) { alert(err.message); }
+      } }, v.wanted ? "♥" : "♡");
+    return el("span", { class: "vol-wrap" }, page, want);
   });
-  return el("div", {}, el("div", { class: "vols" }, tiles), el("p", { class: "legend" }, s.list_known ? "Filled: you have it. Dashed: missing (opens its page)." : "The list of volumes is unknown: run `bdnex import --fetch`."));
+  return el("div", {}, el("div", { class: "vols" }, tiles), el("p", { class: "legend" }, s.list_known ? "Filled: you have it. Dashed: missing (opens its page). ♡ puts a missing volume on your wishlist." : "The list of volumes is unknown: run `bdnex import --fetch`."));
 }
 
 

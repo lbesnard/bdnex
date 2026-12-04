@@ -92,6 +92,10 @@ class FileSpare(BaseModel):
     spare: bool = True
 
 
+class FileFavorite(BaseModel):
+    favorite: bool = True
+
+
 class FileTrash(BaseModel):
     reason: str = "moved to the trash from the web page"
 
@@ -608,6 +612,17 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             return {"spare": body.spare, "note": "`move` puts it in the spare versions folder" if body.spare else "`move` puts it with its album"}
         return file_change(request, file_id, act, "Spare version" if body.spare else "Not a spare version")
 
+    @app.post("/api/files/{file_id}/favorite", dependencies=guarded,
+              summary="**Change:** put the heart on a file, or take it off (the mark `favorite`: `attr:favorite`, and the Library's Favorites filter)")
+    def file_favorite(file_id: int, body: FileFavorite, request: Request):
+        def act(lib, row):
+            if body.favorite:
+                lib.set_attr("file", row["id"], "favorite", "yes")
+            else:
+                lib.remove_attr("file", row["id"], "favorite")
+            return {"favorite": body.favorite}
+        return file_change(request, file_id, act, "Favorite" if body.favorite else "Not a favorite")
+
     @app.post("/api/files/{file_id}/unlink", dependencies=guarded, summary="**Change:** forget which album a file belongs to")
     def file_unlink(file_id: int, request: Request):
         def act(lib, row):
@@ -670,15 +685,16 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         mine = {r["source_id"]: dict(r) for r in lib.conn.execute(
             "SELECT a.id, a.source_id, a.title, a.volume, a.cover_file, a.url, "
             "(SELECT COUNT(*) FROM files f WHERE f.album_id = a.id) AS files FROM albums a WHERE a.series_id = ?", (series_id,))}
+        wished = lib.wished_ids()
         volumes = []
         for entry in known if known is not None else []:
             have = mine.pop(str(entry["source_id"]), None)
             volumes.append({"volume": entry.get("volume"), "title": entry.get("title"), "url": entry.get("url"),
                             "album_id": have["id"] if have else None, "owned": bool(have and have["files"]),
-                            "has_cover": bool(have and have["cover_file"])})
+                            "wanted": bool(have and have["id"] in wished), "has_cover": bool(have and have["cover_file"])})
         for have in mine.values():  # albums of the series the source's list does not show (or no list at all)
             volumes.append({"volume": have["volume"], "title": have["title"], "url": have["url"], "album_id": have["id"],
-                            "owned": bool(have["files"]), "has_cover": bool(have["cover_file"])})
+                            "owned": bool(have["files"]), "wanted": have["id"] in wished, "has_cover": bool(have["cover_file"])})
         volumes.sort(key=lambda v: (v["volume"] is None, v["volume"] or 0, v["title"] or ""))
         return {"id": row["id"], "name": row["name"], "url": row["url"], "list_known": known is not None, "volumes": volumes}
 

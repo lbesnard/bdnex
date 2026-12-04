@@ -37,7 +37,8 @@ OTHERS = (("duplicates", "several files for one album"), ("versions", "a version
           ("to inherit", "an album of a series whose other albums share a collection, cycle or category you set by hand, and it has none"),
           ("values differ", "a series whose albums hold several hand-set collections, cycles or categories: check them by hand"),
           ("tags to write", "the album changed since the file's tags were written (`write`, `move`, an import): write them again"),
-          ("Komga to update", "the album changed since the book was sent to Komga (`komga push`): send it again"))
+          ("Komga to update", "the album changed since the book was sent to Komga (`komga push`): send it again"),
+          ("favorites", "the files you marked with the heart (the mark `favorite`)"))
 ADDED = (("last day", "put in the library in the last 24 hours"), ("last 7 days", "put in the library in the last week"),
          ("last 30 days", "put in the library in the last month"))
 ADDED_SQL = {"last day": "f.added >= datetime('now', '-1 day')", "last 7 days": "f.added >= datetime('now', '-7 days')",
@@ -51,10 +52,21 @@ OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM 
              "versions": "a.relation IS NOT NULL", "damaged": "f.corrupted = 1",
              "to inherit": inherit.TO_INHERIT_SQL, "values differ": inherit.DIFFER_SQL,
              "tags to write": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.written_at IS NULL OR {LATEST_CHANGE} > f.written_at))",
+             "favorites": "f.id IN (SELECT file_id FROM file_attrs WHERE key = 'favorite')",
              "Komga to update": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.komga_at IS NULL OR {LATEST_CHANGE} > f.komga_at))"}
 JOINS = "FROM files f LEFT JOIN albums a ON a.id = f.album_id LEFT JOIN series s ON s.id = a.series_id"
 GROUPS = ("Colour", "Link", "Review", "Other", "Added", "Quality", "Kind", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
 COLOUR_OF = {"auto matched": "cyan", "manual": "cyan", "medium match": "orange", "doubtful": "red", "no album": "red"}  # for a file not confirmed
+
+
+def favorite_ids(library, file_ids: list[int]) -> set[int]:
+    """Which of these files carry the heart (the mark ``favorite``): one query for the page being drawn."""
+    found: set[int] = set()
+    for start in range(0, len(file_ids), 500):
+        chunk = file_ids[start:start + 500]
+        found.update(r[0] for r in library.conn.execute(
+            f"SELECT file_id FROM file_attrs WHERE key = 'favorite' AND file_id IN ({','.join('?' * len(chunk))})", chunk))
+    return found
 
 
 def strong_of(settings) -> float:
