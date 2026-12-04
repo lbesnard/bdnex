@@ -334,8 +334,7 @@ bdnex ls --files ^attr:checked -c                     # how many nobody looked a
 
 Names are lower case letters, digits and `_`; a value is up to 200 characters. `attr:name` in a query also matches
 the marks of the file's album (and, for albums, of their files). `bdnex ls -l` shows them. Deleting a file or an album
-deletes its marks; `bdnex reset` deletes them all. An assistant checking your matches uses them to remember what it has
-looked at (see [Checking the matches](checking-matches.md)).
+deletes its marks; `bdnex reset` deletes them all.
 
 ## Starting from scratch
 

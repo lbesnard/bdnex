@@ -4,7 +4,7 @@ bdnex has three ways in. This table says what each one can do.
 
 - **CLI**: a command you type (the command is shown). Everything is here, and it is the one for scripts and whole libraries.
 - **TUI**: the review screen, `bdnex` alone in a terminal. Made for looking at your files and fixing them as you go.
-- **Web**: the page of `bdnex serve`. Reading is always on; changing needs `api.allow_changes` ([the web page](api.md)).
+- **Web**: the page of `bdnex serve`. Reading is always on; changing needs `api.allow_changes` ([the web page](webapp.md)).
 
 The same three tags, **CLI**, **TUI** and **WEB**, sit on the right of the section titles of the guides, so you can see at a glance where a step can be done.
 
@@ -36,13 +36,15 @@ Read more: [Checking the matches](checking-matches.md), [Duplicates, versions an
 | See the whole collection as a folder tree, coloured by what needs a look | ✅ | ➖ | ✅ Library view |
 | Filters (colour, link, review, quality, genre, author...) | ✅ | `ls` terms | ✅ Library view |
 | Choose the table's columns | ✅ | ➖ | ➖ |
-| Compare the file's cover with the album's | ✅ | `check --matches`, `candidates --cover` | ✅ Review view |
+| Compare the file's cover with the album's | ✅ `c` | `check --matches`, `candidates --cover` | ✅ Review view |
+| Confirm many matches at once by comparing covers (pairs side by side) | ➖ | ➖ | ✅ Library, fourth view button |
+| Choose which edition (original, reprint) a file is | ✅ `I` | `check --editions` (`--fix` records the clear ones) | ✅ file card, *Choose the edition…* |
 | Search another album, link by address, link a whole series | ✅ | `import --album` (one file) | ✅ Library view |
 | Link a file to Comic Vine | ✅ | ➖ | ✅ Library view |
 | Candidates for a file | ✅ | `candidates` | ✅ Library view |
 | Confirm a match | ✅ | `mark`, `review` | ✅ Library view |
 | Mark (tick) several files | ✅ | `mark` | ✅ Library view (tick) |
-| Duplicates side by side: keep one, both, or as a version | ✅ | `duplicates` (lists), the import asks | ✅ Health view (lists) |
+| Duplicates side by side: keep one, both, or as a version | ✅ `G` | `duplicates` (lists), the import asks | ✅ Duplicates view |
 | Delete a file to the trash | ✅ | `trash` | ✅ Files view |
 
 ## Look at the library
@@ -67,7 +69,9 @@ Read more: [Editing and maintaining](maintaining.md), [Configuration](configurat
 |---|---|---|---|
 | Edit the metadata of an album | ✅ | `edit` | ✅ |
 | New volume takes the collection you set by hand on its series (asked) | ✅ filters *to inherit*, *values differ* | import asks; `check --inherit` | ➖ |
-| Edit many albums at once | ✅ | `edit` with a query | ✅ tick files in Library, or search and press "Edit all N of this search…" |
+| Edit many albums at once (a penciller, a publisher...) | ✅ `E` | `edit` with a query | ✅ tick files in Library, or search and press "Edit all N of this search…"; credit fields suggest existing people |
+| Merge, rename or split people (authors written several ways) | ➖ | ➖ | ✅ People view (remembered for later imports) |
+| Undo and redo an edit of the library | ✅ `z` | ➖ | ✅ ↶ ↷, Ctrl-Z |
 | Series or one-shot, collection, category by hand | ✅ | `edit` | ✅ |
 | Read files again after another tool changed them | ➖ | `update` | ✅ task |
 | Fix what `check` finds | ✅ | `check --fix` | ✅ task |
@@ -80,8 +84,8 @@ Read more: [Writing tags and organising files](writing.md), [Safe workflows](saf
 
 | Feature | TUI | CLI | Web |
 |---|---|---|---|
-| Write `ComicInfo.xml` | ✅ Actions (a view or a collection) | `write` | ✅ Library Actions (ticked files or a view), task |
-| Rename and organise into the collection tree | ✅ Actions | `move` | ✅ task |
+| Write `ComicInfo.xml` into the files | ✅ Actions (a view or a collection) | `write` | ✅ Library Actions (ticked files or a view), task |
+| Rename and move into the collection tree (the path templates) | ✅ Actions | `move` | ✅ Library Actions or task; templates edited in Paths |
 | Repair a damaged archive | ✅ | `repair` | ✅ task |
 | Convert PDF to CBZ | ➖ | `convert` | ✅ task |
 | Take back a write, a move or a conversion | ✅ | `undo` | ✅ task (moves) |
@@ -94,7 +98,7 @@ Read more: [Komga](komga.md), [The web page and API](api.md), [Configuration](co
 
 | Feature | TUI | CLI | Web |
 |---|---|---|---|
-| Compare with and send metadata to Komga | ✅ Actions | `komga show`, `komga push` | ✅ Library Actions, task |
+| Compare with and send metadata to Komga (only what differs) | ✅ Actions | `komga show`, `komga push` | ✅ Library Actions, task; *Komga* button opens a book there |
 | Serve the web page | ➖ | `serve` | (this is it) |
 | Short commands of your own | ➖ | `aliases` | ➖ |
 | Tab completion | ➖ | `completion` | ➖ |

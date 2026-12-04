@@ -12,9 +12,19 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"          # the owner of the files it writes: `id -u` and `id -g`
     ports:
       - "${BDNEX_PORT:-8765}:8765"
-    # A limit, so that a runaway task can slow bdnex down but never the machine (without one a container may take all of its CPUs and memory).
-    # 2 CPUs and 2 GB suit a library of tens of thousands of files; raise `mem_limit` (3g, 4g) if you write PDFs of hundreds of MB with
-    # `write.workers` above 1: each file is held whole in memory (change `memswap_limit` with it). Watch it with `docker stats bdnex`.
+    # LIMITS: a runaway task (a long import on a small machine) can slow bdnex down but never the machine; without a limit a container may
+    # take every CPU and all the memory of the host. 2 CPUs and 2 GB suit tens of thousands of files (the page itself needs about 0.5 GB).
+    # Raise `mem_limit` and `memswap_limit` together (3g, 4g) if you write PDFs of hundreds of MB with `write.workers` above 1: each file is
+    # held whole in memory. Apply a change with `docker compose up -d` (no rebuild). Look at what is in force and what it uses:
+    #   docker inspect bdnex --format 'cpus={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}}'     docker stats bdnex
+    # Killed for memory?  docker inspect bdnex --format '{{.State.OOMKilled}}'  says true.
+    #
+    # WHEN THE PAGE DOES NOT ANSWER: `docker logs --timestamps bdnex` has every request with its time and the server's memory, every task
+    # (start, end, memory held), and a warning for each request over 3 s (`slow request: ... took 41.2 s`): a long task or a slow request just
+    # before the silence is the first thing to look for. The image runs with `-v`; add `-vv` to its command for more. Then check the host
+    # (`uptime`, `free -h`, `df -h`, `dmesg -T | tail`), `docker inspect bdnex --format '{{.State.OOMKilled}} {{.RestartCount}}'`, and that
+    # /comics still lists (a stalled network mount freezes everything that reads it). A command you run with `docker exec` prints in your
+    # terminal, not in the logs: add `--log-file /data/bdnex.log` to keep it.
     cpus: 2
     mem_limit: 2g
     memswap_limit: 2g   # the same as mem_limit: no swap, so a container over its limit is restarted alone instead of swapping the whole host to a crawl
@@ -22,6 +32,10 @@ services:
       # Both come from .env (next to this file); you do not edit these two lines.
       BDNEX_USER: "${BDNEX_USER:-bdnex}"
       BDNEX_PASSWORD: "${BDNEX_PASSWORD:?BDNEX_PASSWORD is empty: write a password after BDNEX_PASSWORD= in the .env file}"
+      # If `docker stats` shows the memory climbing over days, you can try these (neither is on by default):
+      # MALLOC_ARENA_MAX: "2"        # fewer memory pools shared between the server's threads
+      # BDNEX_TRACE_MEMORY: "1"      # follows every Python allocation to say, after each task, what Python holds (slower, a few hundred MB
+      #                              # more: keep mem_limit at 3g or more); "2" also logs which lines of code hold more than before
     volumes:
       - "${COMICS_DIR:?set COMICS_DIR in .env: the folder with your comics}:/comics"
       - "${CONFIG_DIR:-./config}:/config"        # bdnex.yaml

@@ -1,8 +1,7 @@
 # Safe workflows
 
 How to use bdnex on a collection you care about: see before you change, and know what each command can touch. This is
-the page to read before a big run, and the page a person (or an assistant such as Claude Code, see
-[below](#working-with-claude-code)) should follow when running bdnex for you.
+the page to read before a big run.
 
 ## What can touch your files
 
@@ -52,11 +51,3 @@ prints the effective configuration **with** those values: do not paste its outpu
 [Something does not work](cookbook.md#something-does-not-work) lists the messages and what to do. `-v`, `-vv` and
 `-vvv` say more about an import, and `--log-file PATH` keeps everything it did in a file
 ([Importing](importing.md)).
-
-## Working with Claude Code
-
-If you use Claude Code to run bdnex for you, the repository ships a skill that teaches it the safety rules (preview
-first, a first import that touches no file, a backup before bulk changes, no secrets in commands): copy the folder
-`skills/using-bdnex` of the repository to `~/.claude/skills/`. It is a short guide that points at these pages; the
-commands and their options are always the ones `bdnex <command> --help` prints. To have it check your matches, see
-[Checking the matches](checking-matches.md).

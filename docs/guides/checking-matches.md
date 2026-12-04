@@ -1,7 +1,7 @@
-# Checking the matches, with or without an assistant
+# Checking the matches
 
 A big import by `--auto=all` is mostly right and sometimes wrong. These commands find the wrong ones, show what
-else a file could be, and let you (or an AI assistant such as Claude Code, working for you) fix them. **Nothing here
+else a file could be, and let you fix them. **Nothing here
 changes a comic file, and nothing is unlinked or rematched without a decision.**
 
 | Step | Command | What it does |
@@ -277,40 +277,11 @@ bdnex review                        # one by one, with the two covers side by si
 doubt), or `--all` for every file of the library. With `--cover` each file can cost up to `--limit` cover requests, so the first
 line says how many it could be. Each file is printed as `[n/total]` as soon as it is done, so Ctrl-C loses nothing.
 
-## With an assistant (Claude Code)
-
-```{how} cli
-```
-
-The repository ships a skill, `skills/using-bdnex` (see [Safe workflows](safe-workflows.md#working-with-claude-code)), that teaches the
-assistant the safety rules and these commands. Copy it to `~/.claude/skills/`, open Claude Code in your project and ask,
-for instance:
-
-> Check the matches of my library. Run `bdnex check --matches`, then `bdnex candidates --low --json`, and for each
-> file say which album it is, how sure you are and why. Don't change anything until I say so.
-
-What the assistant does with it:
-
-1. reads the evidence (`--json` gives the file, the album now linked, every candidate with its score, the signs for
-   and against, and with `--cover` the cover similarity);
-2. proposes, per file, **keep**, **another album** (its address) or **leave**, with a confidence (high when several
-   independent signs agree, such as the year, an author and the cover; low when only the name matches);
-3. after you approve, runs the command that does it: `bdnex import --album ADDRESS FILE` (the album it found, nothing asked),
-   `bdnex review` (keep or unlink) or `bdnex edit` (a wrong field). It never edits the database file.
+## Comparing covers: `--cover`
 
 `--cover` compares the file's cover with each candidate's: it reads the cover the import already saved (`cover.download`) and makes one request for any other candidate (so keep `--limit` small),
 needs OpenCV, and, for an album whose page was not read, looks at the address the site uses for covers, which can be
 wrong (that candidate is then not compared). A cover that is *very* like the file's settles most questions of a reissue
 against an original; a low similarity alone proves nothing (scans are cropped and compressed).
-
-To remember what was looked at, so that a long check can stop and resume, the assistant marks each file it dealt with
-(`bdnex mark FILE-QUERY --set checked=keep`, or `checked=other:245127`), and asks only for the others:
-`bdnex candidates --low ^attr:checked --json`. You can list what it decided with `bdnex ls --files attr:checked=keep`.
-The mark says what was decided, not that it was applied: only `bdnex import --album` changes a match.
-
-An assistant is a reader of the evidence, not an authority: it can be wrong, it cannot see your files, and it does not know
-which edition you want. Keep it to **proposals**, check the ones it is not sure about with `bdnex review`, and
-back up the library first ([Safe workflows](safe-workflows.md)). Nothing leaves your machine except what the assistant
-itself sends to its provider (file names and album titles are part of that: do not use it if that is a concern).
 
 The box **Apply filters to folders** above the left tabs makes the two work together: with it ticked, a click on a folder keeps the filters on the screen (and a click on a filter keeps the folder), so `Colour: red` and a folder give the red files of that folder. The list of `a` (pick an album or a series) shows the year and the author of the albums the library already has.

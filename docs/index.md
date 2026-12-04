@@ -13,46 +13,62 @@ change often, **with breaking changes at any time**. Back up your library databa
 the version you use. See the [roadmap](roadmap.md) for what exists and what is planned.
 ```
 
-The usual way in: `bdnex init` once, `bdnex import --match --auto=all ~/comics` to link what matches well, then `bdnex`
-(a screen: look, fix, confirm), then `bdnex write` or `bdnex move`. [The workflow](guides/workflow.md) walks through it, and [How do I…?](guides/cookbook.md) lists the common
-tasks. [Features by tool](guides/features.md) says what the command line, the review screen (`bdnex`) and the web page (`bdnex serve`) can each do. To install: [Install](guides/install.md) or [Docker](guides/docker.md).
+## The short way in
+
+1. `bdnex init`, once (downloads the album list).
+2. `bdnex import --match --auto=all ~/comics`: links what matches well.
+3. `bdnex` (a screen) or `bdnex serve` (a web page): look, fix, confirm.
+4. `bdnex write` or `bdnex move`: put the metadata in the files, and the files in order.
+
+[The workflow](guides/workflow.md) walks through it, [How do I…?](guides/cookbook.md) answers the common tasks, and
+[Features by tool](guides/features.md) says what the command line, the review screen and the web page can each do.
 
 ```{toctree}
-:maxdepth: 2
-:caption: Install
+:maxdepth: 1
+:caption: Get started
 
 guides/install
 guides/docker
+guides/workflow
+guides/concepts
 ```
 
 ```{toctree}
-:maxdepth: 2
-:caption: User guide
+:maxdepth: 1
+:caption: Use it
 
-guides/workflow
-guides/features
-guides/concepts
 guides/webapp
-guides/safe-workflows
+guides/features
 guides/cookbook
+guides/safe-workflows
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: Import and check
+
 guides/importing
 guides/checking-matches
 guides/versions
 guides/queries
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: Write, maintain, connect
+
 guides/writing
 guides/maintaining
 guides/komga
 guides/comicvine
 guides/api
-guides/configuration
 ```
 
-bdnex is free software under the GNU Affero General Public License, version 3 or later (see `LICENSE` in the repository).
-
 ```{toctree}
-:maxdepth: 2
+:maxdepth: 1
 :caption: Reference
 
+guides/configuration
 reference/commands
 reference/options
 reference/import
@@ -61,3 +77,5 @@ roadmap
 dev/plugins
 dev/library
 ```
+
+bdnex is free software under the GNU Affero General Public License, version 3 or later (see `LICENSE` in the repository).
