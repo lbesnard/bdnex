@@ -56,4 +56,4 @@ def report(label: str) -> None:
         for gain, blocks, (filename, line) in grown[:TOP]:
             logger.warning("  +%.1f MiB  %s:%s  (%s blocks more)", gain / 2**20, os.path.basename(filename), line, f"{blocks:+,}")
     except Exception as err:  # noqa: BLE001
-        logger.debug("memory report failed: %s", err)
+        logger.warning("memory report failed after %s: %s: %s", label, type(err).__name__, err)  # (a silent failure looked like "no report")
