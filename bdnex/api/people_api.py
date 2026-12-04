@@ -5,7 +5,7 @@ again. The comic files keep their old tags until you write them (Tasks page). Ea
 
 from __future__ import annotations
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from bdnex.library import Library, journal
@@ -23,7 +23,12 @@ class Merge(BaseModel):
     ids: list[int] = Field(max_length=MAX_PEOPLE)  # (an empty list is refused by the handler, after the guard: every writing route answers 403 first)
 
 
-def register(app, settings, guarded, can_change, jobs) -> None:
+class Split(BaseModel):
+    id: int
+    names: list[str] = Field(max_length=20)  # (fewer than two is refused by the library: a 400 after the guard)
+
+
+def register(app, settings, guarded, can_change, jobs, library_dep=None) -> None:
     def work(request: Request, label, change):
         """Do ``change(library)`` as one undoable step. While a task runs it waits its turn behind it (``{"queued": job}``), like linking and confirming."""
         can_change(request)
@@ -66,3 +71,24 @@ def register(app, settings, guarded, can_change, jobs) -> None:
             return done
 
         return work(request, f"Merge {len(set(body.ids) - {body.keep_id})} people", change)
+
+    @app.post("/api/people/split", dependencies=guarded,
+              summary="**Change:** one person who is really several (`Moebius, Giraud`) becomes those people (`names`): his credits go to each, his name is remembered as standing for all of them")
+    def people_split(body: Split, request: Request):
+        def change(lib):
+            old = lib.conn.execute("SELECT name FROM people WHERE id = ?", (body.id,)).fetchone()
+            done = lib.split_person(body.id, body.names)
+            request.state.detail = {"id": body.id, "from": old["name"] if old else None, "to": [p["name"] for p in done["people"]], "credits": done["credits"]}
+            return done
+
+        return work(request, f"Split a person into {len(body.names)}", change)
+
+    @app.get("/api/people/joined", dependencies=guarded,
+             summary="For names typed in a form: which look like two people written with a comma (`Moebius, Giraud`: not anyone's, each part is) and who they would be")
+    def people_joined(name: list[str] = Query([], description="a typed name, repeat for several", max_length=200), lib: Library = Depends(library_dep)):
+        found = {}
+        for one in name[:200]:
+            parts = lib.looks_joined(one)
+            if parts:
+                found[one] = parts
+        return {"joined": found}

@@ -262,7 +262,8 @@ const VIEWS = {
       box.checked = ticked.has(p.id);
       return el("tr", {}, el("td", {}, box),
         el("td", {}, el("a", { href: albumsWith("author", p.name) }, p.name), (p.also || []).length ? el("div", { class: "hint", style: "margin:0" }, "also: ", p.also.join(", ")) : null,
-          canChange() ? el("button", { type: "button", title: "Change this name", "aria-label": "rename " + p.name, onclick: () => renameDialog(p, again), style: "margin-left:8px;padding:0 6px;border:0;background:none;cursor:pointer;font-size:1rem" }, "✎") : null),
+          canChange() ? el("button", { type: "button", title: "Change this name", "aria-label": "rename " + p.name, onclick: () => renameDialog(p, again), style: "margin-left:8px;padding:0 6px;border:0;background:none;cursor:pointer;font-size:1rem" }, "✎") : null,
+          canChange() ? el("button", { type: "button", title: "This is several people: split it", "aria-label": "split " + p.name, onclick: () => splitDialog(p, again), style: "margin-left:4px;padding:0 6px;border:0;background:none;cursor:pointer;font-size:1rem" }, "⑂") : null),
         el("td", {}, String(p.albums)),
         el("td", {}, Object.entries(p.roles).flatMap(([role, n], i) => [i ? " · " : "", filterLink(role.toLowerCase() in { writer: 1, penciller: 1, inker: 1, colorist: 1, letterer: 1, coverartist: 1 } ? role.toLowerCase() : "author", p.name, `${role} ${n}`)])));
     });
@@ -626,6 +627,7 @@ function personPicker(input) {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       const mine = ++token, typed = word();
+      if (!typed) { close(); return; }  // (nothing typed for this name yet: the most credited people would only be noise)
       try { const got = await api("/api/people", { params: { q: typed, limit: 8 } }); if (mine === token && document.activeElement === input) draw(got.items, typed); } catch (e) { close(); }
     }, 120);
   };
@@ -724,6 +726,7 @@ function editForm(a, dialog, note, fileId) {
     out.hidden = false; out.textContent = preview ? "Checking…" : "Saving…";
     try {
       if (kindBox.value === "series" && !seriesBox.value.trim()) { out.textContent = "Type the name of the series, or choose One-shot."; return; }
+      if (!await settleJoined([...roleRows.querySelectorAll("input")].filter((_, i) => i % 2 === 1))) { out.textContent = ""; return; }  // (the names boxes, not the roles)
       const r = await api(`/api/albums/${a.id}/edit`, { method: "POST", body: { preview, fields: collect(), kind: asked(), restore: [...restored], only_file: shared && only.checked ? fileId : null } });
       if (!r.changed) { out.textContent = "Nothing differs from what is stored."; return; }
       if (preview) { out.textContent = r.changes.join("\n") + "\n\nNot saved yet."; return; }
@@ -776,6 +779,27 @@ function renameDialog(person, redraw) {
       el("p", { class: "hint" }, `${person.albums} album(s). The old name is remembered, so a later import of “${person.name}” credits the new one. If the new name is already someone else’s, the two become one person.`),
       box, problem, el("div", { class: "row d-actions", style: "justify-content:flex-end" }, el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"), el("button", { type: "button", class: "primary", onclick: save }, "Save"))));
   dialog.showModal(); box.focus(); box.select();
+}
+
+function splitDialog(person, redraw) {
+  const dialog = $("#dialog"), problem = el("p", { class: "err", role: "alert" });
+  const box = el("input", { type: "text", "aria-label": "the people", style: "width:100%", placeholder: "Name, First; Name, First" });
+  const save = async () => {
+    const names = splitList(box.value);
+    if (names.length < 2) { problem.textContent = "Type two names or more, separated by ;"; return; }
+    problem.textContent = "";
+    try {
+      const done = await api("/api/people/split", { method: "POST", body: { id: person.id, names } });
+      dialog.close();
+      await afterChange(done, `“${person.name}” is ${names.join(" and ")} now.`, redraw);
+    } catch (e) { problem.textContent = e.message; }
+  };
+  box.addEventListener("keydown", e => { if (e.key === "Enter" && !e.defaultPrevented) { e.preventDefault(); save(); } });
+  dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+    el("div", { style: "padding:18px 18px 190px" }, el("h2", { style: "margin-top:0" }, `Split “${person.name}” into several people`),  // (room below for the list of suggestions)
+      el("p", { class: "hint" }, `${person.albums} album(s). Type who they really are, separated by ; (a name is Last, First): each gets every credit of “${person.name}”, a name that is already a person is that person, and “${person.name}” is remembered, so a later import or edit that has it credits all of them.`),
+      personPicker(box), problem, el("div", { class: "row d-actions", style: "justify-content:flex-end" }, el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"), el("button", { type: "button", class: "primary", onclick: save }, "Split"))));
+  dialog.showModal(); box.focus();
 }
 
 function mergeDialog(people, redraw) {
@@ -1175,6 +1199,34 @@ function askYes(text, yes = "Yes", danger = false) {
     document.body.append(box);
     box.showModal();
   });
+}
+// A question with two answers and a way out: `"yes"`, `"no"`, or `null` (Escape: do nothing).
+function askChoice(text, yes, no) {
+  return new Promise(resolve => {
+    const box = el("dialog", { class: "ask", "aria-label": "Question" }, el("p", { class: "ask-text" }, text),
+      el("div", { class: "row ask-actions" }, el("button", { type: "button", class: "primary", autofocus: true, onclick: () => box.close("yes") }, yes),
+        el("button", { type: "button", onclick: () => box.close("no") }, no)));
+    box.addEventListener("close", () => { box.remove(); resolve(box.returnValue === "yes" || box.returnValue === "no" ? box.returnValue : null); });
+    document.body.append(box);
+    box.showModal();
+  });
+}
+
+// Before a form with names is saved: a name with a comma that is nobody's, whose parts are all people (`Moebius, Giraud`), is probably two people typed
+// with a comma (a name is `Last, First`, people are separated by `;`). Asks, and rewrites the box when the answer is two people. `false`: the save is
+// not to go on (Escape). A failed check never stops a save.
+async function settleJoined(boxes) {
+  const typed = [...new Set(boxes.flatMap(b => b.value.split(";").map(s => s.trim()).filter(s => s.includes(","))))];
+  if (!typed.length) return true;
+  let joined;
+  try { joined = (await api("/api/people/joined?" + new URLSearchParams(typed.map(name => ["name", name])))).joined; } catch (e) { return true; }
+  for (const [name, parts] of Object.entries(joined)) {
+    const answer = await askChoice(`“${name}” is nobody yet, but ${parts.map(p => "“" + p + "”").join(" and ")} ${parts.length === 2 ? "are" : "are all"} people of your library. Is it ${parts.length} people written with a comma?`,
+      `${parts.length} people: ${parts.join("; ")}`, "One person, as typed");
+    if (answer === null) return false;
+    if (answer === "yes") for (const b of boxes) b.value = b.value.split(";").map(s => s.trim() === name ? parts.join("; ") : s.trim()).filter(Boolean).join("; ");
+  }
+  return true;
 }
 function toast(text, undoable) {
   const box = $("#toast");

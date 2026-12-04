@@ -411,3 +411,11 @@ def test_the_name_fields_of_the_forms_suggest_the_people_of_the_library():
     assert ", r, personPicker(n)));" in app  # (the credit rows of the album's form)
     assert 'person ? personPicker(input) : input' in lib and '"writer", "artist", "inker", "colorist", "letterer", "coverartist"' in lib
     assert ".combo-list" in css
+
+
+def test_the_forms_ask_about_a_comma_name_and_the_people_page_splits():
+    """A name such as `Moebius, Giraud` is asked about before a form saves it (both forms), and the People page has the split. The clicks are checked in a browser."""
+    app, lib = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text()
+    assert "async function settleJoined(boxes)" in app and "/api/people/joined?" in app and "function askChoice(" in app
+    assert "settleJoined([...roleRows.querySelectorAll" in app and 'await settleJoined(["writer", "artist", "inker", "colorist", "letterer", "coverartist"]' in lib
+    assert "function splitDialog(person, redraw)" in app and '"/api/people/split"' in app and "splitDialog(p, again)" in app

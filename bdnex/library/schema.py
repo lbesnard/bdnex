@@ -383,4 +383,16 @@ MIGRATIONS = [
     CREATE TRIGGER files_changed AFTER UPDATE OF album_id, edition ON files WHEN OLD.album_id IS NOT NEW.album_id OR OLD.edition IS NOT NEW.edition
     BEGIN UPDATE files SET changed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = NEW.id; END;
     """,
+    # --- version 24 ------------------------------------------------------
+    # `person_splits`: a name that stands for SEVERAL people. Splitting one person who was really two (`Moebius, Giraud`, two names typed with a comma) into
+    # the two they are remembers the old name here, with each of the people, so that the next import, reparse or edit that finds it credits both again.
+    # (`person_aliases` holds a name that stands for ONE person; its primary key is the name.) `alias` is compared without regard to case.
+    """
+    CREATE TABLE person_splits (
+        alias     TEXT NOT NULL COLLATE NOCASE,
+        person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        PRIMARY KEY (alias, person_id)
+    );
+    CREATE INDEX idx_person_splits_person ON person_splits(person_id);
+    """,
 ]

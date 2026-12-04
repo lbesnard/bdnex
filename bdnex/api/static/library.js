@@ -231,6 +231,7 @@ function libraryDialogs(host) {
         || form.files.some((f, i) => numbers[i].value.trim() !== f.number);
     };
     const save = async () => {
+      if (!await settleJoined(["writer", "artist", "inker", "colorist", "letterer", "coverartist"].map(k => inputs[k]).filter(Boolean))) return false;  // (a name with a comma: two people?)
       const values = {};
       for (const f of form.fields) {
         if (f.key === "series" && kindBox.value === "oneshot") continue;  // grey: a one-shot has no series
