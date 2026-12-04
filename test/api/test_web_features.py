@@ -472,3 +472,12 @@ def test_a_server_keeps_the_output_of_the_last_finished_tasks_only(env, monkeypa
         time.sleep(0.02)
     assert len(manager.jobs) == 5
     assert [job.label for job in manager.all()] == [f"Task {n}" for n in (11, 10, 9, 8, 7)]  # the newest are the ones kept
+
+
+def test_server_memory_in_the_log_is_always_in_mebibytes():
+    """`1.0 GiB` for everything between 1024 and 1126 MiB made the figures of a log useless for seeing a change."""
+    from bdnex.formatting import mebibytes
+
+    assert mebibytes(1023 * 2**20 + 2**19) == "1023.5 MiB"
+    assert mebibytes(1030 * 2**20) == "1030.0 MiB"  # (not "1.0 GiB")
+    assert mebibytes(0) == "0.0 MiB"

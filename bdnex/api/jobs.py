@@ -34,7 +34,7 @@ class Busy(RuntimeError):
 
 
 from bdnex.api import memtrace  # noqa: E402
-from bdnex.formatting import give_back_memory, human_size, process_memory  # noqa: E402
+from bdnex.formatting import give_back_memory, mebibytes, process_memory  # noqa: E402
 
 logger = logging.getLogger("bdnex.api.jobs")
 task_logger = logging.getLogger("bdnex.task")
@@ -554,7 +554,7 @@ class JobManager:
                 before = process_memory() or "?"
                 kept, alive = give_back_memory()
                 logger.warning("task %s: #%s %s (%.0f s, server memory %s, %s after giving back what is free, %s Python objects alive)", status, job.id, job.label,
-                               (job.finished or time.time()) - (job.started or job.finished or time.time()), before, human_size(kept) if kept else "?", f"{alive:,}")
+                               (job.finished or time.time()) - (job.started or job.finished or time.time()), before, mebibytes(kept) if kept else "?", f"{alive:,}")
                 memtrace.report(f"task #{job.id}")
                 self._save()
                 self._forget_old()

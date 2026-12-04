@@ -43,11 +43,16 @@ def process_bytes() -> int:
         return 0
 
 
+def mebibytes(size: int) -> str:
+    """``"1023.7 MiB"``: always in MiB, so that the figures in a log stay comparable (``human_size`` says ``1.0 GiB`` from 1024 MiB, one decimal for all)."""
+    return f"{size / 2**20:.1f} MiB"
+
+
 def process_memory() -> str:
     """What this process holds in memory now (``"3.1 GB"``), or ``""`` where it cannot be read. Logged beside a task and a request: a server
     that stops answering because the machine swaps needs the growth to be seen request by request."""
     held = process_bytes()
-    return human_size(held) if held else ""
+    return mebibytes(held) if held else ""
 
 
 _TRIMMED_AT = [0.0]
