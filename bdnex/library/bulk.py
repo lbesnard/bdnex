@@ -66,7 +66,7 @@ def _doc(values: dict[str, str]) -> dict[str, Any]:
         if key in NOT_A_CHANGE:
             continue
         if key in manual.CREDIT_KEYS:
-            credits[manual.CREDIT_KEYS[key]] = manual._names(value)
+            credits[manual.CREDIT_KEYS[key]] = manual._people(value)
         elif key == "genres":
             doc["genres"] = manual._names(value)
         elif key in INT_FIELDS and value.strip().isascii() and value.strip().isdigit():

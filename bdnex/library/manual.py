@@ -40,12 +40,12 @@ FIELDS = (
     ("language", "Language", "a code, e.g. fr"),
     ("format", "Format", ""),
     ("pages", "Pages", "a number"),
-    ("writer", "Writer(s)", "separate with , or ;"),
-    ("artist", "Artist(s)", "separate with , or ;"),
-    ("inker", "Inker(s)", "separate with , or ;"),
-    ("colorist", "Colorist(s)", "separate with , or ;"),
-    ("letterer", "Letterer(s)", "separate with , or ;"),
-    ("coverartist", "Cover artist(s)", "separate with , or ;"),
+    ("writer", "Writer(s)", "separate people with ;  (a name is Last, First)"),
+    ("artist", "Artist(s)", "separate people with ;  (a name is Last, First)"),
+    ("inker", "Inker(s)", "separate people with ;  (a name is Last, First)"),
+    ("colorist", "Colorist(s)", "separate people with ;  (a name is Last, First)"),
+    ("letterer", "Letterer(s)", "separate people with ;  (a name is Last, First)"),
+    ("coverartist", "Cover artist(s)", "separate people with ;  (a name is Last, First)"),
     ("genres", "Genres", "separate with , or ;"),
     ("summary", "Summary", ""),
 )
@@ -58,9 +58,15 @@ class FormError(ValueError):
 
 
 def _names(text: str) -> list[str]:
-    """Names typed in a form: separated by `;` when there is one (so "Dupuy, Philippe" stays one person), else by `,`."""
+    """A list typed in a form (the genres): separated by `;` when there is one, else by `,`. People go through :func:`_people`."""
     text = text or ""
     return [name.strip() for name in re.split(r"[;]" if ";" in text else r"[,]", text) if name.strip()]
+
+
+def _people(text: str) -> list[str]:
+    """Names of people typed in a form: separated by `;` only. A name is written `Last, First` (as the site and the library have it: 85% of the people have
+    that comma), so `Giraud, Jean` is one person, as in `bdnex edit --set`; two people are `Giraud, Jean; Moebius`."""
+    return [name.strip() for name in (text or "").split(";") if name.strip()]
 
 
 def _number(text: str, what: str, low: int, high: int) -> Optional[int]:
@@ -180,7 +186,7 @@ def _info(values: dict[str, str], path: str, volume: Optional[int]) -> AlbumInfo
     if not title:
         title = (f"{series} - T{volume:02d}" if series and volume is not None else series
                  or os.path.splitext(os.path.basename(path))[0])
-    credits = {role: _names(values.get(key, "")) for key, role in CREDIT_KEYS.items()}
+    credits = {role: _people(values.get(key, "")) for key, role in CREDIT_KEYS.items()}
     credits = {role: names for role, names in credits.items() if names}
     return AlbumInfo(
         MANUAL, uuid.uuid4().hex[:12], title,

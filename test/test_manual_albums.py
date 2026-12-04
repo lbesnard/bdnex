@@ -122,3 +122,13 @@ def test_typing_a_series_name_on_a_one_shot_makes_it_a_series_album(make_cbz):
     manual.update(lib, album, {**manual.form_of(lib, album), "series": "Amazonie"})
     got = lib.get_album(album)
     assert got["kind"] == "series" and got["series"] == "Amazonie" and manual.form_of(lib, album)["series"] == "Amazonie"
+
+
+def test_a_name_with_a_comma_is_one_person_and_only_a_semicolon_separates_people(tmp_path, make_cbz):
+    """`Giraud, Jean` is `Last, First`: one person (85% of the names of a real library have that comma), as in `bdnex edit --set`; genres still split on commas."""
+    with Library(tmp_path / "l.sqlite", root=tmp_path) as lib:
+        album_id = manual.create(lib, make_cbz("a.cbz"), {"series": "S", "writer": "Giraud, Jean", "artist": "Giraud, Jean; Moebius", "colorist": "Moebius",
+                                                           "genres": "Western, Humour"}, 1)
+        album = lib.get_album(album_id)
+    assert album["credits"]["Writer"] == ["Giraud, Jean"] and sorted(album["credits"]["Penciller"]) == ["Giraud, Jean", "Moebius"]
+    assert album["credits"]["Colorist"] == ["Moebius"] and sorted(album["genres"]) == ["Humour", "Western"]
