@@ -9,6 +9,7 @@ cannot send, and a request from the page's own address.
 from __future__ import annotations
 
 import contextlib
+import functools
 import os
 import shlex
 import sqlite3
@@ -762,10 +763,20 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         from bdnex.importer import covers
         from bdnex.ui import thumbnail
 
+        from bdnex.library import filecovers
+
         row = lib.file_by_id(file_id)
         if row is None:
             raise HTTPException(404, f"no file {file_id}")
-        image = covers.front_cover(row["path"], row["format"]) if Path(row["path"]).exists() else None
+
+        @functools.lru_cache(maxsize=1)  # (one read of the archive per request, whatever path is taken below)
+        def first_page():
+            return covers.front_cover(row["path"], row["format"]) if Path(row["path"]).exists() else None
+        if width <= filecovers.WIDTH:  # the usual sizes: the kept small picture (made once, from the file, when it is not there)
+            kept = filecovers.get(settings, row, first_page)
+            if kept:
+                return Response(filecovers.scaled(kept, width), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+        image = first_page()
         small = thumbnail.small_png(image, width=width) if image else None
         if not small:
             raise HTTPException(404, "no first page could be read from this file")

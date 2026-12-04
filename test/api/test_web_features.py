@@ -71,7 +71,7 @@ def test_the_review_queue_and_the_first_page_of_a_file(env):
         lib.set_cover_file(item["album"]["id"], "bedetheque/10.png")
     assert web.get("/api/review").json()["items"][0]["album"]["has_cover"] is True
     picture = web.get(f"/api/files/{item['file_id']}/cover")
-    assert picture.status_code == 200 and picture.headers["content-type"] == "image/png" and picture.content[:4] == b"\x89PNG"
+    assert picture.status_code == 200 and picture.headers["content-type"] == "image/jpeg" and picture.content[:3] == b"\xff\xd8\xff"  # (kept as a small JPEG)
     assert web.get("/api/files/999/cover").status_code == 404
 
 
@@ -273,3 +273,27 @@ def test_a_piece_of_work_submitted_while_a_task_runs_waits_and_gives_its_result(
             break
         time.sleep(0.05)
     assert job.status == "done" and job.result == {"linked": 2}
+
+
+def test_the_first_page_of_a_file_is_kept_on_disk_and_made_again_when_it_is_gone(env, monkeypatch):
+    # (a RAR or a PDF is slow to open: the page asked for it again at every visit; now the archive is opened once, the picture lives in cover.dir/files)
+    from bdnex.importer import covers
+
+    settings, book, album = env
+    with Library.for_settings(settings, readonly=True) as lib:
+        fid = lib.get_file(str(book))["id"]
+    opened = []
+    real = covers.front_cover
+    monkeypatch.setattr(covers, "front_cover", lambda path, fmt: opened.append(path) or real(path, fmt))
+    web = client(settings)
+    first = web.get(f"/api/files/{fid}/cover?width=360")
+    small = web.get(f"/api/files/{fid}/cover?width=120")
+    assert first.status_code == small.status_code == 200 and len(small.content) < len(first.content) and len(opened) == 1  # opened once; a small tile gets a smaller picture
+    kept = list((settings.cover_path / "files").rglob(f"{fid}-*.jpg"))
+    assert len(kept) == 1 and kept[0].read_bytes() == first.content
+    kept[0].unlink()  # lost (a cleaned folder, a new container with an empty volume): made again by itself
+    assert web.get(f"/api/files/{fid}/cover").status_code == 200 and len(opened) == 2 and kept[0].exists()
+    os.unlink(book)  # the file is not there (a drive not mounted): the kept picture is still shown
+    assert web.get(f"/api/files/{fid}/cover?width=360").content == first.content and len(opened) == 2
+    big = web.get(f"/api/files/{fid}/cover?width=700")  # past the kept size: read from the file, as before (here it is gone: no picture)
+    assert big.status_code == 404
