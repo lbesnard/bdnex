@@ -500,7 +500,7 @@ def test_malloc_in_use_follows_what_is_held_not_the_size_of_the_process():
     if not sys.platform.startswith("linux"):
         pytest.skip("glibc")
     before = malloc_in_use()
-    held = [bytes(2_000_000) for _ in range(20)]  # 40 MB
+    held = bytes(40 << 20)  # one block over glibc's largest mmap threshold (32 MB): always its own mapping, so counted whatever ran before (smaller blocks may land in a thread's arena, which `mallinfo2` does not count)
     assert malloc_in_use() - before > 30 << 20
     del held
     trim_heap(force=True)
