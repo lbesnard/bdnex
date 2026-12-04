@@ -48,3 +48,24 @@ def process_memory() -> str:
     that stops answering because the machine swaps needs the growth to be seen request by request."""
     held = process_bytes()
     return human_size(held) if held else ""
+
+
+def give_back_memory() -> tuple[int, int]:
+    """Collect garbage and ask the C library to hand its free memory back to the system. ``(bytes held afterwards, Python objects alive)``.
+
+    A server that parsed big pages keeps what it freed (the allocator holds on to it), so its size only ever grows. Said at the end of a task,
+    the two numbers tell a leak (objects alive keep rising from task to task) from memory that was only not given back (they stay level)."""
+    import gc
+
+    try:
+        gc.collect()
+        alive = len(gc.get_objects())
+        try:
+            import ctypes
+
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (OSError, AttributeError):  # not glibc: nothing to hand back
+            pass
+        return process_bytes(), alive
+    except Exception:  # a help for reading the log, never a reason for a task to fail
+        return 0, 0

@@ -33,7 +33,7 @@ class Busy(RuntimeError):
     """Another job is running."""
 
 
-from bdnex.formatting import process_memory  # noqa: E402
+from bdnex.formatting import give_back_memory, human_size, process_memory  # noqa: E402
 
 logger = logging.getLogger("bdnex.api.jobs")
 task_logger = logging.getLogger("bdnex.task")
@@ -542,7 +542,10 @@ class JobManager:
                     with contextlib.suppress(RuntimeError):  # already released by a first try that was cut short
                         self._running.release()
                 job.status = status
-                logger.warning("task %s: #%s %s (%.0f s, server memory %s)", status, job.id, job.label, (job.finished or time.time()) - (job.started or job.finished or time.time()), process_memory() or "?")
+                before = process_memory() or "?"
+                kept, alive = give_back_memory()
+                logger.warning("task %s: #%s %s (%.0f s, server memory %s, %s after giving back what is free, %s Python objects alive)", status, job.id, job.label,
+                               (job.finished or time.time()) - (job.started or job.finished or time.time()), before, human_size(kept) if kept else "?", f"{alive:,}")
                 self._save()
                 self._dispatch()  # the next one in the queue starts now
                 return

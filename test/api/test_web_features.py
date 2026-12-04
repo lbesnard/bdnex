@@ -323,7 +323,7 @@ def test_a_slow_request_and_a_task_are_logged_as_warnings_so_docker_logs_shows_t
             time.sleep(0.05)
     messages = [r.getMessage() for r in caplog.records]
     assert any(m.startswith("task started:") and "Say hello" in m for m in messages)
-    assert any(m.startswith(("task done:", "task failed:")) and "Say hello" in m for m in messages)
+    assert any(m.startswith(("task done:", "task failed:")) and "Say hello" in m and "after giving back what is free" in m and "Python objects alive" in m for m in messages)
 
 
 def test_requests_and_the_output_of_tasks_are_logged_and_a_task_keeps_the_servers_log_setup(env, caplog, monkeypatch):
@@ -413,3 +413,19 @@ def test_covers_not_yet_kept_are_read_a_few_at_a_time_and_each_file_once(env):
         thread.join()
     assert peak[0] <= filecovers.OPENING_AT_ONCE
     assert sorted(reads) == list(range(1, 9))  # the second request for a file found the picture the first had just kept
+
+
+def test_giving_memory_back_hands_a_freed_heap_to_the_system():
+    """After a task the server hands back what it freed: the allocator would keep it, and the size on `docker stats` only ever grew."""
+    import sys
+
+    from bdnex.formatting import give_back_memory, process_bytes
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("reads /proc and glibc")
+    junk = [bytearray(1000) for _ in range(150_000)]  # ~150 MB in many small pieces: what a parsed page leaves behind
+    grown = process_bytes()
+    del junk
+    kept, alive = give_back_memory()
+    assert kept and alive > 0
+    assert kept < grown - (50 << 20)
