@@ -6,6 +6,7 @@ once an album is cached no further request is made unless ``recache`` is set.
 
 from __future__ import annotations
 
+from array import array
 import json
 import logging
 import threading
@@ -665,18 +666,18 @@ class Bedetheque:
         """What the library knows of a candidate beyond its address (``None``: its page was never read)."""
         return self.facts().get(candidate.source_id)
 
-    def _word_index(self) -> dict[str, list[int]]:
+    def _word_index(self) -> dict[str, "array[int]"]:
         """word -> positions in the index of the candidates containing it (built once)."""
         if self._words is None:
             index = self._load_index()
             with _BUILD_LOCK:
                 self._words = self._shared_get("words")
                 if self._words is None:
-                    words: dict[str, list[int]] = {}
+                    words: dict[str, array] = {}  # (an array of 4-byte numbers: a list of Python ints was about two million objects for the whole list)
                     for pos, cand in enumerate(index):
                         for word in set(cand.name.split()):
                             if not (word.isdigit() and len(word) <= 3):
-                                words.setdefault(word, []).append(pos)
+                                words.setdefault(word, array("I")).append(pos)
                     self._words = words
                     self._shared_put("words", words)
         return self._words

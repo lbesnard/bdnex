@@ -235,3 +235,35 @@ def test_the_plan_warns_before_a_file_would_become_the_spare_version_of_an_album
     assert warned["warn"] is True and "already has holder.cbz" in warned["detail"] and "spare version" in warned["detail"]
     with Library.for_settings(settings, readonly=True) as lib:
         assert lib.get_file(path)["album_id"] == album  # (a plan changes nothing)
+
+
+def test_the_album_list_is_built_again_when_the_stored_sitemaps_change_and_the_old_one_is_let_go(env, monkeypatch):
+    """It was kept for good: after `bdnex init` or an import that fetched the sitemaps again the search missed the new albums, and the old list (hundreds of
+    thousands of albums) stayed in memory beside the new one, which was most of what the server held."""
+    import gc
+    import weakref
+
+    settings, path, _ = env
+    monkeypatch.setattr(link_api, "SIGNATURE_EVERY", 0.0)  # (asked at every request here)
+    first = link_api.album_list(settings)
+    assert link_api.album_list(settings) is first  # the same sitemaps: the list in memory is the album list
+    seen = weakref.ref(first)
+    del first
+    with Library.for_settings(settings) as lib:
+        lib.conn.execute("UPDATE source_cache SET fetched = '2099-01-01 00:00:00' WHERE kind = 'sitemap' AND url = (SELECT MAX(url) FROM source_cache WHERE kind = 'sitemap')")
+        lib.conn.commit()
+    second = link_api.album_list(settings)
+    gc.collect()
+    assert seen() is None, "the old album list is still in memory"
+    assert second is not None and link_api.album_list(settings) is second
+
+
+def test_the_album_list_looks_at_the_sitemaps_only_now_and_then(env, monkeypatch):
+    settings, path, _ = env
+    first = link_api.album_list(settings)
+    with Library.for_settings(settings) as lib:
+        lib.conn.execute("UPDATE source_cache SET fetched = '2099-01-01 00:00:00' WHERE kind = 'sitemap'")
+        lib.conn.commit()
+    assert link_api.album_list(settings) is first  # (looked at a moment ago: a search is not a reading of the library)
+    monkeypatch.setattr(link_api, "SIGNATURE_EVERY", 0.0)
+    assert link_api.album_list(settings) is not first

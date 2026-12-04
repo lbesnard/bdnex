@@ -226,3 +226,26 @@ def test_the_title_score_is_explained_and_unchanged(tmp_path):
     cand, score = plugin.candidates("Nains Redwin de la forge", limit=1)[0]
     explained, parts = plugin.explain("Nains Redwin de la forge", cand)
     assert explained == score and any("words of the name found" in p for p in parts)
+
+
+def test_the_album_list_is_kept_small_a_slotted_candidate_and_the_words_as_arrays():
+    """373,000 albums are held in memory: a `__dict__` for each candidate and a list of Python ints for each word were most of it."""
+    import pickle
+    from array import array
+
+    from bdnex.importer.source import Candidate
+
+    one = Candidate("1", "https://www.bedetheque.com/BD-Nains-Tome-1-1.html", "nains 1", 1)
+    assert not hasattr(one, "__dict__") and one == Candidate("1", "https://www.bedetheque.com/BD-Nains-Tome-1-1.html", "nains 1", 1)
+    assert pickle.loads(pickle.dumps(one)) == one and hash(one) == hash(Candidate("1", one.url, "nains 1", 1)) and one.kind == "series"
+    with pytest.raises(Exception):
+        one.name = "x"  # (still frozen)
+    assert array("I").itemsize == 4
+
+
+def test_the_word_index_holds_its_positions_in_arrays_and_finds_the_same_albums(source):
+    from array import array
+
+    postings = source._word_index()
+    assert postings and all(type(positions) is array for positions in postings.values())
+    assert sorted(source._pool(["nains"])) == sorted(pos for pos, cand in enumerate(source._load_index()) if "nains" in cand.name.split())
