@@ -651,3 +651,15 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 .thumb > .heart { position: absolute; z-index: 3; top: 4px; right: 4px; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 1px 3px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; opacity: 1; }
 .lib-grid .thumb > .lv-dot { right: 38px; top: 11px; }  /* the colour dot makes room for the heart in the corner */
 .heart.small { font-size: 14px; padding: 0 2px; } .vol-wrap { display: inline-flex; align-items: center; gap: 0; }
+
+/* the Wishlist: ticks, and the BDGest Top 5 window */
+.wish > input[type=checkbox] { flex: none; width: 18px; height: 18px; }
+.tops-form { max-width: 960px; } .tops-url { word-break: break-all; } .tops-mode { margin-right: 14px; }
+.tops-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 8px; }
+.top-card { display: block; cursor: pointer; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 6px; }
+.top-card.is-have { opacity: .65; cursor: default; }
+.top-card .thumb { position: relative; } .top-card .thumb .cover { border-radius: 8px; }
+.top-card .thumb input[type=checkbox] { position: absolute; top: 6px; left: 6px; width: 20px; height: 20px; z-index: 3; }
+.top-card .rank { position: absolute; top: 6px; right: 6px; z-index: 3; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 0 7px; font-size: 12px; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.top-card .cap { font-size: 13px; margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.tops-bar { position: sticky; bottom: 0; background: var(--panel); padding: 8px 0; align-items: center; }

@@ -43,6 +43,16 @@ def add(library: Library, source, text: str, today: Optional[str] = None) -> dic
     return {"album_id": album_id, "label": label(library, album_id), "already": already}
 
 
+def state_of(library: Library, album_id: str) -> str:
+    """Where an album of Bédéthèque (by its number on the site) stands: ``owned`` (a file is linked to it), ``wished`` or ``new``."""
+    found = library.find_album("bedetheque", album_id)
+    if found is None:
+        return "new"
+    if library.files_for_album(found):
+        return "owned"
+    return "wished" if MARK in library.attrs_of("album", found) else "new"
+
+
 def remove(library: Library, album_id: int) -> bool:
     """Take the wish back; the record goes too when nothing else of yours is on it. Returns whether it was wished for."""
     was = library.remove_attr("album", album_id, MARK)

@@ -918,6 +918,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
 
     wish_api.register(app, settings, guarded, can_change, jobs, allow_changes, link_api.source_of)
 
+    from bdnex.api import bdgest_api
+
+    bdgest_api.register(app, settings, guarded, can_change, link_api.source_of)
+
     @app.get("/api/review", dependencies=guarded, summary="Matches that wait for a look (a different cover, or what the album page says)")
     def review(lib: Library = Depends(library)):
         items = []
