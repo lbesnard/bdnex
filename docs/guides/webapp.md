@@ -119,7 +119,7 @@ Each change is one step that Undo takes back, and needs `api.allow_changes`. The
 ## Wishlist
 
 For the albums you want to buy or find one day. **Add albums…** opens the same search of the album list as "Match with a different album…" (or give an album's address or number): **Want it** writes the album down from the list at once, offline, and
-a task then reads its page and downloads its cover (**Read their details** starts it again, for the pages that were not available). When a file is linked to a wished album, by an import or by hand, the wish is granted and the album leaves the list
+a task then reads its page and downloads its cover (**Read their details** starts it again, for the pages that were not available). Click a wished album (its title or cover) to open its window: authors and genres, each a link to the albums you already have with them, the summary, the page; they are there once the task has read the album's page. When a file is linked to a wished album, by an import or by hand, the wish is granted and the album leaves the list
 by itself; **Remove** takes a wish back. Each change is a step that Undo takes back, and needs `api.allow_changes`. The same list is `bdnex wish`. In **Series**, the ♡ next to a missing volume wishes for it (♥: it is wished; click again to take it off).
 
 ## Tasks

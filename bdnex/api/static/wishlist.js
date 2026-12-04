@@ -65,8 +65,10 @@
       await api(`/api/wishlist/${item.album_id}`, { method: "DELETE" });
       await drawWishlist();
     };
-    const card = item => el("div", { class: "wish" }, el("div", { class: "thumb wish-cover" }, cover(item.has_cover ? `/api/albums/${item.album_id}/cover` : null, item.label)),
-      el("div", { class: "wish-text" }, el("strong", {}, item.label),
+    // a click opens the album's own window: its authors and genres (each a link to the albums you have with them), its summary, its page
+    const card = item => el("div", { class: "wish" }, el("a", { href: "#/albums/" + item.album_id, class: "thumb wish-cover", title: "Details", onclick: e => { e.preventDefault(); albumDialog(item.album_id); } },
+        cover(item.has_cover ? `/api/albums/${item.album_id}/cover` : null, item.label)),
+      el("div", { class: "wish-text" }, el("a", { href: "#/albums/" + item.album_id, class: "wish-title", title: "Authors, genres, summary…", onclick: e => { e.preventDefault(); albumDialog(item.album_id); } }, item.label),
         el("div", { class: "hint" }, [item.publisher, item.year].filter(Boolean).join(" · ") || null, (item.publisher || item.year) ? " · " : null, `wished on ${item.added || "?"}`),
         item.read ? null : el("span", { class: "tag", title: "its page is read by a task: press “Read their details”" }, "details not read yet")),
       el("div", { class: "hit-act" }, safeUrl(item.url) ? el("a", { href: safeUrl(item.url), target: "_blank", rel: "noopener", title: "open its page on the site" }, "page ↗") : null,

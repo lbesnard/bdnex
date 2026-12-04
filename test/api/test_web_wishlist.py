@@ -175,3 +175,16 @@ def test_a_wished_album_is_not_counted_as_part_of_the_library(env):
     assert (after["albums"], after["series"], after["partial"], after["decades"]) == (before["albums"], before["series"], before["partial"], before["decades"])
     assert web.get("/api/stats").json()["albums"] == stats["albums"]
     assert [s["name"] for s in web.get("/api/series").json()["items"]] == series  # no series of its own with nothing owned
+
+
+def test_a_wished_album_opens_in_the_album_window_with_what_says_it_is_wanted_and_unread(env):
+    settings, _, _ = env
+    web = client(settings, allow_changes=True)
+    wish(web, NAINS)
+    album_id = web.get("/api/wishlist").json()["items"][0]["album_id"]
+    got = web.get(f"/api/albums/{album_id}").json()  # what the Wishlist page's click opens: the album window reads this
+    assert got["files"] == [] and got["marks"]["wanted"] and got["extra"]["partial"] is True and got["url"] == NAINS
+    with Library.for_settings(settings) as lib:
+        wishlist.fetch(lib, settings, Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None), say=lambda line: None)
+    read = web.get(f"/api/albums/{album_id}").json()
+    assert read["marks"]["wanted"] and not read["extra"].get("partial") and read["credits"]  # now it has its authors (and genres, summary) to show
