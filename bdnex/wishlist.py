@@ -78,6 +78,8 @@ def _all(library: Library) -> list[dict[str, Any]]:
     if not added:
         return []
     covered = {r[0] for r in conn.execute("SELECT id FROM albums WHERE cover_file IS NOT NULL AND id IN (SELECT album_id FROM album_attrs WHERE key = ?)", (MARK,))}
+    uncovered = {r[0] for r in conn.execute("SELECT id FROM albums WHERE cover_url IS NOT NULL AND cover_url != '' AND cover_file IS NULL "
+                                            "AND id IN (SELECT album_id FROM album_attrs WHERE key = ?)", (MARK,))}  # its page names a cover that was never downloaded
     genres: dict[int, list[str]] = {}
     for album_id, name in conn.execute("SELECT ag.album_id, g.name FROM album_genres ag JOIN genres g ON g.id = ag.genre_id "
                                        "WHERE ag.album_id IN (SELECT album_id FROM album_attrs WHERE key = ?) ORDER BY g.name", (MARK,)):
@@ -87,7 +89,8 @@ def _all(library: Library) -> list[dict[str, Any]]:
         album_id = row["id"]
         found.append({"album_id": album_id, "label": describe(row), "series": row.get("series"), "volume": row.get("volume"), "year": row.get("year"),
                       "publisher": row.get("publisher"), "authors": row.get("authors") or None, "genres": genres.get(album_id, []), "url": row.get("url"),
-                      "has_cover": album_id in covered, "added": added.get(album_id, ""), "read": not row.get("partial")})
+                      "has_cover": album_id in covered, "added": added.get(album_id, ""), "read": not row.get("partial"),
+                      "to_fetch": bool(row.get("partial")) or album_id in uncovered})
     return found
 
 
@@ -124,7 +127,8 @@ def listing(library: Library, sort: str = "added", desc: bool = False, q: str = 
             genres[name] = genres.get(name, 0) + 1
         if r["year"]:
             years[r["year"]] = years.get(r["year"], 0) + 1
-    return {"total": len(every), "count": len(shown), "unread": sum(1 for r in every if not r["read"]), "offset": offset, "limit": limit,
+    return {"total": len(every), "count": len(shown), "unread": sum(1 for r in every if not r["read"]),
+            "missing": sum(1 for r in every if r["to_fetch"]), "offset": offset, "limit": limit,
             "items": shown[offset:offset + limit], "genres": sorted(genres.items(), key=lambda kv: (-kv[1], fold(kv[0]))),
             "years": sorted(years.items(), reverse=True)}
 

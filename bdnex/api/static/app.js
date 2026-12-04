@@ -854,7 +854,7 @@ async function albumDialog(id, note) {
         note ? el("p", { class: "hint ok" }, note) : null,
         // an album you only want: say so, and say when its details (authors, genres, summary) are still to be read
         wished ? el("div", { class: "panel setup" }, el("div", {}, el("b", {}, `On your wishlist since ${a.marks.wanted || "?"}`),
-          el("p", { class: "hint" }, partial ? "Its details are not read yet: the Wishlist page's “Read their details” does it." : "You have no file for it yet. A file linked to it takes it off the list by itself.")),
+          el("p", { class: "hint" }, partial ? "Its details are not read yet: the Wishlist page’s “Fetch missing details” does it." : "You have no file for it yet. A file linked to it takes it off the list by itself.")),
           canChange() ? el("button", { type: "button", busy: "Removing…", onclick: async () => { await api(`/api/wishlist/${id}`, { method: "DELETE" }); dialog.close(); route(); } }, "Take it off the wishlist") : null) : null,
         el("dl", {}, rows.filter(r => r[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, Array.isArray(v) || v instanceof Node ? v : String(v))])),
         a.summary ? el("p", {}, a.summary) : null, el("h3", {}, `Files (${a.files.length})`),

@@ -193,7 +193,7 @@
         el("a", { href: "#/albums/" + item.album_id, class: "wish-title", title: "Authors, genres, summary…", onclick: open(item) }, item.label),
         el("div", { class: "wish-facts" }, ...[item.authors, item.year, item.publisher].filter(Boolean).flatMap((f, n) => n ? [" · ", String(f)] : [String(f)])),
         el("div", { class: "wish-tags" }, ...item.genres.map(g => el("span", { class: "tag" }, g)), el("span", { class: "hint" }, `wished on ${item.added || "?"}`),
-          item.read ? null : el("span", { class: "tag", title: "its page is read by a task: press “Read their details”" }, "details not read yet"))),
+          item.read ? null : el("span", { class: "tag", title: "its page is read by a task: press “Fetch missing details”" }, "details not read yet"))),
       el("div", { class: "hit-act" }, safeUrl(item.url) ? el("a", { href: safeUrl(item.url), target: "_blank", rel: "noopener", title: "open its page on the site" }, "page ↗") : null,
         el("button", { type: "button", disabled: !canChange(), onclick: remove(item) }, "Remove")));
 
@@ -222,7 +222,7 @@
       if (mine !== drawToken) return;
       loading = false;
       loaded = append ? loaded.concat(got.items) : got.items;
-      total = got.total; count = got.count; unread = got.unread;
+      total = got.total; count = got.count; unread = got.missing;
       for (const id of [...picked]) if (!loaded.some(i => i.album_id === id) && !append && count === total) picked.delete(id);  // (what left the list is no longer ticked)
       if (!append) { facets(genreBox, "All genres", got.genres, ui.genre); facets(yearBox, "All years", got.years, ui.year); }
       listBox.replaceChildren(...(loaded.length ? loaded.map(card) : [el("p", { class: "hint", style: "margin:8px" }, total ? "No album matches these filters." : "")]));
@@ -234,8 +234,8 @@
       drawBar();
     }
     const readButton = () => el("button", { type: "button", disabled: !canChange() || follow != null, busy: "Starting…",
-      title: "Read the pages and download the covers (a task: it reaches the site). Adding an album starts it by itself: this is for the ones that failed or were added while another task ran.",
-      onclick: async () => { const job = await api("/api/jobs", { method: "POST", body: { command: "wish-fetch", queue: true, preview: false } }); await drawWishlist(job.id); } }, `Read their details (${unread})`);
+      title: "Read the page and download the cover of every wished album that still lacks them (a task: it reaches the site). Adding an album starts it by itself: this is for the ones that failed, were added while another task ran, or were left unfinished when the server was restarted.",
+      onclick: async () => { const job = await api("/api/jobs", { method: "POST", body: { command: "wish-fetch", queue: true, preview: false } }); await drawWishlist(job.id); } }, `Fetch missing details (${unread})`);
     const empty = el("div", { class: "panel", hidden: true }, "Nothing wanted yet. “Add albums…” searches the album list; the missing volumes of a series are in ", el("a", { href: "#/series" }, "Series"), ".");
 
     render(...header("Wishlist", "Albums you want and do not have yet. When a file is linked to one (an import, or by hand) it leaves this list by itself."),

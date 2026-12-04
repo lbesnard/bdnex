@@ -256,3 +256,23 @@ def test_a_later_page_goes_on_from_the_same_order(many):
         paged += [i["album_id"] for i in got["items"]]
     assert paged == everything and len(set(paged)) == 5
     assert web.get("/api/wishlist", params={"limit": 0}).status_code == 422
+
+
+def test_an_album_whose_cover_never_came_is_still_counted_as_missing_something(env, monkeypatch):
+    settings, _, _ = env
+    web = client(settings, allow_changes=True)
+    wish(web, NAINS)
+    first = web.get("/api/wishlist").json()
+    assert (first["unread"], first["missing"]) == (1, 1) and first["items"][0]["to_fetch"] is True
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None)
+        monkeypatch.setattr(source, "fetch_cover", lambda url: (_ for _ in ()).throw(OSError("down")))
+        wishlist.fetch(lib, settings, source, say=lambda line: None)  # the page is read, the cover is not (the server went down between the two)
+    half = web.get("/api/wishlist").json()
+    assert (half["unread"], half["missing"]) == (0, 1) and half["items"][0]["to_fetch"] is True  # the button is still offered
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None)
+        monkeypatch.setattr(source, "fetch_cover", lambda url: _a_cover())
+        wishlist.fetch(lib, settings, source, say=lambda line: None)
+    done = web.get("/api/wishlist").json()
+    assert (done["unread"], done["missing"]) == (0, 0) and done["items"][0]["to_fetch"] is False
