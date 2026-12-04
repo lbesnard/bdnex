@@ -466,6 +466,9 @@ def test_a_server_keeps_the_output_of_the_last_finished_tasks_only(env, monkeypa
             if not manager.busy() and not manager.queued():
                 break
             time.sleep(0.02)
-    time.sleep(0.2)
+    for _ in range(150):  # (the last task is forgotten a moment after it frees the slot, which is what the loop above waits for)
+        if len(manager.jobs) == 5:
+            break
+        time.sleep(0.02)
     assert len(manager.jobs) == 5
     assert [job.label for job in manager.all()] == [f"Task {n}" for n in (11, 10, 9, 8, 7)]  # the newest are the ones kept
