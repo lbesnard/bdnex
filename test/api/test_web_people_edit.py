@@ -85,3 +85,41 @@ def test_a_change_made_while_a_task_runs_waits_behind_it(twin, monkeypatch):
             break
         time.sleep(0.05)
     assert list(people(web)) == ["Serpieri, Paolo Eleuteri"]
+
+
+@pytest.fixture
+def joined(env):
+    settings, book, album = env
+    with Library.for_settings(settings) as lib:
+        lib.add_album(AlbumInfo("bedetheque", "601", "Incal", series=SeriesInfo("bedetheque", "8", "Incal"), volume=1, credits={"Writer": ["Moebius, Giraud", "Jodorowsky"]}))
+        lib.add_album(AlbumInfo("bedetheque", "602", "Autre", series=SeriesInfo("bedetheque", "9", "Autre"), volume=1, credits={"Writer": ["Moebius", "Giraud", "Roca, Paco"]}))
+    return settings
+
+
+def test_splitting_a_person_from_the_page_and_taking_it_back(joined):
+    web = client(joined, allow_changes=True)
+    who = people(web, "Moebius, Giraud")["Moebius, Giraud"]["id"]
+    done = web.post("/api/people/split", json={"id": who, "names": ["Moebius", "Giraud, Jean"]}, headers=HEADERS)
+    assert done.status_code == 200 and [p["name"] for p in done.json()["people"]] == ["Moebius", "Giraud, Jean"]
+    after = people(web, "")
+    assert "Moebius, Giraud" not in after and after["Moebius"]["albums"] == 2 and after["Giraud, Jean"]["albums"] == 1
+    assert web.get("/api/overview").json()["undo"]["label"] == "Split a person into 2"
+    assert web.post("/api/undo", headers=HEADERS).status_code == 200
+    assert "Moebius, Giraud" in people(web, "")
+
+
+def test_a_split_that_is_not_one_is_a_400_and_a_missing_person_a_404(joined):
+    web = client(joined, allow_changes=True)
+    who = people(web, "Moebius, Giraud")["Moebius, Giraud"]["id"]
+    assert web.post("/api/people/split", json={"id": who, "names": ["Moebius"]}, headers=HEADERS).status_code == 400
+    assert web.post("/api/people/split", json={"id": who, "names": []}, headers=HEADERS).status_code == 400
+    assert web.post("/api/people/split", json={"id": 99999, "names": ["A", "B"]}, headers=HEADERS).status_code == 404
+    assert "Moebius, Giraud" in people(web, "")
+
+
+def test_the_forms_ask_which_typed_names_look_like_two_people(joined):
+    web = client(joined)
+    ask = lambda *names: web.get("/api/people/joined", params=[("name", n) for n in names]).json()["joined"]  # noqa: E731
+    assert ask("Moebius, Jodorowsky") == {"Moebius, Jodorowsky": ["Moebius", "Jodorowsky"]}  # (not anyone's; both parts are)
+    assert ask("Moebius, Giraud", "Roca, Paco", "Nobody, Moebius", "Moebius") == {}  # (someone's, someone's, one part unknown, no comma)
+    assert ask() == {}

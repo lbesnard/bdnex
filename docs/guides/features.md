@@ -51,7 +51,7 @@ Read more: [Querying the library](queries.md), [Maintaining](maintaining.md#seri
 
 | Feature | TUI | CLI | Web |
 |---|---|---|---|
-| Search and list albums and files | ✅ | `ls` | ✅ Albums and Files views |
+| Search and list albums and files | ✅ | `ls` | ✅ Library (with its search box) and Files views |
 | Cover wall | ➖ | ➖ | ✅ |
 | A series and its volumes (owned, missing) | ✅ | `series` | ✅ Series view |
 | Shopping list of missing volumes | ➖ | `missing` | ➖ |
@@ -67,7 +67,7 @@ Read more: [Editing and maintaining](maintaining.md), [Configuration](configurat
 |---|---|---|---|
 | Edit the metadata of an album | ✅ | `edit` | ✅ |
 | New volume takes the collection you set by hand on its series (asked) | ✅ filters *to inherit*, *values differ* | import asks; `check --inherit` | ➖ |
-| Edit many albums at once | ✅ | `edit` with a query | ✅ tick files in Library, or "Edit these N albums" |
+| Edit many albums at once | ✅ | `edit` with a query | ✅ tick files in Library, or search and press "Edit all N of this search…" |
 | Series or one-shot, collection, category by hand | ✅ | `edit` | ✅ |
 | Read files again after another tool changed them | ➖ | `update` | ✅ task |
 | Fix what `check` finds | ✅ | `check --fix` | ✅ task |

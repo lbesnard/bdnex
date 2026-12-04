@@ -326,6 +326,17 @@ def _in_folders(conn, folders: list[str], params: list) -> str:
     return "f.id IN (SELECT value FROM json_each(?))"
 
 
+def search_file_ids(conn, terms: list[str]) -> list[int]:
+    """The ids of the files of the albums that a search in the language of ``bdnex ls`` finds (``ValueError`` for a search that cannot be read).
+    The same words as the Albums page used: the Library lists them, so it has its list, its sheets and its forms."""
+    from bdnex.library import query
+
+    try:
+        return [row["file_id"] for row in query.run_query(conn, terms, files_mode=True, light=True)]
+    except query.QueryError as err:
+        raise ValueError(f"bad query: {err}") from err
+
+
 def rows_for_many(library, settings, selections: list, planned: Optional[dict[int, str]] = None, limit: int = LIMIT, offset: int = 0) -> Batch:
     """The files of several selections: folders (and organised folders) are alternatives, the values of one filter group are alternatives, and
     different kinds go together (these folders AND this genre AND not reviewed yet)."""
@@ -338,7 +349,7 @@ def rows_for_many(library, settings, selections: list, planned: Optional[dict[in
     for kind, value in selections:
         if kind == "facet":
             groups.setdefault(value[0], []).append(value[1])
-        elif kind not in ("folder", "planned"):
+        elif kind not in ("folder", "planned", "search"):
             raise ValueError(f"no selection {kind!r}")
     parts: list[str] = []
     params: list = []
@@ -355,6 +366,9 @@ def rows_for_many(library, settings, selections: list, planned: Optional[dict[in
         conn.execute("DELETE FROM plansel")
         conn.executemany("INSERT INTO plansel(id) VALUES (?)", [(i,) for i in ids])
         parts.append("f.id IN (SELECT id FROM plansel)")
+    for terms in [value for kind, value in selections if kind == "search"]:  # (a search of the albums page: the files of the albums it finds)
+        parts.append("f.id IN (SELECT value FROM json_each(?))")
+        params.append(json.dumps(search_file_ids(conn, terms)))
     for group, values in groups.items():
         conditions = []
         for value in values:

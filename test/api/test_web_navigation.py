@@ -205,7 +205,7 @@ def test_the_forms_colour_the_fields_that_decide_where_a_file_goes_and_say_so_at
 
 def test_the_library_toolbar_stays_in_view_while_a_long_list_scrolls_on_a_big_screen_and_a_phone():
     lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
-    assert "fill(bar, panelButton," in lib and 'el("div", { class: "lib-main" }, chips, checkNote, status, bar, detail, table, more)' in lib
+    assert "fill(bar, panelButton," in lib and 'el("div", { class: "lib-main" }, searchForm, chips, checkNote, status, bar, detail, table, more)' in lib
     assert ".lib-bar { position: sticky; top: 46px" in css and ".lib-bar { top: 50px; box-shadow: 0 -60px 0 var(--bg)" in css
 
 
@@ -400,4 +400,22 @@ def test_an_albums_popup_has_an_address_of_its_own_and_back_closes_it():
     assert "albumAddress(id, dialog);" in script and 'history.pushState(null, "", mine)' in script and "history.back();" in script
     assert "if (skipRoute) { skipRoute = false; return; }" in script  # (our own history.back() is not a navigation to draw)
     assert "if (albumOpen !== null && album !== albumOpen)" in script and "await albumDialog(Number(album))" in script
-    assert 'history.replaceState(null, "", "#/albums")' in script  # (a pasted address leaves the plain list behind)
+    assert 'history.replaceState(null, "", "#/library")' in script  # (a pasted address leaves the Library behind: the albums list is the Library)
+
+
+def test_the_name_fields_of_the_forms_suggest_the_people_of_the_library():
+    """The credits of the album's form and the writer, artist… of the Library's form are a picker: the people already known are chosen from a list, a new
+    name is just typed. The clicks are checked in a browser; this keeps the pieces together (names stay `;`-separated, a name has a comma)."""
+    app, lib, css = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
+    assert "function personPicker(input)" in app and '"/api/people", { params: { q: typed, limit: 8 } }' in app and 'input.value.lastIndexOf(";")' in app
+    assert ", r, personPicker(n)));" in app  # (the credit rows of the album's form)
+    assert 'person ? personPicker(input) : input' in lib and '"writer", "artist", "inker", "colorist", "letterer", "coverartist"' in lib
+    assert ".combo-list" in css
+
+
+def test_the_forms_ask_about_a_comma_name_and_the_people_page_splits():
+    """A name such as `Moebius, Giraud` is asked about before a form saves it (both forms), and the People page has the split. The clicks are checked in a browser."""
+    app, lib = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text()
+    assert "async function settleJoined(boxes)" in app and "/api/people/joined?" in app and "function askChoice(" in app
+    assert "settleJoined([...roleRows.querySelectorAll" in app and 'await settleJoined(["writer", "artist", "inker", "colorist", "letterer", "coverartist"]' in lib
+    assert "function splitDialog(person, redraw)" in app and '"/api/people/split"' in app and "splitDialog(p, again)" in app

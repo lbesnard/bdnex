@@ -618,3 +618,11 @@ dialog.ask .ask-actions { justify-content: flex-end; }
 .fmt-cbz { color: #1d6fb8; background: #1d6fb814; } .fmt-cbr { color: #b85c0a; background: #b85c0a14; } .fmt-pdf { color: #c0261b; background: #c0261b14; }
 .fmt-epub { color: #2b8a3e; background: #2b8a3e14; } .fmt-other { color: var(--muted); }
 .fmt-corner { position: absolute; bottom: 6px; left: 6px; } .fmt-corner .fmt { background: var(--panel); }
+
+/* a box of names that suggests the people already in the library (personPicker) */
+.combo { position: relative; flex: 1 1 auto; min-width: 0; } .combo > input { width: 100%; }
+.combo-list { position: absolute; left: 0; right: 0; top: 100%; z-index: 30; margin: 2px 0 0; padding: 4px; list-style: none; max-height: 260px; overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+.combo-list li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.combo-list li.on, .combo-list li:hover { background: var(--accent-bg, rgba(80, 120, 200, .18)); } .combo-list li.fresh { font-style: italic; }
+.combo-list small { margin: 0; white-space: nowrap; }

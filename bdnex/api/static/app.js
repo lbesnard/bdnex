@@ -228,8 +228,8 @@ const VIEWS = {
     };
     render(...header("Your library", o.collection ? o.collection : "No collection folder is set yet."),
       el("div", { class: "tiles" },
-        tile(o.albums, "albums", "#/albums"), tile(o.series, "series", "#/series"), tile(o.files, "files", "#/files"),
-        tile(o.oneshots, "one-shots", "#/albums"),
+        tile(o.albums, "albums", "#/library"), tile(o.series, "series", "#/series"), tile(o.files, "files", "#/files"),
+        tile(o.oneshots, "one-shots", "#/library?facet=Kind%3Aoneshot"),
         tile(o.review, "to review", "#/review", true), tile(o.corrupted, "damaged files", "#/health", true),
         ...(o.to_check != null ? [tile(o.to_check, "folders to check", "#/library?check=1", true)] : []),
         tile(o.untagged, "files without an album", "#/files", true), tile(o.partial, "albums to fetch", "#/tasks", true)),
@@ -245,24 +245,7 @@ const VIEWS = {
 
   dupes: { name: "Duplicates", icon: "⧉", async draw() { await drawDupes(); } },
 
-  albums: { name: "Albums", icon: "▦", async draw(q = "", offset = 0, previous = []) {
-    const mine = ++drawToken;
-    const data = await api("/api/albums", { params: { q, limit: 60, offset } });
-    if (mine !== drawToken) return;
-    const items = [...previous, ...data.items];
-    const cards = items.map(a => el("div", { class: "card", tabindex: 0, onclick: () => albumDialog(a.id), onkeydown: e => { if (e.key === "Enter") albumDialog(a.id); } },
-      el("div", { class: "cover" }, a.partial ? el("span", { class: "badge" }, "not fetched") : null, cover(`/api/albums/${a.id}/cover`, a.title)),
-      el("div", { class: "meta" }, el("div", { class: "t" }, a.series ? `${a.series}${a.volume != null ? " T" + a.volume : ""}` : a.title),
-        el("div", { class: "s" }, [a.series ? a.title : null, a.year].filter(Boolean).join(" · ")))));
-    const next = offset + data.items.length;
-    render(...header("Albums", `${data.count} match${data.count === 1 ? "" : "es"}`),
-      searchBox("series:nains year:2010..2015 ^genre:humour", q, v => VIEWS.albums.draw(v, 0)),
-      q.trim() && data.count && canChange() ? el("div", { class: "row", style: "margin-top:8px" }, el("button", { onclick: () => bulkEdit(q, data.count) }, `Edit these ${data.count} album(s)…`)) : null,
-      el("p", { class: "hint" }, rich("Same terms as `bdnex ls`: field:value, ranges, ::regex, ^ to exclude.")),
-      cards.length ? el("div", { class: "grid" }, cards) : el("p", { class: "hint" }, "No album."),
-      next < data.count ? el("div", { class: "more" }, el("button", { onclick: () => VIEWS.albums.draw(q, next, items) }, `Show more (${data.count - next})`)) : null);
-  } },
-
+  // (`#/albums?q=…` is the Library with that search: one list for everything, see `route`)
   people: { name: "People", icon: "☺", async draw(q = "", offset = 0, ticked = new Map()) {
     const mine = ++drawToken;
     const data = await api("/api/people", { params: { q, limit: 100, offset } });
@@ -279,7 +262,8 @@ const VIEWS = {
       box.checked = ticked.has(p.id);
       return el("tr", {}, el("td", {}, box),
         el("td", {}, el("a", { href: albumsWith("author", p.name) }, p.name), (p.also || []).length ? el("div", { class: "hint", style: "margin:0" }, "also: ", p.also.join(", ")) : null,
-          canChange() ? el("button", { type: "button", title: "Change this name", "aria-label": "rename " + p.name, onclick: () => renameDialog(p, again), style: "margin-left:8px;padding:0 6px;border:0;background:none;cursor:pointer;font-size:1rem" }, "✎") : null),
+          canChange() ? el("button", { type: "button", title: "Change this name", "aria-label": "rename " + p.name, onclick: () => renameDialog(p, again), style: "margin-left:8px;padding:0 6px;border:0;background:none;cursor:pointer;font-size:1rem" }, "✎") : null,
+          canChange() ? el("button", { type: "button", title: "This is several people: split it", "aria-label": "split " + p.name, onclick: () => splitDialog(p, again), style: "margin-left:4px;padding:0 6px;border:0;background:none;cursor:pointer;font-size:1rem" }, "⑂") : null),
         el("td", {}, String(p.albums)),
         el("td", {}, Object.entries(p.roles).flatMap(([role, n], i) => [i ? " · " : "", filterLink(role.toLowerCase() in { writer: 1, penciller: 1, inker: 1, colorist: 1, letterer: 1, coverartist: 1 } ? role.toLowerCase() : "author", p.name, `${role} ${n}`)])));
     });
@@ -615,6 +599,51 @@ const pathNote = n => n ? el("p", { class: "hint pathnote" }, el("span", { class
 const ROLES = ["Writer", "Penciller", "Inker", "Colorist", "Letterer", "CoverArtist", "Editor", "Translator"];
 const splitList = text => text.split(";").map(s => s.trim()).filter(Boolean);
 
+// A box of names that suggests the people already in the library as you type (the words in any order: `paolo serp`), as a fuzzy finder does.
+// Names are separated by `;` (a name has a comma: `Serpieri, Paolo Eleuteri`), so the word being typed is what follows the last `;`. Choosing one puts
+// it there and a `; ` after it, ready for the next. A name that is not in the list is simply typed: it is a new person, and the last line says so.
+// Returns the box to put in the form (the input is inside it).
+function personPicker(input) {
+  const list = el("ul", { class: "combo-list", role: "listbox", hidden: true });
+  const box = el("div", { class: "combo" }, input, list);
+  let shown = [], at = -1, token = 0, timer = null;
+  input.setAttribute("autocomplete", "off");
+  const word = () => input.value.slice(input.value.lastIndexOf(";") + 1).trim();
+  const close = () => { list.hidden = true; at = -1; token += 1; };
+  const take = name => {
+    const keep = input.value.slice(0, input.value.lastIndexOf(";") + 1).trim();
+    input.value = (keep ? keep + " " : "") + name + "; ";
+    close(); input.dispatchEvent(new Event("input", { bubbles: true })); input.focus();
+  };
+  const mark = () => [...list.children].forEach((li, i) => li.classList.toggle("on", i === at));
+  const draw = (items, typed) => {
+    shown = items.map(p => ({ name: p.name, hint: `${p.albums} album(s)` }));
+    if (typed && !items.some(p => p.name.toLowerCase() === typed.toLowerCase())) shown.push({ name: typed, hint: "new person", fresh: true });
+    list.replaceChildren(...shown.map((p, i) => el("li", { role: "option", class: p.fresh ? "fresh" : "", onmousedown: e => { e.preventDefault(); take(p.name); } },
+      el("span", {}, p.fresh ? `Add “${p.name}”` : p.name), el("small", { class: "hint" }, p.hint))));
+    list.hidden = !shown.length; at = -1;
+  };
+  const ask = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const mine = ++token, typed = word();
+      if (!typed) { close(); return; }  // (nothing typed for this name yet: the most credited people would only be noise)
+      try { const got = await api("/api/people", { params: { q: typed, limit: 8 } }); if (mine === token && document.activeElement === input) draw(got.items, typed); } catch (e) { close(); }
+    }, 120);
+  };
+  input.addEventListener("input", ask);
+  input.addEventListener("focus", ask);
+  input.addEventListener("blur", () => setTimeout(close, 120));
+  input.addEventListener("keydown", e => {
+    if (list.hidden) { if (e.key === "ArrowDown") ask(); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); at = (at + 1) % shown.length; mark(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); at = (at - 1 + shown.length) % shown.length; mark(); }
+    else if (e.key === "Enter" && at >= 0) { e.preventDefault(); take(shown[at].name); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  });
+  return box;
+}
+
 function editForm(a, dialog, note, fileId) {
   // opened from a file that shares its album with others: a new number would change them all, so this file can take an album of its own
   const shared = fileId != null && (a.files || []).length > 1;
@@ -659,7 +688,7 @@ function editForm(a, dialog, note, fileId) {
     const r = el("input", { type: "text", value: role, list: "roles", placeholder: "role", "aria-label": "role" });
     const n = el("input", { type: "text", value: names.join("; "), placeholder: "names, separated by ; (Name, First is one name)", "aria-label": "names" });
     const key = { Writer: "writer", Penciller: "artist", Colorist: "colorist" }[role];  // the credits a template can use ($authors, $writer…)
-    roleRows.append(el("div", { class: "row role" + (key && inPaths.has(key) ? " in-paths" : ""), title: key && inPaths.has(key) ? PATH_HINT : null }, r, n));
+    roleRows.append(el("div", { class: "row role" + (key && inPaths.has(key) ? " in-paths" : ""), title: key && inPaths.has(key) ? PATH_HINT : null }, r, personPicker(n)));
   };
   for (const [role, names] of Object.entries(a.credits || {})) addRole(role, names);
   const roleList = el("datalist", { id: "roles" }, ROLES.map(r => el("option", { value: r })));
@@ -697,6 +726,7 @@ function editForm(a, dialog, note, fileId) {
     out.hidden = false; out.textContent = preview ? "Checking…" : "Saving…";
     try {
       if (kindBox.value === "series" && !seriesBox.value.trim()) { out.textContent = "Type the name of the series, or choose One-shot."; return; }
+      if (!await settleJoined([...roleRows.querySelectorAll("input")].filter((_, i) => i % 2 === 1))) { out.textContent = ""; return; }  // (the names boxes, not the roles)
       const r = await api(`/api/albums/${a.id}/edit`, { method: "POST", body: { preview, fields: collect(), kind: asked(), restore: [...restored], only_file: shared && only.checked ? fileId : null } });
       if (!r.changed) { out.textContent = "Nothing differs from what is stored."; return; }
       if (preview) { out.textContent = r.changes.join("\n") + "\n\nNot saved yet."; return; }
@@ -715,33 +745,6 @@ function editForm(a, dialog, note, fileId) {
     el("h3", {}, "Credits"), roleRows, roleList, el("button", { type: "button", onclick: () => addRole() }, "Add a role"),
     out, el("div", { class: "row d-actions" }, el("button", { type: "button", onclick: () => send(true) }, "Preview the changes"),
       el("button", { class: "primary", type: "submit" }, "Save"), el("button", { type: "button", onclick: () => albumDialog(a.id) }, "Cancel")));
-}
-
-async function bulkEdit(q, count) {
-  const dialog = $("#dialog");
-  const names = ["publisher", "language", "format", "year", "month", "day", "pages", "isbn", "genres", "credits.Writer", "credits.Penciller", "credits.Colorist", "series", "title", "summary"];
-  const rows = el("div", {}), out = el("pre", { class: "log", hidden: true });
-  const addRow = () => rows.append(el("div", { class: "row role" }, el("select", {}, names.map(n => el("option", { value: n }, n))), el("input", { type: "text", placeholder: "value (lists: a; b). Empty clears it", "aria-label": "value" })));
-  addRow();
-  const items = () => [...rows.children].map(r => `${r.querySelector("select").value}=${r.querySelector("input").value}`);
-  const send = async preview => {
-    out.hidden = false; out.textContent = preview ? "Checking…" : "Saving…";
-    try {
-      const r = await api("/api/edit", { method: "POST", body: { q, set: items(), preview } });
-      out.textContent = `${r.matched} album(s) found, ${r.changed} would change${r.skipped ? `, ${r.skipped} skipped (one-shots have no series)` : ""}.\n\n` + r.changes.join("\n") +
-        (preview ? "\n\nNot saved yet." : r.stored ? "\n\nSaved." : "\n\nNothing to save.");
-      if (!preview && r.stored) {  // done: the dialog goes, the result is said where the page is
-        dialog.close();
-        toast(`${r.changed} album(s) changed. The files keep their old tags until you write them (Tasks page).`);
-        route();
-      }
-    } catch (e) { out.textContent = e.message; }
-  };
-  dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
-    el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Change every album of this search"), el("p", { class: "hint" }, rich(`Search: \`${q}\` (${count} album(s)). Each line sets one field on all of them.`)),
-      rows, el("div", { class: "row", style: "margin-top:8px" }, el("button", { onclick: addRow }, "Add a field")), out,
-      el("div", { class: "row d-actions" }, el("button", { onclick: () => send(true) }, "Preview"), el("button", { class: "primary", disabled: !canChange(), onclick: async () => (await askYes(`Change ${count} album(s)?`, "Change them", true)) && send(false) }, "Save"))));
-  dialog.showModal();
 }
 
 // What was asked of the people page is done at once, or (a task is running) behind the task: then the page waits for it to end.
@@ -776,6 +779,27 @@ function renameDialog(person, redraw) {
       el("p", { class: "hint" }, `${person.albums} album(s). The old name is remembered, so a later import of “${person.name}” credits the new one. If the new name is already someone else’s, the two become one person.`),
       box, problem, el("div", { class: "row d-actions", style: "justify-content:flex-end" }, el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"), el("button", { type: "button", class: "primary", onclick: save }, "Save"))));
   dialog.showModal(); box.focus(); box.select();
+}
+
+function splitDialog(person, redraw) {
+  const dialog = $("#dialog"), problem = el("p", { class: "err", role: "alert" });
+  const box = el("input", { type: "text", "aria-label": "the people", style: "width:100%", placeholder: "Name, First; Name, First" });
+  const save = async () => {
+    const names = splitList(box.value);
+    if (names.length < 2) { problem.textContent = "Type two names or more, separated by ;"; return; }
+    problem.textContent = "";
+    try {
+      const done = await api("/api/people/split", { method: "POST", body: { id: person.id, names } });
+      dialog.close();
+      await afterChange(done, `“${person.name}” is ${names.join(" and ")} now.`, redraw);
+    } catch (e) { problem.textContent = e.message; }
+  };
+  box.addEventListener("keydown", e => { if (e.key === "Enter" && !e.defaultPrevented) { e.preventDefault(); save(); } });
+  dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+    el("div", { style: "padding:18px 18px 190px" }, el("h2", { style: "margin-top:0" }, `Split “${person.name}” into several people`),  // (room below for the list of suggestions)
+      el("p", { class: "hint" }, `${person.albums} album(s). Type who they really are, separated by ; (a name is Last, First): each gets every credit of “${person.name}”, a name that is already a person is that person, and “${person.name}” is remembered, so a later import or edit that has it credits all of them.`),
+      personPicker(box), problem, el("div", { class: "row d-actions", style: "justify-content:flex-end" }, el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"), el("button", { type: "button", class: "primary", onclick: save }, "Split"))));
+  dialog.showModal(); box.focus();
 }
 
 function mergeDialog(people, redraw) {
@@ -854,7 +878,7 @@ function albumAddress(id, dialog) {
       setTimeout(() => { skipRoute = false; }, 500);  // (no hashchange came: do not swallow a later one)
     } else {
       albumPushed = false;
-      if (opened !== null && location.hash === `#/albums/${opened}`) history.replaceState(null, "", "#/albums");  // opened from a pasted address: nothing to go back to
+      if (opened !== null && location.hash === `#/albums/${opened}`) history.replaceState(null, "", "#/library");  // opened from a pasted address: nothing to go back to
     }
   }, { once: true });
 }
@@ -1126,7 +1150,7 @@ async function refreshBadge() {
   drawWaiting();
 }
 function drawNav() {
-  const here = (location.hash.slice(2).split("?")[0] || "overview").split("/")[0];
+  const here = ((location.hash.slice(2).split("?")[0] || "overview").split("/")[0]).replace("albums", "library");
   $("#nav").replaceChildren(el("div", { class: "nav-extras" },
     el("button", { type: "button", class: "nav-extra", onclick: () => { const t = $("#theme-toggle"); if (t) { t.click(); drawNav(); } } },
       "◐ Theme: " + ({ light: "day", dark: "night" }[(() => { try { return localStorage.getItem("bdnex.theme"); } catch (e) { return null; } })()] || "system")),
@@ -1175,6 +1199,34 @@ function askYes(text, yes = "Yes", danger = false) {
     document.body.append(box);
     box.showModal();
   });
+}
+// A question with two answers and a way out: `"yes"`, `"no"`, or `null` (Escape: do nothing).
+function askChoice(text, yes, no) {
+  return new Promise(resolve => {
+    const box = el("dialog", { class: "ask", "aria-label": "Question" }, el("p", { class: "ask-text" }, text),
+      el("div", { class: "row ask-actions" }, el("button", { type: "button", class: "primary", autofocus: true, onclick: () => box.close("yes") }, yes),
+        el("button", { type: "button", onclick: () => box.close("no") }, no)));
+    box.addEventListener("close", () => { box.remove(); resolve(box.returnValue === "yes" || box.returnValue === "no" ? box.returnValue : null); });
+    document.body.append(box);
+    box.showModal();
+  });
+}
+
+// Before a form with names is saved: a name with a comma that is nobody's, whose parts are all people (`Moebius, Giraud`), is probably two people typed
+// with a comma (a name is `Last, First`, people are separated by `;`). Asks, and rewrites the box when the answer is two people. `false`: the save is
+// not to go on (Escape). A failed check never stops a save.
+async function settleJoined(boxes) {
+  const typed = [...new Set(boxes.flatMap(b => b.value.split(";").map(s => s.trim()).filter(s => s.includes(","))))];
+  if (!typed.length) return true;
+  let joined;
+  try { joined = (await api("/api/people/joined?" + new URLSearchParams(typed.map(name => ["name", name])))).joined; } catch (e) { return true; }
+  for (const [name, parts] of Object.entries(joined)) {
+    const answer = await askChoice(`“${name}” is nobody yet, but ${parts.map(p => "“" + p + "”").join(" and ")} ${parts.length === 2 ? "are" : "are all"} people of your library. Is it ${parts.length} people written with a comma?`,
+      `${parts.length} people: ${parts.join("; ")}`, "One person, as typed");
+    if (answer === null) return false;
+    if (answer === "yes") for (const b of boxes) b.value = b.value.split(";").map(s => s.trim() === name ? parts.join("; ") : s.trim()).filter(Boolean).join("; ");
+  }
+  return true;
 }
 function toast(text, undoable) {
   const box = $("#toast");
@@ -1230,13 +1282,18 @@ async function route() {
   const album = id === "albums" ? (path.split("/")[1] || "") : "";
   if (albumOpen !== null && album !== albumOpen) { albumOpen = null; albumPushed = false; $("#dialog").close(); }  // Back / another address: the popup goes
   const params = new URLSearchParams(query || "");
-  const entry = VIEWS[id] || VIEWS.overview;
+  if (id === "albums" && !album) {  // the albums page is the Library with a search: `#/albums?q=…` links open it (`#/albums/12`, an album's popup, opens over the Library)
+    const q = params.get("q");
+    history.replaceState(null, "", "#/library" + (q ? "?q=" + encodeURIComponent(q) : ""));
+    return route();
+  }
+  const entry = VIEWS[id === "albums" ? "library" : id] || VIEWS.overview;
   if (id === "library" && typeof libraryRestore === "function" && libraryRestore(params)) { drawNav(); return; }  // Back / Forward inside the Library
   following += 1; if (stopFollowKeys) stopFollowKeys(); drawToken += 1;  // leaving a job's page: its polling and its keys end with it
   drawNav(); loading();
   try {  // a link such as #/albums?q=series:nains or #/series?name=nains opens the view already filtered
     if (id === "albums") {
-      await entry.draw(params.get("q") || "");
+      await entry.draw(new URLSearchParams());
       if (/^\d+$/.test(album) && albumOpen !== album) await albumDialog(Number(album));  // #/albums/12: the album's popup over the list
     }
     else if (id === "series") await entry.draw(params.get("name") || "", params.get("missing") === "1");

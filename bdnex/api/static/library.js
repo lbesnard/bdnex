@@ -204,7 +204,8 @@ function libraryDialogs(host) {
         if (restored.has(f.key)) { restored.delete(f.key); input.classList.remove("restoring"); input.placeholder = holder(f); back.textContent = "Restore"; return; }
         restored.add(f.key); cleared.delete(f.key); input.value = ""; input.classList.add("restoring"); input.classList.remove("emptied"); input.placeholder = "(will go back to the site's value)"; back.textContent = "Keep"; } }, "Restore") : null;
       const used = (form.path_fields || []).includes(f.key);
-      return el("div", { class: "bulk-row" + (used ? " in-paths" : ""), title: used ? PATH_HINT : null }, el("label", {}, f.label), input, clear, back);
+      const person = ["writer", "artist", "inker", "colorist", "letterer", "coverartist"].includes(f.key);  // (a name of someone already in the library is chosen from a list)
+      return el("div", { class: "bulk-row" + (used ? " in-paths" : ""), title: used ? PATH_HINT : null }, el("label", {}, f.label), person ? personPicker(input) : input, clear, back);
     });
     syncSeries();  // (all of them already one-shots: the series name starts grey)
     const numbers = form.files.map(f => el("input", { type: "text", value: f.number, size: 6, "aria-label": "volume of " + f.name }));
@@ -230,6 +231,7 @@ function libraryDialogs(host) {
         || form.files.some((f, i) => numbers[i].value.trim() !== f.number);
     };
     const save = async () => {
+      if (!await settleJoined(["writer", "artist", "inker", "colorist", "letterer", "coverartist"].map(k => inputs[k]).filter(Boolean))) return false;  // (a name with a comma: two people?)
       const values = {};
       for (const f of form.fields) {
         if (f.key === "series" && kindBox.value === "oneshot") continue;  // grey: a one-shot has no series
@@ -273,6 +275,9 @@ function libraryDialogs(host) {
         el("div", { class: "row" }, el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => String(i + 1))) }, "Number them 1, 2, 3…"),
           el("button", { type: "button", onclick: () => fill(form.files.map((_, i) => "HS " + (i + 1))) }, "Hors-série HS 1, HS 2…")),
         el("div", { class: "bulk-files" }, form.files.map((f, i) => el("div", { class: "row" }, numbers[i], el("span", {}, f.name, el("small", { class: "hint" }, ` [${f.kind || "no album"}]`))))),
+        form.without_album ? el("p", { class: "hint" }, form.without_album === ids.length
+          ? `${form.without_album === 1 ? "This file has" : `These ${form.without_album} files have`} no album yet: saving writes one by hand for each (titled after the file name unless you type a title), with what you fill in.`
+          : `${form.without_album} of these files have no album yet: they are left alone unless you type a title or choose the kind Series (link them first, or edit them on their own).`) : null,
         form.shared_with > 0 ? el("label", { class: "tick" }, only, ` Only ${ids.length > 1 ? "these files" : "this file"}: ${form.shared_with} other file(s) share ${ids.length > 1 ? "their" : "its"} album, so a change would reach them. Ticked, ${ids.length > 1 ? "these get" : "it gets"} an album of ${ids.length > 1 ? "their" : "its"} own (a copy: same series, credits and page) and only ${ids.length > 1 ? "they change" : "it changes"}.`) : null,
         el("label", { class: "tick" }, mark, " also confirm these files' matches (ticked for you when you say which album they are: series, title, volume, kind; a category confirms nothing)"),
         problem, el("div", { class: "row d-actions" }, el("button", { class: "primary", type: "button", onclick: save }, "Save"), el("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));
@@ -432,7 +437,7 @@ async function drawLibrary(params) {
   const mine = ++drawToken;
   komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
   const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
-  const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
+  const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
                   items: [], count: 0, current: null, ticked: new Set(), last: null,
                   view: ["details", "small", "large", "compare"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
   let [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets")]);  // (`tree` is replaced when the counts are read again)
@@ -442,6 +447,9 @@ async function drawLibrary(params) {
   let wanted = Number(params.get("file")) || null;  // a link to one file
   let shell = null;  // the page's layout (the drawer on a phone is a class of it)
   const treeBox = el("div", { class: "lib-tree", hidden: state.tab !== "folders" }), filterBox = el("div", { class: "lib-filters", hidden: state.tab !== "filters" });
+  // the search of the albums page, in the language of `bdnex ls`: its files are listed here, with the sheets, the views and the forms of every list
+  const searchInput = el("input", { type: "search", value: state.search, placeholder: "Search albums: series:nains year:2010..2015 ^genre:humour", "aria-label": "search albums", title: "The same words as `bdnex ls`: field:value, ranges, ::regex, ^ to exclude" });
+  const searchForm = el("form", { class: "row lib-search", onsubmit: e => { e.preventDefault(); state.search = searchInput.value.trim(); changed(true); } }, searchInput, el("button", { type: "submit" }, "Search"));
   const chips = el("div", { class: "row lib-chips" }), table = el("div", { class: "panel scroll" }), more = el("div", { class: "more" });
   autoLoad(more);  // "Show more" presses itself when the end of the list comes near
   const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
@@ -454,6 +462,7 @@ async function drawLibrary(params) {
   const remember = push => {
     const q = new URLSearchParams();
     state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
+    if (state.search) q.set("q", state.search);
     if (state.current) q.set("file", String(state.current.file_id));
     const url = "#/library" + (q.toString() ? "?" + q : "");
     const drawer = !!(shell && shell.classList.contains("panel-open"));
@@ -469,9 +478,9 @@ async function drawLibrary(params) {
   // Back and Forward inside the Library: the page puts the step back without drawing everything again (route() asks it first)
   const restore = p => {
     if (!shell || !shell.isConnected) return false;
-    state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.ticked.clear();
+    state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.search = (p.get("q") || "").trim(); state.ticked.clear();
     for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }
-    wanted = Number(p.get("file")) || null;
+    wanted = Number(p.get("file")) || null; searchInput.value = state.search;
     shell.classList.toggle("panel-open", !!(history.state && history.state.drawer));
     drawTree(tree); drawFilters(found.groups); load(false);
     return true;
@@ -481,6 +490,7 @@ async function drawLibrary(params) {
   const queryString = (offset) => {
     const q = new URLSearchParams({ limit: "100", offset: String(offset) });
     state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
+    if (state.search) q.set("q", state.search);
     return q.toString();
   };
 
@@ -555,7 +565,7 @@ async function drawLibrary(params) {
     drawTree(tree);
     const keep = state.current && state.current.file_id, shown = Math.max(100, state.items.length);
     const data = await api("/api/browse/files?" + (() => { const q = new URLSearchParams({ limit: String(Math.min(shown, 1000)), offset: "0" });
-      state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); return q.toString(); })());
+      state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); return q.toString(); })());
     state.items = data.items; state.count = data.count;
     state.current = state.items.find(i => i.file_id === keep) || null;
     drawTable(); drawDetail();
@@ -564,9 +574,10 @@ async function drawLibrary(params) {
   const GROUP_SEP = "\u001f", selectionOf = n => n.group ? n.path + GROUP_SEP + n.group : n.path;  // a letter group is chosen as `parent<sep>letter`
   function drawChips() {
     const parts = [...state.folders].map(f => ({ text: "folder: " + (f.includes(GROUP_SEP) ? `${f.split(GROUP_SEP)[0] || "(top)"}, letter ${f.split(GROUP_SEP)[1]}` : (f || "(top)")), drop: () => state.folders.delete(f) }))
-      .concat([...state.facets].map(f => ({ text: f.replace(":", ": "), drop: () => state.facets.delete(f) })));
+      .concat([...state.facets].map(f => ({ text: f.replace(":", ": "), drop: () => state.facets.delete(f) })))
+      .concat(state.search ? [{ text: "search: " + state.search, drop: () => { state.search = ""; searchInput.value = ""; } }] : []);
     chips.replaceChildren(...parts.map(p => el("button", { class: "chip", title: "Stop listing this one (nothing is deleted)", onclick: () => { p.drop(); changed(); } }, p.text, " ×")),
-      ...(parts.length ? [el("button", { title: "Only unselects the folders and filters: no file is touched or deleted", onclick: () => { state.folders.clear(); state.facets.clear(); changed(); } }, "Unselect all")] : []));
+      ...(parts.length ? [el("button", { title: "Only unselects the folders and filters: no file is touched or deleted", onclick: () => { state.folders.clear(); state.facets.clear(); state.search = ""; searchInput.value = ""; changed(); } }, "Unselect all")] : []));
     drawCheckNote();
     status.className = "hint";
     status.textContent = `${state.count} file(s)` + (parts.length ? "" : " in the whole library") + (state.count > state.items.length ? `, ${state.items.length} shown` : "");
@@ -685,7 +696,7 @@ async function drawLibrary(params) {
     drawTable();
   }
   async function tickAll() {
-    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
+    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search);
     const data = await api("/api/browse/ids?" + q);
     data.ids.forEach(id => state.ticked.add(id));
     if (data.truncated) alert(`Only the first ${data.ids.length} of ${data.count} files are ticked: narrow the selection to edit the rest.`);
@@ -694,7 +705,7 @@ async function drawLibrary(params) {
   // the ticked files, or everything in the view (the folders and filters chosen), whatever the Tasks page could not know
   async function applyAction(action) {
     if (state.ticked.size) { actionDialog(action, [...state.ticked], `the ${state.ticked.size} ticked file(s)`, false); return; }
-    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
+    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search);
     try { const data = await api("/api/browse/ids?" + q); actionDialog(action, data.ids, `the ${data.count} file(s) of this view`, data.truncated); } catch (e) { alert(e.message); }
   }
   async function decideTicked(action) {
@@ -710,6 +721,8 @@ async function drawLibrary(params) {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
     fill(bar, panelButton,
       el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, not only the ones shown" }, `Tick all ${state.count}`),
+      state.search ? el("button", { disabled: !state.count || !canChange(), title: "Open the form for every file of this search at once: set the series, the collection, the publisher… on all of them",
+        onclick: async () => { state.ticked.clear(); await tickAll(); if (state.ticked.size) bulkDialog([...state.ticked]); } }, `Edit all ${state.count} of this search…`) : null,
       state.view === "compare" ? el("button", { disabled: !state.items.length, title: "Tick the files on screen (the ones loaded so far)",
         onclick: () => { state.items.forEach(i => state.ticked.add(i.file_id)); drawTable(); } }, `Tick the ${state.items.length} shown`) : null,
       state.view === "compare" ? el("label", { class: "tick", title: "List only the files you have not confirmed yet (the filter Review: not confirmed): the ones you confirm leave the list" },
@@ -990,7 +1003,7 @@ async function drawLibrary(params) {
         el("div", { class: "find-wrap" }, findBox, finding, clearFind), findList, tabs),
       pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
-    el("div", { class: "lib-main" }, chips, checkNote, status, bar, detail, table, more));
+    el("div", { class: "lib-main" }, searchForm, chips, checkNote, status, bar, detail, table, more));
   render(...header("Library", "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), shell);
   await load(false);
 }

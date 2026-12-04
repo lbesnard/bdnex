@@ -66,7 +66,7 @@ def _doc(values: dict[str, str]) -> dict[str, Any]:
         if key in NOT_A_CHANGE:
             continue
         if key in manual.CREDIT_KEYS:
-            credits[manual.CREDIT_KEYS[key]] = manual._names(value)
+            credits[manual.CREDIT_KEYS[key]] = manual._people(value)
         elif key == "genres":
             doc["genres"] = manual._names(value)
         elif key in INT_FIELDS and value.strip().isascii() and value.strip().isdigit():
@@ -86,7 +86,8 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
     ``kind``: ``"series"`` (the albums join the series named in ``values["series"]``), ``"oneshot"`` (they leave their series) or ``None``
     (as they are; a ``series`` value still moves them to that series). ``volumes``: ``{path: volume}``; ``specials``: ``{path: "HS 1"}``, what the
     site calls a tome that has no number (a hors-série, an intégrale: `alternate_number`; a file is numbered or special, so the screen gives both). A file without album gets a
-    hand-written one when it is asked to become a series album or has a title; otherwise it is left alone and named in ``skipped``
+    hand-written one when it is asked to become a series album or has a title (or when none of the files has an album: then each gets one titled after
+    its file name, so what was typed is not lost); otherwise it is left alone and named in ``skipped``
     (the others are still changed: nothing is half done, a refusal happens before anything is written). ``mark``: the files are marked
     reviewed (their match confirmed); ``None``, the default, marks them only when the form says which album they are (a series, a title, a
     volume, the kind): a category, a collection or a publisher says nothing about the match, so those edits never confirm anything. ``restore``: fields to put back to what the site says, for each album its own (``site_of(album_id)``: the form's values read from the
@@ -111,10 +112,11 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
     chosen = {t.path for t in targets}
     sharing = lambda album: any(f["path"] not in chosen for f in library.files_for_album(album["id"]))  # noqa: E731 (a file of the album is not in the selection)
     splits: dict[str, tuple] = {}  # path -> (volume, special) of a file that shares its album with a file of another number
+    loose_only = all(t.album_id is None or library.get_album(t.album_id) is None for t in targets)  # nothing here has an album: there is nothing else to change
     for target in targets:
         album = library.get_album(target.album_id) if target.album_id is not None else None
         if album is None:
-            if not (kind == SERIES or (values.get("title") or "").strip()):
+            if not (kind == SERIES or (values.get("title") or "").strip() or loose_only):
                 out.skipped.append(_name(target))  # (no album to put the values on: said, and the others go on)
                 continue
             try:
@@ -148,7 +150,7 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
         out.problems.extend(errors)
         return out
     if not plan:
-        out.problems.append("none of these files has an album: link them first, or give them a title or a series")
+        out.problems.append("nothing to change")
         return out
     if mark is None:  # a form that says which album the files are is a review of the match; a category is not
         mark = bool(volumes or specials or kind or "series" in values or "title" in values or any(album is None for _, album, _ in plan))

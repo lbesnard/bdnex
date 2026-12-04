@@ -842,7 +842,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
 
     from bdnex.api import people_api
 
-    people_api.register(app, settings, guarded, can_change, jobs)
+    people_api.register(app, settings, guarded, can_change, jobs, library)
 
     from bdnex.api import link_api
 

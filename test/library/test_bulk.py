@@ -62,7 +62,18 @@ def test_files_with_no_album_are_left_alone_and_named_while_the_others_are_chang
     out = bulk.apply(lib, [*targets, loose], {"category": "Manga"})
     assert out.ok and out.changed == 2 and out.skipped == ["Loose.cbz"]
     assert {lib.get_album(t.album_id)["category"] for t in targets} == {"Manga"}
-    assert not bulk.apply(lib, [loose], {"category": "Manga"}).ok  # nothing to change at all: said
+
+
+def test_files_that_all_lack_an_album_get_one_by_hand_titled_after_the_file_so_what_was_typed_is_kept(lib, make_cbz):
+    loose = [bulk.Target(make_cbz(f"Livre {n}.cbz", pages=2), None) for n in (1, 2)]
+    for t in loose:
+        lib.add_file(t.path)
+    out = bulk.apply(lib, loose, {"writer": "Moebius; Jodorowsky, Alejandro", "artist": "Giraud, Jean;", "publisher": "Humanos"})
+    assert out.ok and out.created == 2 and out.skipped == []
+    for n, t in zip((1, 2), loose):
+        album = lib.get_album(lib.get_file(t.path)["album_id"])
+        assert album["title"] == f"Livre {n}" and album["kind"] == "oneshot" and album["publisher"] == "Humanos"
+        assert sorted(album["credits"]["Writer"]) == ["Jodorowsky, Alejandro", "Moebius"] and album["credits"]["Penciller"] == ["Giraud, Jean"]
 
 
 def test_volumes_are_set_per_file(lib, make_cbz):
@@ -95,7 +106,10 @@ def test_a_file_without_album_gets_a_hand_written_one_when_it_is_asked_for_a_ser
     path = make_cbz("loose.cbz")
     lib.add_file(path)
     target = Target(path)
-    assert not bulk.apply(lib, [target], {"collection": "x"}).ok  # nothing to say what it is
+    other = bulk.Target(make_cbz("other.cbz"), None)
+    lib.add_file(other.path)
+    mixed = make(lib, make_cbz, 9)
+    assert bulk.apply(lib, [mixed, other], {"collection": "x"}).skipped == ["other.cbz"]  # with others that have one: it is left alone and named
     out = bulk.apply(lib, [target], {"series": "Klezmer", "collection": "Bayou"}, kind="series", volumes={path: 4})
     assert out.ok and out.created == 1
     album = lib.get_album(lib.get_file(path)["album_id"])

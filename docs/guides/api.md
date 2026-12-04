@@ -36,7 +36,7 @@ a question waits: the tab title changes to "❓ bdnex: waiting for you", a banne
 and, if you press **Notify me** (browsers only allow notifications on HTTPS or localhost), a notification appears when the tab
 is in the background. The same questions can be answered from a phone. Two tasks can not run unasked: `reset` only starts when the page can ask
 you to confirm, and "Empty the trash" asks "Delete them for good?" (untick the box and it goes ahead, after the page's own
-"cannot be taken back" confirmation). `init` has no preview: it downloads the album list (about 70 MB). Editing is on the page too (Albums, then **Edit**; the Settings view
+"cannot be taken back" confirmation). `init` has no preview: it downloads the album list (about 70 MB). Editing is on the page too (open an album, then **Edit**; the Settings view
 edits the configuration); `missing`, `stats --by`, `candidates`, `mark` and `aliases` stay on the command line. The list of earlier runs is kept next to the library
 (`<library>.jobs.json`, the last 30 runs, 300 lines each), so it survives a restart; a task that was running when the server
 stopped is listed as "interrupted" (what it already did stays done: run it again to continue). With `watch.enabled` the server also runs an import of the sources by itself (see [Importing](importing.md#watching-the-sources-watchenabled)).
@@ -99,6 +99,8 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | `/api/people?q=&limit=&offset=` | every credited name once (a name is one row of the library's `people` table), most albums first, with the number of albums by role and the other spellings (`also`) |
 | `POST /api/people/rename` `{id, name}` | **change**: another name for a person; the old one is remembered; a name already taken makes the two one person. One undoable step; waits behind a running task (`{"queued": job}`) |
 | `POST /api/people/merge` `{keep_id, ids}` | **change**: make `ids` the person `keep_id` (their credits become his, their names his other spellings). One undoable step; waits behind a running task |
+| `POST /api/people/split` `{id, names}` | **change**: one person who is really several becomes the people `names` (2 or more; each gets every credit, a name already a person is that person); his name is remembered as standing for all of them (`person_splits`). One undoable step; waits behind a running task |
+| `GET /api/people/joined?name=…` | for names typed in a form: which look like two people written with a comma (`Moebius, Giraud`: nobody's, and each part is a person), with who they would be |
 | `/api/albums/{id}` | one album with its credits, genres, files and your `marks` (the album's, and each file's) |
 | `POST /api/albums/{id}/edit` | **change (a preview is not):** edit an album's fields by hand: `{"preview": true, "fields": {"title": "…", "credits": {"Writer": ["A"]}}}`; answers `changes` (as `bdnex edit -n` prints them) and, when stored, the new album. A bad value is `400` with the reason. `"only_file": FILE_ID` : when other files share the album, that file gets an album of its own (a copy) first, so only it changes (three files of one site page can be volumes 1, 2, 3) |
 | `POST /api/edit` | **change (a preview is not):** `{"q": "series:nains", "set": ["publisher=Soleil"], "preview": true}`, as `bdnex edit QUERY --set`; at most 2000 albums, never an empty query |
