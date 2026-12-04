@@ -342,4 +342,45 @@ MIGRATIONS = [
     );
     CREATE INDEX idx_person_aliases_person ON person_aliases(person_id);
     """,
+    # --- version 23 ------------------------------------------------------
+    # Which files need their tags written, or their book in Komga updated. `albums.changed_at`: when what the tags and Komga say about the album last
+    # changed (the fields that go into ComicInfo.xml, its credits and genres, its series' name and summary, a person's name: kept by the triggers
+    # below, so every way of changing them is seen; it is NOT moved by a fetch that brings the same values). `files.changed_at`: the same for what
+    # belongs to the file (its album, its edition). `files.written_at`: when `bdnex write` / `move` / an import last made the file's tags what the
+    # library says; `files.komga_at`: when `bdnex komga push` last made its book what the library says. A file needs one of the two when its album or
+    # it changed after that (or it was never done since). NULL `changed_at` = nothing changed since this version: a library moved here owes nothing.
+    # (UTC, to the millisecond, `YYYY-MM-DD HH:MM:SS.SSS`.)
+    """
+    ALTER TABLE albums ADD COLUMN changed_at TEXT;
+    ALTER TABLE files ADD COLUMN changed_at TEXT;
+    ALTER TABLE files ADD COLUMN written_at TEXT;
+    ALTER TABLE files ADD COLUMN komga_at TEXT;
+
+    CREATE TRIGGER albums_new AFTER INSERT ON albums
+    BEGIN UPDATE albums SET changed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = NEW.id; END;
+    CREATE TRIGGER albums_changed AFTER UPDATE OF kind, series_id, title, volume, alternate_number, publisher_id, isbn, year, month, day, pages, language, format, summary, rating, url, subseries, collection, cycle, category ON albums
+    WHEN OLD.kind IS NOT NEW.kind OR OLD.series_id IS NOT NEW.series_id OR OLD.title IS NOT NEW.title OR OLD.volume IS NOT NEW.volume OR OLD.alternate_number IS NOT NEW.alternate_number OR OLD.publisher_id IS NOT NEW.publisher_id OR OLD.isbn IS NOT NEW.isbn OR OLD.year IS NOT NEW.year OR OLD.month IS NOT NEW.month OR OLD.day IS NOT NEW.day OR OLD.pages IS NOT NEW.pages OR OLD.language IS NOT NEW.language OR OLD.format IS NOT NEW.format OR OLD.summary IS NOT NEW.summary OR OLD.rating IS NOT NEW.rating OR OLD.url IS NOT NEW.url OR OLD.subseries IS NOT NEW.subseries OR OLD.collection IS NOT NEW.collection OR OLD.cycle IS NOT NEW.cycle OR OLD.category IS NOT NEW.category
+    BEGIN UPDATE albums SET changed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = NEW.id; END;
+
+    CREATE TRIGGER credits_added AFTER INSERT ON album_credits
+    BEGIN UPDATE albums SET changed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = NEW.album_id; END;
+    CREATE TRIGGER credits_removed AFTER DELETE ON album_credits
+    BEGIN UPDATE albums SET changed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = OLD.album_id; END;
+    CREATE TRIGGER credits_moved AFTER UPDATE OF person_id, role ON album_credits
+    BEGIN UPDATE albums SET changed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = NEW.album_id; END;
+    CREATE TRIGGER genres_added AFTER INSERT ON album_genres
+    BEGIN UPDATE albums SET changed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = NEW.album_id; END;
+    CREATE TRIGGER genres_removed AFTER DELETE ON album_genres
+    BEGIN UPDATE albums SET changed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = OLD.album_id; END;
+
+    CREATE TRIGGER people_renamed AFTER UPDATE OF name ON people WHEN OLD.name IS NOT NEW.name
+    BEGIN UPDATE albums SET changed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id IN (SELECT album_id FROM album_credits WHERE person_id = NEW.id); END;
+    CREATE TRIGGER publishers_renamed AFTER UPDATE OF name ON publishers WHEN OLD.name IS NOT NEW.name
+    BEGIN UPDATE albums SET changed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE publisher_id = NEW.id; END;
+    CREATE TRIGGER series_changed AFTER UPDATE OF name, summary ON series WHEN OLD.name IS NOT NEW.name OR OLD.summary IS NOT NEW.summary
+    BEGIN UPDATE albums SET changed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE series_id = NEW.id; END;
+
+    CREATE TRIGGER files_changed AFTER UPDATE OF album_id, edition ON files WHEN OLD.album_id IS NOT NEW.album_id OR OLD.edition IS NOT NEW.edition
+    BEGIN UPDATE files SET changed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = NEW.id; END;
+    """,
 ]

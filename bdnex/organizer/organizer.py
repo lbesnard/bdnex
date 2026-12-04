@@ -219,9 +219,23 @@ class Organizer:
             except Exception as err:  # one file must not stop the batch
                 result = _failure(row, err, repair)
             results.append(result)
+            self._note_written(row, result)
             if on_result:
                 on_result(number, len(rows), result)
         return results
+
+    def _note_written(self, row: dict[str, Any], result: FileResult) -> None:
+        """The file's tags are now what the library says: remembered (``files.written_at``), so the Library can list the files whose album changed since.
+        Only a file that really has its tags (written, or found already up to date), never a preview (its outcome is another), a copy or a file
+        moved as it is."""
+        tagged = result.outcome == WRITTEN or (result.outcome == MOVED and "no tags written" not in result.note) \
+            or (result.outcome == UNCHANGED and "already up to date" in result.note)
+        if not tagged:
+            return
+        try:
+            self.library.mark_written([row["file_id"] if "file_id" in row else row["id"]])
+        except Exception as err:  # (a help for the filters, never a reason for a write to fail)
+            logger.debug("could not note that %s is written: %s", result.path, err)
 
     def _independent(self, rows: list[dict[str, Any]], mode: str, repair: bool = False) -> set[int]:
         """The positions of the files that can be worked on without looking at each other: their destinations are all
@@ -294,6 +308,7 @@ class Organizer:
                 except Exception as err:
                     result = _failure(row, err, repair)
                 results.append(result)
+                self._note_written(row, result)
                 if on_result:
                     on_result(number, len(rows), result)
         finally:

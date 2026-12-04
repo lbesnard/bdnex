@@ -73,6 +73,14 @@ The names are `title`, `number`, `releaseDate`, `authors`, `summary`, `isbn`, `l
 `series-title`, `publisher`, `language`, `genres`, `series-summary`, `series-status`, `series-total`, `series-link`
 (the series). Naming only book fields leaves the series alone, and the other way round.
 
+### What still has to be sent
+
+A full push (no `--fields`, no `--only`, not `-n`) remembers, for each file whose book it brought up to date or found already right, when that was
+(`files.komga_at`). When an album changes afterwards (a title, a credit, a genre, its series' name or summary, a person you merged or renamed on the People
+page, the file's edition), the Library lists its files under **Other → Komga to update**: that is what a new `bdnex komga push` will send. A file never
+sent since it changed is listed too; a library moved to this version owes nothing until something changes. A step that failed leaves its files listed.
+The file's card says when its book was last sent (and when its tags were last written).
+
 ## How to: fill Komga from the library, step by step
 
 1. **Make the library complete.** `bdnex ls --long series:nains` shows an album's summary, credits and date. An album

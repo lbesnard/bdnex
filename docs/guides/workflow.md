@@ -185,7 +185,7 @@ the site's own value, which may be the inconsistent one you corrected. bdnex hel
   or no terminal it asks nothing and only says how many albums could.
 - When the albums of a series hold **several** values, nothing is chosen for you: it warns, and the series waits for your check.
 - Later, or if you said no: `bdnex check --inherit` lists them (`--fix` asks, series by series), and the review screen has two filters in the group
-  **Other**: **to inherit** (the albums that lack the value) and **values differ** (the series to check: select them with `m`, then `e`).
+  **Other**: **to inherit** (the albums that lack the value), **values differ** (the series to check: select them with `m`, then `e`), **tags to write** (the album changed since the file's tags were written: `bdnex write` it again) and **Komga to update** (it changed since `bdnex komga push`).
 
 ```{important}
 Without any of this, the **Added** filter (last 7 days) plus `m` and `e` always sets a value on all the new albums at once. For a
