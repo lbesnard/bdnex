@@ -36,6 +36,7 @@ class Busy(RuntimeError):
 from bdnex.formatting import process_memory  # noqa: E402
 
 logger = logging.getLogger("bdnex.api.jobs")
+task_logger = logging.getLogger("bdnex.task")
 
 
 @dataclass
@@ -367,6 +368,8 @@ class _Log(io.TextIOBase):
                 self._partial = ""
 
     def _add(self, line: str) -> None:
+        if line.strip():
+            task_logger.info("#%s %s", self.job.id, line)  # `docker logs` shows what each task says, as the page's Tasks card does
         self.job.lines.append(line)
         if len(self.job.lines) > MAX_LINES:
             del self.job.lines[0]

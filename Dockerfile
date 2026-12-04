@@ -36,4 +36,4 @@ VOLUME ["/comics", "/config", "/data", "/covers"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
     CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8765/healthz', timeout=4)"
 ENTRYPOINT ["bdnex-entrypoint"]
-CMD ["bdnex", "serve", "--host", "0.0.0.0", "--allow-changes"]
+CMD ["bdnex", "serve", "--host", "0.0.0.0", "--allow-changes", "-v"]

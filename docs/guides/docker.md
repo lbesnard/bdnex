@@ -52,7 +52,7 @@ A library of tens of thousands of files needs about 0.5 GB for the page; raise `
 
 ## When the page does not answer
 
-`docker logs --timestamps bdnex` shows the start-up line, every task that starts or ends (`task started: #3 ...`) and every request that took 3 s or more (`slow request: ... took 41.2 s`). A long task or one slow request just before the silence is the first thing to look for. Ordinary requests are not logged; `bdnex serve -v` (add `-v` to the container's command) logs more.
+`docker logs --timestamps bdnex` shows the start-up line, every request (`GET /api/albums 200 35 ms`; not the pictures and the page's own files), what each task says (`#263 Reading 12 files...`), when a task starts and ends with the memory the server holds, and a warning for every request that took 3 s or more (`slow request: ... took 41.2 s`). A long task or one slow request just before the silence is the first thing to look for. The image starts the server with `-v`; add `-vv` to its command for more detail (every read, cache hit and download). What you run yourself with `docker exec bdnex bdnex ...` prints in your terminal, not in `docker logs`; add `--log-file /data/bdnex.log` to keep it.
 
 Then check the host (`uptime`, `free -h`, `df -h`, `dmesg -T | tail`), `docker inspect bdnex --format '{{.State.OOMKilled}} {{.RestartCount}}'`, and that `/comics` still lists (a stalled network mount freezes everything that reads it).
 

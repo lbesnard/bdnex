@@ -86,10 +86,17 @@ class _LogFile(argparse.Action):
         setattr(namespace, self.dest, values)
 
 
+SERVER_OWNS_LOGGING = False  # ``bdnex serve`` sets it while it runs: the tasks it runs must not replace its log handler (see ``setup_logging``)
+
+
 def setup_logging(verbosity: int) -> None:
     """``-v``: what bdnex decides (info); ``-vv``: how (debug: reads, cache, requests, with the thread); ``-vvv``: all of it
     from every library too, and each SQL statement (for debugging bdnex itself). Without ``-vvv`` the libraries it uses
     stay at warnings. A ``--log-file`` gets bdnex's debug level, with the time."""
+    if SERVER_OWNS_LOGGING:
+        # A task of the web page runs the command in a thread with stderr redirected into the task's own log. A handler made now would write
+        # there, and replace the server's: nothing the server says after the first task would reach `docker logs`.
+        return
     own = logging.DEBUG if verbosity >= 2 else logging.INFO if verbosity == 1 else logging.WARNING
     console = logging.StreamHandler(sys.stderr)
     console.setLevel(own)

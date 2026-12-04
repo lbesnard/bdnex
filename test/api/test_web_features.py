@@ -324,3 +324,38 @@ def test_a_slow_request_and_a_task_are_logged_as_warnings_so_docker_logs_shows_t
     messages = [r.getMessage() for r in caplog.records]
     assert any(m.startswith("task started:") and "Say hello" in m for m in messages)
     assert any(m.startswith(("task done:", "task failed:")) and "Say hello" in m for m in messages)
+
+
+def test_requests_and_the_output_of_tasks_are_logged_and_a_task_keeps_the_servers_log_setup(env, caplog, monkeypatch):
+    """`docker logs` shows each request (not the pictures), what a task says, and keeps doing so after a task that sets up logging itself."""
+    import logging
+    import time
+
+    from bdnex.api.jobs import JobManager
+    from bdnex.ui import output
+
+    settings, book, album = env
+    with caplog.at_level("INFO", logger="bdnex"):
+        client(settings).get("/api/health")
+        client(settings).get("/static/app.js")
+    got = [r.getMessage() for r in caplog.records]
+    assert any(m.startswith("GET /api/health 200 ") and m.endswith(" ms") for m in got)
+    assert not any("/static/app.js" in m for m in got)  # the page's own files are only there at debug level
+
+    caplog.clear()
+    monkeypatch.setattr(output, "SERVER_OWNS_LOGGING", True)
+    before = list(logging.getLogger().handlers)
+    jobs = JobManager(settings)
+
+    def work(out):
+        output.setup_logging(2)  # what `import` does first
+        out.write("Reading 3 files\n")
+
+    with caplog.at_level("INFO", logger="bdnex"):
+        jobs.submit("Say hello", work)
+        for _ in range(100):
+            if any(r.getMessage().startswith(("task done", "task failed")) for r in caplog.records):
+                break
+            time.sleep(0.05)
+    assert logging.getLogger().handlers == before  # the task did not replace the server's handler
+    assert any(r.getMessage().endswith("Reading 3 files") and r.name == "bdnex.task" for r in caplog.records)
