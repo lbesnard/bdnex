@@ -27,7 +27,7 @@ from bdnex.api import auth, settings_api
 from bdnex.api.history import History
 from bdnex.api.watch import Watcher
 from bdnex.api.jobs import SPECS, Busy, JobError, JobManager
-from bdnex.formatting import process_memory
+from bdnex.formatting import human_size, process_bytes, process_memory
 from bdnex.config import Settings, user_config_path
 from bdnex.api.browse_api import details_of
 from bdnex.library import Library, browse, journal
@@ -129,6 +129,7 @@ class ReviewAnswer(BaseModel):
     interactive: bool = False    # `rematch`: let the task ask which album, on the page
 
 
+GROWTH_LOGGED = 20 << 20  # bytes: a request after which the server holds this much more than at the last one is logged even if it is a picture
 SLOW_REQUEST = 3.0  # seconds: a request slower than this is logged as a warning
 
 
@@ -336,6 +337,8 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             raise err
         return JSONResponse({"detail": "the library is busy (a task is writing to it): try again in a moment"}, status_code=503, headers={"Retry-After": "5"})
 
+    memory_seen = [process_bytes()]
+
     @app.middleware("http")
     async def protect(request: Request, call_next):
         """Small bodies only, and headers that keep the page from being framed, sniffed or fed from elsewhere."""
@@ -354,7 +357,12 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         response = await call_next(request)
         took = time.monotonic() - began
         quiet = request.url.path.startswith(("/static", "/healthz")) or request.url.path.endswith(("/cover", "/thumb")) or "/page/" in request.url.path
-        logging.getLogger("bdnex.api").log(logging.DEBUG if quiet else logging.INFO, "%s %s %s %.0f ms (server memory %s)", request.method, request.url.path, response.status_code, took * 1000, process_memory() or "?")
+        held = process_bytes()
+        grew = held and held - memory_seen[0] >= GROWTH_LOGGED  # a picture or a page that made the server grow is worth a line too
+        gain = f", +{human_size(held - memory_seen[0])}" if grew else ""
+        memory_seen[0] = held or memory_seen[0]
+        logging.getLogger("bdnex.api").log(logging.DEBUG if quiet and not grew else logging.INFO, "%s %s %s %.0f ms (server memory %s%s)",
+                                           request.method, request.url.path, response.status_code, took * 1000, human_size(held) if held else "?", gain)
         if took >= SLOW_REQUEST:  # what `docker logs` shows when the page "does not answer": which request, how long
             logging.getLogger("bdnex.api").warning("slow request: %s %s took %.1f s (status %s, server memory %s)", request.method, request.url.path, took, response.status_code, process_memory() or "?")
         if getattr(request.state, "change", False) and response.status_code < 400:

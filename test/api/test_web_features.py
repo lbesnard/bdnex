@@ -359,3 +359,19 @@ def test_requests_and_the_output_of_tasks_are_logged_and_a_task_keeps_the_server
             time.sleep(0.05)
     assert logging.getLogger().handlers == before  # the task did not replace the server's handler
     assert any(r.getMessage().endswith("Reading 3 files") and r.name == "bdnex.task" for r in caplog.records)
+
+
+def test_a_picture_that_makes_the_server_grow_is_logged_with_the_growth(env, caplog, monkeypatch):
+    """The pictures are not logged (a page asks for hundreds), unless one of them is where the memory went."""
+    from bdnex.api import app as app_module
+
+    settings, book, album = env
+    held = iter([100 << 20, 100 << 20, 190 << 20])  # at start, after the first picture, after the second
+    monkeypatch.setattr(app_module, "process_bytes", lambda: next(held, 190 << 20))
+    web = client(settings)
+    with caplog.at_level("INFO", logger="bdnex"):
+        web.get("/static/app.js")                                   # the same size as before: not logged
+        web.get("/static/app.css")                                  # +90 MB: logged, with the growth
+    got = [r.getMessage() for r in caplog.records]
+    assert not any("/static/app.js" in m for m in got)
+    assert any("/static/app.css" in m and ", +90" in m for m in got)
