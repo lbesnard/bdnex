@@ -50,6 +50,44 @@ def process_memory() -> str:
     return human_size(held) if held else ""
 
 
+_TRIMMED_AT = [0.0]
+_TRIM_EVERY = 1.0  # seconds: handing memory back walks the heap (tens of milliseconds on a big one)
+_LATER: list = []  # the one pending call that settles what a busy second left
+
+
+def _malloc_trim() -> bool:
+    try:
+        import ctypes
+
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+        return True
+    except (OSError, AttributeError):  # not glibc: nothing to hand back
+        return False
+
+
+def trim_heap(force: bool = False) -> bool:
+    """Ask the C library to hand its free memory back to the system, at most once a second (``force``: now); a request that comes too soon is
+    answered once the second is over, so the last of a burst is never left out.
+
+    A picture decoded at full size (a 4000 x 6000 scan is 70 MB) is freed when the work is done, but the allocator keeps the pages, so a page of
+    covers left the server a few hundred MB bigger for good. Called after such work, the server goes back to what it really holds."""
+    import threading
+    import time
+
+    now = time.monotonic()
+    if force or now - _TRIMMED_AT[0] >= _TRIM_EVERY:
+        _TRIMMED_AT[0] = now
+        return _malloc_trim()
+    if not _LATER:
+        def settle() -> None:
+            time.sleep(_TRIM_EVERY + 0.3)
+            _LATER.clear()
+            trim_heap(force=True)
+        _LATER.append(True)
+        threading.Thread(target=settle, name="bdnex-trim", daemon=True).start()
+    return False
+
+
 def give_back_memory() -> tuple[int, int]:
     """Collect garbage and ask the C library to hand its free memory back to the system. ``(bytes held afterwards, Python objects alive)``.
 
@@ -60,12 +98,7 @@ def give_back_memory() -> tuple[int, int]:
     try:
         gc.collect()
         alive = len(gc.get_objects())
-        try:
-            import ctypes
-
-            ctypes.CDLL("libc.so.6").malloc_trim(0)
-        except (OSError, AttributeError):  # not glibc: nothing to hand back
-            pass
+        trim_heap(force=True)
         return process_bytes(), alive
     except Exception:  # a help for reading the log, never a reason for a task to fail
         return 0, 0

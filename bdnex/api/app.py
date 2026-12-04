@@ -27,7 +27,7 @@ from bdnex.api import auth, settings_api
 from bdnex.api.history import History
 from bdnex.api.watch import Watcher
 from bdnex.api.jobs import SPECS, Busy, JobError, JobManager
-from bdnex.formatting import human_size, process_bytes, process_memory
+from bdnex.formatting import human_size, process_bytes, process_memory, trim_heap
 from bdnex.config import Settings, user_config_path
 from bdnex.api.browse_api import details_of
 from bdnex.library import Library, browse, journal
@@ -826,6 +826,8 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         if number > count:  # (the reader clamps to the last page; a viewer asking past it is a mistake)
             raise HTTPException(404, f"this file has {count} page(s)")
         small = thumbnail.small_png(image, width=width) if image else None
+        del image
+        trim_heap()  # (the full-size page is freed: hand its memory back)
         if not small:
             raise HTTPException(404, "this page could not be read from the file")
         return Response(small[0], media_type="image/png", headers={"Cache-Control": "private, max-age=3600", "X-Page-Count": str(count)})

@@ -86,8 +86,60 @@ def through_tmux(sequence: str) -> str:
     return "\x1bPtmux;" + sequence.replace("\x1b", "\x1b\x1b") + "\x1b\\"
 
 
+def jpeg_components(image: bytes) -> Optional[int]:
+    """How many colour channels a JPEG has (1 grey, 3 colour, 4 CMYK), read from its header; ``None`` when it is not one or cannot be told."""
+    if image[:2] != b"\xff\xd8":
+        return None
+    at = 2
+    while at + 9 < len(image):
+        if image[at] != 0xFF:
+            return None
+        marker = image[at + 1]
+        if marker in (0xC0, 0xC1, 0xC2):  # a start of frame: precision, height, width, then the number of components
+            return image[at + 9]
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            at += 2
+            continue
+        at += 2 + int.from_bytes(image[at + 2:at + 4], "big")
+    return None
+
+
+def opencv_scaled(image: bytes, width: int):
+    """``(the picture as a BGR array ``width`` pixels wide, height)`` through OpenCV, or ``None`` (no OpenCV, a bomb, a picture it cannot read).
+
+    PyMuPDF's own scaling (``Pixmap(pixmap, width, height)``) never gives back the memory of the picture it makes (about 0.7 MB for a cover of 400 pixels,
+    for every cover and every page that was ever shown: a server asked for a few hundred pictures grew by hundreds of MB), so a picture is scaled here.
+    A JPEG is decoded at a half, a quarter or an eighth of its size when that still leaves it wider than ``width``: a scan of 2600 x 3900 is never held
+    at full size, and it takes half the time. The orientation in the file's tags is ignored, as PyMuPDF does."""
+    try:
+        from bdnex.importer import covers
+
+        cv2, numpy = covers._opencv()
+        covers.refuse_bomb(image)
+        flag = cv2.IMREAD_COLOR
+        size = covers.image_size(image)
+        if size and jpeg_components(image) in (1, 3):
+            for divisor, reduced in ((8, cv2.IMREAD_REDUCED_COLOR_8), (4, cv2.IMREAD_REDUCED_COLOR_4), (2, cv2.IMREAD_REDUCED_COLOR_2)):
+                if size[0] // divisor >= width:
+                    flag = reduced
+                    break
+        elif jpeg_components(image) == 4:
+            return None  # CMYK: PyMuPDF knows its colours
+        picture = cv2.imdecode(numpy.frombuffer(image, numpy.uint8), flag | cv2.IMREAD_IGNORE_ORIENTATION)
+        if picture is None or picture.shape[1] < 1:
+            return None
+        height = max(1, round(picture.shape[0] * width / picture.shape[1]))
+        return cv2.resize(picture, (width, height), interpolation=cv2.INTER_AREA if picture.shape[1] >= width else cv2.INTER_CUBIC), height
+    except Exception as err:  # (no OpenCV, a bomb, a broken picture)
+        logger.debug(f"no thumbnail through OpenCV: {err}")
+        return None
+
+
 def small_png(image: bytes, width: int = PICTURE_WIDTH) -> Optional[tuple[bytes, int, int]]:
     """``(png, width, height)`` of the image scaled to ``width`` pixels; ``None`` if it can not be read."""
+    quick = _opencv_png(image, width)
+    if quick:
+        return quick
     import pymupdf
 
     from bdnex.importer import covers
@@ -104,25 +156,21 @@ def small_png(image: bytes, width: int = PICTURE_WIDTH) -> Optional[tuple[bytes,
         return scaled.tobytes("png"), width, height
     except Exception as err:
         logger.debug(f"no thumbnail: {err}")
-        return _opencv_png(image, width)
+        return None
 
 
 def _opencv_png(image: bytes, width: int) -> Optional[tuple[bytes, int, int]]:
-    """The same picture through OpenCV, for what PyMuPDF cannot decode (a WebP page: many scans are WebP, and Komga reads them). ``None`` when
-    OpenCV is not installed or cannot read it either; the header was checked for a decompression bomb already."""
+    """The picture scaled and written as a PNG through OpenCV (see :func:`opencv_scaled`); ``None`` when that cannot be done and PyMuPDF must."""
+    scaled = opencv_scaled(image, width)
+    if scaled is None:
+        return None
     try:
         from bdnex.importer import covers
 
-        cv2, numpy = covers._opencv()
-        covers.refuse_bomb(image)
-        picture = cv2.imdecode(numpy.frombuffer(image, numpy.uint8), cv2.IMREAD_COLOR)
-        if picture is None:
-            return None
-        height = max(1, round(picture.shape[0] * width / picture.shape[1]))
-        scaled = cv2.resize(picture, (width, height), interpolation=cv2.INTER_AREA)
-        done, png = cv2.imencode(".png", scaled)
-        return (png.tobytes(), width, height) if done else None
-    except Exception as err:  # (no OpenCV, a bomb, a broken picture)
+        cv2, _ = covers._opencv()
+        done, png = cv2.imencode(".png", scaled[0])
+        return (png.tobytes(), width, scaled[1]) if done else None
+    except Exception as err:
         logger.debug(f"no thumbnail through OpenCV either: {err}")
         return None
 

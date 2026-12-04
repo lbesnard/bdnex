@@ -13,6 +13,8 @@ import logging
 import threading
 import os
 from pathlib import Path
+
+from bdnex.formatting import trim_heap
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -39,8 +41,28 @@ def read(settings, row: dict) -> Optional[bytes]:
         return None
 
 
+def _make_with_opencv(image: bytes) -> Optional[bytes]:
+    """The kept picture through OpenCV (see ``thumbnail.opencv_scaled``: no memory left behind, a JPEG decoded smaller); ``None`` when PyMuPDF must."""
+    from bdnex.ui import thumbnail
+
+    scaled = thumbnail.opencv_scaled(image, WIDTH)
+    if scaled is None:
+        return None
+    try:
+        import cv2
+
+        done, jpeg = cv2.imencode(".jpg", scaled[0], [cv2.IMWRITE_JPEG_QUALITY, QUALITY])
+        return jpeg.tobytes() if done else None
+    except Exception as err:
+        logger.debug("no kept cover through OpenCV: %s", err)
+        return None
+
+
 def make(image: bytes) -> Optional[bytes]:
     """The kept picture (a JPEG ``WIDTH`` pixels wide) of the first page ``image`` (any picture format), or ``None`` when it cannot be read."""
+    quick = _make_with_opencv(image)
+    if quick:
+        return quick
     import pymupdf
 
     from bdnex.ui import thumbnail
@@ -85,17 +107,31 @@ def get(settings, row: dict, read_first_page) -> Optional[bytes]:
             return found
         image = read_first_page()
         made = make(image) if image else None
+        del image  # (a full-size scan: not held while the next one is opened)
         if made:
             keep(settings, row, made)
+        trim_heap()  # the decoded page is freed; the allocator would keep its pages, and a page of covers made the server hundreds of MB bigger
         return made
 
 
 def scaled(jpeg: bytes, width: int) -> bytes:
     """The kept picture at ``width`` pixels (a small tile does not need the 400 px one); the kept one itself when it cannot be scaled."""
-    import pymupdf
-
     if width >= WIDTH - 40:  # (a few pixels' difference is not worth a decode: the browser scales it)
         return jpeg
+    try:
+        import cv2
+
+        from bdnex.ui import thumbnail
+
+        small = thumbnail.opencv_scaled(jpeg, width)
+        if small is not None:
+            done, out = cv2.imencode(".jpg", small[0], [cv2.IMWRITE_JPEG_QUALITY, QUALITY])
+            if done:
+                return out.tobytes()
+    except Exception as err:
+        logger.debug("a kept cover could not be scaled through OpenCV: %s", err)
+    import pymupdf
+
     try:
         pixmap = pymupdf.Pixmap(jpeg)
         return pymupdf.Pixmap(pixmap, width, max(1, round(pixmap.height * width / pixmap.width))).tobytes("jpeg", jpg_quality=QUALITY)
