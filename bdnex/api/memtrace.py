@@ -15,7 +15,7 @@ from typing import Optional
 
 logger = logging.getLogger("bdnex.api.memtrace")
 _lock = threading.Lock()
-_before: Optional[tracemalloc.Snapshot] = None
+_before: Optional[dict] = None  # {(file, line): (bytes, blocks)} at the end of the last task: a snapshot itself is hundreds of MB and is not kept
 TOP = 6
 
 
@@ -29,6 +29,10 @@ def start() -> None:
         tracemalloc.start(1)
 
 
+def _sizes(snapshot: tracemalloc.Snapshot) -> dict:
+    return {(stat.traceback[0].filename, stat.traceback[0].lineno): (stat.size, stat.count) for stat in snapshot.statistics("lineno")}
+
+
 def report(label: str) -> None:
     """Say what Python holds now and what grew since the last report (a help for reading the log: never a reason for a task to fail)."""
     global _before
@@ -37,13 +41,19 @@ def report(label: str) -> None:
     try:
         with _lock:
             held, peak = tracemalloc.get_traced_memory()
-            now = tracemalloc.take_snapshot()
-            grown = now.compare_to(_before, "lineno")[:TOP] if _before is not None else []
+            snapshot = tracemalloc.take_snapshot()
+            now = _sizes(snapshot)
+            del snapshot  # (it is the biggest thing the server holds while it is being worked through; only the sums are kept)
+            grown = []
+            if _before is not None:
+                for key, (size, count) in now.items():
+                    old_size, old_count = _before.get(key, (0, 0))
+                    if size - old_size > 0:
+                        grown.append((size - old_size, count - old_count, key))
+                grown.sort(reverse=True)
             _before = now
         logger.warning("memory after %s: Python holds %.0f MiB (peak %.0f MiB)", label, held / 2**20, peak / 2**20)
-        for stat in grown:
-            if stat.size_diff > 0:
-                frame = stat.traceback[0]
-                logger.warning("  +%.1f MiB  %s:%s  (%s blocks more)", stat.size_diff / 2**20, os.path.basename(frame.filename), frame.lineno, f"{stat.count_diff:+,}")
+        for gain, blocks, (filename, line) in grown[:TOP]:
+            logger.warning("  +%.1f MiB  %s:%s  (%s blocks more)", gain / 2**20, os.path.basename(filename), line, f"{blocks:+,}")
     except Exception as err:  # noqa: BLE001
         logger.debug("memory report failed: %s", err)
