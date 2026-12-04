@@ -259,7 +259,9 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
     @app.get("/api/browse/tree", dependencies=guarded,
              summary="The folders of the collection, with what each needs (confirmed / doubtful / medium counts, green cyan orange red)")
     def browse_tree(lib: Library = Depends(library_dep)):
-        checks, ready = CHECKS.get(settings)  # (this also starts the background look at the folders when the library has changed)
+        # (this also starts the background look at the folders when the library has changed, except while a task runs: it is pure Python, takes the
+        # interpreter from the page and from the task, and the library changes all the time then: the first tree after the task asks for it)
+        checks, ready = CHECKS.get(settings, refresh=not (jobs is not None and (jobs.busy() or jobs.queued())))
         # What is kept is the finished JSON: turning a tree of thousands of folders into text is most of what a repeated question costs.
         body = ANSWERS.get(settings, ("tree", strong, ready, CHECKS.version), lambda: json.dumps(tree(lib, strong, checks, ready), ensure_ascii=False).encode())
         return Response(content=body, media_type="application/json")

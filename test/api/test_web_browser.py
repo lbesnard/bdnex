@@ -577,3 +577,75 @@ def test_many_folders_select_the_same_files_as_a_few(env):
             assert chosen(folders, many=True) == chosen(folders, many=False), folders
     finally:
         browse.ALTERNATIVES = 50
+
+
+def test_the_background_look_at_the_folders_waits_while_a_task_runs(env, monkeypatch):
+    """It is pure Python and takes the interpreter from the page and from the task (the link dialog took seconds while an import ran): the first tree
+    after the task asks for it."""
+    import threading
+
+    from api.test_web_features import client
+    from bdnex.api import browse_api, jobs
+
+    settings, book, album = env
+    asked = []
+    real = browse_api.CHECKS.get
+    monkeypatch.setattr(browse_api.CHECKS, "get", lambda settings_, wait=False, refresh=True: asked.append(refresh) or real(settings_, wait, refresh))
+    release = threading.Event()
+    monkeypatch.setitem(jobs.SPECS, "slow", jobs.Spec("slow", False, lambda options, settings_: (lambda out: release.wait(5) and 0, [])))
+    web = client(settings, allow_changes=True)
+    web.get("/api/browse/tree")
+    assert asked == [True]  # nothing runs: the look may start
+    web.post("/api/jobs", json={"command": "slow"})
+    asked.clear()
+    web.get("/api/browse/tree")
+    assert asked == [False]  # a task runs: the last answer will do
+    release.set()
+    import time
+
+    for _ in range(100):
+        if not web.get("/api/overview").json()["busy"]:
+            break
+        time.sleep(0.05)
+    asked.clear()
+    web.get("/api/browse/tree")
+    assert asked == [True]
+
+
+def test_the_facts_of_the_known_albums_are_read_once_until_the_library_file_changes(env, monkeypatch):
+    import os
+    import time
+
+    from bdnex.importer.bedetheque import bedetheque
+    from bdnex.library import Library
+
+    settings, book, album = env
+    path = str(settings.library_path)
+    calls = []
+    real = Library.known_facts
+    monkeypatch.setattr(Library, "known_facts", lambda self, source: calls.append(source) or real(self, source))
+    bedetheque._FACTS.clear()
+
+    def age():
+        old = time.time() - 60
+        for suffix in ("", "-wal"):
+            if os.path.exists(path + suffix):
+                os.utime(path + suffix, (old, old))
+
+    with Library.for_settings(settings, readonly=True) as lib:
+        bedetheque._kept_facts(lib)
+        bedetheque._kept_facts(lib)
+    assert len(calls) == 2  # the file was written a moment ago: nothing is kept yet
+    age()
+    with Library.for_settings(settings, readonly=True) as lib:
+        bedetheque._kept_facts(lib)
+        bedetheque._kept_facts(lib)
+    with Library.for_settings(settings, readonly=True) as lib:  # (another connection, the same file)
+        bedetheque._kept_facts(lib)
+    assert len(calls) == 3  # read once, then kept
+    with Library.for_settings(settings) as lib:
+        lib.set_meta("something", "new")
+    age()
+    with Library.for_settings(settings, readonly=True) as lib:
+        bedetheque._kept_facts(lib)
+    assert len(calls) == 4  # written: read again
