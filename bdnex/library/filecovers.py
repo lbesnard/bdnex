@@ -96,22 +96,35 @@ OPENING_AT_ONCE = 2
 _OPENING = threading.BoundedSemaphore(OPENING_AT_ONCE)
 
 
+_GUARD = threading.Lock()
+_BUSY: dict[str, threading.Lock] = {}  # a file whose first page is being read: a second request for it waits for the picture instead of reading it again
+
+
 def get(settings, row: dict, read_first_page) -> Optional[bytes]:
     """The kept picture of the file, made (from ``read_first_page()``, the picture bytes of its first page) and kept when it is not there yet."""
     found = read(settings, row)
     if found:
         return found
-    with _OPENING:  # a page of covers asks for dozens at once: opening that many archives together (a PDF can be hundreds of MB) piles up memory and
-        found = read(settings, row)  # makes each one wait for all the others; a few at a time finish one after the other. (One made while we waited?)
-        if found:
-            return found
-        image = read_first_page()
-        made = make(image) if image else None
-        del image  # (a full-size scan: not held while the next one is opened)
-        if made:
-            keep(settings, row, made)
-        trim_heap()  # the decoded page is freed; the allocator would keep its pages, and a page of covers made the server hundreds of MB bigger
-        return made
+    key = str(path_for(settings, row))
+    with _GUARD:
+        mine = _BUSY.setdefault(key, threading.Lock())
+    try:
+        with mine:  # (this lock first, the opening slot second: always in this order)
+            found = read(settings, row)  # one made while we waited for the same file?
+            if found:
+                return found
+            with _OPENING:  # a page of covers asks for dozens at once: opening that many archives together (a PDF can be hundreds of MB) piles up
+                image = read_first_page()  # memory and makes each one wait for all the others; a few at a time finish one after the other
+                made = make(image) if image else None
+                del image  # (a full-size scan: not held while the next one is opened)
+                if made:
+                    keep(settings, row, made)
+                trim_heap()  # the decoded page is freed; the allocator would keep its pages, and a page of covers made the server hundreds of MB bigger
+                return made
+    finally:
+        with _GUARD:
+            if _BUSY.get(key) is mine:
+                del _BUSY[key]
 
 
 def scaled(jpeg: bytes, width: int) -> bytes:
