@@ -375,3 +375,41 @@ def test_a_picture_that_makes_the_server_grow_is_logged_with_the_growth(env, cap
     got = [r.getMessage() for r in caplog.records]
     assert not any("/static/app.js" in m for m in got)
     assert any("/static/app.css" in m and ", +90" in m for m in got)
+
+
+def test_covers_not_yet_kept_are_read_a_few_at_a_time_and_each_file_once(env):
+    """A page of covers asks for dozens at once: opening that many archives together piles up memory (a PDF can be hundreds of MB)."""
+    import threading
+    import time
+
+    from bdnex.library import filecovers
+
+    settings, book, album = env
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=200, height=300)
+    png = page.get_pixmap(dpi=40).tobytes("png")
+    now, peak, reads = [0], [0], []
+    lock = threading.Lock()
+
+    def opening(file_id):
+        def read_first_page():
+            with lock:
+                now[0] += 1
+                peak[0] = max(peak[0], now[0])
+                reads.append(file_id)
+            time.sleep(0.05)
+            with lock:
+                now[0] -= 1
+            return png
+        return read_first_page
+
+    rows = [{"id": n, "size": 10, "mtime": 1.0, "path": f"/x/{n}.cbz"} for n in range(1, 9)]
+    work = [threading.Thread(target=filecovers.get, args=(settings, rows[n % 8], opening(rows[n % 8]["id"]))) for n in range(16)]  # each file asked twice
+    for thread in work:
+        thread.start()
+    for thread in work:
+        thread.join()
+    assert peak[0] <= filecovers.OPENING_AT_ONCE
+    assert sorted(reads) == list(range(1, 9))  # the second request for a file found the picture the first had just kept

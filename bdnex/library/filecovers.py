@@ -10,6 +10,7 @@ only means the picture is not kept: the page still gets it from the file.
 from __future__ import annotations
 
 import logging
+import threading
 import os
 from pathlib import Path
 from typing import Optional
@@ -69,16 +70,24 @@ def keep(settings, row: dict, jpeg: bytes) -> None:
         logger.debug("a cover could not be kept: %s", err)
 
 
+OPENING_AT_ONCE = 2
+_OPENING = threading.BoundedSemaphore(OPENING_AT_ONCE)
+
+
 def get(settings, row: dict, read_first_page) -> Optional[bytes]:
     """The kept picture of the file, made (from ``read_first_page()``, the picture bytes of its first page) and kept when it is not there yet."""
     found = read(settings, row)
     if found:
         return found
-    image = read_first_page()
-    made = make(image) if image else None
-    if made:
-        keep(settings, row, made)
-    return made
+    with _OPENING:  # a page of covers asks for dozens at once: opening that many archives together (a PDF can be hundreds of MB) piles up memory and
+        found = read(settings, row)  # makes each one wait for all the others; a few at a time finish one after the other. (One made while we waited?)
+        if found:
+            return found
+        image = read_first_page()
+        made = make(image) if image else None
+        if made:
+            keep(settings, row, made)
+        return made
 
 
 def scaled(jpeg: bytes, width: int) -> bytes:

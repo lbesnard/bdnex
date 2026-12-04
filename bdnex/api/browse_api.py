@@ -6,13 +6,14 @@ file (keep / unlink) is the existing ``POST /api/review/{id}/decide``.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
 import time
 from typing import Any, Optional
 
-from fastapi import Depends, HTTPException, Query, Request
+from fastapi import Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from bdnex.library import Library, browse, bulk, folders, journal, labels, manual
@@ -259,7 +260,9 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
              summary="The folders of the collection, with what each needs (confirmed / doubtful / medium counts, green cyan orange red)")
     def browse_tree(lib: Library = Depends(library_dep)):
         checks, ready = CHECKS.get(settings)  # (this also starts the background look at the folders when the library has changed)
-        return ANSWERS.get(settings, ("tree", strong, ready, CHECKS.version), lambda: tree(lib, strong, checks, ready))
+        # What is kept is the finished JSON: turning a tree of thousands of folders into text is most of what a repeated question costs.
+        body = ANSWERS.get(settings, ("tree", strong, ready, CHECKS.version), lambda: json.dumps(tree(lib, strong, checks, ready), ensure_ascii=False).encode())
+        return Response(content=body, media_type="application/json")
 
     @app.post("/api/version-labels", dependencies=guarded,
               summary="**Change:** remember a name for \"another version of this album\" (it is offered next time, here and in the review screen)")
