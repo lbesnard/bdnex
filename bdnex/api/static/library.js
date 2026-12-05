@@ -852,6 +852,15 @@ async function drawLibrary(params, page = { id: "library" }) {
           item.album_id ? el("button", { disabled: !allowed, onclick: async () => (await askYes("Unlink this file from its album? It stays on disk.", "Unlink", true)) && decide("unlink") }, "Unlink") : null,
           el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Match with a different album…" : "Search for its album…"),
           el("button", { title: "Read the file's pages here (it only reads)", onclick: () => readerDialog(item) }, "Read"),
+          el("button", { class: "danger", disabled: !allowed, title: "Move this file to the trash: it leaves the library and its folder, and the Trash page restores it",
+            onclick: async () => {
+              if (!(await askYes(`Move ${item.name} to the trash? It leaves the library and its folder; the Trash page restores it.`, "Move to the trash", true))) return;
+              try {
+                const got = await api("/api/browse/trash", { method: "POST", body: { file_ids: [item.file_id] } });
+                toast(got.trashed ? "Moved to the trash." : `Not moved: ${got.left.join("; ")}`);
+                if (got.trashed) { state.current = null; state.ticked.delete(item.file_id); remember(); await reloadAll(); refreshBadge(); }
+              } catch (e) { detail.append(el("p", { class: "err" }, e.message)); }
+            } }, "Move to the trash…"),
           el("button", { disabled: !allowed, title: "Change this file's album: series, volume, title, credits, summary…, and the other versions' name (one form, as for many files)", onclick: () => bulkDialog([item.file_id]) }, "Edit…"),
           item.album_id ? el("button", { disabled: !allowed, title: "This file is another edition of its album (N&B, Scénario, a dossier…): it gets an album of its own, linked to the first as a version", onclick: () => versionDialog(item) }, "Another version…") : null),
         allowed ? null : el("p", { class: "hint" }, "Read-only server: `api.allow_changes` lets you decide here."),
