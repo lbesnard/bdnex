@@ -459,3 +459,19 @@ def test_a_file_of_the_inbox_is_compared_with_the_library_files_it_may_duplicate
     assert mine and mine[0]["suggestion"] in ("inbox", "library") and mine[0]["reason"] and mine[0]["size"] > 0  # the library file of that album, with a verdict
     assert web.get("/api/imports/compare", params={"path": str(book)}).status_code == 404  # (a library file is not under an import folder)
     assert web.get("/api/imports/cover", params={"path": "/etc/passwd"}).status_code == 404
+
+
+def test_the_comparison_of_an_identical_file_lists_only_the_identical_one(env, tmp_path):
+    import shutil
+
+    from api.test_web_more import client
+    from bdnex.library import Library
+
+    settings, book, album = env
+    on = watching(settings, tmp_path, mode="move")
+    twin = tmp_path / "inbox" / "twin.cbz"
+    shutil.copy(book, twin)  # the very same bytes as a library file
+    with Library.for_settings(on) as lib:
+        lib.log_import(str(twin), "duplicate", 95, lib.get_file(str(book))["album_id"])
+    others = client(on).get("/api/imports/compare", params={"path": str(twin)}).json()["others"]
+    assert [o["how"] for o in others] == ["the identical file"] and others[0]["relation"] == "identical"  # (not its album's other files, not the closest names)

@@ -180,6 +180,8 @@ def _compare(lib, settings, path: str) -> dict[str, Any]:
     if last and last.get("album_id") is not None:
         rows += [(r, "its album") for r in lib.files_for_album(last["album_id"])]
     rows += [(r, "closest name in the library") for r in _closest(lib, os.path.basename(path)) if r]
+    if any(how == "the identical file" for _, how in rows):
+        rows = [(r, how) for r, how in rows if how == "the identical file"]  # (the very same bytes: nothing else is worth comparing it with)
     shown = []
     for row, how in rows:
         if row["id"] in seen or not os.path.exists(row["path"]):
