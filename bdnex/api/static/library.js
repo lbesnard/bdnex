@@ -490,7 +490,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   const restore = p => {
     if (!shell || !shell.isConnected || location.hash.slice(2).split("?")[0] !== (page.id || "library")) return false;  // (another page that draws this list: drawn again)
     state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.search = (p.get("q") || "").trim(); state.ticked.clear();
-    if (scoped) state.scope = scopes.includes(p.get("scope")) ? p.get("scope") : "last 7 days";
+    if (scoped) state.scope = scopes.includes(p.get("scope")) || /^run:[\d.]+:[\d.]+$/.test(p.get("scope") || "") ? p.get("scope") : "last 7 days";
     for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }
     wanted = Number(p.get("file")) || null; searchInput.value = state.search;
     shell.classList.toggle("panel-open", !!(history.state && history.state.drawer));
@@ -1033,7 +1033,8 @@ async function drawLibrary(params, page = { id: "library" }) {
       state.scope = pick.value; state.ticked.clear(); remember(true);
       found = await api("/api/browse/facets", { params: { scope: state.scope !== "any time" ? state.scope : "" } });
       drawFilters(found.groups); load(false);
-    } }, ...scopes.map(v => el("option", { value: v, selected: v === state.scope }, v === "any time" ? "any time" : "added in the " + v)));
+    } }, ...(state.scope.startsWith("run:") ? [el("option", { value: state.scope, selected: true }, "the run you picked")] : []),
+      ...scopes.map(v => el("option", { value: v, selected: v === state.scope }, v === "any time" ? "any time" : "taken from the folders in the " + v)));
     return el("div", { class: "row" }, el("label", {}, "Files ", pick), el("span", { class: "hint" }, "Only the files that came in this window are listed and counted."));
   }
   libraryShellNode = shell = el("div", { class: "lib", onclick: e => { if (e.target === shell) setPanel(false); } },

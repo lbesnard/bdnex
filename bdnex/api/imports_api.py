@@ -27,7 +27,7 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
     @app.get("/api/imports", dependencies=guarded,
              summary="The folder watch (on or off, when it looks next, its latest runs) and what waits in the import folders: new, still being copied, skipped")
     def imports_state() -> dict[str, Any]:
-        found: dict[str, Any] = {"sources": [], "counts": {"imported": 0, "skipped": 0, "changing": 0, "new": 0, "clearable": 0, "corrupted": 0}, "files": {"skipped": [], "changing": [], "new": [], "corrupted": []}, "max": arrivals.LIST_MAX}
+        found: dict[str, Any] = {"sources": [], "counts": {"imported": 0, "skipped": 0, "changing": 0, "new": 0, "clearable": 0, "corrupted": 0, "duplicate": 0}, "files": {"skipped": [], "changing": [], "new": [], "corrupted": [], "duplicate": []}, "max": arrivals.LIST_MAX}
         runs = [job for job in jobs.all() if job.command == "watch"][:RUNS]
         if settings.library_path.exists() and settings.import_.sources:
             # Looking walks every import folder (on a network mount, one round trip per file): the answer is kept for a few seconds, and until a run starts or ends
@@ -67,7 +67,7 @@ def _added(settings, ago: str) -> int:
     if not settings.library_path.exists():
         return 0
     with Library.for_settings(settings, readonly=True) as lib:
-        return lib.conn.execute(f"SELECT COUNT(*) FROM files f WHERE {browse.IMPORTED_SQL['last day' if ago == '-1 day' else 'last 7 days']}").fetchone()[0]
+        return lib.conn.execute(f"SELECT COUNT(*) FROM files f WHERE {browse.imported_where(('last day' if ago == '-1 day' else 'last 7 days') + '|' + (settings.import_.unsorted or ''))}").fetchone()[0]
 
 
 

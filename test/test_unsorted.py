@@ -266,3 +266,24 @@ def test_an_unattended_run_also_parks_the_files_an_earlier_run_skipped(env, tmp_
         assert not old.exists(), [(r.path, r.outcome, r.note) for r in report.results]
         assert (Path(on.collection_path) / "_unsorted" / "nas" / "left earlier.cbz").exists()
         assert any("holding folder" in r.note for r in report.results)
+
+
+def test_a_file_found_in_the_library_earlier_is_not_matched_again_and_not_parked(env, tmp_path):
+    """Asking again every 15 minutes about the same duplicates found the same thing each time (and filled the log): a duplicate is remembered like a skip, and stays in its folder."""
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "move")
+    dup = comic(inbox, "twin.cbz")
+    with Library.for_settings(on) as lib:
+        lib.log_import(str(dup), "duplicate")
+        from helpers import FakeSource
+
+        source = FakeSource(lib, {})
+        source.prepare()
+        before = lib.conn.execute("SELECT COUNT(*) FROM import_log").fetchone()[0]
+        report = ImportSession(lib, source=source, settings=on, park=True, steps={"match"}).run([str(inbox)])
+        assert [r.outcome for r in report.results] == ["duplicate"] and dup.exists()  # not parked: it is in the library already
+        assert lib.conn.execute("SELECT COUNT(*) FROM import_log").fetchone()[0] == before  # and nothing new logged
+        from bdnex.importer import arrivals
+
+        seen = arrivals.look(lib, on, 0)
+        assert seen["counts"]["duplicate"] == 1 and seen["counts"]["new"] == 0 and seen["files"]["duplicate"][0]["name"] == "twin.cbz"

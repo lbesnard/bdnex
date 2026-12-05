@@ -455,7 +455,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
     def _skipped_before(self, path: str) -> bool:
         """You (or the matching) skipped this file, and no new albums have been downloaded since."""
         last = self.library.last_import(path)
-        if self.retry_skipped or not last or last["outcome"] != SKIPPED:
+        if self.retry_skipped or not last or last["outcome"] not in (SKIPPED, DUPLICATE):  # (a duplicate is as settled as a skip: asking again every 15 minutes finds the same thing)
             return False
         refreshed = self.library.get_meta("sitemaps_at")
         return not (refreshed and refreshed > last["at"])
@@ -471,6 +471,9 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                 pass
             return ImportResult(path, ALREADY, note=note)
         if kind == "remembered":
+            last = self.library.last_import(path)
+            if last and last["outcome"] == DUPLICATE:
+                return ImportResult(path, DUPLICATE, note="found in the library earlier (`--retry-skipped` looks again)")  # (not parked: it is in the library already)
             return ImportResult(path, SKIPPED, note="skipped earlier")
         if kind == "unmatched":
             return ImportResult(path, SKIPPED, note="not matched yet: `bdnex import --match` first")

@@ -45,15 +45,28 @@ ADDED = (("last day", "put in the library in the last 24 hours"), ("last 7 days"
 ADDED_SQL = {"last day": "f.added >= datetime('now', '-1 day')", "last 7 days": "f.added >= datetime('now', '-7 days')",
              "last 30 days": "f.added >= datetime('now', '-30 days')"}  # (`added` is when the file was first registered, in UTC)
 QUALITY = tuple((name, text) for name, _, text in _quality.TIERS) + ((_quality.NOT_MEASURED, "`bdnex check --quality` measures the files that were not"),)
-def _imported(days: int) -> str:
-    """The files an import took from an import folder in the last ``days``: the albums the import log says were tagged from a path under a source (stored `@alias/...`),
-    and the copies made from one. Not the files that merely came into the library (a collection import, a rematch): the Imports page is about the inbox."""
-    since = f"datetime('now', '-{int(days)} days')"
-    return (f"(f.album_id IN (SELECT album_id FROM import_log WHERE outcome = 'tagged' AND album_id IS NOT NULL AND path LIKE '@%' AND at >= {since}) "
-            f"OR f.id IN (SELECT file_id FROM origins WHERE copied >= {since}))")
+DAYS = {"last day": 1, "last 7 days": 7, "last 30 days": 30}
 
 
-IMPORTED_SQL = {"last day": _imported(1), "last 7 days": _imported(7), "last 30 days": _imported(30)}  # (same windows as ADDED_SQL)
+def imported_where(scoped: str) -> str:
+    """The files an import took from an import folder in a window (``"last 7 days"``, or ``"last 7 days|_unsorted"`` with the name of the holding folder): the albums the
+    import log says were tagged from a path under a source (stored `@alias/...`), the copies made from one, and the files put in the holding folder (they have no album).
+    Not the files that merely came into the library (a collection import, a rematch): the Imports page is about the inbox."""
+    if scoped.startswith("run:"):  # one run of the watch: `run:<start>:<end>` (seconds), a little wider each side; what its imports linked to an album
+        _, start, end = scoped.split(":")
+        return (f"f.album_id IN (SELECT album_id FROM import_log WHERE outcome IN ('tagged', 'partial') AND album_id IS NOT NULL "
+                f"AND at >= datetime({float(start) - 2}, 'unixepoch') AND at <= datetime({float(end) + 2}, 'unixepoch'))")
+    scope, _, home = scoped.partition("|")
+    since = f"datetime('now', '-{DAYS[scope]} days')"
+    parts = [f"f.album_id IN (SELECT album_id FROM import_log WHERE outcome IN ('tagged', 'partial') AND album_id IS NOT NULL AND path LIKE '@%' AND at >= {since})",
+             f"f.id IN (SELECT file_id FROM origins WHERE copied >= {since})"]
+    home = home.strip("/")
+    if home:
+        quoted = home.replace("'", "''") + "/"
+        parts.append(f"(substr(f.path, 1, {len(home) + 1}) = '{quoted}' AND f.added >= {since})")
+    return "(" + " OR ".join(parts) + ")"
+
+
 DESCRIBED = {name: text for group in (LINKS, COLOURS, REVIEWS, OTHERS, FAVORITE, ADDED, QUALITY) for name, text in group}
 NO_LETTERS = ("Colour", "Link", "Review", "Favorite", "Other", "Added", "Quality")  # short groups: always a plain list, with what each value means
 LATEST_CHANGE = ("(CASE WHEN a.changed_at IS NULL THEN f.changed_at WHEN f.changed_at IS NULL THEN a.changed_at "
@@ -132,7 +145,7 @@ def _text_condition(group: str, value: str, strong: float = 90.0) -> tuple[str, 
     if group == "Added":
         return ADDED_SQL[value], []
     if group == "Imported":  # (only ever built by the Imports page's scope, never typed)
-        return IMPORTED_SQL[value], []
+        return imported_where(value), []
     if group == "Quality":
         if value == _quality.NOT_MEASURED:
             return "f.dpi IS NULL", []
@@ -156,7 +169,7 @@ def facets(library, strong: float = 90.0, scope: Optional[str] = None) -> dict[s
     ``scope``: a window of ``ADDED_SQL`` ('last 7 days'): only the files added in it are counted (the Imports page counts what is new, not the library).
     There is no group Added then: the window is the Added filter."""
     conn = library.conn
-    where = IMPORTED_SQL[scope] if scope else "1"  # (a fixed string of this module, never the caller's text)
+    where = imported_where(scope) if scope else "1"  # (a fixed string of this module, never the caller's text)
     found: dict[str, list[tuple[str, int]]] = {}
     counts: dict[tuple, int] = {}
     for link, confirmed, album, n in conn.execute(f"SELECT {link_sql(strong)}, {CONFIRMED_SQL}, f.album_id IS NULL, COUNT(*) {JOINS} WHERE {where} GROUP BY 1, 2, 3"):

@@ -7,6 +7,7 @@
     ["new", "Ready to import", "Imported at the next automatic import, or press “Import now”."],
     ["changing", "Still being copied", "Changed a moment ago, so it may not be complete. It is imported automatically once it has stopped changing."],
     ["skipped", "Not matched", "An import found no album it was sure of, so the file stayed in its folder. Tick the ones to put in the holding folder (no album, edit them by hand below), or ask about them again on the Tasks page (“import: only files skipped earlier”)."],
+    ["duplicate", "Already in the library", "An import found this album (or this very file) in the library, so the file stayed in its folder and is not looked at again. Delete it, or `--retry-skipped` asks again."],
     ["corrupted", "Corrupted", "The archive is damaged (a page fails its check, or it does not open). It is left where it is and never put in the holding folder: download it again."]];
   const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const inMinutes = seconds => seconds < 60 ? "in under a minute" : seconds < 3600 ? `in ${Math.round(seconds / 60)} min` : `in ${Math.floor(seconds / 3600)} h ${Math.round(seconds % 3600 / 60)} min`;
@@ -35,7 +36,7 @@
         if (loaded) return; loaded = true;
         try {
           const got = await api("/api/imports/run/" + r.id);
-          const ORDER = [["failed", "Failed"], ["imported", "Imported"], ["skipped", "Not matched"], ["duplicate", "Already in the library"]];
+          const ORDER = [["failed", "Failed"], ["imported", "Imported"], ["partial", "Imported, details still to fetch"], ["skipped", "Not matched"], ["duplicate", "Already in the library"]];
           const line = i => el("div", { class: "row" }, el("span", {}, i.name), i.album ? el("span", { class: "hint" }, "→ " + i.album) : null,
             i.score != null && i.album ? el("span", { class: "hint" }, `${Math.round(i.score)}%`) : null, i.why && !i.album ? el("span", { class: "hint" }, i.why) : null);
           const groups = ORDER.map(([key, title]) => [key, title, got.items.filter(i => i.outcome === key)]).filter(([, , items]) => items.length);
@@ -46,7 +47,8 @@
         } catch (e) { loaded = false; list.replaceChildren(el("p", { class: "hint" }, e.message)); }
       };
       const one = el("details", { open: opened.has(key), ontoggle: e => { e.target.open ? opened.add(key) : opened.delete(key); if (e.target.open) fill(); } },
-        el("summary", {}, `${when(r.started)} · `, el("span", { class: "tag " + (r.status === "failed" ? "warn" : r.status === "done" ? "ok" : "") }, r.status), ` · ${outcomeText(r.outcomes)}`), list);
+        el("summary", {}, `${when(r.started)} · `, el("span", { class: "tag " + (r.status === "failed" ? "warn" : r.status === "done" ? "ok" : "") }, r.status), ` · ${outcomeText(r.outcomes)} · `,
+          el("a", { href: "#/imports?scope=" + encodeURIComponent(`run:${r.started}:${r.finished || Date.now() / 1000}`), title: "The albums this run linked, in the list below (the files it did not match have no album)" }, "see its albums below")), list);
       if (opened.has(key)) fill();
       return one;
     });
@@ -71,7 +73,7 @@
         ...files.map(f => el("label", { class: "row" }, ...(pickable ? [box(f)] : []), el("span", {}, f.name), el("span", { class: "hint" }, `${f.source} · ${size(f.size)}` + (f.problem ? ` · ${f.problem}` : "")))),
         c[key] > files.length ? el("p", { class: "hint" }, `…and ${c[key] - files.length} more`) : null);
     };
-    const waiting = c.new + c.changing + c.skipped + c.corrupted;
+    const waiting = c.new + c.changing + c.skipped + c.corrupted + c.duplicate;
     return el("div", { class: "panel" },
       el("div", { class: "row" }, look, el("span", { class: "tag " + (w.enabled ? "ok" : "") }, w.enabled ? "watch on" : "watch off"),
         nextSpan = el("span", { class: "hint" }, nextText(w)),
