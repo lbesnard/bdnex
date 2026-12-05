@@ -155,6 +155,19 @@
     dialog.showModal();
   }
 
+  const seen = new Map();  // every wish loaded so far, by album id: a ticked one stays downloadable after a filter hides it
+  const FIELDS = ["label", "series", "volume", "year", "publisher", "authors", "genres", "url", "added"];
+  // the ticked albums as a file the browser saves (nothing goes to the server)
+  function saveAs(items, format) {
+    const rows = items.map(i => Object.fromEntries(FIELDS.map(f => [f, f === "genres" ? i.genres.join("; ") : (i[f] ?? "")])));
+    const cell = v => { let t = String(v); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\n\r;]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };  // (a leading = + - @ is not run as a formula by a spreadsheet)
+    const text = format === "json" ? JSON.stringify(items.map(i => ({ ...Object.fromEntries(FIELDS.map(f => [f, f === "genres" ? i.genres : (i[f] ?? null)])) })), null, 2)
+      : "\ufeff" + [FIELDS.join(","), ...rows.map(r => FIELDS.map(f => cell(r[f])).join(","))].join("\r\n") + "\r\n";
+    const url = URL.createObjectURL(new Blob([text], { type: format === "json" ? "application/json" : "text/csv;charset=utf-8" }));
+    const a = el("a", { href: url, download: `wishlist.${format}` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
   const picked = new Set();  // the wishes ticked to be taken off (by album id)
   // what you looked at last (kept across redraws and visits): how it is sorted and filtered. The sorting, the filters and the paging are the server's, on the
   // whole list, so the albums that load as you scroll go on from the same order.
@@ -174,6 +187,8 @@
       removeBar.replaceChildren(...(loaded.length ? [
         el("button", { type: "button", onclick: () => { loaded.forEach(i => picked.add(i.album_id)); drawTicks(); } }, `Tick the ${loaded.length} shown`),
         n ? el("button", { type: "button", onclick: () => { picked.clear(); drawTicks(); } }, "Clear ticks") : null,
+        ...(n ? ["json", "csv"].map(f => el("button", { type: "button", title: "Save the ticked albums as a file (title, series, volume, year, publisher, authors, genres, address, day wished)",
+          onclick: () => saveAs([...picked].map(id => seen.get(id)).filter(Boolean), f) }, `Download ${f.toUpperCase()}`)) : []),
         el("button", { type: "button", class: n ? "danger" : "", disabled: !n || !canChange(), busy: "Removing…", title: "Take the ticked albums off the wishlist (one step Undo takes back)",
           onclick: async () => { if (!(await askYes(`Take ${n} album(s) off the wishlist?`, "Remove", true))) return; await api("/api/wishlist/remove", { method: "POST", body: { album_ids: [...picked] } }); picked.clear(); await drawWishlist(follow); } },
           n ? `Remove the ${n} ticked` : "Remove the ticked")].filter(Boolean) : []));
@@ -227,6 +242,7 @@
       if (mine !== drawToken) return;
       loading = false;
       loaded = append ? loaded.concat(got.items) : got.items;
+      got.items.forEach(i => seen.set(i.album_id, i));
       total = got.total; count = got.count; unread = got.missing;
       for (const id of [...picked]) if (!loaded.some(i => i.album_id === id) && !append && count === total) picked.delete(id);  // (what left the list is no longer ticked)
       if (!append && !live) { facets(genreBox, "All genres", got.genres, ui.genre); facets(yearBox, "All years", got.years, ui.year); }
