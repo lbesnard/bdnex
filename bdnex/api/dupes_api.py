@@ -99,8 +99,9 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
     def dupes_list(state: str = Query("open", pattern="^(open|resolved|all)$"), why: str = Query("", description="one reason: `identical content`, `same album` or `similar cover`"),
                    offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=MAX_PAGE),
                    editions: bool = Query(False, description="also the files that are different editions of their album (you chose them), which are two books and not listed by default"),
+                   staged: bool = Query(False, description="only the groups with a file that waits in the holding folder (what the watch imported and nobody accepted yet)"),
                    lib: Library = Depends(library_dep)):
-        found = dupes.listing(lib, settings, state, why, offset, limit, editions)
+        found = dupes.listing(lib, settings, state, why, offset, limit, editions, staged)
         if state == "open":  # a group decided and waiting its turn behind a running task is not open to decide again (the queue lives in memory: a restart drops it, and the group is back)
             hidden = pending_groups()
             found["items"] = [item for item in found["items"] if item["key"] not in hidden]

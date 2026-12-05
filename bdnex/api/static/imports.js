@@ -112,6 +112,14 @@
         left ? el("div", { class: "hint" }, el("a", { href: "#/imports", onclick: e => { e.preventDefault(); const t = document.getElementById("inbox-left"); if (t) { t.open = true; t.scrollIntoView({ block: "start" }); } } },
           `${left} file(s) left in the inbox need a look`), " (rejected, already in the library, failed): below the list.") : null, progress);
     };
+    // ---------------------------------------------------------------- the four steps, so a first visit says what to expect
+    const stepsPanel = () => el("details", { class: "panel", open: !data.unsorted.count },
+      el("summary", {}, el("b", {}, "How it works: four steps")),
+      el("ol", {},
+        el("li", {}, el("b", {}, "Import. "), "Press Import now (or wait for the watch): what arrives in the import folder is matched and put in the holding folder, linked to its album."),
+        el("li", {}, el("b", {}, "Check the matches "), "in the list below (it shows what waits in the holding folder): open a file to fix a wrong album."),
+        el("li", {}, el("b", {}, "Resolve the duplicates. "), el("a", { href: "#/dupes?staged=1" }, "Open the Duplicates page, only for the files you just imported"), "."),
+        el("li", {}, el("b", {}, "Accept. "), "Back here, tick the files (or select all) and press Accept: their tags are written and they move into the collection.")));
     // ---------------------------------------------------------------- 1. to check: the Library's list below is this
     const checkPanel = () => {
       const u = data.unsorted;
@@ -216,7 +224,7 @@
       el("div", { class: "chip-row", "aria-label": "colours" }, ...OUTCOME.map(o => el("span", { class: "hint", title: o[3] }, dot(o[0]), o[1]))),
       searchBox(), data.runs.length ? el("div", {}, ...data.runs.map(runRow)) : el("p", { class: "hint" }, "No automatic import has run yet." + (data.watch.enabled ? "" : " The watch is off (`watch.enabled`): Import now runs one.")));
 
-    const paint = () => { top.replaceChildren(statusPanel(), checkPanel()); bottom.replaceChildren(inboxPanel(), logPanel()); };
+    const paint = () => { top.replaceChildren(statusPanel(), stepsPanel(), checkPanel()); bottom.replaceChildren(inboxPanel(), logPanel()); };
     // The panel keeps itself up to date: the next import's time, the files waiting, a run that ends (then the list is drawn again, unless you are in the middle of something).
     const signature = d => JSON.stringify({ ...d, watch: { ...d.watch, now: 0 } });
     paint();

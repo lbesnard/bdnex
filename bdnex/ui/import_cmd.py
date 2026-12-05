@@ -529,12 +529,14 @@ def _inherit(args, library, report, prompter, out) -> None:
 def _stage(settings, library, report):
     """What an unattended run imported goes to the holding folder (``import.unsorted``) instead of the collection: the user checks the matches there and accepts them
     (the Imports page: ``bdnex move``). Returns ``([], notes)`` like ``_place``."""
-    from bdnex.importer import unsorted
-
     from bdnex.formatting import human_size
+    from bdnex.importer import unsorted
+    from bdnex.importer.session_types import ImportResult
 
     staged, left = 0, []
     todo = [r for r in report.results if r.outcome in ("tagged", "partial") and settings.source_for(r.path) is not None]
+    seen = {r.path for r in todo}
+    todo += [ImportResult(path, "tagged", note="was left in the import folder by an earlier import") for path in unsorted.leftovers(library, settings) if path not in seen]  # (registered where they were: put with the others)
     for number, result in enumerate(todo, 1):
         try:
             size = human_size(os.path.getsize(result.path))

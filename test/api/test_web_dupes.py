@@ -185,3 +185,15 @@ def test_trashing_the_copy_that_is_not_on_the_disk_only_removes_its_record(twins
     with Library.for_settings(settings, readonly=True) as lib:
         assert lib.get_file(paths[1]) is None and lib.get_file(paths[0])["spare"] == 0  # the record is gone, the other file is the main one
     assert web.get("/api/trash").json()["count"] == 0  # (there was nothing to put in the trash)
+
+
+def test_the_staged_filter_lists_only_pairs_with_a_file_waiting_in_the_holding_folder(twins):
+    settings, album, paths, ids = twins
+    web = client(settings)
+    assert len(web.get("/api/dupes").json()["items"]) == 1
+    assert web.get("/api/dupes", params={"staged": "true"}).json()["items"] == []  # nothing waits: no pair
+    with Library.for_settings(settings) as lib:
+        lib.conn.execute("INSERT INTO staged_files(file_id, origin) VALUES (?, ?)", (ids[0], "@inbox/T05.cbz"))
+        lib.conn.commit()
+    got = web.get("/api/dupes", params={"staged": "true"}).json()
+    assert [sorted(f["file_id"] for f in i["files"]) for i in got["items"]] == [sorted(ids)]

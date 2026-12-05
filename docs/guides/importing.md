@@ -556,6 +556,30 @@ What the watch does with each file it takes:
 | damaged, or not a comic archive | **rejected once**: left where it is, never imported, not read again until the file changes |
 | an error on the way (the site, the network) | left; tried again at the next look |
 
+#### Setting it up and using it, in steps
+
+1. **Declare the import folder** in `bdnex.yaml` (the Docker example does it for you) and turn the watch on:
+
+   ```yaml
+   import:
+     sources:
+       - path: /inbox        # where new files arrive
+         mode: move          # move (the file leaves the inbox) or copy (the inbox is never touched)
+         name: inbox
+   watch:
+     enabled: true           # `bdnex serve` looks every `watch.interval` minutes
+   ```
+
+2. **Import.** Drop files in the folder and wait for the watch, or press **Import now** on the Imports page. From a terminal it is the same run:
+   `bdnex import --sources --unattended`. Valid, matched files go to the holding folder (`_unsorted`); damaged ones and exact copies stay in the inbox.
+3. **Check the matches.** Imports page, or `bdnex review staged:true` (the terminal screen: `bdnex review --batch 50 staged:true`). Fix a wrong album, or unlink it.
+4. **Resolve the duplicates.** The Imports page has a link to the Duplicates page showing only the pairs with a file you just imported; in a terminal, `bdnex duplicates`.
+5. **Accept.** Back in the Library view, select all (or the ones you trust) and write and move them: the **Accept** button of the Imports page, or `bdnex move staged:true`.
+   Their tags are written and they go where the `paths` template puts them.
+
+Importing a folder that is **not** an import folder (not in the yaml) is unchanged: `bdnex import ~/comics/new` asks its questions in the terminal and works in place or moves, as `import.outside` says.
+The holding folder is only for the unattended run (`--unattended`, which the watch uses): a plain `bdnex import --sources` places the files at once, as before.
+
 #### The Imports page
 
 The **Imports** page is where the flow is read and finished:

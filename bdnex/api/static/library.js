@@ -1046,7 +1046,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       found = await api("/api/browse/facets", { params: { scope: state.scope !== "any time" ? state.scope : "" } });
       drawFilters(found.groups); load(false);
     } }, ...(state.scope.startsWith("run:") ? [el("option", { value: state.scope, selected: true }, "the run you picked")] : []),
-      ...scopes.map(v => el("option", { value: v, selected: v === state.scope }, v === "to check" ? "waiting for your check" : v === "any time" ? "any time" : "imported from the folders in the " + v)));
+      ...scopes.map(v => el("option", { value: v, selected: v === state.scope }, v === "to check" ? "imported files in the _unsorted folder (waiting for your check)" : v === "any time" ? "any time" : "imported from the folders in the " + v)));
     return el("div", { class: "row" }, el("label", {}, "Show ", pick), el("span", { class: "hint" }, state.scope === "to check" ? "What the watch imported and nobody accepted yet." : "Only the files that came in this window are listed and counted."));
   }
   libraryShellNode = shell = el("div", { class: "lib", onclick: e => { if (e.target === shell) setPanel(false); } },
