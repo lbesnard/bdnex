@@ -47,7 +47,10 @@
         el("span", { class: "hint" }, w.enabled ? `looks every ${w.interval} min` + (w.next_at ? `, next ${when(w.next_at)}` : "") : "`watch.enabled` turns it on (Settings)"),
         el("span", { class: "hint" }, `a file is taken ${w.settle ? `once it has stood still for ${w.settle} s` : "at once"}`), status),
       data.sources.length ? el("div", { class: "hint" }, data.sources.map(s => `${s.name || s.path}: ${s.path} (${s.mode})${s.present ? "" : " — not there"}`).join(" · ") + ` · ${c.imported} file(s) already imported`)
-        : el("div", { class: "hint" }, "No import folder yet: list one under `import.sources` (Settings)."),
+        : el("div", { class: "panel warn", role: "alert" }, el("b", {}, "No import folder is set up, so there is nothing to watch. "),
+          "Add one to ", el("code", {}, "bdnex.yaml"), " (Settings, or the file itself) and restart: ", el("pre", {}, "import:\n  sources:\n    - path: /inbox\n      mode: move\n      name: inbox\nwatch:\n  enabled: true"),
+          "Paths are the ones bdnex sees: with Docker, the folder is a volume of ", el("code", {}, "compose.yaml"), " (the ", el("code", {}, "INBOX_DIR"), " line) and the path is the one inside the container. ",
+          "An example file is ", el("code", {}, "examples/docker/bdnex.yaml"), " in the repository."),
       data.unsorted.folder ? el("div", { class: "row" }, el("a", { href: "#/imports?folder=" + encodeURIComponent(data.unsorted.folder) }, `To sort: ${data.unsorted.count} file(s) in ${data.unsorted.folder}`),
         el("span", { class: "hint" }, "files nothing could be matched to; edit them or match them with an album, then they are placed like the others (Actions → move)")) : null,
       ...STATES.map(group).filter(Boolean), (c.new || c.skipped) ? recordBar : null, progress,

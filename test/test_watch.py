@@ -295,3 +295,14 @@ def test_a_skipped_file_can_be_recorded_as_it_is_from_the_page(env, tmp_path):
         assert lib.get_file(str(stuck))["album_id"] is None  # no album: it is edited by hand
     outside = web.post("/api/jobs", json={"command": "record", "queue": True, "preview": False, "paths": ["/etc/hostname"]}, headers=HEADERS)
     assert outside.status_code == 400  # only inside the collection or a source
+
+
+def test_the_docker_example_config_is_valid_and_watches_an_inbox():
+    """`examples/docker/bdnex.yaml` is copied by users: it must load, and turn the watch on over a source."""
+    from pathlib import Path
+
+    from bdnex.config import build_settings
+
+    path = Path(__file__).resolve().parent.parent / "examples" / "docker" / "bdnex.yaml"
+    settings, _warnings, _merged = build_settings(yaml.safe_load(path.read_text()))
+    assert settings.watch.enabled and [s.path for s in settings.import_.sources] == ["/inbox"]
