@@ -9,7 +9,7 @@ import os
 import time
 from typing import Any
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from bdnex.importer import arrivals
@@ -57,6 +57,35 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
         if job is None or job.command not in ("watch", "import"):
             raise HTTPException(404, f"no import run {job_id}")
         return {"id": job_id, "items": _run_items(settings, job), "problems": _problems(job)}
+
+    def inbox_file(path: str) -> str:
+        """A comic file under an import folder (the comparison reads files: never one outside them)."""
+        from bdnex.library.scan import COMIC_EXTENSIONS
+
+        full = os.path.abspath(path)
+        if settings.source_for(full) is None or not full.lower().endswith(COMIC_EXTENSIONS) or not os.path.isfile(full):
+            raise HTTPException(404, "not a comic file of an import folder")
+        return full
+
+    @app.get("/api/imports/compare", dependencies=guarded,
+             summary="A file of an import folder next to the library files it may duplicate (the identical bytes, its album, the closest names): format, size, pages, sharpness and which is better. Reads the whole file: it takes a moment")
+    def compare_file(path: str = Query(...)) -> dict[str, Any]:
+        full = inbox_file(path)
+        with Library.for_settings(settings, readonly=True) as lib:
+            return _compare(lib, settings, full)
+
+    @app.get("/api/imports/cover", dependencies=guarded, summary="The first page of a file of an import folder, as a small picture")
+    def inbox_cover(path: str = Query(...), width: int = Query(320, ge=60, le=800)) -> Response:
+        from bdnex.importer import covers
+        from bdnex.library.scan import detect_format
+        from bdnex.ui import thumbnail
+
+        full = inbox_file(path)
+        image = covers.front_cover(full, detect_format(full) or "")
+        small = thumbnail.small_png(image, width=width) if image else None
+        if not small:
+            raise HTTPException(404, "no first page could be read from this file")
+        return Response(small[0], media_type="image/png", headers={"Cache-Control": "private, max-age=600"})
 
     @app.post("/api/imports/trash", dependencies=guarded,
               summary="**Change:** move to the trash the ticked files of the import folders that an import found in the library already (restorable from the Trash page); a copy-only source is left alone")
@@ -121,6 +150,51 @@ def _unsorted(settings) -> dict[str, Any]:
         with Library.for_settings(settings, readonly=True) as lib:
             count = lib.conn.execute("SELECT COUNT(*) FROM files WHERE substr(path, 1, ?) = ?", (len(name) + 1, name + "/")).fetchone()[0]
     return {"folder": name, "count": count}
+
+
+def _closest(lib, name: str, limit: int = 3) -> list[dict[str, Any]]:
+    """The library files whose album reads most like a file name (series, volume, title), best first: the same book under another scan."""
+    from rapidfuzz import fuzz, process
+
+    from bdnex.importer.confirm import fold
+
+    rows = lib.conn.execute("SELECT f.id AS id, s.name AS series, a.volume AS volume, a.title AS title FROM files f JOIN albums a ON a.id = f.album_id "
+                            "LEFT JOIN series s ON s.id = a.series_id WHERE f.spare = 0").fetchall()
+    if not rows:
+        return []
+    wanted = fold(os.path.splitext(name)[0])
+    names = [fold(" ".join(x for x in (r["series"], str(r["volume"] or ""), r["title"]) if x)) for r in rows]
+    found = process.extract(wanted, names, scorer=fuzz.token_set_ratio, limit=limit, score_cutoff=70)
+    return [lib.file_by_id(rows[index]["id"]) for _, _, index in found]
+
+
+def _compare(lib, settings, path: str) -> dict[str, Any]:
+    from bdnex import versions
+    from bdnex.library import dupes
+
+    new = versions.facts_of(lib, path)
+    seen: dict[int, str] = {}
+    last = lib.last_import(path)
+    rows: list[tuple[dict, str]] = [(r, "the identical file") for r in lib.files_with_md5(new.md5) if r["path"] != path] if new.md5 else []
+    if last and last.get("album_id") is not None:
+        rows += [(r, "its album") for r in lib.files_for_album(last["album_id"])]
+    rows += [(r, "closest name in the library") for r in _closest(lib, os.path.basename(path)) if r]
+    shown = []
+    for row, how in rows:
+        if row["id"] in seen or not os.path.exists(row["path"]):
+            continue
+        seen[row["id"]] = how
+        facts = dupes.facts_of(row)
+        verdict = versions.compare([facts], new, settings.duplicates.prefer)
+        shown.append({"file_id": row["id"], "name": os.path.basename(row["path"]), "path": os.path.relpath(row["path"], str(settings.collection_path)) if str(row["path"]).startswith(str(settings.collection_path)) else row["path"],
+                      "how": how, **_facts_json(facts), "relation": verdict.relation, "suggestion": "inbox" if verdict.suggestion == versions.KEEP_NEW else "library", "reason": verdict.reason})
+    return {"file": {"name": os.path.basename(path), "path": path, **_facts_json(new)}, "others": shown[:5]}
+
+
+def _facts_json(facts) -> dict[str, Any]:
+    from bdnex import versions
+
+    return {"format": facts.format, "size": facts.size, "pages": facts.pages, "damaged": facts.corrupted, "quality": versions.quality_text(facts)}
 
 
 OUTCOMES = {"tagged": "imported", "skipped": "skipped", "duplicate": "duplicate", "failed": "failed"}  # the import log's words, in the page's

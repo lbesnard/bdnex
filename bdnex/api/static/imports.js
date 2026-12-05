@@ -13,6 +13,32 @@
   const inMinutes = seconds => seconds < 60 ? "in under a minute" : seconds < 3600 ? `in ${Math.round(seconds / 60)} min` : `in ${Math.floor(seconds / 3600)} h ${Math.round(seconds % 3600 / 60)} min`;
   const outcomeText = o => Object.entries(o || {}).map(([k, n]) => `${n} ${k}`).join(", ") || "no file";
 
+  // A file of the inbox next to the library files it may duplicate: the first pages side by side, format, size, pages, sharpness, and which one is better. Read from the whole file: a moment.
+  async function compareDialog(f, after) {
+    const dialog = $("#dialog");
+    const url = path => `/api/imports/cover?width=360&path=${encodeURIComponent(path)}`;
+    dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+      el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, f.name), el("p", { class: "hint" }, "Reading the file and the library's copies…")));
+    if (!dialog.open) dialog.showModal();
+    let got;
+    try { got = await api("/api/imports/compare", { params: { path: f.path } }); } catch (e) { dialog.replaceChildren(el("button", { class: "d-close", onclick: () => dialog.close() }, "×"), el("div", { style: "padding:18px" }, el("p", { class: "hint warn" }, e.message))); return; }
+    const facts = x => [x.format, x.pages != null ? `${x.pages} pages` : "pages unknown", size(x.size), x.quality, x.damaged ? "damaged" : null].filter(Boolean).join(" · ");
+    const card = (title, thumb, x, extra) => el("div", { class: "panel", style: "flex:1;min-width:230px" }, el("b", {}, title), thumb, el("div", {}, x.name), el("div", { class: "hint" }, facts(x)), ...extra);
+    const better = { inbox: "the inbox file looks better", library: "the library file looks better" };
+    const cards = got.others.map(o => card("In the library (" + o.how + ")", cover(`/api/files/${o.file_id}/cover?width=360`, o.name), o,
+      [el("div", { class: "hint" }, o.path), el("p", {}, el("span", { class: "tag " + (o.suggestion === "library" ? "ok" : "warn") }, better[o.suggestion]), ` ${o.reason}. `,
+        { identical: "The very same bytes: a true duplicate.", "same book": "Same page count and cover: the same book.", "probably the same book": "Same page count (covers not compared).", different: "Different page count or cover: perhaps another version, or not the same book." }[o.relation])]));
+    dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+      el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Compare"),
+        el("div", { class: "row", style: "align-items:flex-start;flex-wrap:wrap" }, card("In the inbox", cover(url(f.path), f.name), got.file, [f.path ? el("div", { class: "hint" }, f.source) : null]), ...cards),
+        got.others.length ? null : el("p", { class: "hint" }, "Nothing in the library looks like this file: its album could not be found there."),
+        el("div", { class: "row d-actions" },
+          el("button", { type: "button", class: "danger", disabled: !canChange(), busy: "Moving…", title: "Move the inbox file to the trash (the Trash page restores it)", onclick: async () => {
+            const done = await api("/api/imports/trash", { method: "POST", body: { paths: [f.path] } });
+            dialog.close(); toast(done.trashed ? "The inbox file is in the trash." : done.left.join("; ")); await after();
+          } }, "Trash the inbox file"), el("button", { type: "button", onclick: () => dialog.close() }, "Keep it: close"))));
+  }
+
   async function watchPanel(scope) {
     let data = await api("/api/imports");
     const ticked = new Set(), dupes = new Set(), progress = el("div", {}), opened = new Set(), box = el("div", {});  // kept from one drawing to the next
@@ -85,7 +111,8 @@
       const box = f => { const b = el("input", { type: "checkbox", checked: mine.has(f.path), "aria-label": "tick " + f.name, onchange: e => { e.target.checked ? mine.add(f.path) : mine.delete(f.path); redraw(); } }); boxes.push([b, f]); return b; };
       const all = key === "duplicate" ? el("label", { class: "row" }, el("input", { type: "checkbox", "aria-label": "tick every file listed", onchange: e => { boxes.forEach(([b, f]) => { b.checked = e.target.checked; e.target.checked ? mine.add(f.path) : mine.delete(f.path); }); redraw(); } }), el("span", { class: "hint" }, "tick all listed")) : null;
       return el("details", { class: "panel", open: opened.has(key) || (!opened.has("-" + key) && files.length <= 5 && key !== "skipped"), ontoggle: e => { e.target.open ? (opened.add(key), opened.delete("-" + key)) : (opened.delete(key), opened.add("-" + key)); } }, el("summary", {}, `${title}: ${c[key]}`), el("p", { class: "hint" }, hint),
-        all, ...files.map(f => el("label", { class: "row" }, ...(pickable ? [box(f)] : []), el("span", {}, f.name), el("span", { class: "hint" }, `${f.source} · ${size(f.size)}` + (f.problem ? ` · ${f.problem}` : "")))),
+        all, ...files.map(f => el("label", { class: "row" }, ...(pickable ? [box(f)] : []), el("span", {}, f.name), el("span", { class: "hint" }, `${f.source} · ${size(f.size)}` + (f.problem ? ` · ${f.problem}` : "")),
+          key === "duplicate" ? el("button", { type: "button", class: "link", onclick: e => { e.preventDefault(); compareDialog(f, () => { dupes.delete(f.path); return reload(); }); } }, "compare") : null)),
         c[key] > files.length ? el("p", { class: "hint" }, `…and ${c[key] - files.length} more`) : null, key === "duplicate" ? dupBar : null);
     };
     const waiting = c.new + c.changing + c.skipped + c.corrupted + c.duplicate;
@@ -115,6 +142,7 @@
     // The panel keeps itself up to date: the next import's time, the files waiting, a run that ends (then the list below is drawn again, unless you are in the middle of ticking files).
     const signature = d => JSON.stringify({ ...d, watch: { ...d.watch, now: 0 } });
     box.replaceChildren(build());
+    const reload = async () => { data = await api("/api/imports"); box.replaceChildren(build()); };
     const refresh = async () => { data = await api("/api/imports"); box.replaceChildren(build()); if (!ticked.size) again(); };  // (a run you started ended: the panel and the list show what it did)
     const timer = setInterval(async () => {
       if (!box.isConnected) { clearInterval(timer); return; }

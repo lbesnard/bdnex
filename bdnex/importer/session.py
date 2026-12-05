@@ -708,7 +708,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
 
         album_action, others = self._duplicate_album(path, candidate)
         if album_action == "skip":
-            self._log(path, DUPLICATE, score)
+            held = self.library.get_file(others[0]) if others else None
+            self._log(path, DUPLICATE, score, held["album_id"] if held else None)  # (the album it duplicates: the Imports page compares the two)
             return ImportResult(path, DUPLICATE, score=score, note="album already in library")
 
         existed = self.library.find_album(self.source.name, candidate.source_id) is not None

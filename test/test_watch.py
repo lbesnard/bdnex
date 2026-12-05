@@ -438,3 +438,22 @@ def test_a_copy_source_is_never_trashed_from_the_imports_page(env, tmp_path):
         lib.log_import(str(twin), "duplicate")
     got = client(on, allow_changes=True).post("/api/imports/trash", json={"paths": [str(twin)]}, headers=HEADERS).json()
     assert got["trashed"] == 0 and twin.exists() and "only copied from" in got["left"][0]
+
+
+def test_a_file_of_the_inbox_is_compared_with_the_library_files_it_may_duplicate(env, tmp_path):
+    from api.test_web_more import client
+    from bdnex.library import Library
+
+    settings, book, album = env
+    on = watching(settings, tmp_path, mode="move")
+    twin = _fresh_comic(tmp_path / "inbox", "twin.cbz")
+    with Library.for_settings(on) as lib:
+        album_id = lib.get_file(str(book))["album_id"]
+        lib.log_import(str(twin), "duplicate", 95, album_id)
+    web = client(on)
+    got = web.get("/api/imports/compare", params={"path": str(twin)}).json()
+    assert got["file"]["name"] == "twin.cbz" and got["file"]["format"] == "cbz" and got["file"]["pages"] == 1
+    mine = [o for o in got["others"] if o["file_id"] and o["how"] == "its album"]
+    assert mine and mine[0]["suggestion"] in ("inbox", "library") and mine[0]["reason"] and mine[0]["size"] > 0  # the library file of that album, with a verdict
+    assert web.get("/api/imports/compare", params={"path": str(book)}).status_code == 404  # (a library file is not under an import folder)
+    assert web.get("/api/imports/cover", params={"path": "/etc/passwd"}).status_code == 404
