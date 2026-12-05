@@ -387,3 +387,21 @@ def test_the_scope_accepts_a_run_and_nothing_else(env, tmp_path):
     web = client(watching(settings, tmp_path))
     assert web.get("/api/browse/files", params={"scope": "run:1764972000:1764972100"}).status_code == 200
     assert web.get("/api/browse/files", params={"scope": "run:1;drop:2"}).status_code == 400
+
+
+def test_a_run_lists_every_file_its_output_names_not_only_what_was_logged(env, tmp_path):
+    """A file skipped or found in the library at an earlier run is remembered, not logged again: the run still looked at it, and the page shows all of them."""
+    from bdnex.api.imports_api import _from_output, _summaries
+
+    text = ["== Result ==", "skipped     -  /inbox/a/one.cbz", "             skipped earlier; moved to the holding folder: /c/_unsorted/inbox/one.cbz",
+            "duplicate   -  /inbox/two.cbz", "             found in the library earlier", "complete   96.0  /inbox/three.cbz", "             -> Nains T3 Le trésor", "",
+            "See everything that was recorded with `bdnex ls --long`.", "3 file(s): 1 complete, 1 skipped, 1 duplicate"]
+    items = _from_output(text)
+    assert [(i["name"], i["outcome"]) for i in items] == [("one.cbz", "skipped"), ("two.cbz", "duplicate"), ("three.cbz", "imported")]
+    assert items[0]["why"].startswith("skipped earlier") and items[2]["album"] == "Nains T3 Le trésor" and items[2]["score"] == 96.0
+    assert items[2]["why"] == ""  # (the closing lines are not a file's reason)
+
+    class Job:
+        id, lines = 7, text
+    settings, book, album = env
+    assert _summaries(settings, [Job()]) == {7: {"skipped": 1, "duplicate": 1, "imported": 1}}

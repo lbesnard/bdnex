@@ -94,12 +94,22 @@ def _window(job) -> tuple[float, float]:
 
 
 def _summaries(settings, runs) -> dict[int, dict[str, int]]:
-    """``{run id: {outcome: files}}`` for each run: what its import wrote in the import log while it ran (one small query each)."""
-    if not runs or not settings.library_path.exists():
-        return {}
+    """``{run id: {outcome: files}}`` for each run: the files its own output names (all of them), else what its import wrote in the import log while it ran."""
     out: dict[int, dict[str, int]] = {}
+    rest = []
+    for job in runs:
+        items = [i for i in _from_output([_plain(line) for line in getattr(job, "lines", [])]) if i["outcome"] != "already"]
+        if items:
+            count: dict[str, int] = {}
+            for item in items:
+                count[item["outcome"]] = count.get(item["outcome"], 0) + 1
+            out[job.id] = count
+        else:
+            rest.append(job)
+    if not rest or not settings.library_path.exists():
+        return out
     with Library.for_settings(settings, readonly=True) as lib:
-        for job in runs:
+        for job in rest:
             start, end = _window(job)
             rows = lib.conn.execute("SELECT outcome, COUNT(*) FROM import_log WHERE at >= datetime(?, 'unixepoch') AND at <= datetime(?, 'unixepoch') GROUP BY outcome", (start, end))
             out[job.id] = {OUTCOMES.get(o, o): n for o, n in rows}
@@ -107,11 +117,15 @@ def _summaries(settings, runs) -> dict[int, dict[str, int]]:
 
 
 def _run_items(settings, job, limit: int = 5000) -> list[dict[str, Any]]:
-    """The files a run looked at: its name, what became of it, and the album it was linked to."""
+    """Every file a run looked at: its name, what became of it, the album it was linked to. The run's own output names them all (the import log only holds what was
+    decided in that run: a file skipped or found in the library at an earlier run is remembered, not logged again), so it is read first; the log is the fallback."""
+    text = [_plain(line) for line in job.lines]
+    items = _from_output(text)
+    if items:
+        return items[:limit]
     if not settings.library_path.exists():
         return []
     start, end = _window(job)
-    text = [_plain(line) for line in job.lines]
     with Library.for_settings(settings, readonly=True) as lib:
         rows = lib.conn.execute(
             "SELECT l.path, l.outcome, l.score, l.at, a.title, a.volume, s.name AS series FROM import_log l "
@@ -119,6 +133,25 @@ def _run_items(settings, job, limit: int = 5000) -> list[dict[str, Any]]:
             "WHERE l.at >= datetime(?, 'unixepoch') AND l.at <= datetime(?, 'unixepoch') ORDER BY l.id LIMIT ?", (start, end, limit)).fetchall()
         return [{"name": os.path.basename(r["path"]), "outcome": OUTCOMES.get(r["outcome"], r["outcome"]), "score": r["score"], "why": _why(text, os.path.basename(r["path"])),
                  "album": " ".join(x for x in (r["series"], f"T{r['volume']}" if r["volume"] else None, r["title"]) if x) or None} for r in rows]
+
+
+_LINE = __import__("re").compile(r"^(complete|matched|skipped|duplicate|failed|already|pretend)\s+(?:(\d+(?:\.\d+)?)|-)\s+(/.+)$")
+_WORDS = {"complete": "imported", "matched": "partial", "skipped": "skipped", "duplicate": "duplicate", "failed": "failed", "already": "already", "pretend": "pretend"}
+
+
+def _from_output(text: list[str]) -> list[dict[str, Any]]:
+    """The files of an import's ``Result`` listing: ``<outcome> <score> <path>``, then (indented) ``-> album`` and the note."""
+    items: list[dict[str, Any]] = []
+    for line in (t.strip() for t in text):
+        got = _LINE.match(line)
+        if got:
+            word, score, path = got.groups()
+            items.append({"name": os.path.basename(path), "outcome": _WORDS[word], "score": float(score) if score else None, "why": "", "album": None})
+        elif items and line.startswith("->"):
+            items[-1]["album"] = line[2:].strip()
+        elif items and not items[-1]["why"] and not line.startswith(("See ", "(", "bdnex")) and line and not line[0].isdigit() and not _LINE.match(line):
+            items[-1]["why"] = line[:200]
+    return items
 
 
 _ANSI = __import__("re").compile(r"\x1b\[[0-9;]*m")
