@@ -28,7 +28,7 @@ from bdnex.formatting import human_duration
 from bdnex.library import Library
 from bdnex.library.database import analyse_file
 from bdnex.library.hashing import file_md5
-from bdnex.library.scan import iter_comic_files
+from bdnex.library.scan import changing, iter_comic_files
 from bdnex.versions import compare, facts_of
 
 logger = logging.getLogger(__name__)
@@ -60,8 +60,9 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                  cover_check: Optional[bool] = None, series: Optional[str] = None,
                  phase: Optional[Callable[[str, str], None]] = None, retry_skipped: bool = False,
                  files_untouched: bool = False, verbosity: int = 1,
-                 pinned: Optional[Candidate] = None, duplicates: Optional[str] = None, refetch: Optional[bool] = None):
+                 pinned: Optional[Candidate] = None, duplicates: Optional[str] = None, refetch: Optional[bool] = None, settled: float = 0):
         self.library = library
+        self.settled = settled  # seconds a file must have stood still to be imported (`--settled`): one still being copied is left for the next run
         self._fresh: set[str] = set()  # album pages the queue has just downloaded
         self.refetch = refetch  # None: --force also asks the site again; False: match again but read the stored pages
         self.duplicates = duplicates  # `--keep-both`: this file is linked even when the album has another file (a spare version)
@@ -137,6 +138,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                 report.results.append(ImportResult(path, FAILED, note=f"{path!r} is not an existing file or folder"))
             else:
                 files.extend(self._collect([path]))
+        files = self._leave_changing(files, report)
         if not paths:  # no path: everything the library already knows
             files = [row["path"] for row in self.library.query([], files=True, light=True)]
         if not files:
@@ -594,6 +596,22 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
 
 
 
+
+    def _leave_changing(self, files: list[str], report: ImportReport) -> list[str]:
+        """Without the files written to in the last ``settled`` seconds: a copy that is not over would be read truncated. They are said, not logged
+        (they are not skipped by a decision: the next run takes them once they stand still)."""
+        if self.settled <= 0:
+            return files
+        now = time.time()
+        kept = []
+        for path in files:
+            if changing(path, self.settled, now):
+                report.results.append(ImportResult(path, SKIPPED, note=f"changed in the last {self.settled:g} s (still being copied?): left for the next run"))
+            else:
+                kept.append(path)
+        if len(kept) != len(files):
+            self.progress(f"{len(files) - len(kept)} file(s) changed in the last {self.settled:g} s: left for the next run")
+        return kept
 
     @staticmethod
     def _collect(paths: list[str]) -> list[str]:

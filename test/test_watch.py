@@ -40,7 +40,7 @@ def test_a_look_starts_a_question_free_import_of_the_sources(env, tmp_path):
     assert watcher.look() is True
     job = manager.get(watcher.last_job)
     assert job.command == "watch" and job.interactive is False
-    assert job.argv == ["--unattended", "--sources"]  # no "-n": a real run, and nothing asked
+    assert job.argv == ["--unattended", "--sources", "--settled", "60"]  # no "-n": a real run, nothing asked, and a file still being copied waits
     wait_for(manager, job.id)
     assert manager.get(job.id).status in ("done", "failed")  # (there is no album list here: it says so and stops)
 
@@ -173,3 +173,95 @@ def test_no_run_is_started_while_none_of_the_sources_is_there(env, tmp_path):
     manager = jobs.JobManager(on, store=tmp_path / "h.json")
     watcher = Watcher(on, manager)
     assert watcher.look() is False and watcher.last_job is None and manager.get(1) is None
+
+
+def _fresh_comic(folder, name="a.cbz"):
+    import zipfile
+
+    with zipfile.ZipFile(folder / name, "w") as z:
+        z.writestr("1.jpg", b"x")
+    return folder / name
+
+
+def test_the_import_folders_say_what_is_new_still_changing_or_skipped(env, tmp_path):
+    from bdnex.importer import arrivals
+    from bdnex.library import Library
+
+    settings, book, album = env
+    on = watching(settings, tmp_path)
+    inbox = tmp_path / "inbox"
+    fresh = _fresh_comic(inbox, "fresh.cbz")
+    old = _fresh_comic(inbox, "old.cbz")
+    import os
+    import time
+
+    os.utime(old, (time.time() - 7200, time.time() - 7200))
+    with Library.for_settings(on) as lib:
+        got = arrivals.look(lib, on, settle=0)
+        assert got["counts"] == {"imported": 0, "skipped": 0, "changing": 0, "new": 2}
+        got = arrivals.look(lib, on, settle=3600)  # (the change time of both is just now: neither has stood still for an hour)
+        assert got["counts"]["changing"] == 2 and got["counts"]["new"] == 0
+        assert {f["name"] for f in got["files"]["changing"]} == {"fresh.cbz", "old.cbz"} and got["sources"][0]["present"] is True
+        lib.log_import(str(fresh), "skipped")  # an import that could not decide: it needs you, whatever its age
+        got = arrivals.look(lib, on, settle=0)
+        assert got["counts"]["skipped"] == 1 and got["counts"]["new"] == 1 and got["files"]["skipped"][0]["name"] == "fresh.cbz"
+
+
+def test_look_now_starts_the_import_even_when_the_watch_is_off_and_does_not_start_two(env, tmp_path):
+    settings, book, album = env
+    off = watching(settings, tmp_path, enabled=False)
+    manager = jobs.JobManager(off, store=tmp_path / "h.json")
+    watcher = Watcher(off, manager)
+    assert watcher.look() is False  # the timer does nothing while the watch is off
+    assert watcher.look(now=True) is True and watcher.last_at is not None
+    job = manager.get(watcher.last_job)
+    assert job.command == "watch" and job.argv == ["--unattended", "--sources", "--settled", "60"]
+    if job.status in ("running", "queued"):
+        assert watcher.look(now=True) is False and "already" in watcher.reason  # one at a time
+    nothing = watching(settings, tmp_path, sources=False)
+    again = Watcher(nothing, jobs.JobManager(nothing, store=tmp_path / "h2.json"))
+    assert again.look(now=True) is False and "no import source" in again.reason
+
+
+def test_the_imports_page_answers_and_look_now_needs_changes_on(env, tmp_path):
+    from api.test_web_more import HEADERS, client
+
+    settings, book, album = env
+    on = watching(settings, tmp_path)
+    _fresh_comic(tmp_path / "inbox")
+    web = client(on)  # read only
+    data = web.get("/api/imports").json()
+    assert data["watch"]["enabled"] is True and data["watch"]["settle"] == 60 and data["sources"][0]["name"] == "inbox"
+    assert data["counts"]["changing"] == 1 and data["files"]["changing"][0]["name"] == "a.cbz"  # (just written: still changing)
+    assert set(data["added"]) == {"day", "week"} and data["runs"] == []
+    assert web.post("/api/imports/look", json={}, headers=HEADERS).status_code == 403
+    web = client(on, allow_changes=True)
+    got = web.post("/api/imports/look", json={}, headers=HEADERS).json()
+    assert got["started"] is True and isinstance(got["job"], int)
+    assert web.post("/api/imports/look", json={}, headers=HEADERS).json()["started"] in (True, False)
+
+
+def test_a_file_the_library_has_or_copied_is_counted_as_imported_and_long_lists_are_cut(env, tmp_path, monkeypatch):
+    import zipfile
+
+    from bdnex.importer import arrivals
+    from bdnex.library import Library
+
+    settings, book, album = env
+    on = watching(settings, tmp_path)
+    inbox = tmp_path / "inbox"
+    for name in ("copied.cbz", "mine.cbz", "x.cbz", "y.cbz"):
+        with zipfile.ZipFile(inbox / name, "w") as z:
+            z.writestr("1.jpg", name.encode() * 50)
+    with Library.for_settings(on) as lib:
+        lib.add_file(str(inbox / "mine.cbz"))  # (a file the library has under that very path: a source whose files are indexed in place)
+        copy = tmp_path / "in-collection.cbz"
+        copy.write_bytes((inbox / "copied.cbz").read_bytes())
+        lib.add_file(str(copy))
+        lib.record_origin(str(copy), str(inbox / "copied.cbz"), 1, 1.0)
+        got = arrivals.look(lib, on, settle=0)
+        assert got["counts"] == {"imported": 2, "skipped": 0, "changing": 0, "new": 2}
+        monkeypatch.setattr(arrivals, "LIST_MAX", 1)
+        got = arrivals.look(lib, on, settle=0)
+        assert got["counts"]["new"] == 2 and len(got["files"]["new"]) == 1  # counted, not all named
+

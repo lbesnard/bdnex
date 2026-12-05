@@ -1412,7 +1412,7 @@ async function route() {
     return route();
   }
   const entry = VIEWS[id === "albums" ? "library" : id] || VIEWS.overview;
-  if (id === "library" && typeof libraryRestore === "function" && libraryRestore(params)) { drawNav(); return; }  // Back / Forward inside the Library
+  if ((id === "library" || id === "imports") && typeof libraryRestore === "function" && libraryRestore(params)) { drawNav(); return; }  // Back / Forward inside the Library
   following += 1; if (stopFollowKeys) stopFollowKeys(); drawToken += 1;  // leaving a job's page: its polling and its keys end with it
   drawNav(); loading();
   try {  // a link such as #/albums?q=series:nains or #/series?name=nains opens the view already filtered
@@ -1423,7 +1423,7 @@ async function route() {
     else if (id === "series") await entry.draw(params.get("name") || "", params.get("missing") === "1");
     else if (id === "files" || id === "people") await entry.draw(params.get("q") || "");
     else if (id === "tasks") await entry.draw(params.get("job"));
-    else if (id === "library") await entry.draw(params);
+    else if (id === "library" || id === "imports") await entry.draw(params);
     else await entry.draw();
   } catch (e) { failure(e); }
   window.scrollTo(0, 0);

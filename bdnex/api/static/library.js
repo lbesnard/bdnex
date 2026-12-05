@@ -433,8 +433,11 @@ const libraryShell = () => libraryShellNode;
 
 const NOT_CONFIRMED = "Review:not confirmed";  // the filter group and value of browse.GROUPS
 
-async function drawLibrary(params) {
+// `page`: the Library, or another page that is the same list with something of its own (the Imports page: its own title, a panel above, and the files added last
+// by default). `page.id` is its address (`#/library`, `#/imports`); `page.top` an element drawn above the list.
+async function drawLibrary(params, page = { id: "library" }) {
   const mine = ++drawToken;
+  if (page.defaultFacet && ![...params.keys()].length) params = new URLSearchParams([["facet", page.defaultFacet]]);
   komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
   const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
   const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
@@ -464,7 +467,7 @@ async function drawLibrary(params) {
     state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
     if (state.search) q.set("q", state.search);
     if (state.current) q.set("file", String(state.current.file_id));
-    const url = "#/library" + (q.toString() ? "?" + q : "");
+    const url = "#/" + (page.id || "library") + (q.toString() ? "?" + q : "");
     const drawer = !!(shell && shell.classList.contains("panel-open"));
     const sheet = !!state.current && !!(push || (history.state && history.state.sheet));  // this entry opened the file's card
     if (push && url !== location.hash) history.pushState({ drawer, sheet }, "", url); else history.replaceState({ drawer, sheet }, "", url);
@@ -477,7 +480,7 @@ async function drawLibrary(params) {
   };
   // Back and Forward inside the Library: the page puts the step back without drawing everything again (route() asks it first)
   const restore = p => {
-    if (!shell || !shell.isConnected) return false;
+    if (!shell || !shell.isConnected || location.hash.slice(2).split("?")[0] !== (page.id || "library")) return false;  // (another page that draws this list: drawn again)
     state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.search = (p.get("q") || "").trim(); state.ticked.clear();
     for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }
     wanted = Number(p.get("file")) || null; searchInput.value = state.search;
@@ -1012,6 +1015,6 @@ async function drawLibrary(params) {
       pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
     el("div", { class: "lib-main" }, searchForm, chips, checkNote, status, bar, detail, table, more));
-  render(...header("Library", "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), shell);
+  render(...header(page.title || "Library", page.subtitle || "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), ...(page.top ? [page.top] : []), shell);
   await load(false);
 }

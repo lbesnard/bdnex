@@ -50,6 +50,7 @@ trash:
 watch:
   enabled: false                         # `bdnex serve` looks at the import sources by itself and imports what is new, asking nothing
   interval: 15                           # minutes between two looks
+  settle: 60                             # seconds a file must stand still before it is imported: one still being copied waits for the next look (0: no wait)
 
 hooks:                                   # commands of your own, run (not through a shell) after bdnex changed something
   after_import: []                       # e.g. ["bdnex komga push -y"]: after an import that linked files

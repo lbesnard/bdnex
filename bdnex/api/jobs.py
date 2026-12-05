@@ -133,6 +133,11 @@ def _import_command(options: dict, settings):
         argv.append("--" + where.replace("_", "-"))
     if options.get("force"):
         argv.append("--force")  # redo the steps for files that are already done: a rematch
+    settled = options.get("settled") or 0
+    if isinstance(settled, bool) or not isinstance(settled, (int, float)) or not 0 <= settled <= 86400:
+        raise JobError("`settled` is a number of seconds, 0 to 86400")
+    if settled:
+        argv += ["--settled", f"{settled:g}"]  # the files still being copied wait for the next run
     argv += _paths(options, settings)
     return (lambda out: import_cmd.run(argv, out=out)), argv
 

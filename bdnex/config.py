@@ -159,6 +159,7 @@ class Trash(_Section):
 class Watch(_Section):
     enabled: bool
     interval: int = Field(ge=1, le=1440)  # minutes between two looks at the import sources
+    settle: int = Field(default=60, ge=0, le=86400)  # seconds a file must stand still before it is imported (a copy that is not over is left)
 
 
 class Hooks(_Section):

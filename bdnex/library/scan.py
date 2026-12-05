@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,6 +63,18 @@ def iter_comic_files(root) -> Iterator[str]:
         and not any(part.startswith(".") for part in p.relative_to(root).parts[:-1])
     ]
     yield from sorted(paths)
+
+
+def changing(path, seconds: float, now: Optional[float] = None) -> bool:
+    """Was the file written to in the last ``seconds``? A file that is still being copied is: its modification time moves, and its change time (which
+    a copy cannot set back, whatever it does to the modification time) too. A file that cannot be looked at counts as changing."""
+    if seconds <= 0:
+        return False
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return True
+    return (time.time() if now is None else now) - max(stat.st_mtime, stat.st_ctime) < seconds
 
 
 def _count_images(names) -> int:

@@ -81,6 +81,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--database-only", action="store_true",
                         help="only fill the library: no comic file is moved, copied, written, converted, replaced or "
                              "deleted, whatever the configuration says (a duplicate is skipped, not replaced)")
+    parser.add_argument("--settled", type=float, default=0, metavar="SECONDS",
+                        help="leave the files written to in the last SECONDS for the next run (a copy that is not over would be read truncated); "
+                             "0, the default, takes every file. The folder watch uses `watch.settle`")
     parser.add_argument("--cover-check", action=argparse.BooleanOptionalAction, default=None,
                         help="compare each file's cover with its album's (one request per album; needs "
                              "`pip install opencv-python-headless`); default: `cover.check`")
@@ -249,7 +252,7 @@ def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
         prompter = None if args.unattended else new_prompter(source=source, thumbnails=settings.import_.thumbnails)
         session = ImportSession(library, source, settings, prompter=prompter,
                                 pretend=args.pretend, force=args.force, auto=args.auto, steps=steps, retry_skipped=getattr(args, "retry_skipped", False),
-                                workers=args.workers, cover_check=args.cover_check, series=args.series, files_untouched=args.database_only, duplicates="keep_both" if args.keep_both else None, verbosity=args.verbose, pinned=pinned, refetch=(refetch if args.album else None), progress=progress, bar=lambda total, label: Bar(total, label),
+                                workers=args.workers, cover_check=args.cover_check, series=args.series, files_untouched=args.database_only, settled=max(0.0, args.settled), duplicates="keep_both" if args.keep_both else None, verbosity=args.verbose, pinned=pinned, refetch=(refetch if args.album else None), progress=progress, bar=lambda total, label: Bar(total, label),
                                 phase=lambda step, title: banner(title, steps_order.index(step) + 1, len(steps_order)))
         try:
             report = session.run(args.paths)
