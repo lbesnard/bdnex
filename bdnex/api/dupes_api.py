@@ -59,6 +59,15 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
 
     waiting: dict[str, int] = {}  # "what:group key" -> the queued job that will do it: deciding the same group again while it waits queues nothing more
 
+    def pending_groups() -> set[str]:
+        """The groups with a decision (resolve, dismiss) queued or running: their keys."""
+        out = set()
+        for what, job_id in list(waiting.items()):
+            held = jobs.get(job_id)
+            if held is not None and held.status in ("queued", "running") and what.split(":", 1)[0] in ("resolve", "dismiss"):
+                out.add(what.split(":", 1)[1])
+        return out
+
     def run_or_queue(request: Request, label: str, work, key: str = ""):
         """Do a change now, or, while a task runs, queue it behind the running one (as linking and confirming do): it is done when its turn comes, in order,
         and the page follows the job. ``work()`` returns ``(answer, detail)``; a refusal that comes only at its turn fails the job and says why there."""
@@ -92,6 +101,11 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
                    editions: bool = Query(False, description="also the files that are different editions of their album (you chose them), which are two books and not listed by default"),
                    lib: Library = Depends(library_dep)):
         found = dupes.listing(lib, settings, state, why, offset, limit, editions)
+        if state == "open":  # a group decided and waiting its turn behind a running task is not open to decide again (the queue lives in memory: a restart drops it, and the group is back)
+            hidden = pending_groups()
+            found["items"] = [item for item in found["items"] if item["key"] not in hidden]
+            found["total"] = max(0, found["total"] - len(hidden))
+            found["counts"] = {**found["counts"], "open": max(0, found["counts"]["open"] - len(hidden))}
         found["covers_scanned"] = bool(lib.conn.execute("SELECT 1 FROM files WHERE cover_hash IS NOT NULL LIMIT 1").fetchone())
         found["reasons"] = list(dupes.WHY)
         found["version_labels"] = labels.version_labels(settings, lib)

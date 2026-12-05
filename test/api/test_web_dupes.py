@@ -150,3 +150,24 @@ def test_deciding_the_same_group_again_while_it_waits_in_the_queue_queues_nothin
         time.sleep(0.05)
     third = web.post("/api/dupes/resolve", json=body, headers=HEADERS)
     assert third.status_code in (200, 409) and not third.json().get("already")  # (decided now: a new answer is a new question, not the old job)
+
+
+def test_a_group_whose_decision_waits_in_the_queue_is_not_listed_as_open(twins, monkeypatch):
+    """Whatever the page does (it was left and opened again, another device), a pair decided and waiting its turn is not offered again. The queue is in memory:
+    a server that restarts drops the waiting decision, and the group is back, still to decide."""
+    import threading
+
+    from bdnex.api import jobs
+
+    settings, album, paths, ids = twins
+    release = threading.Event()
+    monkeypatch.setitem(jobs.SPECS, "slow", jobs.Spec("slow", False, lambda options, settings: (lambda out: release.wait(5) and 0, [])))
+    web = client(settings, allow_changes=True)
+    web.post("/api/jobs", json={"command": "slow"})
+    listed = web.get("/api/dupes").json()
+    key = listed["items"][0]["key"]
+    body = {"key": key, "choices": [{"file_id": ids[0], "action": "spare", "note": ""}, {"file_id": ids[1], "action": "keep", "note": ""}]}
+    assert web.post("/api/dupes/resolve", json=body, headers=HEADERS).json()["queued"]
+    after = web.get("/api/dupes").json()
+    assert key not in [item["key"] for item in after["items"]] and after["total"] == listed["total"] - 1 and after["counts"]["open"] == listed["counts"]["open"] - 1
+    release.set()
