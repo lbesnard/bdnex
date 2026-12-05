@@ -47,7 +47,7 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
                 "watch": {"enabled": settings.watch.enabled, "interval": settings.watch.interval, "settle": settings.watch.settle,
                           "last_at": watcher.last_at, "next_at": watcher.next_at if settings.watch.enabled else None, "now": time.time()},
                 "runs": [{"id": job.id, "status": job.status, "started": job.started, "finished": job.finished,
-                          "tail": [line for line in job.lines if line.strip()][-3:], "outcomes": summaries.get(job.id, {})} for job in runs],
+                          "tail": [line for line in job.lines if line.strip()][-3:], "progress": _progress(job), "outcomes": summaries.get(job.id, {})} for job in runs],
                 "added": {"day": _added(settings, "-1 day"), "week": _added(settings, "-7 days")}, "unsorted": _unsorted(settings)}
 
     @app.get("/api/imports/run/{job_id}", dependencies=guarded,
@@ -293,6 +293,20 @@ def _why(text: list[str], name: str) -> str:
             rest = line.split(name, 1)[1].strip(" :-—·→()")
             if len(rest) > 3:
                 return rest[:200]
+    return ""
+
+
+_COUNT = __import__("re").compile(r"\[(\d+)/(\d+)\]\s*(\d+%)?")
+
+
+def _progress(job) -> str:
+    """How far a run that has not ended is: its last ``[12/51] 23%`` line (the import's own progress), else nothing."""
+    if job.status not in ("running", "queued"):
+        return ""
+    for line in reversed(job.lines):
+        got = _COUNT.search(_plain(line))
+        if got:
+            return f"{got.group(1)} of {got.group(2)} file(s)" + (f" ({got.group(3)})" if got.group(3) else "")
     return ""
 
 

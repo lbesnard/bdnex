@@ -11,6 +11,9 @@
     ["corrupted", "Corrupted", "The archive is damaged (a page fails its check, or it does not open). It is left where it is and never put in the holding folder: download it again."]];
   const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const inMinutes = seconds => seconds < 60 ? "in under a minute" : seconds < 3600 ? `in ${Math.round(seconds / 60)} min` : `in ${Math.floor(seconds / 3600)} h ${Math.round(seconds % 3600 / 60)} min`;
+  const live = r => r.status === "running" || r.status === "queued";
+  // A run that has not ended has no result list yet: say how far it is, not "no file"
+  const progressOf = r => r.progress ? "matching: " + r.progress : r.status === "queued" ? "waiting for the running task" : "starting…";
   const outcomeText = o => Object.entries(o || {}).map(([k, n]) => `${n} ${k}`).join(", ") || "no file";
 
   // A file of the inbox next to the library files it may duplicate: the first pages side by side, format, size, pages, sharpness, and which one is better. Read from the whole file: a moment.
@@ -91,12 +94,12 @@
           const groups = ORDER.map(([key, title]) => [key, title, got.items.filter(i => i.outcome === key)]).filter(([, , items]) => items.length);
           list.replaceChildren(...(groups.length ? groups.map(([key, title, items]) => el("details", { open: key === "failed" || key === "imported" },
             el("summary", {}, el("span", { class: "tag " + (key === "imported" ? "ok" : key === "failed" ? "warn" : "") }, title), ` ${items.length}`), ...items.map(line)))
-            : [el("p", { class: "hint" }, "This run looked at no file.")]),
+            : [el("p", { class: "hint" }, live(r) ? "This run is still going: its files are listed here when it ends. " + progressOf(r) : "This run looked at no file.")]),
             ...got.problems.map(t => el("p", { class: "hint warn" }, t)));
         } catch (e) { loaded = false; list.replaceChildren(el("p", { class: "hint" }, e.message)); }
       };
       const one = el("details", { open: opened.has(key), ontoggle: e => { e.target.open ? opened.add(key) : opened.delete(key); if (e.target.open) fill(); } },
-        el("summary", {}, `${when(r.started)} · `, el("span", { class: "tag " + (r.status === "failed" ? "warn" : r.status === "done" ? "ok" : "") }, r.status), ` · ${outcomeText(r.outcomes)} · `,
+        el("summary", {}, `${when(r.started)} · `, el("span", { class: "tag " + (r.status === "failed" ? "warn" : r.status === "done" ? "ok" : "") }, r.status), ` · ${live(r) ? progressOf(r) : outcomeText(r.outcomes)} · `,
           el("a", { href: "#/imports?scope=" + encodeURIComponent(`run:${r.started}:${r.finished || Date.now() / 1000}`), title: "The albums this run linked, in the list below (the files it did not match have no album)" }, "see its albums below")), list);
       if (opened.has(key)) fill();
       return one;

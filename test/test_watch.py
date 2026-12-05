@@ -475,3 +475,14 @@ def test_the_comparison_of_an_identical_file_lists_only_the_identical_one(env, t
         lib.log_import(str(twin), "duplicate", 95, lib.get_file(str(book))["album_id"])
     others = client(on).get("/api/imports/compare", params={"path": str(twin)}).json()["others"]
     assert [o["how"] for o in others] == ["the identical file"] and others[0]["relation"] == "identical"  # (not its album's other files, not the closest names)
+
+
+def test_a_run_that_has_not_ended_says_how_far_it_is(env):
+    from bdnex.api import imports_api
+
+    job = type("J", (), {"status": "running", "lines": ["Step 1/2  Matching 51 file(s) to albums", "[12/51] 23%  about 4 min left", "failed: x.cbz - not a CBZ"]})()
+    assert imports_api._progress(job) == "12 of 51 file(s) (23%)"
+    job.status = "done"
+    assert imports_api._progress(job) == ""
+    job.status, job.lines = "running", ["starting"]
+    assert imports_api._progress(job) == ""
