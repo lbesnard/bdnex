@@ -515,18 +515,19 @@ Examples:
 The albums you want and do not have yet: add them, and their details are read; a file linked to one clears it.
 
 ```text
-usage: bdnex wish [-h] [--origin {all,franco-belge,manga,comics}]
+usage: bdnex wish [-h] [--no-covers] [--origin {all,franco-belge,manga,comics}]
                   [--only {readers,editorial}] [--add] [--refresh] [--limit N]
-                  [{ls,add,rm,fetch,top}] [ALBUM ...]
+                  [{ls,add,rm,fetch,covers,top}] [ALBUM ...]
 
 ``bdnex wish``: the albums you want and do not have yet.
 
 positional arguments:
-  {ls,add,rm,fetch,top}
+  {ls,add,rm,fetch,covers,top}
                         ls: the wanted albums (the default); add ALBUM...: wish for
-                        albums; rm ALBUM...: take a wish back; fetch: read their
-                        pages; top PERIOD: the albums of a bdgest.com Top 5 (--add
-                        wishes for them)
+                        albums; rm ALBUM...: take a wish back; fetch: read their pages
+                        and download their covers; covers: only the covers; top
+                        PERIOD: the albums of a bdgest.com Top 5 (--add wishes for
+                        them)
   ALBUM                 for add: an album's page address or its number on the site;
                         for rm: its number in this library (`ls` shows it); for top: a
                         month (09/2026), a year (2026) or the address of a bdgest.com
@@ -534,6 +535,8 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
+  --no-covers           fetch: read the pages only (the covers are the `covers`
+                        action)
   --origin {all,franco-belge,manga,comics}
                         top: the readers' list of this origin (the year page is asked
                         for it too)
@@ -549,7 +552,9 @@ A wanted album is a record with no file, marked `wanted` (`bdnex ls attr:wanted`
 them too). When a file is linked to it, by an import or by hand, the wish is granted
 and the mark goes by itself. `add` makes the record from the album list, offline;
 `fetch` then reads each album's page and downloads its cover (slow: the pages come
-through your page fetcher).
+through your page fetcher); `covers` only downloads the covers of the pages already
+read (a plain request: on the web page it is a task of its own, beside the one that
+reads the pages).
 
 Examples:
   bdnex wish add 245127                                want an album: its page address or its number on the site (the record comes from the album list, offline)

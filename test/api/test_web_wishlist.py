@@ -276,3 +276,88 @@ def test_an_album_whose_cover_never_came_is_still_counted_as_missing_something(e
         wishlist.fetch(lib, settings, source, say=lambda line: None)
     done = web.get("/api/wishlist").json()
     assert (done["unread"], done["missing"]) == (0, 0) and done["items"][0]["to_fetch"] is False
+
+
+def test_the_pages_and_the_covers_are_two_pieces_of_work(env, monkeypatch):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None)
+        asked = []
+        monkeypatch.setattr(source, "fetch_cover", lambda url: asked.append(url) or _a_cover())
+        assert wishlist.fetch(lib, settings, source, say=lambda line: None, covers=False) == {"read": 1, "covers": 0, "failed": 0} and asked == []  # pages only
+        assert wishlist.rows(lib)[0]["has_cover"] is False and wishlist.rows(lib)[0]["to_fetch"] is True
+        assert wishlist.fetch_covers(lib, settings, source, say=lambda line: None) == {"covers": 1, "failed": 0} and len(asked) == 1
+        assert wishlist.rows(lib)[0]["has_cover"] is True
+        assert wishlist.fetch_covers(lib, settings, source, say=lambda line: None) == {"covers": 0, "failed": 0}  # nothing left
+
+
+def test_the_covers_task_follows_the_pages_being_read_and_does_a_last_pass_after_them(env, monkeypatch):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None)
+        monkeypatch.setattr(source, "fetch_cover", lambda url: _a_cover())
+        asked = iter([True, True, False])  # the pages are read for two looks, then they are not
+        seen = []
+
+        def reading():
+            answer = next(asked)
+            seen.append(answer)
+            if len(seen) == 2:  # the page of the album arrives between two looks
+                wishlist.fetch(lib, settings, source, say=lambda line: None, covers=False)
+            return answer
+
+        done = wishlist.fetch_covers(lib, settings, source, say=lambda line: None, keep_going=reading, wait=0)
+        assert seen == [True, True, False] and done == {"covers": 1, "failed": 0}  # picked up as soon as the page was there, then it stopped
+        assert wishlist.rows(lib)[0]["has_cover"] is True
+
+
+def test_a_cover_that_fails_is_not_asked_again_in_the_same_run(env, monkeypatch):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None)
+        wishlist.fetch(lib, settings, source, say=lambda line: None, covers=False)
+        asked = []
+        monkeypatch.setattr(source, "fetch_cover", lambda url: asked.append(url) or (_ for _ in ()).throw(OSError("down")))
+        looks = iter([True, True, True, False])
+        done = wishlist.fetch_covers(lib, settings, source, say=lambda line: None, keep_going=lambda: next(looks), wait=0)
+        assert done == {"covers": 0, "failed": 1} and len(asked) == 1  # four looks, one request
+
+
+def test_the_commands_read_pages_only_or_covers_only(env, monkeypatch):
+    import io
+
+    from bdnex.importer import registry
+    from bdnex.ui import wish_cmd
+
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+
+    def source_of_the_fixtures(name, library, options):
+        source = Bedetheque(library, fetch=FakeWeb(), sleep=lambda s: None)
+        source.fetch_cover = lambda url: _a_cover()
+        return source
+
+    monkeypatch.setattr(registry, "create_source", source_of_the_fixtures)
+    out = io.StringIO()
+    assert wish_cmd.run(["fetch", "--no-covers"], out=out) == 0 and "1 page(s) read" in out.getvalue() and "cover(s)" not in out.getvalue()
+    out = io.StringIO()
+    assert wish_cmd.run(["covers"], out=out) == 0 and "1 cover(s) downloaded" in out.getvalue()
+    with pytest.raises(SystemExit):
+        wish_cmd.run(["covers", "x"], out=io.StringIO())  # takes no album
+
+
+def test_adding_albums_starts_the_pages_task_and_the_covers_task(env, monkeypatch):
+    from bdnex.api import jobs
+
+    settings, _, _ = env
+    for name in ("wish-fetch", "wish-covers"):
+        monkeypatch.setitem(jobs.SPECS, name, jobs.Spec(name, True, lambda o, s: ((lambda out: 0), []), preview=False, listed=False, lane=jobs.SPECS[name].lane))
+    web = client(settings, allow_changes=True)
+    got = web.post("/api/wishlist", json={"albums": [NAINS], "fetch": True}, headers=HEADERS).json()
+    assert got["job"]
+    wait(web, got["job"])
+    commands = sorted(j["command"] for j in web.get("/api/jobs").json()["items"])
+    assert commands == ["wish-covers", "wish-fetch"]

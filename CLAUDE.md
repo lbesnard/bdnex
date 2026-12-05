@@ -99,7 +99,7 @@ About 1900 tests; the whole suite takes ~6 minutes, so run the tests of what you
   `textContent`, never `innerHTML`; the CSP forbids inline scripts (no `<script>` bodies, no `onclick=`).
 - Reading opens the library read-only. **Changing is off unless `api.allow_changes`**, then needs the token, the `X-Requested-With: bdnex`
   header and a same-site `Origin` (`can_change` in `app.py`); a real change is logged (`protect` → `<library>.changes.jsonl`, `GET /api/history`).
-- Tasks are `jobs.SPECS`: a fixed list that runs the CLI `run(argv, out=...)` functions in a thread, one at a time, never an arbitrary
+- Tasks are `jobs.SPECS`: a fixed list that runs the CLI `run(argv, out=...)` functions in a thread, one at a time per lane (`Spec.lane`: **site** = reaches the site through the page fetcher, **covers** = plain cover requests, **library** = the rest; the three go side by side, so a long page read never holds up a change of the library: `jobs.busy()` / `queued()` look at the library lane and at `exclusive` jobs). A task that acts on what the library holds (`Spec.exclusive`: write, move, convert, repair, undo, relocate, `komga-push`, an import that may move files, reset) waits until every lane is idle, jobs queued before it included, and nothing starts beside it: a new task of that kind is `exclusive=True`. Never an arbitrary
   command line. A real run adds `--force`; previews use `-n`. **New web feature that writes = a new spec + tests**, a row in `COMMAND_OF` /
   `EVERYTHING` in `test/api/test_jobs_match_the_cli.py` (it checks every flag a task builds against the command's `--help`), and the route
   or task in `docs/guides/api.md`.

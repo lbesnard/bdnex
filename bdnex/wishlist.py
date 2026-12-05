@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import datetime
 import logging
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from bdnex.library import Library
 from bdnex.library.query import fold
@@ -133,15 +133,13 @@ def listing(library: Library, sort: str = "added", desc: bool = False, q: str = 
             "years": sorted(years.items(), reverse=True)}
 
 
-def fetch(library: Library, settings, source, say=print) -> dict[str, int]:
-    """Read the page and download the cover of the wanted albums that miss them. A page that cannot be read is
-    left for the next time. The pages come through the configured fetcher, so this is slow: it is a task on the page."""
-    from bdnex.importer import covers
-
+def fetch(library: Library, settings, source, say=print, covers: bool = True) -> dict[str, int]:
+    """Read the page of the wanted albums that miss it and, with ``covers``, download the cover of those that miss it too. A page that cannot be read is
+    left for the next time. The pages come through the configured fetcher, so this is slow: it is a task on the page. The page's own task reads pages
+    only (``covers=False``): the covers are another task, in a queue of its own, that goes on beside it (:func:`fetch_covers`)."""
     done = {"read": 0, "covers": 0, "failed": 0}
     wanted = rows(library)
     for number, row in enumerate(wanted, 1):
-        album = library.get_album(row["album_id"]) or {}
         if not row["read"]:
             say(f"[{number}/{len(wanted)}] reading {row['label']}")
             try:
@@ -151,13 +149,47 @@ def fetch(library: Library, settings, source, say=print) -> dict[str, int]:
                 say(f"    page unavailable: {err}")
                 done["failed"] += 1
                 continue
-            album = library.get_album(row["album_id"]) or {}
-        if album.get("cover_url") and not album.get("cover_file") and settings.cover.download:
-            try:
-                data = source.fetch_cover(album["cover_url"])
-                covers.check_cover_image(data)
-                library.set_cover_file(album["id"], covers.save_cover(settings.cover_path, album["source"], album["source_id"], data))
-                done["covers"] += 1
-            except (covers.CoverError, *source.fetch_errors) as err:  # a cover is a help, never a reason to stop
-                say(f"    cover not downloaded: {err}")
+        if covers:
+            done["covers"] += fetch_covers(library, settings, source, say, only=row["album_id"])["covers"]
     return done
+
+
+def _uncovered(library: Library, only: Optional[int] = None) -> list[dict[str, Any]]:
+    """The wished albums whose page names a cover that was never downloaded."""
+    sql = ("SELECT a.id, a.source, a.source_id, a.cover_url, a.title FROM albums a WHERE a.cover_url IS NOT NULL AND a.cover_url != '' AND a.cover_file IS NULL "
+           "AND a.id IN (SELECT album_id FROM album_attrs WHERE key = ?)" + (" AND a.id = ?" if only is not None else "") + " ORDER BY a.id")
+    return [dict(r) for r in library.conn.execute(sql, (MARK, only) if only is not None else (MARK,))]
+
+
+def fetch_covers(library: Library, settings, source, say=print, only: Optional[int] = None, keep_going: Optional[Callable[[], bool]] = None,
+                 wait: float = 3.0) -> dict[str, int]:
+    """Download the cover of the wished albums whose page names one. A cover is a plain request (not the page fetcher): it is its own task, in its
+    own queue, so it neither waits for the pages being read nor holds them up. ``keep_going()`` (a task that follows the reading of the pages): while it
+    says the pages are still being read, the covers of the pages that came are downloaded and the task looks again every ``wait`` seconds; one last pass
+    follows the end of the reading. An album whose cover failed is not asked again in the same run. Never raises for a cover."""
+    import time
+
+    from bdnex.importer import covers
+
+    done = {"covers": 0, "failed": 0}
+    if not settings.cover.download:
+        return done
+    tried: set[int] = set()
+    while True:
+        reading = bool(keep_going()) if keep_going else False  # asked BEFORE the pass: the last pass is after the reading ended
+        for row in _uncovered(library, only):
+            if row["id"] in tried:
+                continue
+            tried.add(row["id"])
+            try:
+                data = source.fetch_cover(row["cover_url"])
+                covers.check_cover_image(data)
+                library.set_cover_file(row["id"], covers.save_cover(settings.cover_path, row["source"], row["source_id"], data))
+                done["covers"] += 1
+                say(f"cover: {row['title']}")
+            except (covers.CoverError, OSError, ValueError) as err:  # a cover is a help, never a reason to stop
+                say(f"    cover not downloaded ({row['title']}): {err}")
+                done["failed"] += 1
+        if not reading:
+            return done
+        time.sleep(wait)

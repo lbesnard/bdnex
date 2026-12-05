@@ -165,9 +165,9 @@
 
   async function drawWishlist(follow = null) {  // `follow`: the id of a task to show here while it reads the details
     const mine = ++drawToken;
-    const progress = el("div", {}), removeBar = el("div", { class: "row" }), status = el("p", { class: "hint", role: "status" });
+    const progress = el("div", {}), coverLine = el("p", { class: "hint", role: "status" }), removeBar = el("div", { class: "row" }), status = el("p", { class: "hint", role: "status" });
     const listBox = el("div", { class: "panel wishes" }), more = el("div", { class: "more" }), details = el("span");
-    let loaded = [], total = 0, count = 0, loading = false, unread = 0;
+    let loaded = [], total = 0, count = 0, loading = false, unread = 0, coversRunning = false, pagesOver = true;
 
     const drawBar = () => {
       const n = picked.size;
@@ -235,7 +235,23 @@
     }
     const readButton = () => el("button", { type: "button", disabled: !canChange() || follow != null, busy: "Starting…",
       title: "Read the page and download the cover of every wished album that still lacks them (a task: it reaches the site). Adding an album starts it by itself: this is for the ones that failed, were added while another task ran, or were left unfinished when the server was restarted.",
-      onclick: async () => { const job = await api("/api/jobs", { method: "POST", body: { command: "wish-fetch", queue: true, preview: false } }); await drawWishlist(job.id); } }, `Fetch missing details (${unread})`);
+      onclick: async () => {  // two tasks, in two queues that go side by side: the pages (through the site's fetcher), and the covers (plain requests)
+        const job = await api("/api/jobs", { method: "POST", body: { command: "wish-fetch", queue: true, preview: false } });
+        await api("/api/jobs", { method: "POST", body: { command: "wish-covers", queue: true, preview: false } });
+        await drawWishlist(job.id);
+      } }, `Fetch missing details (${unread})`);
+    async function watchCovers() {  // the covers task has no log of its own to follow: a line says it runs, polled until it ends
+      let was = false;
+      for (let n = 0; n < 20000 && mine === drawToken; n++) {
+        let running;
+        try { running = (await api("/api/jobs")).items.find(j => j.command === "wish-covers" && (j.status === "running" || j.status === "queued")); } catch (e) { return; }
+        coversRunning = !!running;
+        if (!running) { coverLine.replaceChildren(); if (was && pagesOver) drawWishlist(); return; }  // over: the covers are there now (unless the pages are still read: that task redraws)
+        was = true;
+        fill(coverLine, el("span", { class: "spin small", "aria-hidden": "true" }), ` Downloading the covers… (${running.status === "queued" ? "waiting" : "going on beside the pages"})`);
+        await new Promise(r => setTimeout(r, 2500));
+      }
+    }
     const empty = el("div", { class: "panel", hidden: true }, "Nothing wanted yet. “Add albums…” searches the album list; the missing volumes of a series are in ", el("a", { href: "#/series" }, "Series"), ".");
 
     render(...header("Wishlist", "Albums you want and do not have yet. When a file is linked to one (an import, or by hand) it leaves this list by itself."),
@@ -244,7 +260,7 @@
         el("button", { type: "button", disabled: !canChange(), title: canChange() ? "The readers' favourites of a month or a year on bdgest.com, and the albums the editors reviewed: you see the covers and untick" : "Read-only server: `api.allow_changes` lets you add",
           onclick: () => topsDialog(drawWishlist) }, "Add from BDGest tops…"), details),
       el("div", { class: "row wish-filters" }, search, el("label", { class: "hint" }, "Sort "), sortBox, way, genreBox, yearBox),
-      progress, status, removeBar, listBox, empty, more);
+      progress, coverLine, status, removeBar, listBox, empty, more);
     autoLoad(more);  // "Show more" presses itself when the end of the list comes near
     load(false);
 
@@ -253,7 +269,10 @@
     if (follow == null) {
       try { const running = (await api("/api/jobs")).items.find(j => j.command === "wish-fetch" && (j.status === "running" || j.status === "queued")); if (running && mine === drawToken) follow = running.id; } catch (e) { /* no jobs list: nothing to follow */ }
     }
-    if (follow != null && mine === drawToken) { followJob(follow, progress, st => { if (st === "done") drawWishlist(); }); details.replaceChildren(...(unread ? [readButton()] : [])); }
+    // The covers are another task, in a queue of their own: a line says so, and the list is drawn again once both are over.
+    pagesOver = follow == null;
+    if (follow != null && mine === drawToken) { followJob(follow, progress, st => { pagesOver = true; if (st === "done" && !coversRunning) drawWishlist(); }); details.replaceChildren(...(unread ? [readButton()] : [])); }
+    watchCovers();
   }
 
   // the page goes after Series in the menu

@@ -68,7 +68,8 @@ def register(app, settings, guarded, can_change, jobs, allow_changes, source_of)
             from bdnex.api.jobs import Busy, JobError
 
             try:
-                done["job"] = jobs.start("wish-fetch", {"preview": False}, allow_changes=allow_changes, queue=True).id
+                done["job"] = jobs.start("wish-fetch", {"preview": False}, allow_changes=allow_changes, queue=True).id  # the pages: the site's queue
+                jobs.start("wish-covers", {"preview": False}, allow_changes=allow_changes, queue=True)  # the covers: a queue of their own, beside it
             except (JobError, Busy) as err:
                 done["messages"].append(f"their pages were not requested ({err}): `bdnex wish fetch` does it")
         return done

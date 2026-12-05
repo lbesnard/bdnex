@@ -111,11 +111,11 @@ def test_a_cancel_is_refused_once_the_run_is_over_and_a_late_one_cannot_leave_th
             if Log.calls == 1:
                 raise KeyboardInterrupt  # a cancel that was already on its way when the run ended
 
-    assert manager._running.acquire(blocking=False)
+    assert manager._running["library"].acquire(blocking=False)
     job.finishing = False
     manager._finish(job, Log(), "done")
     assert job.status == "done" and job.finished  # the status is not left at "running"
-    assert manager._running.acquire(blocking=False)  # and the slot was freed (it is not "busy" for ever)
+    assert manager._running["library"].acquire(blocking=False)  # and the slot was freed (it is not "busy" for ever)
 
 
 # ------------------------------------------------------------------------------------------------ the config file
