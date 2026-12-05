@@ -88,6 +88,10 @@ class MarksChange(BaseModel):
     preview: bool = False
 
 
+class TrashDelete(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=5000)
+
+
 class FileSpare(BaseModel):
     spare: bool = True
 
@@ -738,6 +742,20 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                             "owned": bool(have["files"]), "wanted": have["id"] in wished, "has_cover": bool(have["cover_file"])})
         volumes.sort(key=lambda v: (v["volume"] is None, v["volume"] or 0, v["title"] or ""))
         return {"id": row["id"], "name": row["name"], "url": row["url"], "list_known": known is not None, "complete": bool(row["complete"]), "volumes": volumes}
+
+    @app.post("/api/trash/delete", dependencies=guarded,
+              summary="**Change:** delete for good the ticked entries of the trash (`ids`); a record that points outside the trash is only forgotten, a file that cannot be deleted keeps its record")
+    def trash_delete(body: TrashDelete, request: Request):
+        from bdnex import trash
+
+        can_change(request)
+        if jobs.busy():
+            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
+        wanted, problems = set(body.ids), []
+        with Library.for_settings(settings) as lib:
+            count, freed = trash.empty(lib, [e for e in lib.trash_entries() if e["id"] in wanted], settings, problems)
+        request.state.detail = {"deleted": count, "freed": freed}
+        return {"deleted": count, "freed": freed, "problems": problems[:10]}
 
     @app.get("/api/trash", dependencies=guarded, summary="Files waiting in the trash")
     def trash(lib: Library = Depends(library)):

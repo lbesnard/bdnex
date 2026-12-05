@@ -225,3 +225,4 @@ To send the metadata to a Komga server, use [`bdnex komga push`](komga.md). To d
 ```bash
 curl 'http://127.0.0.1:8765/api/files?q=series:nains&limit=1000'
 ```
+| `POST /api/trash/delete` | **change:** body `{ids}`: delete for good the ticked entries of the trash; a record that points outside the trash is only forgotten, a file that cannot be deleted keeps its record |

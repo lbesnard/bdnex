@@ -510,3 +510,25 @@ def test_a_file_a_run_refused_as_damaged_is_listed_as_rejected_not_failed():
     assert [(i["name"], i["outcome"]) for i in _from_output(text)] == [("broken.cbz", "rejected"), ("site.cbz", "failed")]
     shared = ["● failed  1 file(s) - not a CBZ, CBR or PDF file", "    only.cbz"]
     assert [i["outcome"] for i in _from_output(shared)] == ["rejected"]
+
+
+def test_ticked_trash_entries_are_deleted_for_good_and_the_others_stay(env, tmp_path):
+    from api.test_web_more import HEADERS, client
+    from bdnex import trash
+    from bdnex.library import Library
+
+    settings, book, album = env
+    on = watching(settings, tmp_path, mode="move")
+    inbox = tmp_path / "inbox"
+    files = [_fresh_comic(inbox, f"t{i}.cbz") for i in range(3)]
+    with Library.for_settings(on) as lib:
+        ids = [trash.move_to_trash(lib, on, str(f), "test") for f in files]
+        entries = {e["id"]: e for e in lib.trash_entries()}
+    assert all(os.path.exists(e["trash_path"]) for e in entries.values())
+    assert client(on).post("/api/trash/delete", json={"ids": ids[:2]}, headers=HEADERS).status_code == 403  # (read only)
+    web = client(on, allow_changes=True)
+    got = web.post("/api/trash/delete", json={"ids": ids[:2]}, headers=HEADERS).json()
+    assert got["deleted"] == 2 and got["freed"] > 0 and got["problems"] == []
+    assert not os.path.exists(entries[ids[0]]["trash_path"]) and not os.path.exists(entries[ids[1]]["trash_path"])
+    assert os.path.exists(entries[ids[2]]["trash_path"])  # (not ticked: still there, and still restorable)
+    assert [e["id"] for e in web.get("/api/trash").json()["items"]] == [ids[2]]
