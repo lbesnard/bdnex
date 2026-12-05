@@ -209,22 +209,23 @@
     const facets = (box, all, pairs, current) => { box.replaceChildren(el("option", { value: "" }, all), ...pairs.map(([v, n]) => el("option", { value: String(v) }, `${v} (${n})`))); if (current && !pairs.some(([v]) => String(v) === current)) box.append(el("option", { value: current }, current)); box.value = current; };
 
     // ------------------------------------------------ loading: the first page, then the next ones as the end comes near (the server sorts and filters)
-    async function load(append) {
+    // `live`: drawn again while a task reads (what is shown stays, the counts and the albums that got their details change)
+    async function load(append, live = false) {
       if (loading) return;
       loading = true;
-      const params = { sort: ui.sort, desc: String(ui.desc), limit: String(PAGE), offset: String(append ? loaded.length : 0) };
+      const params = { sort: ui.sort, desc: String(ui.desc), limit: String(live ? Math.max(PAGE, loaded.length) : PAGE), offset: String(append ? loaded.length : 0) };
       if (ui.q) params.q = ui.q;
       if (ui.genre) params.genre = ui.genre;
       if (ui.year) params.year = ui.year;
-      fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), " Loading the wishlist…");
+      if (!live) fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), " Loading the wishlist…");
       let got;
-      try { got = await api("/api/wishlist", { params }); } catch (e) { status.className = "hint err"; status.textContent = e.message; loading = false; return; }
+      try { got = await api("/api/wishlist", { params }); } catch (e) { loading = false; if (!live) { status.className = "hint err"; status.textContent = e.message; } return; }
       if (mine !== drawToken) return;
       loading = false;
       loaded = append ? loaded.concat(got.items) : got.items;
       total = got.total; count = got.count; unread = got.missing;
       for (const id of [...picked]) if (!loaded.some(i => i.album_id === id) && !append && count === total) picked.delete(id);  // (what left the list is no longer ticked)
-      if (!append) { facets(genreBox, "All genres", got.genres, ui.genre); facets(yearBox, "All years", got.years, ui.year); }
+      if (!append && !live) { facets(genreBox, "All genres", got.genres, ui.genre); facets(yearBox, "All years", got.years, ui.year); }
       listBox.replaceChildren(...(loaded.length ? loaded.map(card) : [el("p", { class: "hint", style: "margin:8px" }, total ? "No album matches these filters." : "")]));
       more.replaceChildren(...(count > loaded.length ? [el("button", { type: "button", onclick: () => load(true) }, `Show more (${count - loaded.length})`)] : []));
       status.className = "hint"; status.textContent = total ? `${count} album(s)` + (count !== total ? ` of ${total}` : "") + (count > loaded.length ? `, ${loaded.length} shown` : "") : "";
@@ -273,6 +274,14 @@
     pagesOver = follow == null;
     if (follow != null && mine === drawToken) { followJob(follow, progress, st => { pagesOver = true; if (st === "done" && !coversRunning) drawWishlist(); }); details.replaceChildren(...(unread ? [readButton()] : [])); }
     watchCovers();
+    // While a task works the counts go down and the details appear: the list is read again every few seconds (the albums shown stay where they are).
+    (async () => {
+      for (let n = 0; n < 20000 && mine === drawToken; n++) {
+        await new Promise(r => setTimeout(r, 4000));
+        if (mine !== drawToken || (pagesOver && !coversRunning)) return;
+        await load(false, true);
+      }
+    })();
   }
 
   // the page goes after Series in the menu

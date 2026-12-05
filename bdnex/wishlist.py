@@ -133,24 +133,85 @@ def listing(library: Library, sort: str = "added", desc: bool = False, q: str = 
             "years": sorted(years.items(), reverse=True)}
 
 
+ROUNDS = 3  # how many times a page that failed is asked for again in one run (a fetcher fails now and then: busy, a challenge page, a timeout)
+
+
+def _read_round(library: Library, source, todo: list[dict[str, Any]], say, offset: int, total: int) -> tuple[int, list[dict[str, Any]]]:
+    """One pass over the albums whose page is not read: the album pages and the series pages they name are downloaded by the source's workers, as
+    many at a time as it has endpoints (the same queue the import uses); the library is written here, by this thread alone. Returns how many were
+    read and the rows that were not."""
+    queue = source.page_queue() if hasattr(source, "page_queue") else None
+    read, failed = 0, []
+    by_url = {row["url"]: row for row in todo}
+
+    def finish(url: str) -> None:
+        nonlocal read
+        row = by_url.pop(url)
+        say(f"[{offset + read + len(failed) + 1}/{total}] reading {row['label']}")
+        try:
+            library.add_album(source.album_info(url))  # the pages are in the library now: no request, unless a series page failed
+            read += 1
+        except source.fetch_errors as err:
+            say(f"    page unavailable: {err}")
+            failed.append(row)
+
+    if queue is None:  # a source without workers: one page after the other
+        for url in list(by_url):
+            finish(url)
+        return read, failed
+    try:
+        ready: list[str] = []
+        series_of: dict[str, list[str]] = {}  # series page -> the albums waiting for it
+
+        def album_here(url: str) -> None:
+            href = source.series_href_of(url) if hasattr(source, "series_href_of") else None
+            if href and queue.submit(href, "series") in ("new", "queued"):
+                series_of.setdefault(href, []).append(url)
+            else:
+                ready.append(url)
+
+        for url in list(by_url):
+            if queue.submit(url) == "cached":
+                album_here(url)
+        while by_url:
+            for kind, address, err in queue.wait():
+                if kind == "series":
+                    ready.extend(series_of.pop(address, []))  # (a series page that failed: the album reads it again by itself, or stays unread)
+                elif err is not None:
+                    say(f"    page unavailable: {err}")
+                    failed.append(by_url.pop(address))
+                else:
+                    album_here(address)
+            while ready:
+                finish(ready.pop(0))
+            if not queue.outstanding() and not ready and by_url:  # nothing is coming any more
+                failed.extend(by_url.values())
+                break
+    finally:
+        queue.close()
+    return read, failed
+
+
 def fetch(library: Library, settings, source, say=print, covers: bool = True) -> dict[str, int]:
-    """Read the page of the wanted albums that miss it and, with ``covers``, download the cover of those that miss it too. A page that cannot be read is
-    left for the next time. The pages come through the configured fetcher, so this is slow: it is a task on the page. The page's own task reads pages
-    only (``covers=False``): the covers are another task, in a queue of its own, that goes on beside it (:func:`fetch_covers`)."""
+    """Read the page of the wanted albums that miss it and, with ``covers``, download the cover of those that miss it too. The pages come through the
+    configured fetcher, so this is slow: it is a task on the page. They are fetched by every endpoint of the configuration at once (like an import), and a
+    page that failed is asked for again (``ROUNDS`` passes, as long as a pass reads something); what still fails is left for the next time. The page's own
+    task reads pages only (``covers=False``): the covers are another task, in a queue of its own, that goes on beside it (:func:`fetch_covers`)."""
     done = {"read": 0, "covers": 0, "failed": 0}
-    wanted = rows(library)
-    for number, row in enumerate(wanted, 1):
-        if not row["read"]:
-            say(f"[{number}/{len(wanted)}] reading {row['label']}")
-            try:
-                library.add_album(source.album_info(row["url"]))
-                done["read"] += 1
-            except source.fetch_errors as err:
-                say(f"    page unavailable: {err}")
-                done["failed"] += 1
-                continue
-        if covers:
-            done["covers"] += fetch_covers(library, settings, source, say, only=row["album_id"])["covers"]
+    todo = [row for row in rows(library) if not row["read"]]
+    total = len(todo)
+    for number in range(ROUNDS):
+        if not todo:
+            break
+        if number:
+            say(f"{len(todo)} page(s) failed: asking again")
+        read, todo = _read_round(library, source, todo, say, done["read"], total)
+        done["read"] += read
+        if not read:
+            break  # nothing came: the fetcher is down, asking again at once would not help
+    done["failed"] = len(todo)
+    if covers:
+        done["covers"] += fetch_covers(library, settings, source, say)["covers"]
     return done
 
 

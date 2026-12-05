@@ -361,3 +361,56 @@ def test_adding_albums_starts_the_pages_task_and_the_covers_task(env, monkeypatc
     wait(web, got["job"])
     commands = sorted(j["command"] for j in web.get("/api/jobs").json()["items"])
     assert commands == ["wish-covers", "wish-fetch"]
+
+
+def test_pages_that_failed_are_asked_for_again_in_the_same_run(env, monkeypatch):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    asked = []
+
+    class Anywhere(FakeWeb):  # every album of the list has the fixture's page; the first request of the second one fails
+        def __call__(self, url):
+            asked.append(url)
+            if url.endswith("-1000000.html") and asked.count(url) == 1:
+                raise OSError("busy")
+            if url.startswith("https://www.bedetheque.com/BD-") and url not in self.pages:
+                return super().__call__(NAINS)
+            return super().__call__(url)
+
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=Anywhere(), sleep=lambda s: None)
+        monkeypatch.setattr(source, "fetch_cover", lambda url: _a_cover())
+        wishlist.add(lib, source, "1000000")
+        said = []
+        done = wishlist.fetch(lib, settings, source, say=said.append, covers=False)
+        assert done["failed"] == 0 and done["read"] == 2, said
+        assert any("asking again" in line for line in said) and asked.count([u for u in asked if u.endswith("-1000000.html")][0]) == 2
+
+
+def test_the_pages_are_fetched_by_every_endpoint_at_once(env, monkeypatch):
+    import threading
+    import time
+
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    inside, most, lock = [0], [0], threading.Lock()
+
+    class Slow(FakeWeb):
+        def __call__(self, url):
+            with lock:
+                inside[0] += 1
+                most[0] = max(most[0], inside[0])
+            time.sleep(0.3)
+            with lock:
+                inside[0] -= 1
+            if url.startswith("https://www.bedetheque.com/BD-") and url not in self.pages:
+                return super().__call__(NAINS)
+            return super().__call__(url)
+
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=Slow(), sleep=lambda s: None)
+        source.parallel = 3  # three endpoints
+        for number in ("1000000", "1000001", "1000002"):
+            wishlist.add(lib, source, number)
+        done = wishlist.fetch(lib, settings, source, say=lambda line: None, covers=False)
+        assert done["read"] == 4 and most[0] >= 2  # (the fixture's series page is read once, then it is cached)
