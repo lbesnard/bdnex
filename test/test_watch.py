@@ -394,11 +394,11 @@ def test_a_run_lists_every_file_its_output_names_not_only_what_was_logged(env, t
     from bdnex.api.imports_api import _from_output, _summaries
 
     text = ["== Result ==", "● skipped  1 file(s)", "    a/one.cbz", "    · skipped earlier; moved to the holding folder: /c/_unsorted/inbox/one.cbz",
-            "", "● duplicate  1 file(s) - found earlier: the identical file is in the library", "    two.cbz", "", "● complete  1 file(s)", "    three.cbz (96%)", "    -> Nains T3 Le trésor", "",
+            "", "● duplicate  1 file(s) - already in the library (the identical file): left in its folder", "    two.cbz", "", "● complete  1 file(s)", "    three.cbz (96%)", "    -> Nains T3 Le trésor", "",
             "See everything that was recorded with `bdnex ls --long`.", "3 file(s): 1 complete, 1 skipped, 1 duplicate"]
     items = _from_output(text)
     assert [(i["name"], i["outcome"]) for i in items] == [("one.cbz", "skipped"), ("two.cbz", "duplicate"), ("three.cbz", "imported")]
-    assert items[0]["why"].startswith("skipped earlier") and items[1]["why"].startswith("found earlier") and items[2]["album"] == "Nains T3 Le trésor" and items[2]["score"] == 96.0
+    assert items[0]["why"].startswith("skipped earlier") and items[1]["why"].startswith("already in the library") and items[2]["album"] == "Nains T3 Le trésor" and items[2]["score"] == 96.0
     assert items[2]["why"] == ""  # (the closing lines are not a file's reason)
 
     class Job:

@@ -474,8 +474,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             last = self.library.last_import(path)
             if last and last["outcome"] == DUPLICATE:
                 # (the log has no note: a duplicate of the same bytes was logged with no score, one of the same album with the best guess's score)
-                what = "the identical file is in the library" if last["score"] is None else "another file of the same album is in the library (compare them: it may be better or worse)"
-                return ImportResult(path, DUPLICATE, note=f"found earlier: {what} (`--retry-skipped` looks again)")  # (not parked: it is in the library already)
+                what = "the identical file" if last["score"] is None else "another file of the same album"
+                return ImportResult(path, DUPLICATE, note=f"already in the library ({what}): left in its folder, not checked again")  # (not parked: it is in the library already)
             return ImportResult(path, SKIPPED, note="skipped earlier")
         if kind == "unmatched":
             return ImportResult(path, SKIPPED, note="not matched yet: `bdnex import --match` first")
