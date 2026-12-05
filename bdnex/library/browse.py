@@ -52,6 +52,9 @@ def imported_where(scoped: str) -> str:
     """The files an import took from an import folder in a window (``"last 7 days"``, or ``"last 7 days|_unsorted"`` with the name of the holding folder): the albums the
     import log says were tagged from a path under a source (stored `@alias/...`), the copies made from one, and the files put in the holding folder (they have no album).
     Not the files that merely came into the library (a collection import, a rematch): the Imports page is about the inbox."""
+    if scoped.startswith("to check"):  # what the watch put in the holding folder and nobody accepted yet (any age)
+        home = scoped.partition("|")[2].strip("/")
+        return f"(substr(f.path, 1, {len(home) + 1}) = '{home.replace(chr(39), chr(39) * 2)}/')" if home else "0"
     if scoped.startswith("run:"):  # one run of the watch: `run:<start>:<end>` (seconds), a little wider each side; what its imports linked to an album, and what it put in the holding folder
         window, _, home = scoped.partition("|")
         _, start, end = window.split(":")

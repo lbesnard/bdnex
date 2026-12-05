@@ -1240,6 +1240,13 @@ class Library:
         if self.root and new_path.startswith(self.root + os.sep):
             self.unstage_file(new_path)  # it is in the library now: nothing is waiting to be moved
 
+    def repoint_file(self, old_path, new_path) -> None:
+        """The same bytes now live at ``new_path`` (a move or copy that changed nothing in the file): only the stored path changes, nothing is read again."""
+        with self.conn:
+            cur = self.conn.execute("UPDATE files SET path = ? WHERE path = ?", (self._store(os.path.abspath(new_path)), self._store(os.path.abspath(old_path))))
+        if cur.rowcount == 0:
+            raise KeyError(f"{old_path} is not in the library")
+
     def set_file_album(self, path, album_id: Optional[int]) -> None:
         stored = self._store(path)
         with self.conn:
@@ -1421,11 +1428,11 @@ class Library:
 
     # ------------------------------------------------------------ import log
     def log_import(self, path, outcome: str, score: Optional[float] = None,
-                   album_id: Optional[int] = None) -> None:
+                   album_id: Optional[int] = None, note: Optional[str] = None) -> None:
         with self.conn:
             self.conn.execute(
-                "INSERT INTO import_log(path, outcome, score, album_id) VALUES (?, ?, ?, ?)",
-                (self._store(path), outcome, score, album_id))
+                "INSERT INTO import_log(path, outcome, score, album_id, note) VALUES (?, ?, ?, ?, ?)",
+                (self._store(path), outcome, score, album_id, (note or None) and note[:300]))
 
     def last_import_id(self, path) -> int:
         """The id of the newest import-log row of a file (0: none yet)."""

@@ -18,7 +18,7 @@ import:
     - path: /inbox                  # where new files arrive (never inside /comics)
       mode: move                    # move: the file leaves the inbox once imported. copy: the original stays (the Imports page can send it to the trash)
       name: inbox
-  unsorted: _unsorted               # files nothing could be matched to go here (inside /comics) and are recorded with no album: sort them from the Imports page
+  unsorted: _unsorted               # what the watch imports waits here (inside /comics) to be checked on the Imports page, then accepted into the collection; files nothing could be matched to are here too, with no album: sort them from the Imports page
 
 watch:
   enabled: true                     # `bdnex serve` looks at the inbox by itself, imports what it matches with confidence, asks nothing

@@ -304,7 +304,7 @@ def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
         shared = next(iter(notes)) if len(notes) == 1 and notes != {""} else ""  # (the same reason for all: in the head, not on every line)
         lines = []
         for r in group:
-            line = _where(settings, r.path) + (f" ({r.score:.0f}%)" if r.score is not None and outcome in (TAGGED, PARTIAL, PRETEND) else "")
+            line = _where(settings, r.path) + (f" ({color.paint_score(f'{r.score:.0f}%', r.score, on)})" if r.score is not None and outcome in (TAGGED, PARTIAL, PRETEND) else "")  # (the score on its gradient)
             lines.append(line)
             if r.album_id is not None and outcome in ("tagged", "partial", "skipped", "duplicate"):
                 if reader is None:
@@ -526,6 +526,29 @@ def _inherit(args, library, report, prompter, out) -> None:
         inheriting.offer(library, ids, prompter, out, color.enabled(out))
 
 
+def _stage(settings, library, report):
+    """What an unattended run imported goes to the holding folder (``import.unsorted``) instead of the collection: the user checks the matches there and accepts them
+    (the Imports page: ``bdnex move``). Returns ``([], notes)`` like ``_place``."""
+    from bdnex.importer import unsorted
+
+    staged, left = 0, []
+    for result in report.results:
+        if result.outcome not in ("tagged", "partial") or settings.source_for(result.path) is None:
+            continue
+        try:
+            put = unsorted.stage(library, settings, result.path)
+        except (unsorted.Refused, OSError) as err:
+            left.append(f"{os.path.basename(result.path)}: {err}")
+            continue
+        staged += 1
+        result.note = (result.note + "; " if result.note else "") + f"{put['how']} to the holding folder, to check"
+    notes = []
+    if staged:
+        notes.append(f"{staged} file(s) are in the holding folder ({settings.import_.unsorted}), linked to their albums: check them, then accept them (the Imports page, or `bdnex move staged:true`).")
+    notes += [f"left where it was: {line}" for line in left[:10]]
+    return [], notes
+
+
 def _place(args, settings, library, report, prompter=None):
     """File operations after the import. Returns (results, notes).
 
@@ -536,6 +559,11 @@ def _place(args, settings, library, report, prompter=None):
     """
     from bdnex.organizer.organizer import COPY, MOVE, WRITE, Organizer
 
+    if args.unattended and settings.watch.stage and not (args.move or args.copy or args.no_move):
+        from bdnex.importer import unsorted
+
+        if unsorted.folder(settings) is not None:
+            return _stage(settings, library, report)  # (the watch: what it imported waits in the holding folder, for you to check and accept)
     rows = [row for row in (library.get_file(r.path) for r in report.results if r.outcome in ("tagged", "partial")) if row]
     flagged = [row for row in rows if row.get("review")]  # the match check says it looks wrong: its album's tags must not be written into it
     rows = [row for row in rows if not row.get("review")]  # and it must not be filed under that album's series

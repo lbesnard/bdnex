@@ -118,7 +118,7 @@ class Import(_Section):
     lookahead: int = Field(ge=1)
     outside: Literal["ask", "move", "copy", "leave"]
     series: Literal["ask", "always", "never"]
-    unsorted: str = "_unsorted"  # a folder of the collection where the files of a source that nothing could be matched to are put (empty: they stay in the source)
+    unsorted: str = "_unsorted"  # a folder of the collection where the watch puts what it imports for you to check (empty: files stay in the source)
     thumbnails: Literal["auto", "kitty", "iterm2", "never"]
     sources: list[Source]
 
@@ -161,6 +161,7 @@ class Watch(_Section):
     enabled: bool
     interval: int = Field(ge=1, le=1440)  # minutes between two looks at the import sources
     settle: int = Field(default=60, ge=0, le=86400)  # seconds a file must stand still before it is imported (a copy that is not over is left)
+    stage: bool = True  # what the watch imports waits in the holding folder to be checked and accepted (False: placed at once)
 
 
 class Hooks(_Section):

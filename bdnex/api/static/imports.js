@@ -1,21 +1,30 @@
 "use strict";
-// The Imports page: the Library (the same list, filters, ticks, forms and sheets: drawLibrary of library.js) opened on what was added last, with the folder watch
-// above it: on or off, when it looks next, Import now, and what waits in the import folders. Loaded after library.js. Everything from the server goes through textContent.
+// The Imports page. The folder watch imports what arrives in the import folders and puts it in the holding folder, linked to its album: this page is where that is
+// checked and accepted (the list is the Library's own: the same filters, forms and actions, limited to what waits for the check), where the files left in the inbox
+// are dealt with (rejected, already in the library), and where every run of the watch can be read and searched. Loaded after library.js.
+// Everything from the server goes through textContent.
 (() => {
   const when = t => t ? new Date(t * 1000).toLocaleString() : "never";
-  const STATES = [
-    ["new", "Ready to import", "Imported at the next automatic import, or press “Import now”."],
-    ["changing", "Still being copied", "Changed a moment ago, so it may not be complete. It is imported automatically once it has stopped changing."],
-    ["skipped", "Not matched", "An import found no album it was sure of, so the file stayed in its folder. Tick the ones to put in the holding folder (no album, edit them by hand below), or ask about them again on the Tasks page (“import: only files skipped earlier”)."],
-    ["duplicate", "Already in the library", "An import found this very file in the library, so it stayed in its folder and is not looked at again. Tick the ones to trash (restorable) or compare them first. (Another file of an album that has one is taken as a spare version: the Duplicates page decides.)"],,
-    ["corrupted", "Corrupted", "The archive is damaged (a page fails its check, or it does not open). It is left where it is and never put in the holding folder: download it again."]];
   const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const inMinutes = seconds => seconds < 60 ? "in under a minute" : seconds < 3600 ? `in ${Math.round(seconds / 60)} min` : `in ${Math.floor(seconds / 3600)} h ${Math.round(seconds % 3600 / 60)} min`;
-  const spinner = () => el("span", { class: "spin small", "aria-hidden": "true" });
+  const lasted = s => s == null ? "" : s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
   const live = r => r.status === "running" || r.status === "queued";
+  const spinner = () => el("span", { class: "spin small", "aria-hidden": "true" });
+  // What can become of a file, in one place: its word, its colour (the bars and dots), and what it means
+  const OUTCOME = [
+    ["imported", "Imported", "var(--ok)", "Matched, linked to its album and put in the holding folder, to check."],
+    ["partial", "Imported, details to fetch", "var(--ok)", "Matched and put in the holding folder; the album's details are read later."],
+    ["skipped", "Not matched", "var(--warn)", "No album it was sure of: put in the holding folder with no album, to fix by hand."],
+    ["duplicate", "Already in the library", "var(--accent)", "The library has this file, or another file of the same album: left in its folder (identical) or kept as a spare version."],
+    ["rejected", "Rejected", "var(--bad)", "Damaged, or not a comic archive: never imported, and not read again until the file changes."],
+    ["failed", "Failed", "var(--red)", "An error on the way (the site, the network): tried again at the next look."]];
+  const info = Object.fromEntries(OUTCOME.map(o => [o[0], o]));
+  const dot = key => el("span", { class: "dot-o", style: "background:" + (info[key] ? info[key][2] : "var(--muted)") });
+  const countText = o => OUTCOME.filter(x => o && o[x[0]]).map(x => `${o[x[0]]} ${x[1].toLowerCase()}`).join(" · ");
+  const barOf = o => el("span", { class: "runbar", role: "img", "aria-label": countText(o) || "no file" },
+    ...OUTCOME.filter(x => o && o[x[0]]).map(x => el("i", { style: `flex:${o[x[0]]};background:${x[2]}`, title: `${o[x[0]]} ${x[1].toLowerCase()}` })));
   // A run that has not ended has no result list yet: say how far it is, not "no file"
   const progressOf = r => r.progress ? "matching: " + r.progress : r.status === "queued" ? "waiting for the running task" : "starting…";
-  const outcomeText = o => Object.entries(o || {}).map(([k, n]) => `${n} ${k}`).join(", ") || "no file";
 
   // A file of the inbox next to the library files it may duplicate: the first pages side by side, format, size, pages, sharpness, and which one is better. Read from the whole file: a moment.
   // ← and → (or the arrows) go to the next file of the list; trashing one goes to the next. `after()` redraws the page once the dialog is closed.
@@ -66,58 +75,60 @@
     show();
   }
 
+
   async function watchPanel(scope) {
     let data = await api("/api/imports");
-    const ticked = new Set(), dupes = new Set(), progress = el("div", {}), opened = new Set(), box = el("div", {});  // kept from one drawing to the next
-    let nextSpan = null;
+    const dupes = new Set(), progress = el("div", {}), opened = new Set(), top = el("div", {}), bottom = el("div", {});  // kept from one drawing to the next
+    let nextSpan = null, search = "", found = null;
     const nextText = w => !w.enabled ? "`watch.enabled` turns it on (Settings)" : !w.next_at ? `looks every ${w.interval} min`
       : w.next_at - w.now > 0 ? `next automatic import at ${clock(w.next_at)} (${inMinutes(w.next_at - w.now)}), then every ${w.interval} min` : "importing now…";
-    const build = () => {
-    const w = data.watch, c = data.counts;
-    const status = el("span", { class: "hint", role: "status" });
-    const look = el("button", { type: "button", class: "primary", busy: "Starting…", disabled: !canChange() || !data.sources.length,
-      title: canChange() ? "Import what is new in the folders, now (it waits behind a running task)" : "Read-only server: `api.allow_changes` lets you do this",
-      onclick: async () => {
-        const got = await api("/api/imports/look", { method: "POST", body: {} });
-        if (got.started) { followJob(got.job, progress, st => { if (st === "done" || st === "failed") { data = null; refresh(); } }); return; }  // (the run is followed here, not on the Tasks page)
-        status.textContent = got.reason || "Nothing started.";
-      } }, "Import now");
-    const runs = data.runs.map(r => {
-      const list = el("div", {}), key = "run" + r.id;
-      let loaded = false;
-      const fill = async () => {
-        if (loaded) return; loaded = true;
-        try {
-          const got = await api("/api/imports/run/" + r.id);
-          const ORDER = [["failed", "Failed"], ["imported", "Imported"], ["partial", "Imported, details still to fetch"], ["skipped", "Not matched"], ["duplicate", "Already in the library"]];
-          const line = i => el("div", { class: "row" }, el("span", {}, i.name), i.album ? el("span", { class: "hint" }, "→ " + i.album) : null,
-            i.score != null && i.album ? el("span", { class: "hint" }, `${Math.round(i.score)}%`) : null, i.why && !i.album ? el("span", { class: "hint" }, "— " + i.why) : null);
-          const groups = ORDER.map(([key, title]) => [key, title, got.items.filter(i => i.outcome === key)]).filter(([, , items]) => items.length);
-          list.replaceChildren(...(groups.length ? groups.map(([key, title, items]) => el("details", { open: key === "failed" || key === "imported" },
-            el("summary", {}, el("span", { class: "tag " + (key === "imported" ? "ok" : key === "failed" ? "warn" : "") }, title), ` ${items.length}`), ...items.map(line)))
-            : [live(r) ? el("p", { class: "row" }, spinner(), el("span", {}, "This run is still going: its files are listed here when it ends. " + progressOf(r))) : el("p", { class: "hint" }, "This run looked at no file.")]),
-            ...got.problems.map(t => el("p", { class: "hint warn" }, t)));
-        } catch (e) { loaded = false; list.replaceChildren(el("p", { class: "hint" }, e.message)); }
-      };
-      const one = el("details", { open: opened.has(key), ontoggle: e => { e.target.open ? opened.add(key) : opened.delete(key); if (e.target.open) fill(); } },
-        el("summary", {}, `${when(r.started)} · `, el("span", { class: "tag " + (r.status === "failed" ? "warn" : r.status === "done" ? "ok" : "warn") }, ...(live(r) ? [spinner(), " "] : []), r.status), ` · ${live(r) ? progressOf(r) : outcomeText(r.outcomes)} · `,
-          el("a", { href: "#/imports?scope=" + encodeURIComponent(`run:${r.started}:${r.finished || Date.now() / 1000}`), title: "The albums this run linked, in the list below (the files it did not match have no album)" }, "see its albums below")), list);
-      if (opened.has(key)) fill();
-      return one;
-    });
-    // A file that has no metadata on the site (or that you do not want matched) is put in the holding folder (`import.unsorted`) and recorded with no album, nothing
-    // changed (the task "park"; a move source moves it, a copy source copies it). It then shows in the list below, ready to edit by hand ("Edit this file…").
-    const recordBar = el("div", { class: "row" });
     const again = () => draw(new URLSearchParams(location.hash.split("?")[1] || ""));  // (not route(): the Library would put its list back in place and keep this panel as it was)
-    const drawBar = () => recordBar.replaceChildren(el("button", { type: "button", disabled: !ticked.size || !canChange() || !data.unsorted.folder, busy: "Starting…",
-      title: !data.unsorted.folder ? "`import.unsorted` is empty: there is no holding folder (Settings)" : canChange() ? `Put the ticked files in the holding folder (${data.unsorted.folder}) and record them with no album: nothing is matched, downloaded or written. A move source moves them, a copy source copies them.` : "Read-only server: `api.allow_changes` lets you do this",
-      onclick: async () => {
-        const job = await api("/api/jobs", { method: "POST", body: { command: "park", queue: true, preview: false, paths: [...ticked] } });
-        ticked.clear(); drawBar();
-        followJob(job.id, progress, st => { if (st === "done") again(); });
-      } }, ticked.size ? `Put the ${ticked.size} ticked in the holding folder` : "Put the ticked in the holding folder"));
-    drawBar();
-    // The files an import found in the library already: tick them and send them to the trash (restorable). Not the ones the other button takes.
+    const reload = async () => { data = await api("/api/imports"); paint(); };
+    const refresh = async () => { data = await api("/api/imports"); paint(); again(); };  // (a run you started ended: the panels and the list show what it did)
+
+    // ---------------------------------------------------------------- the status: on or off, when next, Import now, how far a running import is
+    const statusPanel = () => {
+      const w = data.watch, c = data.counts, running = data.runs[0] && live(data.runs[0]) ? data.runs[0] : null;
+      const status = el("span", { class: "hint", role: "status" });
+      const look = el("button", { type: "button", class: "primary", busy: "Starting…", disabled: !canChange() || !data.sources.length,
+        title: canChange() ? "Import what is new in the folders, now (it waits behind a running task)" : "Read-only server: `api.allow_changes` lets you do this",
+        onclick: async () => {
+          const got = await api("/api/imports/look", { method: "POST", body: {} });
+          if (got.started) { followJob(got.job, progress, st => { if (st === "done" || st === "failed") { data = null; refresh(); } }); return; }  // (the run is followed here, not on the Tasks page)
+          status.textContent = got.reason || "Nothing started.";
+        } }, "Import now");
+      const waiting = c.new + c.changing + c.skipped;
+      const left = c.corrupted + c.duplicate + c.failed;
+      return el("div", { class: "panel" },
+        el("div", { class: "row" }, look, el("span", { class: "tag " + (w.enabled ? "ok" : "") }, w.enabled ? "watch on" : "watch off"),
+          running ? el("span", { class: "tag warn", role: "status" }, spinner(), " importing: " + progressOf(running).replace("matching: ", "")) : null,
+          nextSpan = el("span", { class: "hint" }, nextText(w)), status),
+        data.sources.length ? el("div", { class: "hint" }, data.sources.map(s => `${s.name || s.path}: ${s.path} (${s.mode})${s.present ? "" : " — not there"}`).join(" · ")
+            + (waiting ? ` · ${waiting} waiting for the next import` + (c.changing ? ` (${c.changing} still being copied: taken once ${w.settle} s have passed without a change)` : "") : " · nothing waiting"))
+          : el("div", { class: "panel warn", role: "alert" }, el("b", {}, "No import folder is set up, so there is nothing to watch. "),
+            "Add one to ", el("code", {}, "bdnex.yaml"), " (Settings, or the file itself) and restart: ", el("pre", {}, "import:\n  sources:\n    - path: /inbox\n      mode: move\n      name: inbox\nwatch:\n  enabled: true"),
+            "Paths are the ones bdnex sees: with Docker, the folder is a volume of ", el("code", {}, "compose.yaml"), " (the ", el("code", {}, "INBOX_DIR"), " line) and the path is the one inside the container. ",
+            "An example file is ", el("code", {}, "examples/docker/bdnex.yaml"), " in the repository."),
+        left ? el("div", { class: "hint" }, el("a", { href: "#/imports", onclick: e => { e.preventDefault(); const t = document.getElementById("inbox-left"); if (t) { t.open = true; t.scrollIntoView({ block: "start" }); } } },
+          `${left} file(s) left in the inbox need a look`), " (rejected, already in the library, failed): below the list.") : null, progress);
+    };
+    // ---------------------------------------------------------------- 1. to check: the Library's list below is this
+    const checkPanel = () => {
+      const u = data.unsorted;
+      return el("div", { class: "panel" }, el("div", { class: "imports-lead" }, el("h2", { style: "margin:0" }, `To check: ${u.count}`),
+        el("span", { class: "hint" }, u.folder
+          ? (data.watch.stage ? `What the watch imported waits in ${u.folder}, linked to its album. Check the matches in the list below, fix what is wrong, then tick the good ones and accept them: they move into the collection.`
+            : `The watch places files at once (watch.stage is off); ${u.folder} holds the files nothing could be matched to.`)
+          : "`import.unsorted` is empty, so there is no holding folder: the watch leaves what it could not match in the inbox, and places the rest at once.")));
+    };
+    // ---------------------------------------------------------------- 2. left in the inbox: what is not imported, and why
+    const INBOX = [
+      ["corrupted", "Rejected", "rejected", "Damaged, or not a comic archive. Never imported, and not read again until the file changes: download it again."],
+      ["duplicate", "Already in the library", "duplicate", "The identical file is in the library (compare it, then trash it), or another file of the same album was kept as a spare version (see Duplicates)."],
+      ["failed", "Failed", "failed", "An error on the way (the site, the network): tried again at the next look."],
+      ["skipped", "Not matched yet", "skipped", "Put in the holding folder, with no album, by the next import."],
+      ["new", "Waiting for the next import", "imported", "Imported at the next automatic import, or press “Import now”."],
+      ["changing", "Still being copied", "imported", "Changed a moment ago, so it may not be complete. It is imported once it has stopped changing."]];
     const dupBar = el("div", { class: "row" });
     const drawDupBar = () => dupBar.replaceChildren(el("button", { type: "button", disabled: !dupes.size || !canChange(), busy: "Moving…",
       title: canChange() ? "Move the ticked files to the trash: the Trash page restores them. A file in a source that is only copied from is left alone." : "Read-only server: `api.allow_changes` lets you do this",
@@ -126,68 +137,108 @@
         const got = await api("/api/imports/trash", { method: "POST", body: { paths: [...dupes] } });
         dupes.clear(); drawDupBar();
         progress.replaceChildren(el("p", { class: got.left_count ? "hint warn" : "hint ok" }, `${got.trashed} file(s) moved to the trash.` + (got.left_count ? ` ${got.left_count} left: ${got.left.join("; ")}` : "")));
-        data = await api("/api/imports"); box.replaceChildren(build());
+        await reload();
       } }, dupes.size ? `Move the ${dupes.size} ticked to the trash` : "Move the ticked to the trash"));
     drawDupBar();
-    const group = ([key, title, hint]) => {
-      if (!c[key]) return null;
-      const files = data.files[key];
-      const pickable = key === "new" || key === "skipped" || key === "duplicate";  // (a file still being copied is not recorded: it would be read truncated)
-      const mine = key === "duplicate" ? dupes : ticked, redraw = key === "duplicate" ? drawDupBar : drawBar;
-      const boxes = [];
-      const box = f => { const b = el("input", { type: "checkbox", checked: mine.has(f.path), "aria-label": "tick " + f.name, onchange: e => { e.target.checked ? mine.add(f.path) : mine.delete(f.path); redraw(); } }); boxes.push([b, f]); return b; };
-      const all = key === "duplicate" ? el("label", { class: "row" }, el("input", { type: "checkbox", "aria-label": "tick every file listed", onchange: e => { boxes.forEach(([b, f]) => { b.checked = e.target.checked; e.target.checked ? mine.add(f.path) : mine.delete(f.path); }); redraw(); } }), el("span", { class: "hint" }, "tick all listed")) : null;
-      return el("details", { class: "panel", open: opened.has(key) || (!opened.has("-" + key) && files.length <= 5 && key !== "skipped"), ontoggle: e => { e.target.open ? (opened.add(key), opened.delete("-" + key)) : (opened.delete(key), opened.add("-" + key)); } }, el("summary", {}, `${title}: ${c[key]}`), el("p", { class: "hint" }, hint),
-        all, ...files.map(f => el("label", { class: "row" }, ...(pickable ? [box(f)] : []), el("span", {}, f.name), el("span", { class: "hint" }, `${f.source} · ${size(f.size)}` + (f.problem ? ` · ${f.problem}` : "")),
-          key === "duplicate" ? el("button", { type: "button", class: "link", onclick: e => { e.preventDefault(); compareDialog(files, files.indexOf(f), gone => { gone.forEach(p => dupes.delete(p)); return reload(); }); } }, "compare") : null)),
-        c[key] > files.length ? el("p", { class: "hint" }, `…and ${c[key] - files.length} more`) : null, key === "duplicate" ? dupBar : null);
+    const inboxGroup = ([key, title, outcome, hint]) => {
+      const c = data.counts[key];
+      if (!c) return null;
+      const files = data.files[key], pickable = key === "duplicate", boxes = [];
+      const one = f => { const b = el("input", { type: "checkbox", checked: dupes.has(f.path), "aria-label": "tick " + f.name, onchange: e => { e.target.checked ? dupes.add(f.path) : dupes.delete(f.path); drawDupBar(); } }); boxes.push([b, f]); return b; };
+      const all = pickable ? el("label", { class: "row" }, el("input", { type: "checkbox", "aria-label": "tick every file listed", onchange: e => { boxes.forEach(([b, f]) => { b.checked = e.target.checked; e.target.checked ? dupes.add(f.path) : dupes.delete(f.path); }); drawDupBar(); } }), el("span", { class: "hint" }, "tick all listed")) : null;
+      return el("details", { class: "panel", open: opened.has(key) || (!opened.has("-" + key) && ["corrupted", "duplicate", "failed"].includes(key) && files.length <= 8), ontoggle: e => { e.target.open ? (opened.add(key), opened.delete("-" + key)) : (opened.delete(key), opened.add("-" + key)); } },
+        el("summary", {}, dot(outcome), `${title}: ${c}`), el("p", { class: "hint" }, hint), all,
+        ...files.map(f => el("label", { class: "row" }, ...(pickable ? [one(f)] : []), el("span", {}, f.name), el("span", { class: "hint" }, `${f.source} · ${size(f.size)}` + (f.problem ? ` · ${f.problem}` : "")),
+          pickable ? el("button", { type: "button", class: "link", onclick: e => { e.preventDefault(); compareDialog(files, files.indexOf(f), gone => { gone.forEach(p => dupes.delete(p)); return reload(); }); } }, "compare") : null)),
+        c > files.length ? el("p", { class: "hint" }, `…and ${c - files.length} more`) : null, key === "duplicate" ? dupBar : null);
     };
-    const waiting = c.new + c.changing + c.skipped + c.corrupted + c.duplicate;
-    return el("div", { class: "panel" },
-      el("div", { class: "row" }, look, el("span", { class: "tag " + (w.enabled ? "ok" : "") }, w.enabled ? "watch on" : "watch off"),
-        data.runs[0] && live(data.runs[0]) ? el("span", { class: "tag warn", role: "status" }, spinner(), " importing: " + progressOf(data.runs[0]).replace("matching: ", "")) : null,
-        nextSpan = el("span", { class: "hint" }, nextText(w)),
-        el("span", { class: "hint" }, `a file is taken ${w.settle ? `once it has stood still for ${w.settle} s` : "at once"}`), status),
-      data.sources.length ? el("div", { class: "hint" }, data.sources.map(s => `${s.name || s.path}: ${s.path} (${s.mode})${s.present ? "" : " — not there"}`).join(" · ") + ` · ${c.imported} file(s) already imported`)
-        : el("div", { class: "panel warn", role: "alert" }, el("b", {}, "No import folder is set up, so there is nothing to watch. "),
-          "Add one to ", el("code", {}, "bdnex.yaml"), " (Settings, or the file itself) and restart: ", el("pre", {}, "import:\n  sources:\n    - path: /inbox\n      mode: move\n      name: inbox\nwatch:\n  enabled: true"),
-          "Paths are the ones bdnex sees: with Docker, the folder is a volume of ", el("code", {}, "compose.yaml"), " (the ", el("code", {}, "INBOX_DIR"), " line) and the path is the one inside the container. ",
-          "An example file is ", el("code", {}, "examples/docker/bdnex.yaml"), " in the repository."),
-      data.unsorted.folder ? el("div", { class: "row" }, el("a", { href: "#/imports?scope=any%20time&folder=" + encodeURIComponent(data.unsorted.folder) }, `To sort: ${data.unsorted.count} file(s) in ${data.unsorted.folder}`),
-        el("span", { class: "hint" }, "files nothing could be matched to; edit them or match them with an album, then they are placed like the others (Actions → move)")) : null,
-      ...STATES.map(group).filter(Boolean), (c.new || c.skipped) ? recordBar : null, progress,
-      c.clearable ? el("div", { class: "row" }, el("button", { type: "button", disabled: !canChange(), busy: "Starting…",
-        title: "Move to the trash the originals in your copy sources that are unchanged since they were copied and whose copy is in the library. `bdnex trash` (the Trash page) restores them. New, skipped and changed files are not touched.",
-        onclick: async () => {
-          if (!(await askYes(`Move the originals of ${c.clearable} imported file(s) to the trash? Their copies stay in the library; the Trash page restores them.`, "Clear", true))) return;
-          const job = await api("/api/jobs", { method: "POST", body: { command: "clear-sources", queue: true, preview: false } });
-          followJob(job.id, progress, st => { if (st === "done") again(); });
-        } }, `Clear the ${c.clearable} imported originals…`), el("span", { class: "hint" }, "to the trash: only files that are copied and unchanged since")) : null, data.sources.length && !waiting ? el("div", { class: "hint" }, "Nothing is waiting in the folders.") : null,
-      runs.length ? el("details", { open: true }, el("summary", {}, "Latest automatic imports"), ...runs) : null,
-      scope.startsWith("run:") ? el("div", { class: "hint" }, "Below: what the run you picked put in the library: the albums it linked, and the files it put in the holding folder. A file it did not match, or found in the library already, is still in its folder: it is in the run's own list above.") : null,
-      el("div", { class: "hint" }, `Below: the files taken from the import folders (${data.added.day} in the last day, ${data.added.week} in the last 7 days). The filters count only these files, not the whole library.`));
+    const inboxPanel = () => {
+      const c = data.counts, groups = INBOX.map(inboxGroup).filter(Boolean);
+      return el("details", { class: "panel", id: "inbox-left", open: groups.length > 0 && (c.corrupted || c.duplicate || c.failed) > 0 },
+        el("summary", {}, "Left in the inbox", el("span", { class: "hint" }, ` — ${c.corrupted + c.duplicate + c.failed + c.skipped + c.new + c.changing} file(s)`)),
+        groups.length ? null : el("p", { class: "hint" }, "Nothing is left in the folders: what the watch imported is in the list above."),
+        ...groups,
+        c.clearable ? el("div", { class: "row" }, el("button", { type: "button", disabled: !canChange(), busy: "Starting…",
+          title: "Move to the trash the originals in your copy sources that are unchanged since they were copied and whose copy is in the library. `bdnex trash` (the Trash page) restores them. New, skipped and changed files are not touched.",
+          onclick: async () => {
+            if (!(await askYes(`Move the originals of ${c.clearable} imported file(s) to the trash? Their copies stay in the library; the Trash page restores them.`, "Clear", true))) return;
+            const job = await api("/api/jobs", { method: "POST", body: { command: "clear-sources", queue: true, preview: false } });
+            followJob(job.id, progress, st => { if (st === "done") again(); });
+          } }, `Clear the ${c.clearable} imported originals…`), el("span", { class: "hint" }, "to the trash: only files that are copied and unchanged since")) : null);
     };
-    // The panel keeps itself up to date: the next import's time, the files waiting, a run that ends (then the list below is drawn again, unless you are in the middle of ticking files).
+    // ---------------------------------------------------------------- 3. the log: every run as a bar, its files by what became of them, and a search over everything
+    const runRow = r => {
+      const body = el("div", {}), key = "run" + r.id;
+      let loaded = false, items = [], problems = [], only = null;
+      const paint = () => {
+        if (!items.length) { body.replaceChildren(live(r) ? el("p", { class: "row" }, spinner(), el("span", {}, "This run is still going: its files are listed here when it ends. " + progressOf(r))) : el("p", { class: "hint" }, "This run looked at no file.")); return; }
+        const kinds = OUTCOME.filter(o => items.some(i => i.outcome === o[0]));
+        const shown = only ? items.filter(i => i.outcome === only) : items;
+        const chips = el("div", { class: "chip-row" }, el("button", { type: "button", "aria-pressed": String(!only), onclick: () => { only = null; paint(); } }, `All ${items.length}`),
+          ...kinds.map(o => el("button", { type: "button", "aria-pressed": String(only === o[0]), title: o[3], onclick: () => { only = only === o[0] ? null : o[0]; paint(); } }, dot(o[0]), `${o[1]} ${items.filter(i => i.outcome === o[0]).length}`)));
+        const line = i => el("div", { class: "row" }, el("span", {}, i.name), i.album ? el("span", { class: "hint" }, "→ " + i.album) : null, i.score != null && i.album ? el("span", { class: "hint" }, `${Math.round(i.score)}%`) : null);
+        const sections = kinds.filter(o => shown.some(i => i.outcome === o[0])).map(o => {
+          const mine = shown.filter(i => i.outcome === o[0]);
+          const reasons = new Map();
+          for (const i of mine) { const why = o[0] === "imported" || o[0] === "partial" ? "" : (i.why || "").replace(/\/\S+/g, "…"); (reasons.get(why) || reasons.set(why, []).get(why)).push(i); }
+          return el("div", {}, el("div", { class: "reason-group" }, dot(o[0]), `${o[1]} ${mine.length}`),
+            ...[...reasons.entries()].map(([why, list]) => el("div", {}, why ? el("div", { class: "hint" }, `${list.length} × ${why}`) : null, ...list.slice(0, 200).map(line), list.length > 200 ? el("p", { class: "hint" }, `…and ${list.length - 200} more`) : null)));
+        });
+        body.replaceChildren(chips, ...sections, ...problems.map(t => el("p", { class: "hint warn" }, t)),
+          el("div", { class: "row" }, el("a", { href: "#/imports?scope=" + encodeURIComponent(`run:${r.started}:${r.finished || Date.now() / 1000}`), title: "The albums this run linked, and the files it put in the holding folder, in the list above" }, "show what this run put in the library, in the list above")));
+      };
+      const fill = async () => {
+        if (loaded) return; loaded = true;
+        try { const got = await api("/api/imports/run/" + r.id); items = got.items; problems = got.problems; } catch (e) { loaded = false; body.replaceChildren(el("p", { class: "hint" }, e.message)); return; }
+        paint();
+      };
+      const one = el("details", { open: opened.has(key), ontoggle: e => { e.target.open ? opened.add(key) : opened.delete(key); if (e.target.open) fill(); } },
+        el("summary", {}, el("span", { class: "run-line" }, el("b", {}, when(r.started)),
+          el("span", { class: "tag " + (r.status === "failed" ? "warn" : r.status === "done" ? "ok" : "warn") }, ...(live(r) ? [spinner(), " "] : []), r.status),
+          live(r) ? el("span", {}, progressOf(r)) : [barOf(r.outcomes), el("span", { class: "hint" }, countText(r.outcomes) || "no file")], r.seconds != null ? el("span", { class: "hint" }, lasted(r.seconds)) : null)), body);
+      if (opened.has(key)) fill();
+      return one;
+    };
+    const searchBox = () => {
+      const out = el("div", {}), input = el("input", { type: "search", "aria-label": "find a file in the import log", placeholder: "Find a file: what did the imports do with it?", value: search });
+      const run = async () => {
+        search = input.value.trim();
+        if (!search) { found = null; out.replaceChildren(); return; }
+        try { found = (await api("/api/imports/history", { params: { q: search } })).items; } catch (e) { out.replaceChildren(el("p", { class: "hint warn" }, e.message)); return; }
+        out.replaceChildren(found.length ? el("table", { class: "lib-table" }, el("tbody", {}, found.map(i => el("tr", {}, el("td", {}, i.name), el("td", {}, dot(i.outcome), (info[i.outcome] || [0, i.outcome])[1]),
+          el("td", { class: "hint" }, [i.album ? "→ " + i.album : "", i.score != null ? `${Math.round(i.score)}%` : "", i.why].filter(Boolean).join(" · ")), el("td", { class: "hint" }, i.at + " UTC"))))) : el("p", { class: "hint" }, "No file of that name in the import log."));
+      };
+      input.addEventListener("keydown", e => { if (e.key === "Enter") run(); });
+      if (search) run();
+      return el("div", {}, el("div", { class: "row" }, input, el("button", { type: "button", onclick: run }, "Find")), out);
+    };
+    const logPanel = () => el("div", { class: "panel" }, el("h2", { style: "margin-top:0" }, "Activity"),
+      el("div", { class: "chip-row", "aria-label": "colours" }, ...OUTCOME.map(o => el("span", { class: "hint", title: o[3] }, dot(o[0]), o[1]))),
+      searchBox(), data.runs.length ? el("div", {}, ...data.runs.map(runRow)) : el("p", { class: "hint" }, "No automatic import has run yet." + (data.watch.enabled ? "" : " The watch is off (`watch.enabled`): Import now runs one.")));
+
+    const paint = () => { top.replaceChildren(statusPanel(), checkPanel()); bottom.replaceChildren(inboxPanel(), logPanel()); };
+    // The panel keeps itself up to date: the next import's time, the files waiting, a run that ends (then the list is drawn again, unless you are in the middle of something).
     const signature = d => JSON.stringify({ ...d, watch: { ...d.watch, now: 0 } });
-    box.replaceChildren(build());
-    const reload = async () => { data = await api("/api/imports"); box.replaceChildren(build()); };
-    const refresh = async () => { data = await api("/api/imports"); box.replaceChildren(build()); if (!ticked.size) again(); };  // (a run you started ended: the panel and the list show what it did)
+    paint();
     const timer = setInterval(async () => {
-      if (!box.isConnected) { clearInterval(timer); return; }
+      if (!top.isConnected) { clearInterval(timer); return; }
       if (document.hidden) return;
       try {
         const next = await api("/api/imports");
         if (signature(next) === signature(data)) { data.watch = next.watch; if (nextSpan) nextSpan.textContent = nextText(data.watch); return; }  // (nothing new: only the countdown moves, what is open stays open)
-        const ended = next.runs[0] && (!data.runs[0] || next.runs[0].id !== data.runs[0].id || next.runs[0].status !== data.runs[0].status) || next.added.day !== data.added.day;
-        data = next; box.replaceChildren(build());
-        if (ended && !ticked.size && !document.querySelector(".lib-detail .card")) again();
+        const ended = next.runs[0] && (!data.runs[0] || next.runs[0].id !== data.runs[0].id || next.runs[0].status !== data.runs[0].status) || next.unsorted.count !== data.unsorted.count;
+        data = next; paint();
+        if (ended && !dupes.size && !document.querySelector(".lib-detail .card") && !document.querySelector(".lib-main input[type=checkbox]:checked")) again();
       } catch (e) { /* the next tick tries again */ }
     }, 15000);
-    return box;
+    return { top, bottom };
   }
 
-  const draw = async params => drawLibrary(params || new URLSearchParams(), { id: "imports", title: "Imports", scoped: true, top: await watchPanel((params || new URLSearchParams()).get("scope") || ""),
-    subtitle: "What was imported lately, and what waits in the import folders. The list is the Library's (the same filters, forms and actions), limited to the files taken from the import folders in the time you choose." });
+  const draw = async params => {
+    const p = params || new URLSearchParams(), panels = await watchPanel(p.get("scope") || "");
+    return drawLibrary(p, { id: "imports", title: "Imports", scoped: true, top: panels.top, bottom: panels.bottom,
+      subtitle: "What the folder watch imported, to check before it goes into the collection, what is left in the inbox, and what every run did." });
+  };
 
   const order = Object.entries(VIEWS);
   for (const [id] of order) delete VIEWS[id];

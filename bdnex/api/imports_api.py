@@ -13,7 +13,6 @@ from fastapi import HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from bdnex.importer import arrivals
-from bdnex.library import browse
 from bdnex.library import Library
 
 RUNS = 8  # the watch's latest runs shown
@@ -32,7 +31,7 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
     @app.get("/api/imports", dependencies=guarded,
              summary="The folder watch (on or off, when it looks next, its latest runs) and what waits in the import folders: new, still being copied, skipped")
     def imports_state() -> dict[str, Any]:
-        found: dict[str, Any] = {"sources": [], "counts": {"imported": 0, "skipped": 0, "changing": 0, "new": 0, "clearable": 0, "corrupted": 0, "duplicate": 0}, "files": {"skipped": [], "changing": [], "new": [], "corrupted": [], "duplicate": []}, "max": arrivals.LIST_MAX}
+        found: dict[str, Any] = {"sources": [], "counts": {"imported": 0, "skipped": 0, "changing": 0, "new": 0, "clearable": 0, "corrupted": 0, "duplicate": 0, "failed": 0}, "files": {"skipped": [], "changing": [], "new": [], "corrupted": [], "duplicate": [], "failed": []}, "max": arrivals.LIST_MAX}
         runs = [job for job in jobs.all() if job.command == "watch"][:RUNS]
         if settings.library_path.exists() and settings.import_.sources:
             # Looking walks every import folder (on a network mount, one round trip per file): the answer is kept for a few seconds, and until a run starts or ends
@@ -44,11 +43,11 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
             found = kept["found"]
         summaries = _summaries(settings, runs)
         return {**found,
-                "watch": {"enabled": settings.watch.enabled, "interval": settings.watch.interval, "settle": settings.watch.settle,
+                "watch": {"enabled": settings.watch.enabled, "interval": settings.watch.interval, "settle": settings.watch.settle, "stage": settings.watch.stage,
                           "last_at": watcher.last_at, "next_at": watcher.next_at if settings.watch.enabled else None, "now": time.time()},
                 "runs": [{"id": job.id, "status": job.status, "started": job.started, "finished": job.finished,
-                          "tail": [line for line in job.lines if line.strip()][-3:], "progress": _progress(job), "outcomes": summaries.get(job.id, {})} for job in runs],
-                "added": {"day": _added(settings, "-1 day"), "week": _added(settings, "-7 days")}, "unsorted": _unsorted(settings)}
+                          "tail": [line for line in job.lines if line.strip()][-3:], "progress": _progress(job), "seconds": round((job.finished or time.time()) - job.started) if job.started else None, "outcomes": summaries.get(job.id, {})} for job in runs],
+                "unsorted": _unsorted(settings)}
 
     @app.get("/api/imports/run/{job_id}", dependencies=guarded,
              summary="What one run of the watch did, file by file: imported (with its album), skipped, failed, duplicate")
@@ -87,6 +86,20 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
         if not small:
             raise HTTPException(404, "no first page could be read from this file")
         return Response(small[0], media_type="image/png", headers={"Cache-Control": "private, max-age=600"})
+
+    @app.get("/api/imports/history", dependencies=guarded,
+             summary="What the imports did with files, newest first: look a file up by a part of its name (outcome, score, album, the reason). The import log, not only the runs still in memory")
+    def history(q: str = Query("", description="part of a file name"), limit: int = Query(60, ge=1, le=300)) -> dict[str, Any]:
+        if not settings.library_path.exists():
+            return {"items": []}
+        like = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        with Library.for_settings(settings, readonly=True) as lib:
+            rows = lib.conn.execute(
+                "SELECT l.path, l.outcome, l.score, l.at, l.note, a.title, a.volume, s.name AS series FROM import_log l "
+                "LEFT JOIN albums a ON a.id = l.album_id LEFT JOIN series s ON s.id = a.series_id "
+                "WHERE l.path LIKE ? ESCAPE '\\' ORDER BY l.id DESC LIMIT ?", (like, limit)).fetchall()
+        return {"items": [{"name": os.path.basename(r["path"]), "outcome": OUTCOMES.get(r["outcome"], r["outcome"]), "score": r["score"], "at": r["at"], "why": r["note"] or "",
+                           "album": " ".join(x for x in (r["series"], f"T{r['volume']}" if r["volume"] else None, r["title"]) if x) or None} for r in rows]}
 
     @app.post("/api/imports/trash", dependencies=guarded,
               summary="**Change:** move to the trash the ticked files of the import folders that an import found in the library already (restorable from the Trash page); a copy-only source is left alone")
@@ -128,15 +141,6 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
         started = watcher.look(now=True)
         request.state.detail = {"started": started}
         return {"started": started, "job": watcher.last_job if started else None, "reason": watcher.reason}
-
-
-def _added(settings, ago: str) -> int:
-    """Files an import took from the import folders in the last day or week."""
-    if not settings.library_path.exists():
-        return 0
-    with Library.for_settings(settings, readonly=True) as lib:
-        return lib.conn.execute(f"SELECT COUNT(*) FROM files f WHERE {browse.imported_where(('last day' if ago == '-1 day' else 'last 7 days') + '|' + (settings.import_.unsorted or ''))}").fetchone()[0]
-
 
 
 def _unsorted(settings) -> dict[str, Any]:
@@ -200,7 +204,7 @@ def _facts_json(facts) -> dict[str, Any]:
     return {"format": facts.format, "size": facts.size, "pages": facts.pages, "damaged": facts.corrupted, "quality": versions.quality_text(facts)}
 
 
-OUTCOMES = {"tagged": "imported", "skipped": "skipped", "duplicate": "duplicate", "failed": "failed"}  # the import log's words, in the page's
+OUTCOMES = {"tagged": "imported", "partial": "partial", "skipped": "skipped", "duplicate": "duplicate", "failed": "failed", "rejected": "rejected"}  # the import log's words, in the page's
 
 
 def _window(job) -> tuple[float, float]:
@@ -252,6 +256,7 @@ def _run_items(settings, job, limit: int = 5000) -> list[dict[str, Any]]:
 
 _HEAD = __import__("re").compile(r"^●\s+(complete|matched|skipped|duplicate|failed|already|pretend)\s+(\d+) file\(s\)(?: - (.*))?$")
 _SCORE = __import__("re").compile(r"^(.*) \((\d+)%\)$")
+_REJECTED = ("not a cbz", "damaged (", "unreadable archive", "can not be opened")  # what an unattended run says of a file it refused (it is "rejected" on the page, not a failure to retry)
 _WORDS = {"complete": "imported", "matched": "partial", "skipped": "skipped", "duplicate": "duplicate", "failed": "failed", "already": "already", "pretend": "pretend"}
 
 
@@ -272,10 +277,14 @@ def _from_output(text: list[str]) -> list[dict[str, Any]]:
             items[-1]["album"] = line[2:].strip()
         elif line.startswith("· ") and items:
             items[-1]["why"] = line[2:][:200]
+            if items[-1]["outcome"] == "failed" and items[-1]["why"].lower().startswith(_REJECTED):
+                items[-1]["outcome"] = "rejected"
         else:
             scored = _SCORE.match(line)
             name, score = (scored.group(1), float(scored.group(2))) if scored else (line, None)
             items.append({"name": os.path.basename(name), "outcome": _WORDS[word], "score": score, "why": shared[:200], "album": None})
+            if word == "failed" and shared.lower().startswith(_REJECTED):
+                items[-1]["outcome"] = "rejected"
     return items
 
 

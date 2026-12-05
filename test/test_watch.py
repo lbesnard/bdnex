@@ -199,7 +199,7 @@ def test_the_import_folders_say_what_is_new_still_changing_or_skipped(env, tmp_p
     os.utime(old, (time.time() - 7200, time.time() - 7200))
     with Library.for_settings(on) as lib:
         got = arrivals.look(lib, on, settle=0)
-        assert got["counts"] == {"imported": 0, "skipped": 0, "changing": 0, "new": 2, "clearable": 0, "corrupted": 0, "duplicate": 0}
+        assert got["counts"] == {"imported": 0, "skipped": 0, "changing": 0, "new": 2, "clearable": 0, "corrupted": 0, "duplicate": 0, "failed": 0}
         got = arrivals.look(lib, on, settle=3600)  # (the change time of both is just now: neither has stood still for an hour)
         assert got["counts"]["changing"] == 2 and got["counts"]["new"] == 0
         assert {f["name"] for f in got["files"]["changing"]} == {"fresh.cbz", "old.cbz"} and got["sources"][0]["present"] is True
@@ -234,7 +234,7 @@ def test_the_imports_page_answers_and_look_now_needs_changes_on(env, tmp_path):
     data = web.get("/api/imports").json()
     assert data["watch"]["enabled"] is True and data["watch"]["settle"] == 60 and data["sources"][0]["name"] == "inbox"
     assert data["counts"]["changing"] == 1 and data["files"]["changing"][0]["name"] == "a.cbz"  # (just written: still changing)
-    assert set(data["added"]) == {"day", "week"} and data["runs"] == []
+    assert data["runs"] == [] and data["unsorted"]["count"] == 0
     assert web.post("/api/imports/look", json={}, headers=HEADERS).status_code == 403
     web = client(on, allow_changes=True)
     got = web.post("/api/imports/look", json={}, headers=HEADERS).json()
@@ -261,7 +261,7 @@ def test_a_file_the_library_has_or_copied_is_counted_as_imported_and_long_lists_
         lib.add_file(str(copy))
         lib.record_origin(str(copy), str(inbox / "copied.cbz"), 1, 1.0)
         got = arrivals.look(lib, on, settle=0)
-        assert got["counts"] == {"imported": 2, "skipped": 0, "changing": 0, "new": 2, "clearable": 0, "corrupted": 0, "duplicate": 0}
+        assert got["counts"] == {"imported": 2, "skipped": 0, "changing": 0, "new": 2, "clearable": 0, "corrupted": 0, "duplicate": 0, "failed": 0}
         monkeypatch.setattr(arrivals, "LIST_MAX", 1)
         got = arrivals.look(lib, on, settle=0)
         assert got["counts"]["new"] == 2 and len(got["files"]["new"]) == 1  # counted, not all named
@@ -486,3 +486,27 @@ def test_a_run_that_has_not_ended_says_how_far_it_is(env):
     assert imports_api._progress(job) == ""
     job.status, job.lines = "running", ["starting"]
     assert imports_api._progress(job) == ""
+
+
+def test_the_history_looks_a_file_up_in_the_import_log_with_its_reason(env, tmp_path):
+    from api.test_web_more import client
+    from bdnex.library import Library
+
+    settings, book, album = env
+    on = watching(settings, tmp_path, mode="move")
+    with Library.for_settings(on) as lib:
+        lib.log_import(str(tmp_path / "inbox" / "Broken one.cbz"), "rejected", note="not a CBZ, CBR or PDF file")
+        lib.log_import(str(tmp_path / "inbox" / "Fine.cbz"), "skipped", 71, note="best guess scored 71")
+    web = client(on)
+    got = web.get("/api/imports/history", params={"q": "broken"}).json()["items"]
+    assert [(i["name"], i["outcome"], i["why"]) for i in got] == [("Broken one.cbz", "rejected", "not a CBZ, CBR or PDF file")]
+    assert len(web.get("/api/imports/history").json()["items"]) == 2 and web.get("/api/imports/history", params={"q": "%"}).json()["items"] == []  # (a wildcard is not one)
+
+
+def test_a_file_a_run_refused_as_damaged_is_listed_as_rejected_not_failed():
+    from bdnex.api.imports_api import _from_output
+
+    text = ["● failed  2 file(s)", "    broken.cbz", "    · not a CBZ, CBR or PDF file", "    site.cbz", "    · timeout after 30 s"]
+    assert [(i["name"], i["outcome"]) for i in _from_output(text)] == [("broken.cbz", "rejected"), ("site.cbz", "failed")]
+    shared = ["● failed  1 file(s) - not a CBZ, CBR or PDF file", "    only.cbz"]
+    assert [i["outcome"] for i in _from_output(shared)] == ["rejected"]

@@ -536,25 +536,45 @@ records files without matching or network; `--database-only` does the whole matc
 ```
 
 With `bdnex serve` (or the [Docker](docker.md) image) running, `watch.enabled: true` makes the server look at your `import.sources`
-every `watch.interval` minutes and run `bdnex import --sources --unattended` for what is new: the confident matches are applied, each
-file follows its source's mode (copy or move into the collection), and **nothing is asked**: a file whose match is not
-confident, a duplicate, a name clash or a tag conflict is not decided for you (a doubtful one stays skipped, a clash gets a number,
-the database wins a conflict, originals are kept). Whatever is left is yours to settle whenever you like, with the **import** task
-on the Tasks page ("only the files skipped earlier") or `bdnex import --skipped`. A look is skipped while another task runs, each one
+every `watch.interval` minutes and run `bdnex import --sources --unattended` for what is new. **Nothing is asked**, and nothing is put straight into the collection:
+what the watch imports waits in the **holding folder** for you to check (`watch.stage`, on by default). A look is skipped while another task runs, each one
 is a task in the list of runs ("Watch the import sources"), and the setting can be changed from the Settings page without a restart.
 A file is taken only once it has stood still for `watch.settle` seconds (60), so a file still being copied into the folder waits for the next look.
-The **Imports** page is the [Library](webapp.md#the-library)'s list (the same filters, forms and actions, no folder tree) limited to the files an import took from the import folders in the last day, 7 or 30 days (not the files that came into the library otherwise), with the
-watch above it: on or off, the time of the next automatic import, each recent run file by file (what was imported and into which album, what was skipped or failed and why), what waits in the folders (ready, still being copied, not matched, corrupted) and **Import now**, which starts the
-same task at once. A file that cannot be matched with confidence goes to the **holding folder** (see below); a damaged archive does not: it stays where it is and is listed as **Corrupted**. On the page you can also tick the waiting or skipped files and press **Put the N ticked in the holding folder**, and **Clear the N imported originals…** empties a `copy` source of what is already in the library.
+
+This is the difference between the two kinds of import. **The first import of a collection you already have** (`bdnex import ~/comics`, an empty library) works in
+place: your files are where they belong, bdnex only learns them. **The ongoing imports** (new files arriving in a source) are a flow with a stop in the middle: inbox,
+then the holding folder where you check what was done, then the collection when you accept it.
+
+What the watch does with each file it takes:
+
+| The file is | What happens |
+|---|---|
+| a strong match | linked to its album and put in the holding folder, to check |
+| not matched with confidence | put in the holding folder with **no album**: edit it, or match it by hand |
+| another file of an album that already has one (a CBZ and a CBR, two scans) | linked as a **spare version**, put in the holding folder; the Duplicates page decides |
+| the very same bytes as a library file | left in the inbox: compare it and trash it on the Imports page |
+| damaged, or not a comic archive | **rejected once**: left where it is, never imported, not read again until the file changes |
+| an error on the way (the site, the network) | left; tried again at the next look |
+
+#### The Imports page
+
+The **Imports** page is where the flow is read and finished:
+
+- **The status**: the watch on or off, the time of the next automatic import (the page refreshes itself, with a spinner and "12 of 51" while an import runs), and **Import now**.
+- **To check**: the [Library](webapp.md#the-library)'s own list (its filters, forms and actions) of what waits in the holding folder: each file with its match, its score and its cover.
+  Fix what is wrong, tick the good ones and press **Accept the N ticked**: their tags are written and they move into the collection (`bdnex undo` takes it back).
+- **Left in the inbox**: what was not imported, and why: *rejected* files with the reason, files *already in the library* (**compare** shows both side by side, with their covers,
+  format, size, pages and sharpness; one click trashes the inbox copy, and the arrows go to the next), and *failed* ones. **Clear the N imported originals…** empties a `copy` source
+  of what is already in the library.
+- **Activity**: every run as a bar (imported, not matched, already in the library, rejected, failed), with its duration; open one to filter its files by what became of them,
+  failures grouped by reason, and **show what this run put in the library** in the list above. A search box finds a file by name in the whole import log.
 
 #### The holding folder: `import.unsorted`
 
-An unattended run (the watch, `import --unattended`) that cannot match a file of a source puts it in `import.unsorted` (default `_unsorted`, a folder of the collection,
-under the source's name and its sub-folders) and records it in the library with **no album**: a `move` source moves it, a `copy` source copies it (the original stays and the
-copy remembers it, so the source is not read again). Nothing is matched, fetched or written, and a file still being written waits. The import folder empties and what needs
-you is in one place: the **Imports** page's "To sort" link, or the folder `_unsorted` in the Library. Give a file its metadata (**Edit this file…**, or **Match with a
-different album…**), then place it like any other (Actions → move). Empty `import.unsorted` to leave skipped files in their source. Files you skip yourself in an
-interactive import stay where they are. By hand: `bdnex import --park FILE...` (`-n` previews).
+`import.unsorted` (default `_unsorted`) is a folder of the collection. The watch puts what it imported there, under the source's name and its sub-folders: a `move` source moves
+the file, a `copy` source copies it (the original stays and the copy remembers it, so the source is not read again). A matched file keeps its album; one nothing could be matched
+to is recorded with **no album**. Accepting a file places it like `bdnex move` does. `watch.stage: false` brings back the old behaviour (a matched file is placed at once, as the source's mode says; only
+the unmatched ones are held). Empty `import.unsorted` to leave everything in the inbox. Files you skip yourself in an interactive import stay where they are. By hand: `bdnex import --park FILE...` (`-n` previews).
 
 #### Clearing a copy source: `import --clear-sources`
 

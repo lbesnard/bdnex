@@ -81,6 +81,18 @@ def _problem(path: str) -> Optional[str]:
         return f"can not be opened: {err}"
 
 
+def changed_since(path: str, stamp: str) -> bool:
+    """Was the file written to after the import log's time ``stamp`` (UTC, ``YYYY-MM-DD HH:MM:SS``)? A file that can not be looked at counts as changed."""
+    import calendar
+    import time
+
+    try:
+        stat = os.stat(path)
+        return max(stat.st_mtime, stat.st_ctime) > calendar.timegm(time.strptime(stamp, "%Y-%m-%d %H:%M:%S")) + 2
+    except (OSError, ValueError):
+        return True
+
+
 def folder(settings) -> Optional[Path]:
     """The holding folder (inside the collection), or ``None`` when ``import.unsorted`` is empty."""
     name = (settings.import_.unsorted or "").strip().strip("/")
@@ -122,6 +134,39 @@ def park(library, settings, path: str) -> dict[str, Any]:
             library.record_origin(str(dest), src, stat.st_size, stat.st_mtime)
     except Exception as err:  # the file is where it should be: the next `check` finds it; do not undo a good placement
         logger.warning(f"{dest}: put in the holding folder, but the library could not record it: {err}")
+    return {"path": str(dest), "how": "copied" if source.mode == "copy" else "moved"}
+
+
+def stage(library, settings, path: str) -> dict[str, Any]:
+    """Put a file the import just linked to an album (it is registered at ``path``, under a source) in the holding folder, to be checked: the bytes are moved or copied (as the
+    source says), the library row follows with its album, and it waits to be accepted into the collection (``bdnex move``). Returns ``{"path": where it is now, "how": ...}``.
+    Raises :class:`Refused` (not under a source, no holding folder, not registered, not there)."""
+    home = folder(settings)
+    if home is None:
+        raise Refused("`import.unsorted` is empty: there is no holding folder")
+    source = settings.source_for(path)
+    if source is None:
+        raise Refused(f"{path} is not under an import source")
+    src = os.path.abspath(path)
+    if not os.path.isfile(src) or library.get_file(src) is None:
+        raise Refused(f"{path} is not a file of the library that is there")
+    dest = trash.unique(home / source.alias / os.path.relpath(src, source.folder))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    stat = os.stat(src)
+    if source.mode == "copy":
+        part = dest.with_name(dest.name + ".part")
+        shutil.copy2(src, part)
+        os.replace(part, dest)
+    else:
+        shutil.move(src, str(dest))
+        prune(os.path.dirname(src), source.folder)
+    try:
+        library.repoint_file(src, str(dest))  # (the row keeps its album, its marks and its log; the bytes are the same: nothing is read again)
+        if source.mode == "copy":
+            library.record_origin(str(dest), src, stat.st_size, stat.st_mtime)
+        library.stage_file(str(dest), origin=src)
+    except Exception as err:  # the file is where it should be: the next `check` finds it
+        logger.warning(f"{dest}: put in the holding folder, but the library could not follow: {err}")
     return {"path": str(dest), "how": "copied" if source.mode == "copy" else "moved"}
 
 

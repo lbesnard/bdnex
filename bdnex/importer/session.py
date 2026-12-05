@@ -39,7 +39,7 @@ from bdnex.importer.session_covers import CoverPass  # noqa: E402
 from bdnex.importer.session_vote import CoverVote  # noqa: E402
 from bdnex.importer.session_early import EarlyFetch  # noqa: E402
 from bdnex.importer.session_types import (  # noqa: E402,F401
-    ALREADY, DUPLICATE, FAILED, OUTCOME_LABELS, PARTIAL, PRETEND, SKIPPED, STEPS, TAGGED, GoBack, ImportAborted,
+    ALREADY, DUPLICATE, FAILED, OUTCOME_LABELS, PARTIAL, PRETEND, REJECTED, SKIPPED, STEPS, TAGGED, GoBack, ImportAborted,
     ImportReport, ImportResult, Journal, NeedsTerminal, Prompter, SkipFolder, album_label)
 
 
@@ -455,6 +455,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
     def _skipped_before(self, path: str) -> bool:
         """You (or the matching) skipped this file, and no new albums have been downloaded since."""
         last = self.library.last_import(path)
+        if last and last["outcome"] == REJECTED and not self.retry_skipped:
+            return not unsorted.changed_since(path, last["at"])  # (the same file: not read again; a file that was written to since may be a good copy now)
         if self.park and last and last["outcome"] == DUPLICATE and last["score"] is not None:
             return False  # (the watch takes another file of the same album as a spare version now: the ones set aside before are looked at again; identical files stay remembered)
         if self.retry_skipped or not last or last["outcome"] not in (SKIPPED, DUPLICATE):  # (a duplicate is as settled as a skip: asking again every 15 minutes finds the same thing)
@@ -474,6 +476,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             return ImportResult(path, ALREADY, note=note)
         if kind == "remembered":
             last = self.library.last_import(path)
+            if last and last["outcome"] == REJECTED:
+                return ImportResult(path, ALREADY, note=f"rejected earlier ({last.get('note') or 'damaged'}): not read again until the file changes")
             if last and last["outcome"] == DUPLICATE:
                 # (the log has no note: a duplicate of the same bytes was logged with no score, one of the same album with the best guess's score)
                 what = "the identical file" if last["score"] is None else "another file of the same album"
@@ -680,9 +684,10 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         info, md5 = self._analysis(path)
         logger.debug("%s: %s, %s page(s), %s", os.path.basename(path), info.format, info.page_count,
                      "read ahead" if path in self._analysed else "read here")
-        if not info.readable:
-            self._log(path, FAILED)
-            return ImportResult(path, FAILED, note=info.problem or "unreadable archive")
+        if not info.readable or (info.corrupted and self.park):  # (the watch never imports a damaged file: it is rejected once, and not read again until it changes)
+            reason = info.problem or "unreadable archive"
+            self._log(path, REJECTED, note=reason)
+            return ImportResult(path, FAILED, note=reason if not info.readable else f"damaged ({reason}): rejected, never imported")
         damaged = f"archive damaged ({info.problem}): `bdnex repair` can try to fix it" if info.corrupted else ""
 
         dup = self._duplicate_file(path, md5)
@@ -699,8 +704,9 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         else:
             candidate, score = self._select(path, matches)
         if candidate is None:
-            self._log(path, SKIPPED, matches[0].score if matches else None)  # how close the best guess was
-            return ImportResult(path, SKIPPED, note=self._why_no_match(matches))
+            why = self._why_no_match(matches)
+            self._log(path, SKIPPED, matches[0].score if matches else None, note=why)  # how close the best guess was
+            return ImportResult(path, SKIPPED, note=why)
 
         shown = via or (f"{score:.0f}%" if score is not None else "chosen by you")
         self.detail(f"    match: {candidate.url.rsplit('/', 1)[-1]} ({shown})")
@@ -711,7 +717,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         album_action, others = self._duplicate_album(path, candidate)
         if album_action == "skip":
             held = self.library.get_file(others[0]) if others else None
-            self._log(path, DUPLICATE, score, held["album_id"] if held else None)  # (the album it duplicates: the Imports page compares the two)
+            self._log(path, DUPLICATE, score, held["album_id"] if held else None, "another file of the same album is in the library")  # (the album it duplicates: the Imports page compares the two)
             return ImportResult(path, DUPLICATE, score=score, note="album already in library")
 
         existed = self.library.find_album(self.source.name, candidate.source_id) is not None
@@ -766,10 +772,10 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             return f"best guess {title} scored {best.score:.0f}: not applied without asking ({why}, or --auto=all)"
         return f"no match: best guess {title} scored {best.score:.0f}, under {medium:.0f}, the lowest score applied"
 
-    def _log(self, path, outcome, score=None, album_id=None):
+    def _log(self, path, outcome, score=None, album_id=None, note=None):
         if not self.pretend:
-            self.library.log_import(path, outcome, score, album_id)
-            if outcome in (SKIPPED, DUPLICATE, FAILED):
+            self.library.log_import(path, outcome, score, album_id, note)
+            if outcome in (SKIPPED, DUPLICATE, FAILED, REJECTED):
                 self.library.record_unmatched(path)  # not linked, but not lost: it waits in the library for you
             if self._journal is not None:
                 self._journal.logged = True
@@ -862,7 +868,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             if not self.pretend:  # a preview trashes nothing, and nothing is trashed for a file that ends up unlinked or skipped:
                 self._identical_to_trash = same  # it is done when the new file is linked (`_import_matched`)
             return None
-        self._log(path, DUPLICATE)
+        self._log(path, DUPLICATE, note=f"the identical file is in the library: {same[0]}")
         return ImportResult(path, DUPLICATE, note=f"identical to {same[0]}")
 
     def _duplicate_album(self, path, candidate: Candidate) -> tuple[str, list[str]]:

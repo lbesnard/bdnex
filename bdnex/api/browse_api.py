@@ -172,10 +172,12 @@ def parse_scope(scope: str, home: str = "") -> Optional[str]:
     """A window of ``Added`` ('last 7 days'), or ``None`` for no window (empty, or 'any time'): the files that came in it are the whole view."""
     if not scope or scope == "any time":
         return None
+    if scope == "to check":
+        return f"to check|{home}"  # (the holding folder's files: what waits for the user's check)
     if __import__("re").fullmatch(r"run:\d+(\.\d+)?:\d+(\.\d+)?", scope):
         return f"{scope}|{home}" if home else scope  # (one run of the watch: the Imports page's click on a run; what it put in the holding folder is part of it)
     if scope not in browse.ADDED_SQL:
-        raise HTTPException(400, f"scope is one of: {', '.join(browse.ADDED_SQL)}, any time")
+        raise HTTPException(400, f"scope is one of: to check, {', '.join(browse.ADDED_SQL)}, any time")
     return f"{scope}|{home}" if home else scope  # (with the holding folder: what was put there came from the inbox too)
 
 

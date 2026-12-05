@@ -442,10 +442,11 @@ async function drawLibrary(params, page = { id: "library" }) {
   const mine = ++drawToken;
   if (page.defaultFacet && ![...params.keys()].length) params = new URLSearchParams([["facet", page.defaultFacet]]);
   // A scoped page (Imports) is about the files that came in a window of time: no folder tree, and every count and list is of those files, not of the library.
-  const scoped = !!page.scoped, scopes = ["last day", "last 7 days", "last 30 days", "any time"];
+  const scoped = !!page.scoped, scopes = ["to check", "last day", "last 7 days", "last 30 days", "any time"];
+  const isRun = v => /^run:[\d.]+:[\d.]+$/.test(v || "");
   komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
   const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
-  const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (scoped || (params.getAll("facet").length && !params.getAll("folder").length)) ? "filters" : "folders", scope: scoped ? (scopes.includes(params.get("scope")) ? params.get("scope") : "last 7 days") : "",
+  const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (scoped || (params.getAll("facet").length && !params.getAll("folder").length)) ? "filters" : "folders", scope: scoped ? (scopes.includes(params.get("scope")) || isRun(params.get("scope")) ? params.get("scope") : "to check") : "",
                   items: [], count: 0, current: null, ticked: new Set(), last: null,
                   view: ["details", "small", "large", "compare"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
   // (a scoped page has no tree: it is not asked for, which on a big library is the slowest part of opening the page)
@@ -490,7 +491,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   const restore = p => {
     if (!shell || !shell.isConnected || location.hash.slice(2).split("?")[0] !== (page.id || "library")) return false;  // (another page that draws this list: drawn again)
     state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.search = (p.get("q") || "").trim(); state.ticked.clear();
-    if (scoped) state.scope = scopes.includes(p.get("scope")) || /^run:[\d.]+:[\d.]+$/.test(p.get("scope") || "") ? p.get("scope") : "last 7 days";
+    if (scoped) state.scope = scopes.includes(p.get("scope")) || isRun(p.get("scope")) ? p.get("scope") : "to check";
     for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }
     wanted = Number(p.get("file")) || null; searchInput.value = state.search;
     shell.classList.toggle("panel-open", !!(history.state && history.state.drawer));
@@ -751,6 +752,8 @@ async function drawLibrary(params, page = { id: "library" }) {
         onclick: () => { state.items.forEach(i => state.ticked.add(i.file_id)); drawTable(); } }, `Tick the ${state.items.length} shown`) : null,
       state.view === "compare" ? el("label", { class: "tick", title: "List only the files you have not confirmed yet (the filter Review: not confirmed): the ones you confirm leave the list" },
         el("input", { type: "checkbox", checked: state.facets.has(NOT_CONFIRMED), onchange: e => { e.target.checked ? state.facets.add(NOT_CONFIRMED) : state.facets.delete(NOT_CONFIRMED); changed(); } }), " only not confirmed") : null,
+      scoped && state.scope === "to check" ? el("button", { class: "primary", disabled: !n || !canChange(), title: canChange() ? "Accept the ticked files: their tags are written and they move from the holding folder into the collection, where the `paths` template puts them (`bdnex undo` takes it back)" : "Read-only server: `api.allow_changes` lets you do this",
+        onclick: () => actionDialog(ACTIONS.find(a => a.command === "move"), [...state.ticked], `the ${n} ticked file(s)`, false) }, n ? `Accept the ${n} ticked` : "Accept the ticked") : null,
       n ? el("button", { onclick: () => { state.ticked.clear(); drawTable(); } }, "Clear ticks") : null,
       el("span", { class: "hint" }, n ? `${n} ticked` : "none ticked"),
       el("button", { disabled: !target.length || !canChange(), title: "Choose the album of the ticked files (or of the file you are looking at): search, an address, a whole series by volume, Comic Vine",
@@ -1034,8 +1037,8 @@ async function drawLibrary(params, page = { id: "library" }) {
       found = await api("/api/browse/facets", { params: { scope: state.scope !== "any time" ? state.scope : "" } });
       drawFilters(found.groups); load(false);
     } }, ...(state.scope.startsWith("run:") ? [el("option", { value: state.scope, selected: true }, "the run you picked")] : []),
-      ...scopes.map(v => el("option", { value: v, selected: v === state.scope }, v === "any time" ? "any time" : "taken from the folders in the " + v)));
-    return el("div", { class: "row" }, el("label", {}, "Files ", pick), el("span", { class: "hint" }, "Only the files that came in this window are listed and counted."));
+      ...scopes.map(v => el("option", { value: v, selected: v === state.scope }, v === "to check" ? "waiting for your check" : v === "any time" ? "any time" : "imported from the folders in the " + v)));
+    return el("div", { class: "row" }, el("label", {}, "Show ", pick), el("span", { class: "hint" }, state.scope === "to check" ? "What the watch imported and nobody accepted yet." : "Only the files that came in this window are listed and counted."));
   }
   libraryShellNode = shell = el("div", { class: "lib", onclick: e => { if (e.target === shell) setPanel(false); } },
     el("div", { class: "panel lib-side" },
@@ -1046,6 +1049,6 @@ async function drawLibrary(params, page = { id: "library" }) {
       pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
     el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, status, bar, detail, table, more));
-  render(...header(page.title || "Library", page.subtitle || "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), ...(page.top ? [page.top] : []), shell);
+  render(...header(page.title || "Library", page.subtitle || "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), ...(page.top ? [page.top] : []), shell, ...(page.bottom ? [page.bottom] : []));
   await load(false);
 }

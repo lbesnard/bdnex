@@ -21,8 +21,8 @@ READS = 6  # files read per look to tell if they are damaged
 
 def look(library, settings, settle: float) -> dict[str, Any]:
     """The sources of the configuration and what is in them, by state. Reads the folders and the library, changes nothing."""
-    counts = {"imported": 0, "skipped": 0, "changing": 0, "new": 0, "clearable": 0, "corrupted": 0, "duplicate": 0}  # clearable: of the imported, the originals of a copy source that can go to the trash
-    files: dict[str, list[dict[str, Any]]] = {"skipped": [], "changing": [], "new": [], "corrupted": [], "duplicate": []}
+    counts = {"imported": 0, "skipped": 0, "changing": 0, "new": 0, "clearable": 0, "corrupted": 0, "duplicate": 0, "failed": 0}  # clearable: of the imported, the originals of a copy source that can go to the trash
+    files: dict[str, list[dict[str, Any]]] = {"skipped": [], "changing": [], "new": [], "corrupted": [], "duplicate": [], "failed": []}
     reads = READS  # damaged files are found by reading them: a few per look (the answers are kept), so the page never waits for a whole inbox
     sources = []
     for source in settings.import_.sources:
@@ -37,20 +37,25 @@ def look(library, settings, settle: float) -> dict[str, Any]:
                     counts["clearable"] += 1
                 continue
             last = library.last_import(path)
-            state = "skipped" if last and last["outcome"] == "skipped" else "duplicate" if last and last["outcome"] == "duplicate" else "changing" if changing(path, settle) else "new"
-            problem = None
-            if state == "duplicate":  # (the log keeps no note: the same bytes were logged with no score, the same album with the best guess's score)
-                problem = "the identical file is in the library" if last["score"] is None else "another file of the same album is in the library: compare them"
-            if last and last["outcome"] in ("skipped", "failed") and state != "changing":  # (one an import looked at and could not link: is it damaged?)
+            outcome = last["outcome"] if last else None
+            rejected = outcome == "rejected" and not unsorted.changed_since(path, last["at"])  # (an earlier run found it damaged or foreign: it stays rejected until it changes)
+            state = ("corrupted" if rejected else "skipped" if outcome == "skipped" else "duplicate" if outcome == "duplicate" else "failed" if outcome == "failed"
+                     else "changing" if changing(path, settle) else "new")
+            if state == "failed" and changing(path, settle):
+                state = "changing"
+            problem = (last.get("note") or None) if last and state in ("corrupted", "skipped", "duplicate", "failed") else None
+            if state == "duplicate" and not problem:  # (logged before the note existed: the same bytes were logged with no score, the same album with the best guess's score)
+                problem = "the identical file is in the library" if last["score"] is None else "another file of the same album is in the library"
+            if state in ("skipped", "failed"):  # (one an import looked at and could not link: is it damaged? answered once and kept)
                 known = unsorted.damage_known(path)
                 if known or reads:
                     reads -= 0 if known else 1
                     try:
-                        problem = unsorted.damage(path)
+                        damaged = unsorted.damage(path)
                     except OSError:
-                        problem = None
-                    if problem:
-                        state = "corrupted"
+                        damaged = None
+                    if damaged:
+                        state, problem = "corrupted", damaged
             counts[state] += 1
             if len(files[state]) < LIST_MAX:
                 try:

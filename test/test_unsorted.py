@@ -287,3 +287,73 @@ def test_a_file_found_in_the_library_earlier_is_not_matched_again_and_not_parked
 
         seen = arrivals.look(lib, on, 0)
         assert seen["counts"]["duplicate"] == 1 and seen["counts"]["new"] == 0 and seen["files"]["duplicate"][0]["name"] == "twin.cbz"
+
+
+def _linked(lib, path, title="Tome"):
+    """A file registered at ``path`` and linked to an album: what an import has done just before the file is placed."""
+    from bdnex.library import AlbumInfo, SeriesInfo
+
+    album = lib.add_album(AlbumInfo("fake", f"s-{title}", title, series=SeriesInfo("fake", "ser", "Serie"), volume=1))
+    lib.add_file(str(path), album)
+    return album
+
+
+@pytest.mark.parametrize("mode", ["move", "copy"])
+def test_a_matched_file_is_staged_in_the_holding_folder_with_its_album_and_waits_to_be_accepted(env, tmp_path, mode):
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, mode)
+    book = comic(inbox / "Serie", "serie t1.cbz")
+    with Library.for_settings(on) as lib:
+        album = _linked(lib, book)
+        put = unsorted.stage(lib, on, str(book))
+        assert put["path"] == str(Path(on.collection_path) / "_unsorted" / "nas" / "Serie" / "serie t1.cbz")
+        row = lib.get_file(put["path"])
+        assert row["album_id"] == album  # (linked: a check is of a match, not of a blank file)
+        assert lib.get_file(str(book)) is None
+        assert [f["path"] for f in lib.staged_files()] == [put["path"]]  # waits to be moved into the collection
+        if mode == "move":
+            assert not book.exists()
+        else:
+            assert book.exists() and lib.get_origin(str(book))["path"] == put["path"]  # the original stays, and is remembered as copied
+
+
+def test_the_watch_stages_what_it_matched_and_leaves_the_rest_alone(env, tmp_path):
+    from bdnex.ui import import_cmd
+
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "move")
+    book, other = comic(inbox, "matched.cbz"), comic(inbox, "unmatched.cbz")
+    with Library.for_settings(on) as lib:
+        _linked(lib, book)
+        report = ImportReport(results=[ImportResult(str(book), "tagged"), ImportResult(str(other), "skipped")])
+        results, notes = import_cmd._stage(on, lib, report)
+        assert results == [] and "1 file(s) are in the holding folder" in notes[0]
+        assert not book.exists() and other.exists()  # (the skipped one is parked by its own step: not this one)
+        assert "to check" in report.results[0].note
+
+
+def test_a_file_rejected_as_damaged_is_not_read_again_until_it_changes(env, tmp_path):
+    """The watch never imports a damaged or foreign file, and does not look at it at every run: it is remembered until the file is written to."""
+    from helpers import FakeSource
+
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "move")
+    junk = inbox / "broken.cbz"
+    junk.write_bytes(b"not an archive at all")
+    with Library.for_settings(on) as lib:
+        source = FakeSource(lib, {})
+        source.prepare()
+        first = ImportSession(lib, source=source, settings=on, park=True, steps={"match"}).run([str(inbox)])
+        assert [r.outcome for r in first.results] == ["failed"] and junk.exists()
+        last = lib.last_import(str(junk))
+        assert last["outcome"] == "rejected" and "not a CBZ" in last["note"]
+        again = ImportSession(lib, source=source, settings=on, park=True, steps={"match"}).run([str(inbox)])
+        assert [r.outcome for r in again.results] == ["already"] and "not read again" in again.results[0].note
+        assert lib.conn.execute("SELECT COUNT(*) FROM import_log").fetchone()[0] == 1  # (nothing new logged)
+        future = time.time() + 120  # written to since: it may be a good copy now
+        os.utime(junk, (future, future))
+        os.utime(junk, None)
+        lib.conn.execute("UPDATE import_log SET at = datetime('now', '-1 hours')")
+        lib.conn.commit()
+        third = ImportSession(lib, source=source, settings=on, park=True, steps={"match"}).run([str(inbox)])
+        assert [r.outcome for r in third.results] == ["failed"]  # looked at again

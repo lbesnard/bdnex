@@ -411,4 +411,10 @@ MIGRATIONS = [
     """
     ALTER TABLE series ADD COLUMN complete INTEGER NOT NULL DEFAULT 0;
     """,
+    # --- version 27 ------------------------------------------------------
+    # `import_log.note`: why the import decided what it did about a file, in words (the reason a file was skipped or rejected, which kind of duplicate it was).
+    # The Imports page shows it; a file rejected as damaged is remembered by it (not read again until the file changes).
+    """
+    ALTER TABLE import_log ADD COLUMN note TEXT;
+    """,
 ]
