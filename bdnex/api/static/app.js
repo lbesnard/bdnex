@@ -844,6 +844,7 @@ async function albumDialog(id, note) {
     ["Publisher", a.publisher ? filterLink("publisher", a.publisher) : null], ["ISBN", a.isbn],
     ["Genres", (a.genres || []).length ? joined(a.genres.map(g => filterLink("genre", g))) : null], ...credits];
   const dialog = $("#dialog");
+  const wished = !!(a.marks && a.marks.wanted !== undefined), partial = !!(a.extra && a.extra.partial);
   const writeTags = () => { dialog.close(); startJob("write", { query: ["id:" + id], preview: false, interactive: true }); };
   dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
     el("div", { class: "d-body" }, cover(`/api/albums/${id}/cover`, a.title),
@@ -851,6 +852,10 @@ async function albumDialog(id, note) {
         canChange() ? el("div", { class: "row", style: "margin:8px 0" }, el("button", { onclick: () => dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"), el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, label(a)), editForm(a, dialog))) }, "Edit"),
           a.files.length ? el("button", { onclick: writeTags, title: "Write this album's values into its files" }, "Write the tags into its files") : null) : null,
         note ? el("p", { class: "hint ok" }, note) : null,
+        // an album you only want: say so, and say when its details (authors, genres, summary) are still to be read
+        wished ? el("div", { class: "panel setup" }, el("div", {}, el("b", {}, `On your wishlist since ${a.marks.wanted || "?"}`),
+          el("p", { class: "hint" }, partial ? "Its details are not read yet: the Wishlist page’s “Fetch missing details” does it." : "You have no file for it yet. A file linked to it takes it off the list by itself.")),
+          canChange() ? el("button", { type: "button", busy: "Removing…", onclick: async () => { await api(`/api/wishlist/${id}`, { method: "DELETE" }); dialog.close(); route(); } }, "Take it off the wishlist") : null) : null,
         el("dl", {}, rows.filter(r => r[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, Array.isArray(v) || v instanceof Node ? v : String(v))])),
         a.summary ? el("p", {}, a.summary) : null, el("h3", {}, `Files (${a.files.length})`),
         a.files.map(f => el("div", { style: "margin:4px 0" }, el("div", { class: "hint" }, formatBadge(f.format), ` ${size(f.size)} — ${f.path}`), editionLine(f, a), f.id != null ? komgaButton(f.id) : null)))));
@@ -1125,7 +1130,7 @@ async function startJob(command, options, box) {
   } catch (e) { alert(e.message); }
 }
 
-async function followJob(id, box) {
+async function followJob(id, box, onDone) {  // `onDone(status)`: called once the task is over (done, failed, cancelled)
   box = box || view;
   if (polling) clearTimeout(polling);
   if (stopFollowKeys) stopFollowKeys();
@@ -1164,7 +1169,7 @@ async function followJob(id, box) {
     }
     status.textContent = waitingFor ? "waiting for you" : job.status === "queued" ? "queued: waits for the running task" : job.status;
     status.className = "tag " + (job.status === "done" ? "ok" : live ? "warn" : "bad");
-    if (live) polling = setTimeout(tick, waitingFor ? 1000 : 700); else { stopKeys(); asking.replaceChildren(); cancel.disabled = true; refreshBadge(); }
+    if (live) polling = setTimeout(tick, waitingFor ? 1000 : 700); else { stopKeys(); asking.replaceChildren(); cancel.disabled = true; refreshBadge(); if (onDone) onDone(job.status); }
   };
   tick();
 }

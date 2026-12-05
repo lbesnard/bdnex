@@ -175,3 +175,259 @@ def test_a_wished_album_is_not_counted_as_part_of_the_library(env):
     assert (after["albums"], after["series"], after["partial"], after["decades"]) == (before["albums"], before["series"], before["partial"], before["decades"])
     assert web.get("/api/stats").json()["albums"] == stats["albums"]
     assert [s["name"] for s in web.get("/api/series").json()["items"]] == series  # no series of its own with nothing owned
+
+
+def test_a_wished_album_opens_in_the_album_window_with_what_says_it_is_wanted_and_unread(env):
+    settings, _, _ = env
+    web = client(settings, allow_changes=True)
+    wish(web, NAINS)
+    album_id = web.get("/api/wishlist").json()["items"][0]["album_id"]
+    got = web.get(f"/api/albums/{album_id}").json()  # what the Wishlist page's click opens: the album window reads this
+    assert got["files"] == [] and got["marks"]["wanted"] and got["extra"]["partial"] is True and got["url"] == NAINS
+    with Library.for_settings(settings) as lib:
+        wishlist.fetch(lib, settings, Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None), say=lambda line: None)
+    read = web.get(f"/api/albums/{album_id}").json()
+    assert read["marks"]["wanted"] and not read["extra"].get("partial") and read["credits"]  # now it has its authors (and genres, summary) to show
+
+
+@pytest.fixture
+def many(env):
+    """Five wished albums with authors, genres and years, wished on different days."""
+    from bdnex.library import AlbumInfo, SeriesInfo
+
+    settings, _, _ = env
+    spec = [("Zorglub", "Zorglub", 2, 2010, "Franquin", ["Humour"], "2026-01-03", "Dupuis"),
+            ("Écho", "Les échos", 1, 1999, "Moebius", ["Science-fiction", "Humour"], "2026-01-01", "Casterman"),
+            ("Alpha", "Alpha", 1, 2020, "Hugo", ["Aventure"], "2026-01-05", "Delcourt"),
+            ("Alpha", "Alpha", 10, 2021, "Hugo", ["Aventure"], "2026-01-04", "Delcourt"),
+            (None, "Sans année", None, None, "Zed", [], "2026-01-02", None)]
+    with Library.for_settings(settings) as lib:
+        for n, (series, title, volume, year, author, genres, day, publisher) in enumerate(spec):
+            info = AlbumInfo("bedetheque", f"9{n}", title, series=SeriesInfo("bedetheque", f"s{n}", series) if series else None, volume=volume, year=year,
+                             credits={"Writer": [author]}, genres=genres, publisher=publisher, url=f"https://www.bedetheque.com/BD-X-9{n}.html",
+                             extra={"partial": n == 4})
+            lib.set_attr("album", lib.add_album(info), "wanted", day)
+    return settings
+
+
+def names(web, **params):
+    got = web.get("/api/wishlist", params=params).json()
+    return [i["label"] for i in got["items"]], got
+
+
+def test_the_wishlist_is_sorted_on_the_whole_list(many):
+    web = client(many, allow_changes=True)
+
+    def column(key, **params):
+        return [r[key] for r in web.get("/api/wishlist", params=params).json()["items"]]
+
+    assert column("added", sort="added") == ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05"]
+    assert column("added", sort="added", desc="true") == ["2026-01-05", "2026-01-04", "2026-01-03", "2026-01-02", "2026-01-01"]
+    assert column("year", sort="year") == [1999, 2010, 2020, 2021, None]  # no year: last
+    assert column("year", sort="year", desc="true") == [None, 2021, 2020, 2010, 1999]
+    assert column("label", sort="title") == sorted(column("label", sort="title"), key=lambda t: t.casefold().replace("é", "e")) and column("label", sort="title")[0].startswith("Alpha - T01")
+    assert [(r["series"], r["volume"]) for r in web.get("/api/wishlist", params={"sort": "series"}).json()["items"]][:2] == [("Alpha", 1), ("Alpha", 10)]  # 1 before 10
+    assert column("authors", sort="authors") == ["Franquin", "Hugo", "Hugo", "Moebius", "Zed"]
+    assert column("publisher", sort="publisher")[-1] is None  # none: last
+    assert web.get("/api/wishlist", params={"sort": "price"}).status_code == 400
+
+
+def test_the_wishlist_is_filtered_by_words_genre_and_year_and_the_filters_are_counted(many):
+    web = client(many, allow_changes=True)
+    first = web.get("/api/wishlist").json()
+    assert first["total"] == first["count"] == 5 and first["unread"] == 1
+    assert dict(first["genres"]) == {"Humour": 2, "Aventure": 2, "Science-fiction": 1} and first["years"] == [[2021, 1], [2020, 1], [2010, 1], [1999, 1]]
+    only = lambda **p: web.get("/api/wishlist", params=p).json()  # noqa: E731
+    assert only(genre="Humour")["count"] == 2 and only(genre="Humour")["total"] == 5  # the filter narrows the list, not what it counts
+    assert only(year=2020)["count"] == 1 and only(genre="Humour", year=1999)["count"] == 1 and only(genre="Aventure", year=1999)["count"] == 0
+    assert {i["series"] for i in only(q="alpha hugo")["items"]} == {"Alpha"}  # words in any of the fields, every word needed
+    assert only(q="moebius")["count"] == 1 and only(q="ECHO")["count"] == 1  # authors; case and accents do not matter
+    assert only(q="dupuis")["count"] == 1  # the publisher
+    assert only(q="nothing here")["count"] == 0
+
+
+def test_a_later_page_goes_on_from_the_same_order(many):
+    web = client(many, allow_changes=True)
+    everything = [i["album_id"] for i in web.get("/api/wishlist", params={"sort": "title", "desc": "true", "limit": 500}).json()["items"]]
+    paged = []
+    for offset in (0, 2, 4):
+        got = web.get("/api/wishlist", params={"sort": "title", "desc": "true", "limit": 2, "offset": offset}).json()
+        assert got["count"] == 5 and got["limit"] == 2
+        paged += [i["album_id"] for i in got["items"]]
+    assert paged == everything and len(set(paged)) == 5
+    assert web.get("/api/wishlist", params={"limit": 0}).status_code == 422
+
+
+def test_an_album_whose_cover_never_came_is_still_counted_as_missing_something(env, monkeypatch):
+    settings, _, _ = env
+    web = client(settings, allow_changes=True)
+    wish(web, NAINS)
+    first = web.get("/api/wishlist").json()
+    assert (first["unread"], first["missing"]) == (1, 1) and first["items"][0]["to_fetch"] is True
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None)
+        monkeypatch.setattr(source, "fetch_cover", lambda url: (_ for _ in ()).throw(OSError("down")))
+        wishlist.fetch(lib, settings, source, say=lambda line: None)  # the page is read, the cover is not (the server went down between the two)
+    half = web.get("/api/wishlist").json()
+    assert (half["unread"], half["missing"]) == (0, 1) and half["items"][0]["to_fetch"] is True  # the button is still offered
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None)
+        monkeypatch.setattr(source, "fetch_cover", lambda url: _a_cover())
+        wishlist.fetch(lib, settings, source, say=lambda line: None)
+    done = web.get("/api/wishlist").json()
+    assert (done["unread"], done["missing"]) == (0, 0) and done["items"][0]["to_fetch"] is False
+
+
+def test_the_pages_and_the_covers_are_two_pieces_of_work(env, monkeypatch):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None)
+        asked = []
+        monkeypatch.setattr(source, "fetch_cover", lambda url: asked.append(url) or _a_cover())
+        assert wishlist.fetch(lib, settings, source, say=lambda line: None, covers=False) == {"read": 1, "covers": 0, "failed": 0} and asked == []  # pages only
+        assert wishlist.rows(lib)[0]["has_cover"] is False and wishlist.rows(lib)[0]["to_fetch"] is True
+        assert wishlist.fetch_covers(lib, settings, source, say=lambda line: None) == {"covers": 1, "failed": 0} and len(asked) == 1
+        assert wishlist.rows(lib)[0]["has_cover"] is True
+        assert wishlist.fetch_covers(lib, settings, source, say=lambda line: None) == {"covers": 0, "failed": 0}  # nothing left
+
+
+def test_the_covers_task_follows_the_pages_being_read_and_does_a_last_pass_after_them(env, monkeypatch):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None)
+        monkeypatch.setattr(source, "fetch_cover", lambda url: _a_cover())
+        asked = iter([True, True, False])  # the pages are read for two looks, then they are not
+        seen = []
+
+        def reading():
+            answer = next(asked)
+            seen.append(answer)
+            if len(seen) == 2:  # the page of the album arrives between two looks
+                wishlist.fetch(lib, settings, source, say=lambda line: None, covers=False)
+            return answer
+
+        done = wishlist.fetch_covers(lib, settings, source, say=lambda line: None, keep_going=reading, wait=0)
+        assert seen == [True, True, False] and done == {"covers": 1, "failed": 0}  # picked up as soon as the page was there, then it stopped
+        assert wishlist.rows(lib)[0]["has_cover"] is True
+
+
+def test_a_cover_that_fails_is_not_asked_again_in_the_same_run(env, monkeypatch):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None)
+        wishlist.fetch(lib, settings, source, say=lambda line: None, covers=False)
+        asked = []
+        monkeypatch.setattr(source, "fetch_cover", lambda url: asked.append(url) or (_ for _ in ()).throw(OSError("down")))
+        looks = iter([True, True, True, False])
+        done = wishlist.fetch_covers(lib, settings, source, say=lambda line: None, keep_going=lambda: next(looks), wait=0)
+        assert done == {"covers": 0, "failed": 1} and len(asked) == 1  # four looks, one request
+
+
+def test_the_commands_read_pages_only_or_covers_only(env, monkeypatch):
+    import io
+
+    from bdnex.importer import registry
+    from bdnex.ui import wish_cmd
+
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+
+    def source_of_the_fixtures(name, library, options):
+        source = Bedetheque(library, fetch=FakeWeb(), sleep=lambda s: None)
+        source.fetch_cover = lambda url: _a_cover()
+        return source
+
+    monkeypatch.setattr(registry, "create_source", source_of_the_fixtures)
+    out = io.StringIO()
+    assert wish_cmd.run(["fetch", "--no-covers"], out=out) == 0 and "1 page(s) read" in out.getvalue() and "cover(s)" not in out.getvalue()
+    out = io.StringIO()
+    assert wish_cmd.run(["covers"], out=out) == 0 and "1 cover(s) downloaded" in out.getvalue()
+    with pytest.raises(SystemExit):
+        wish_cmd.run(["covers", "x"], out=io.StringIO())  # takes no album
+
+
+def test_adding_albums_starts_the_pages_task_and_the_covers_task(env, monkeypatch):
+    from bdnex.api import jobs
+
+    settings, _, _ = env
+    for name in ("wish-fetch", "wish-covers"):
+        monkeypatch.setitem(jobs.SPECS, name, jobs.Spec(name, True, lambda o, s: ((lambda out: 0), []), preview=False, listed=False, lane=jobs.SPECS[name].lane))
+    web = client(settings, allow_changes=True)
+    got = web.post("/api/wishlist", json={"albums": [NAINS], "fetch": True}, headers=HEADERS).json()
+    assert got["job"]
+    wait(web, got["job"])
+    commands = sorted(j["command"] for j in web.get("/api/jobs").json()["items"])
+    assert commands == ["wish-covers", "wish-fetch"]
+
+
+def test_pages_that_failed_are_asked_for_again_in_the_same_run(env, monkeypatch):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    asked = []
+
+    class Anywhere(FakeWeb):  # every album of the list has the fixture's page; the first request of the second one fails
+        def __call__(self, url):
+            asked.append(url)
+            if url.endswith("-1000000.html") and asked.count(url) == 1:
+                raise OSError("busy")
+            if url.startswith("https://www.bedetheque.com/BD-") and url not in self.pages:
+                return super().__call__(NAINS)
+            return super().__call__(url)
+
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=Anywhere(), sleep=lambda s: None)
+        monkeypatch.setattr(source, "fetch_cover", lambda url: _a_cover())
+        wishlist.add(lib, source, "1000000")
+        said = []
+        done = wishlist.fetch(lib, settings, source, say=said.append, covers=False)
+        assert done["failed"] == 0 and done["read"] == 2, said
+        assert any("asking again" in line for line in said) and asked.count([u for u in asked if u.endswith("-1000000.html")][0]) == 2
+
+
+def test_the_pages_are_fetched_by_every_endpoint_at_once(env, monkeypatch):
+    import threading
+    import time
+
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    inside, most, lock = [0], [0], threading.Lock()
+
+    class Slow(FakeWeb):
+        def __call__(self, url):
+            with lock:
+                inside[0] += 1
+                most[0] = max(most[0], inside[0])
+            time.sleep(0.3)
+            with lock:
+                inside[0] -= 1
+            if url.startswith("https://www.bedetheque.com/BD-") and url not in self.pages:
+                return super().__call__(NAINS)
+            return super().__call__(url)
+
+    with Library.for_settings(settings) as lib:
+        source = Bedetheque(lib, fetch=Slow(), sleep=lambda s: None)
+        source.parallel = 3  # three endpoints
+        for number in ("1000000", "1000001", "1000002"):
+            wishlist.add(lib, source, number)
+        done = wishlist.fetch(lib, settings, source, say=lambda line: None, covers=False)
+        assert done["read"] == 4 and most[0] >= 2  # (the fixture's series page is read once, then it is cached)
+
+
+def test_the_wishlist_can_be_cut_into_series_albums_and_one_shots(env):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    with Library.for_settings(settings) as lib:
+        album = wishlist.rows(lib)[0]["album_id"]
+        assert wishlist.rows(lib)[0]["series"]
+        assert wishlist.listing(lib, kind="series")["count"] == 1 and wishlist.listing(lib, kind="oneshot")["count"] == 0
+        lib.conn.execute("UPDATE albums SET series_id = NULL, kind = 'oneshot' WHERE id = ?", (album,))
+        lib.conn.commit()
+        assert wishlist.listing(lib, kind="series")["count"] == 0 and wishlist.listing(lib, kind="oneshot")["count"] == 1
+        assert wishlist.listing(lib)["count"] == 1
+        with pytest.raises(ValueError):
+            wishlist.listing(lib, kind="both")
+    web = client(settings)
+    assert web.get("/api/wishlist?kind=oneshot").json()["count"] == 1 and web.get("/api/wishlist?kind=nope").status_code == 400

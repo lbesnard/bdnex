@@ -6,7 +6,9 @@ by itself (triggers of the schema), so there is nothing to clean."""
 
 from __future__ import annotations
 
-from fastapi import HTTPException, Request
+from typing import Optional
+
+from fastapi import HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from bdnex import wishlist
@@ -15,18 +17,27 @@ from bdnex.library import Library, journal
 MAX_ALBUMS = 100
 
 
+class Remove(BaseModel):
+    album_ids: list[int] = Field(max_length=500)  # (an empty list is refused by the handler, after the guard)
+
+
 class Wish(BaseModel):
     albums: list[str] = Field(max_length=MAX_ALBUMS)  # album page addresses or numbers (an empty list is refused by the handler, after the guard: every writing route answers 403 first)
     fetch: bool = True  # read their pages afterwards (a task)
 
 
 def register(app, settings, guarded, can_change, jobs, allow_changes, source_of) -> None:
-    @app.get("/api/wishlist", dependencies=guarded, summary="The albums you want and do not have yet, oldest wish first")
-    def wishlist_items():
+    @app.get("/api/wishlist", dependencies=guarded,
+             summary="The albums you want and have no file for: searched (`q`), filtered by `genre`, `year` and `kind` (series or oneshot), sorted (`sort`: added, title, series, year, authors, publisher; `desc`) and paged (`limit`, `offset`)")
+    def wishlist_items(q: str = Query("", max_length=200), genre: str = Query("", max_length=100), year: Optional[int] = None, kind: str = Query("", max_length=10),
+                       sort: str = Query("added"), desc: bool = False, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)):
         if not settings.library_path.exists():
-            return {"items": []}
+            return {"items": [], "total": 0, "count": 0, "unread": 0, "genres": [], "years": [], "offset": 0, "limit": limit}
         with Library.for_settings(settings, readonly=True) as lib:
-            return {"items": wishlist.rows(lib)}
+            try:
+                return wishlist.listing(lib, sort, desc, q, genre, year, limit, offset, kind)
+            except ValueError as err:
+                raise HTTPException(400, str(err)) from err
 
     @app.post("/api/wishlist", dependencies=guarded,
               summary="**Change:** wish for albums (by address or number; offline), then a task reads their pages and covers")
@@ -57,10 +68,21 @@ def register(app, settings, guarded, can_change, jobs, allow_changes, source_of)
             from bdnex.api.jobs import Busy, JobError
 
             try:
-                done["job"] = jobs.start("wish-fetch", {"preview": False}, allow_changes=allow_changes, queue=True).id
+                done["job"] = jobs.start("wish-fetch", {"preview": False}, allow_changes=allow_changes, queue=True).id  # the pages: the site's queue
+                jobs.start("wish-covers", {"preview": False}, allow_changes=allow_changes, queue=True)  # the covers: a queue of their own, beside it
             except (JobError, Busy) as err:
                 done["messages"].append(f"their pages were not requested ({err}): `bdnex wish fetch` does it")
         return done
+
+    @app.post("/api/wishlist/remove", dependencies=guarded, summary="**Change:** take several wishes back, as one step for Undo")
+    def wishlist_remove_many(body: Remove, request: Request):
+        can_change(request)
+        if not body.album_ids:
+            raise HTTPException(400, "give at least one album")
+        with Library.for_settings(settings) as lib, journal.record(lib, f"Take {len(body.album_ids)} album(s) off the wishlist"):
+            removed = [album_id for album_id in dict.fromkeys(body.album_ids) if wishlist.remove(lib, album_id)]
+        request.state.detail = {"removed": len(removed)}
+        return {"removed": len(removed), "not_wished": len(set(body.album_ids)) - len(removed)}
 
     @app.delete("/api/wishlist/{album_id}", dependencies=guarded, summary="**Change:** take a wish back")
     def wishlist_remove(album_id: int, request: Request):

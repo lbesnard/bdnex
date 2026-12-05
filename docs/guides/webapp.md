@@ -47,7 +47,7 @@ Tick folders or filters to list their files.
 folders and filters. The address keeps the selection, so you can
 bookmark it; `#/albums?q=…` links (a name in a credit, for instance) open the Library with that search.
 
-**Favorites.** The transparent heart ♡ on a file (a row, an icon, its card) marks it as a favorite; **♡ Favorites** in the toolbar lists only those. It is the mark `favorite` (`bdnex ls --files attr:favorite`); Undo takes it back, and it needs `api.allow_changes`.
+**Favorites.** The transparent heart ♡ on a file (a row, an icon, its card) marks it as a favorite; **Mark as favorite** in the toolbar hearts the ticked files (or the file you are looking at) at once, and the filter **Favorite: yes** (in the Filters) lists only those. It is the mark `favorite` (`bdnex ls --files attr:favorite`); Undo takes it back, and it needs `api.allow_changes`.
 
 **Three ways to look at the files** (buttons at the right of the toolbar; the page remembers your choice): the table, small or large icons.
 
@@ -119,7 +119,13 @@ Each change is one step that Undo takes back, and needs `api.allow_changes`. The
 ## Wishlist
 
 For the albums you want to buy or find one day. **Add albums…** opens the same search of the album list as "Match with a different album…" (or give an album's address or number): **Want it** writes the album down from the list at once, offline, and
-a task then reads its page and downloads its cover (**Read their details** starts it again, for the pages that were not available). When a file is linked to a wished album, by an import or by hand, the wish is granted and the album leaves the list
+a task then reads its page and downloads its cover (**Fetch missing details (N)** appears when some album still lacks its page or its cover, say because the server was restarted before the task finished, and starts it again, for the pages that were not available). **Add from BDGest tops…** wishes for the albums of the readers' Top 5 of [bdgest.com](https://www.bdgest.com/top): choose **a month** (the readers' favourites by origin, and the albums of that month the editors reviewed), **a whole year** (the Top 100, for all origins or one) or **an address** you paste. The window shows the address it will read, then the covers: tick what you want (an album in several lists is one choice; the ones you have or already wish for are greyed out), and **Add N to the wishlist**. The page is kept compressed in your library, so asking for it again reads it offline (with the latest reader of bdnex); **Download it again** asks the site again, as the votes change during the month. The same from the terminal: `bdnex wish top 09/2026`.
+
+Tick albums on the list and **Remove the N ticked** takes several wishes off at once (one step Undo takes back).
+
+Each album shows its authors, year, publisher and genres. The box above the list searches the title, series, authors and publisher; **Sort** orders it (date added, title, series, year, author, publisher; the arrow flips the way; the page remembers your choice) and **genre**, **year** and **series or one-shots** narrow it (genre and year with what they hold). The list loads as you scroll: the sorting and the filters are done on the whole list by the server, so the albums that load later go on from the same order. Tick albums (a box on each; **Tick the N shown**) to **Remove** them or to **Download JSON** / **Download CSV** (title, series, volume, year, publisher, authors, genres, address, day wished: the file is made in your browser). If a task is reading the details of the wished albums (you started it, or it was started before you opened the page), its progress is shown above the list.
+
+Click a wished album (its title or cover) to open its window: authors and genres, each a link to the albums you already have with them, the summary, the page; they are there once the task has read the album's page. When a file is linked to a wished album, by an import or by hand, the wish is granted and the album leaves the list
 by itself; **Remove** takes a wish back. Each change is a step that Undo takes back, and needs `api.allow_changes`. The same list is `bdnex wish`. In **Series**, the ♡ next to a missing volume wishes for it (♥: it is wished; click again to take it off).
 
 ## Tasks
@@ -130,7 +136,7 @@ by itself; **Remove** takes a wish back. Each change is a step that Undo takes b
 2. **Which task?** and **Preview**, then **Run for real**.
 3. **Output**: the report, and the questions the task asks (which album is right, which side wins). A banner, the tab title and **Notify me** tell you when one waits, even from a phone.
 
-One task runs at a time: what you ask meanwhile waits its turn (**Cancel** takes it out of the queue). Anything else (`missing`, `stats --by`, `review --auto`, `mark`, `init --mirror`) is the command line:
+Tasks wait in **three queues that go side by side**, one task at a time in each: what **reaches the site** through the page fetcher (the album list, the pages an import, a rematch or the [wishlist](#wishlist) read), **downloading covers** (plain requests, no fetcher), and the rest (what updates the library: confirming, linking, editing...). So a long read of pages never holds up confirming files. A task that **acts on what the library holds** (writing tags, moving files, sending to Komga, converting, repairing, undoing, an import that may move files, emptying the library) waits until **every queue is done**, those queued before it included, and nothing starts beside it, so the library is in its final shape when it runs. What you ask meanwhile waits its turn (**Cancel** takes it out of the queue). Anything else (`missing`, `stats --by`, `review --auto`, `mark`, `init --mirror`) is the command line:
 [Features by tool](features.md). The safety rules are in [the API guide](api.md#tasks-and-what-allow-changes-means).
 
 ## Undo and redo

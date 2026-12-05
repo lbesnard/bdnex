@@ -1333,7 +1333,7 @@ class Library:
         return self.conn.execute(sql, [album_id, *compiled.params]).fetchone() is not None
 
     # ----------------------------------------------------------- source cache
-    COMPRESSED_KINDS = ("album", "series", "letter")  # pages: about a tenth of their size once compressed (a whole catalogue is tens of GB)
+    COMPRESSED_KINDS = ("album", "series", "letter", "bdgest_top")  # pages: about a tenth of their size once compressed (a whole catalogue is tens of GB)
 
     def cache_put(self, source: str, kind: str, url: str, content: bytes | str) -> None:
         if isinstance(content, str):
@@ -1390,6 +1390,11 @@ class Library:
             except zlib.error:
                 pass
         return content
+
+    def cache_fetched(self, source: str, kind: str, url: str) -> Optional[str]:
+        """When a stored page was fetched (UTC, ``YYYY-MM-DD HH:MM:SS``); ``None`` when there is none."""
+        row = self.conn.execute("SELECT fetched FROM source_cache WHERE source = ? AND kind = ? AND url = ?", (source, kind, url)).fetchone()
+        return row["fetched"] if row else None
 
     def album_states(self, source: str) -> dict[str, tuple[bool, bool, Optional[str]]]:
         """``source_id -> (page not read, has a saved cover, cover address)`` of every album of ``source`` (``bdnex mirror``)."""

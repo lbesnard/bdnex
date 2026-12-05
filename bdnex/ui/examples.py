@@ -72,6 +72,8 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex wish add 245127", "want an album: its page address or its number on the site (the record comes from the album list, offline)"),
         ("bdnex wish", "the wanted albums, with their number"),
         ("bdnex wish fetch", "read their pages and download their covers (slow: it reaches the site)"),
+        ("bdnex wish top 09/2026", "the readers' favourites of a month on bdgest.com, and the albums the editors reviewed (the page is kept in the library)"),
+        ("bdnex wish top 2026 --origin manga --limit 20 --add", "the 20 best Manga of the year, wished for"),
         ("bdnex wish rm 1234", "not wanted any more"),
     ],
     "stats": [

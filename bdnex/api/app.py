@@ -21,7 +21,7 @@ from typing import Any, Optional
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from bdnex.api import auth, settings_api
 from bdnex.api.history import History
@@ -97,6 +97,11 @@ class SeriesComplete(BaseModel):
 
 
 class FileFavorite(BaseModel):
+    favorite: bool = True
+
+
+class FilesFavorite(BaseModel):
+    file_ids: list[int] = Field(max_length=2000)  # (an empty list is refused by the handler, after the guard)
     favorite: bool = True
 
 
@@ -627,6 +632,26 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             return {"favorite": body.favorite}
         return file_change(request, file_id, act, "Favorite" if body.favorite else "Not a favorite")
 
+    @app.post("/api/favorites", dependencies=guarded,
+              summary="**Change:** put the heart on several files (or take it off), as one step for Undo")
+    def files_favorite(body: FilesFavorite, request: Request):
+        can_change(request)
+        if not body.file_ids:
+            raise HTTPException(400, "give at least one file")
+        if jobs.busy():
+            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
+        with Library.for_settings(settings) as lib, journal.record(lib, f"{'Favorite' if body.favorite else 'Not a favorite'}: {len(body.file_ids)} file(s)"):
+            unknown = [file_id for file_id in dict.fromkeys(body.file_ids) if lib.file_by_id(file_id) is None]
+            if unknown:  # checked first: one that does not exist must not leave the others changed
+                raise HTTPException(404, f"no file {unknown[0]}")
+            for file_id in dict.fromkeys(body.file_ids):
+                if body.favorite:
+                    lib.set_attr("file", file_id, "favorite", "yes")
+                else:
+                    lib.remove_attr("file", file_id, "favorite")
+        request.state.detail = {"files": len(body.file_ids), "favorite": body.favorite}
+        return {"files": len(set(body.file_ids)), "favorite": body.favorite}
+
     @app.post("/api/files/{file_id}/unlink", dependencies=guarded, summary="**Change:** forget which album a file belongs to")
     def file_unlink(file_id: int, request: Request):
         def act(lib, row):
@@ -757,7 +782,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             "collection": settings.collection_path,
             "album_list": int(lib.get_meta("sitemap_albums") or 0),  # albums in the downloaded list (`init`): 0 = not downloaded yet; read every time, a download does not change the library
             "sources": [{"name": src.alias, "path": src.folder, "mode": src.mode} for src in settings.import_.sources],
-            "allow_changes": allow_changes, "busy": jobs.busy(), "queued": jobs.queued(), "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
+            "allow_changes": allow_changes, "busy": jobs.busy(None), "queued": jobs.queued(None), "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
             "watch": {"enabled": settings.watch.enabled, "every": settings.watch.interval, "last": watcher.last_job,
                       "sources": len(settings.import_.sources)},
         }
@@ -892,6 +917,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     from bdnex.api import wish_api
 
     wish_api.register(app, settings, guarded, can_change, jobs, allow_changes, link_api.source_of)
+
+    from bdnex.api import bdgest_api
+
+    bdgest_api.register(app, settings, guarded, can_change, link_api.source_of)
 
     @app.get("/api/review", dependencies=guarded, summary="Matches that wait for a look (a different cover, or what the album page says)")
     def review(lib: Library = Depends(library)):

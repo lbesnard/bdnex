@@ -49,6 +49,11 @@ class Spec:
     preview: bool = True    # has a preview (`-n`); else only "Run for real"
     asks: bool = False      # a real run needs the page to ask for a confirmation (it can not go ahead unasked)
     listed: bool = True     # a card on the Tasks page (else started from another view, such as the trash)
+    lane: str = "library"   # which queue it waits in: "site" for what reaches the site through the page fetcher (the album list, the pages an import, a rematch or the
+                            # wishlist read), "covers" for what only downloads covers, "library" for the rest (what only updates the library, and what changes the files)
+    exclusive: Any = False  # acts on what the library holds (writes or moves the files, pushes to Komga, empties the library...): it must see the database in its final
+                            # shape, so it waits until EVERY queue is done, those queued before it included, and nothing starts beside it. A function of
+                            # the options (an import is exclusive unless it is `--database-only`)
 
 
 def _terms(options: dict) -> list[str]:
@@ -205,6 +210,16 @@ def _one_path(options: dict, settings) -> str:
     return paths[0]
 
 
+def _wish_covers(options: dict, settings):
+    """The covers of the wished albums: a task of its own (its own queue) that goes on beside the one reading their pages, and follows it."""
+    from bdnex.ui import wish_cmd
+
+    pending = options.get("_pending")
+    reading = (lambda: pending("wish-fetch")) if pending else None
+    argv = ["covers"]
+    return (lambda out: wish_cmd.run(argv, out=out, still_reading=reading)), argv
+
+
 def _komga_command(action: str):
     def build(options: dict, settings):
         from bdnex.ui import komga_cmd
@@ -238,46 +253,48 @@ SPECS: dict[str, Spec] = {
     "duplicates": Spec("Find duplicates", False, _simple("duplicates_cmd", lambda o, s: [])),
     "duplicates-covers": Spec("Compare the first pages of every file (for the duplicates page)", True,
                               _simple("duplicates_cmd", lambda o, s: ["--covers"]), preview=False, listed=False),
-    "init": Spec("Download the album list (init)", True, _simple("init_cmd", lambda o, s: []), preview=False),
+    "init": Spec("Download the album list (init)", True, _simple("init_cmd", lambda o, s: []), preview=False, lane="site"),
     "record": Spec("Record files as they are", True,
                    _simple("import_cmd", lambda o, s: ["--as-is", *_preview(o), *_paths(o, s)]), fields=("paths",)),
-    "import": Spec("Match and read new files (import)", True, _import_command, fields=("paths", "import")),
-    "watch": Spec("Watch the import sources (automatic import)", True, _import_command, listed=False),
+    "import": Spec("Match and read new files (import)", True, _import_command, fields=("paths", "import"), lane="site",
+                   exclusive=lambda o: (o.get("files") or "") != "database_only"),  # `--database-only` changes no comic file; any other import may move or write them
+    "watch": Spec("Watch the import sources (automatic import)", True, _import_command, listed=False, lane="site", exclusive=True),  # (copies or moves what arrives)
     "reparse": Spec("Update albums from the stored pages (reparse)", True,
                     _simple("reparse_cmd", lambda o, s: [*_preview(o), *_terms(o)]), fields=("query",)),
-    "write": Spec("Write tags into the files", True, _write_command("write"), fields=("query",)),
-    "move": Spec("Write tags and move the files into the collection", True, _write_command("move"), fields=("query",)),
-    "convert": Spec("Convert PDFs (or CBRs) to CBZ", True, _write_command("convert"), fields=("query", "formats")),
-    "repair": Spec("Repair damaged archives", True, _write_command("repair"), fields=("query",)),
+    "write": Spec("Write tags into the files", True, _write_command("write"), fields=("query",), exclusive=True),
+    "move": Spec("Write tags and move the files into the collection", True, _write_command("move"), fields=("query",), exclusive=True),
+    "convert": Spec("Convert PDFs (or CBRs) to CBZ", True, _write_command("convert"), fields=("query", "formats"), exclusive=True),
+    "repair": Spec("Repair damaged archives", True, _write_command("repair"), fields=("query",), exclusive=True),
     "relocate": Spec("Tell the library your comics moved (relocate)", True,
-                     _simple("relocate_cmd", lambda o, s: [*_preview(o), *_two_folders(o)]), fields=("relocate",)),
+                     _simple("relocate_cmd", lambda o, s: [*_preview(o), *_two_folders(o)]), fields=("relocate",), exclusive=True),
     "undo": Spec("Take back the files a move run renamed", True,
-                 _simple("undo_cmd", lambda o, s: [*_batch(o), *_preview(o)])),
+                 _simple("undo_cmd", lambda o, s: [*_batch(o), *_preview(o)]), exclusive=True),
     "relink": Spec("Find files that were moved by hand", True,
-                   _simple("relink_cmd", lambda o, s: [*_preview(o), *_paths(o, s)]), fields=("paths",)),
+                   _simple("relink_cmd", lambda o, s: [*_preview(o), *_paths(o, s)]), fields=("paths",), exclusive=True),
     "trash-empty": Spec("Empty the trash (delete for good)", True,
                         _simple("trash_cmd", lambda o, s: ["--empty", *_days(o), *(["-n"] if o.get("preview", True) else
                                                                                    [] if o.get("interactive") else ["--yes"])]),
-                        fields=("older_than",)),
+                        fields=("older_than",), exclusive=True),
     "trash-restore": Spec("Restore a file from the trash", True,
                           _simple("trash_cmd", lambda o, s: ["--restore", _trash_id(o), *(["--place"] if o.get("place") else []),
-                                                              *_preview(o)]), listed=False),
+                                                              *_preview(o)]), listed=False, exclusive=True),
     "update": Spec("Read again the files that changed on the disk (update)", True,
                    _simple("update_cmd", lambda o, s: [*_preview(o), *(["--all"] if o.get("force") else []), *_terms(o)]),
                    fields=("query",)),
     "rematch": Spec("Match one file again (rematch)", True,
                     lambda o, s: _import_args(["--match", "--force", "--database-only", *_preview(o),
                                                *([] if o.get("interactive") else ["--auto=strong"])], _one_path(o, s)),
-                    listed=False),
+                    listed=False, lane="site"),
     "apply-album": Spec("Use this album for one file (import --album)", True,
                         lambda o, s: _import_args(["--album", _album_ref(o), "--database-only", *_preview(o)], _one_path(o, s)),
-                        listed=False),
-    "wish-fetch": Spec("Read the pages and covers of the wanted albums (wish fetch)", True, _simple("wish_cmd", lambda o, s: ["fetch"]),
-                       preview=False, listed=False),
+                        listed=False, lane="site"),
+    "wish-fetch": Spec("Read the pages of the wanted albums (wish fetch)", True, _simple("wish_cmd", lambda o, s: ["fetch", "--no-covers"]),
+                       preview=False, listed=False, lane="site"),
+    "wish-covers": Spec("Download the covers of the wanted albums (wish covers)", True, _wish_covers, preview=False, listed=False, lane="covers"),
     "komga-show": Spec("Compare the library with Komga (read only)", False, _komga_command("show"), fields=("query",)),
-    "komga-push": Spec("Send the library's metadata to Komga", True, _komga_command("push"), fields=("query",)),
+    "komga-push": Spec("Send the library's metadata to Komga", True, _komga_command("push"), fields=("query",), exclusive=True),
     "reset": Spec("Forget the whole library (reset)", True,
-                  _simple("reset_cmd", lambda o, s: _preview(o)), asks=True),
+                  _simple("reset_cmd", lambda o, s: _preview(o)), asks=True, exclusive=True),
 }
 
 
@@ -296,6 +313,8 @@ class Job:
     thread_id: Optional[int] = None
     finishing: bool = False          # the run is over and its thread is putting things away: a cancel can no longer be let in
     interactive: bool = False        # questions are asked on the page (else the run never asks)
+    lane: str = "library"            # the queue it waits in (see `Spec.lane`)
+    exclusive: bool = False          # runs alone (see `Spec.exclusive`)
     question: Optional[dict] = None  # the question waiting for an answer: {id, kind, message, choices...}
     question_image: Optional[bytes] = field(default=None, repr=False)  # the picture shown with it (a PNG)
     result: Optional[dict] = None    # what an operation (see `JobManager.submit`) returned, for the page that queued it
@@ -379,6 +398,9 @@ class _Log(io.TextIOBase):
             self.job.dropped += 1
 
 
+LANES = ("site", "covers", "library")  # three queues that run side by side, one job at a time in each: what reaches the site through the page fetcher, what only
+                                       # downloads covers (a plain request: it uses no endpoint), and the rest (what updates the library, what changes the files).
+                                       # A job that may change comic files is exclusive: it waits until every lane is idle, and nothing starts beside it
 STORED_JOBS = 30     # earlier runs kept across a restart
 KEEP_FINISHED = 60   # finished runs kept in memory (each holds up to MAX_LINES lines of output): the Tasks page lists these
 STORED_LINES = 300   # lines kept of each
@@ -389,8 +411,8 @@ class JobManager:
         self.settings = settings
         self.jobs: dict[int, Job] = {}
         self._lock = threading.Lock()      # protects the logs and the table of jobs
-        self._running = threading.Lock()   # one job at a time
-        self._queue: collections.deque = collections.deque()  # (job, function) waiting for the slot, first in first out
+        self._running = {lane: threading.Lock() for lane in LANES}   # one job at a time in each lane (two queues that do not wait for each other)
+        self._queues: dict[str, collections.deque] = {lane: collections.deque() for lane in LANES}  # (job, function) waiting for the lane's slot, first in first out
         self._qlock = threading.Lock()
         self._store = store or Path(str(settings.library_path) + ".jobs.json")  # beside the library (a volume in Docker)
         self._load()
@@ -448,15 +470,19 @@ class JobManager:
             raise JobError(f"{command!r} asks you to confirm: it must be run where it can ask you (the page does; it never runs unasked)")
         if spec.writes and not preview and not allow_changes:
             raise PermissionError("changes are disabled: set `api.allow_changes: true` in the configuration")
-        function, argv = spec.build(options, self.settings)
+        function, argv = spec.build({**options, "_pending": self.pending}, self.settings)  # (`_pending`: for a task that follows another, see `wish-covers`)
         interactive = bool(options.get("interactive")) and not preview and spec.writes
+        exclusive = bool(spec.exclusive(options) if callable(spec.exclusive) else spec.exclusive) and not preview  # a preview changes nothing
         if queue:
-            return self._enqueue(Job(0, command, spec.label, argv, interactive=interactive), function)
-        if not self._running.acquire(blocking=False):
-            raise Busy("another job is running: wait for it to finish, or cancel it")
-        with self._lock:
-            job = Job(next(self._ids), command, spec.label, argv, interactive=interactive)
-            self.jobs[job.id] = job
+            return self._enqueue(Job(0, command, spec.label, argv, interactive=interactive, lane=spec.lane, exclusive=exclusive), function)
+        job = Job(0, command, spec.label, argv, interactive=interactive, lane=spec.lane, exclusive=exclusive)
+        with self._qlock:
+            if not self._can_start(job) or not self._running[job.lane].acquire(blocking=False):
+                raise Busy("another job is running: wait for it to finish, or cancel it")
+            with self._lock:
+                job.id = next(self._ids)
+                job.status, job.started = "running", time.time()
+                self.jobs[job.id] = job
         self._save()
         threading.Thread(target=self._run, args=(job, function), daemon=True, name=f"bdnex-job-{job.id}").start()
         return job
@@ -477,28 +503,47 @@ class JobManager:
             job.status = "queued"
             self.jobs[job.id] = job
         with self._qlock:
-            self._queue.append((job, function))
+            self._queues[job.lane].append((job, function))
         self._save()
         self._dispatch()
         return job
 
-    def _dispatch(self) -> None:
-        """Start the first job of the queue when the slot is free (called when something is queued and whenever a job ends)."""
+    def _can_start(self, job: Job) -> bool:
+        """Whether the job may start now (called with the queue lock held). A job that acts on what the library holds (``exclusive``) starts only when no
+        other lane runs anything and nothing was queued in another lane before it: the database is then as the earlier work left it. And nothing starts
+        beside it, nor ahead of it when it was queued first (so a stream of other jobs cannot put it off for ever)."""
+        mine = job.id or float("inf")  # (a job started directly has no number yet: it is the newest)
+        others = [other for other in self.jobs.values() if other.lane != job.lane]
+        if any(other.status == "running" and (job.exclusive or other.exclusive) for other in others):
+            return False
+        if job.exclusive and any(other.status == "queued" and other.id < mine for other in others):
+            return False  # work queued before it in another lane goes first
+        return not any(other.status == "queued" and other.exclusive and other.id < mine for other in others)
+
+    def _dispatch(self, lane: Optional[str] = None) -> None:
+        """Start the first job of each queue whose slot is free and that may start (called when something is queued and whenever a job ends: a job that
+        ends can free the other lanes too)."""
         with self._qlock:
-            while self._queue:
-                job, function = self._queue[0]
-                if job.status != "queued":  # cancelled while it waited
-                    self._queue.popleft()
+            for queue in self._queues.values():
+                while queue and queue[0][0].status != "queued":  # cancelled while it waited
+                    queue.popleft()
+            for name, queue in self._queues.items():
+                if not queue:
                     continue
-                if not self._running.acquire(blocking=False):
-                    return
-                self._queue.popleft()
+                job, function = queue[0]
+                if not self._can_start(job) or not self._running[name].acquire(blocking=False):
+                    continue
+                queue.popleft()
                 job.status, job.started = "running", time.time()
                 threading.Thread(target=self._run, args=(job, function), daemon=True, name=f"bdnex-job-{job.id}").start()
-                return
 
-    def queued(self) -> int:
-        return sum(1 for job in self.jobs.values() if job.status == "queued")
+    def pending(self, command: str) -> bool:
+        """Whether a job of this command is queued or running."""
+        return any(job.command == command and job.status in ("queued", "running") for job in self.jobs.values())
+
+    def queued(self, lane: Optional[str] = "library") -> int:
+        """Jobs a change of the library has to wait behind: those queued in the library lane, and those that run alone; ``lane=None``: every queued job."""
+        return sum(1 for job in self.jobs.values() if job.status == "queued" and (lane is None or job.lane == lane or job.exclusive))
 
     def _run(self, job: Job, function: Callable) -> None:
         log = _Log(job, self._lock)
@@ -551,7 +596,7 @@ class JobManager:
                     # The slot is freed *before* the status says the job is over: whoever sees "done" can start the next job at
                     # once (the other order made that request fail with "another job is running" on a slow machine).
                     with contextlib.suppress(RuntimeError):  # already released by a first try that was cut short
-                        self._running.release()
+                        self._running[job.lane].release()
                 job.status = status
                 before = process_memory() or "?"
                 kept, alive, in_use, blocks = give_back_memory()
@@ -565,7 +610,7 @@ class JobManager:
                 memtrace.report(f"task #{job.id}")
                 self._save()
                 self._forget_old()
-                self._dispatch()  # the next one in the queue starts now
+                self._dispatch()  # the next ones in the queues start now
                 return
             except KeyboardInterrupt:
                 continue
@@ -598,5 +643,7 @@ class JobManager:
             ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(job.thread_id), ctypes.py_object(KeyboardInterrupt))
         return True
 
-    def busy(self) -> bool:
-        return any(job.status == "running" for job in self.jobs.values())
+    def busy(self, lane: Optional[str] = "library") -> bool:
+        """A job runs that a change of the library must not meet: one of the library lane, or one that runs alone. A task that only reads pages from the
+        site does not count (the change and the read go on side by side). ``lane=None``: any job."""
+        return any(job.status == "running" and (lane is None or job.lane == lane or job.exclusive) for job in self.jobs.values())
