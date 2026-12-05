@@ -1,6 +1,7 @@
 """Watching the import sources: an automatic, question-free import, only when it is wanted and possible."""
 
 import io
+import os
 
 import pytest
 import yaml
@@ -198,7 +199,7 @@ def test_the_import_folders_say_what_is_new_still_changing_or_skipped(env, tmp_p
     os.utime(old, (time.time() - 7200, time.time() - 7200))
     with Library.for_settings(on) as lib:
         got = arrivals.look(lib, on, settle=0)
-        assert got["counts"] == {"imported": 0, "skipped": 0, "changing": 0, "new": 2, "clearable": 0}
+        assert got["counts"] == {"imported": 0, "skipped": 0, "changing": 0, "new": 2, "clearable": 0, "corrupted": 0}
         got = arrivals.look(lib, on, settle=3600)  # (the change time of both is just now: neither has stood still for an hour)
         assert got["counts"]["changing"] == 2 and got["counts"]["new"] == 0
         assert {f["name"] for f in got["files"]["changing"]} == {"fresh.cbz", "old.cbz"} and got["sources"][0]["present"] is True
@@ -260,7 +261,7 @@ def test_a_file_the_library_has_or_copied_is_counted_as_imported_and_long_lists_
         lib.add_file(str(copy))
         lib.record_origin(str(copy), str(inbox / "copied.cbz"), 1, 1.0)
         got = arrivals.look(lib, on, settle=0)
-        assert got["counts"] == {"imported": 2, "skipped": 0, "changing": 0, "new": 2, "clearable": 0}
+        assert got["counts"] == {"imported": 2, "skipped": 0, "changing": 0, "new": 2, "clearable": 0, "corrupted": 0}
         monkeypatch.setattr(arrivals, "LIST_MAX", 1)
         got = arrivals.look(lib, on, settle=0)
         assert got["counts"]["new"] == 2 and len(got["files"]["new"]) == 1  # counted, not all named
@@ -306,3 +307,35 @@ def test_the_docker_example_config_is_valid_and_watches_an_inbox():
     path = Path(__file__).resolve().parent.parent / "examples" / "docker" / "bdnex.yaml"
     settings, _warnings, _merged = build_settings(yaml.safe_load(path.read_text()))
     assert settings.watch.enabled and [s.path for s in settings.import_.sources] == ["/inbox"]
+
+
+def test_the_files_list_and_its_filters_can_be_limited_to_a_window_and_a_run_lists_its_files(env, tmp_path):
+    import time
+
+    from api.test_web_more import client
+    from bdnex.library import Library
+
+    settings, book, album = env
+    web = client(settings)
+    everything = web.get("/api/browse/files").json()["count"]
+    with Library.for_settings(settings) as lib:
+        lib.conn.execute("UPDATE files SET added = datetime('now', '-40 days')")
+        lib.conn.commit()
+    assert web.get("/api/browse/files", params={"scope": "last 7 days"}).json()["count"] == 0 < everything
+    assert web.get("/api/browse/files", params={"scope": "any time"}).json()["count"] == everything
+    assert web.get("/api/browse/ids", params={"scope": "last day"}).json()["count"] == 0
+    groups = {g["name"] for g in web.get("/api/browse/facets", params={"scope": "last 30 days"}).json()["groups"]}
+    assert "Added" not in groups and "Colour" in groups
+    assert web.get("/api/browse/files", params={"scope": "last century"}).status_code == 400
+
+    with Library.for_settings(settings) as lib:  # a run: what the import log says between its start and its end
+        lib.log_import(str(book), "tagged", 95.0, album)
+        lib.log_import(str(tmp_path / "x" / "stuck.cbz"), "skipped")
+    from bdnex.api import imports_api
+
+    fake = type("J", (), {"started": time.time() - 30, "finished": time.time() + 5, "lines": ["\x1b[31mstuck.cbz: no album found\x1b[0m", "See everything with `bdnex ls --long`", "Error: boom"]})()
+    assert imports_api._summaries(settings, [type("R", (), {"id": 7, "started": fake.started, "finished": fake.finished})()]) == {7: {"imported": 1, "skipped": 1}}
+    items = imports_api._run_items(settings, fake)
+    assert [(i["name"], i["outcome"]) for i in items] == [(os.path.basename(book), "imported"), ("stuck.cbz", "skipped")]
+    assert items[1]["why"] == "no album found" and items[0]["score"] == 95.0
+    assert imports_api._problems(fake) == ["Error: boom"]  # (not the closing advice about the command line)

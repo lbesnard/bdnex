@@ -141,3 +141,15 @@ def test_the_added_filter_lists_the_files_put_in_the_library_recently(env):
     assert dict(browse.facets(lib)["Added"]) == {"last day": 4, "last 7 days": 4, "last 30 days": 5}
     got = browse.rows_for(lib, settings, "facet", ("Added", "last 30 days"))
     assert got.total == 5 and all(row.path != "OneShot/loose.cbz" for row in got)
+
+
+def test_the_facets_of_a_window_count_only_the_files_added_in_it(env):
+    settings, lib, files = env
+    whole = browse.facets(lib)
+    with lib.conn:
+        lib.conn.execute("UPDATE files SET added = datetime('now', '-40 days') WHERE id != ?", (files["Series/Nains/1.cbz"],))
+    fresh = browse.facets(lib, scope="last 7 days")
+    assert "Added" not in fresh and "Added" in whole
+    assert sum(n for _, n in fresh["Format"]) == 1 and sum(n for _, n in fresh["Colour"]) == 1  # one new file, not the library's six
+    assert dict(fresh["Series"]) == {"Nains": 1} and all(n == 1 for _, n in fresh["Genre"])
+    assert sum(n for _, n in browse.facets(lib, scope="last 30 days")["Format"]) == 1

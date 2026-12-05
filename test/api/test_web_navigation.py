@@ -205,7 +205,7 @@ def test_the_forms_colour_the_fields_that_decide_where_a_file_goes_and_say_so_at
 
 def test_the_library_toolbar_stays_in_view_while_a_long_list_scrolls_on_a_big_screen_and_a_phone():
     lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
-    assert "fill(bar, panelButton," in lib and 'el("div", { class: "lib-main" }, searchForm, chips, checkNote, status, bar, detail, table, more)' in lib
+    assert "fill(bar, panelButton," in lib and 'el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, status, bar, detail, table, more)' in lib
     assert ".lib-bar { position: sticky; top: 46px" in css and ".lib-bar { top: 50px; box-shadow: 0 -60px 0 var(--bg)" in css
 
 

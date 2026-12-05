@@ -1,14 +1,15 @@
 """The Imports page: what the folder watch does and what waits in the import folders (``bdnex/importer/arrivals.py``).
 
 What was imported is a view of the library (the filter ``Added`` of the Library page); this page adds what the library cannot show: the files that
-have not been imported yet, whether the watch is on, when it looks next, and its latest runs. ``Look now`` starts the same task the watch starts."""
+have not been imported yet, whether the watch is on, when it looks next, and its latest runs. ``Import now`` starts the same task the watch starts."""
 
 from __future__ import annotations
 
+import os
 import time
 from typing import Any
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 
 from bdnex.importer import arrivals
 from bdnex.library import Library
@@ -20,17 +21,26 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
     @app.get("/api/imports", dependencies=guarded,
              summary="The folder watch (on or off, when it looks next, its latest runs) and what waits in the import folders: new, still being copied, skipped")
     def imports_state() -> dict[str, Any]:
-        found: dict[str, Any] = {"sources": [], "counts": {"imported": 0, "skipped": 0, "changing": 0, "new": 0, "clearable": 0}, "files": {"skipped": [], "changing": [], "new": []}, "max": arrivals.LIST_MAX}
+        found: dict[str, Any] = {"sources": [], "counts": {"imported": 0, "skipped": 0, "changing": 0, "new": 0, "clearable": 0, "corrupted": 0}, "files": {"skipped": [], "changing": [], "new": [], "corrupted": []}, "max": arrivals.LIST_MAX}
         if settings.library_path.exists() and settings.import_.sources:
             with Library.for_settings(settings, readonly=True) as lib:
                 found = arrivals.look(lib, settings, settings.watch.settle)
         runs = [job for job in jobs.all() if job.command == "watch"][:RUNS]
+        summaries = _summaries(settings, runs)
         return {**found,
                 "watch": {"enabled": settings.watch.enabled, "interval": settings.watch.interval, "settle": settings.watch.settle,
                           "last_at": watcher.last_at, "next_at": watcher.next_at if settings.watch.enabled else None, "now": time.time()},
                 "runs": [{"id": job.id, "status": job.status, "started": job.started, "finished": job.finished,
-                          "tail": [line for line in job.lines if line.strip()][-3:]} for job in runs],
+                          "tail": [line for line in job.lines if line.strip()][-3:], "outcomes": summaries.get(job.id, {})} for job in runs],
                 "added": {"day": _added(settings, "-1 day"), "week": _added(settings, "-7 days")}, "unsorted": _unsorted(settings)}
+
+    @app.get("/api/imports/run/{job_id}", dependencies=guarded,
+             summary="What one run of the watch did, file by file: imported (with its album), skipped, failed, duplicate")
+    def run_files(job_id: int) -> dict[str, Any]:
+        job = jobs.get(job_id)
+        if job is None or job.command not in ("watch", "import"):
+            raise HTTPException(404, f"no import run {job_id}")
+        return {"id": job_id, "items": _run_items(settings, job), "problems": _problems(job)}
 
     @app.post("/api/imports/look", dependencies=guarded,
               summary="**Change:** look at the import folders now (the task the watch starts; it waits behind a running task)")
@@ -62,3 +72,62 @@ def _unsorted(settings) -> dict[str, Any]:
         with Library.for_settings(settings, readonly=True) as lib:
             count = lib.conn.execute("SELECT COUNT(*) FROM files WHERE substr(path, 1, ?) = ?", (len(name) + 1, name + "/")).fetchone()[0]
     return {"folder": name, "count": count}
+
+
+OUTCOMES = {"tagged": "imported", "skipped": "skipped", "duplicate": "duplicate", "failed": "failed"}  # the import log's words, in the page's
+
+
+def _window(job) -> tuple[float, float]:
+    """The seconds a run lasted, a little wider each side (the log stamps whole seconds, in UTC)."""
+    return job.started - 2, (job.finished or time.time()) + 2
+
+
+def _summaries(settings, runs) -> dict[int, dict[str, int]]:
+    """``{run id: {outcome: files}}`` for each run: what its import wrote in the import log while it ran (one small query each)."""
+    if not runs or not settings.library_path.exists():
+        return {}
+    out: dict[int, dict[str, int]] = {}
+    with Library.for_settings(settings, readonly=True) as lib:
+        for job in runs:
+            start, end = _window(job)
+            rows = lib.conn.execute("SELECT outcome, COUNT(*) FROM import_log WHERE at >= datetime(?, 'unixepoch') AND at <= datetime(?, 'unixepoch') GROUP BY outcome", (start, end))
+            out[job.id] = {OUTCOMES.get(o, o): n for o, n in rows}
+    return out
+
+
+def _run_items(settings, job, limit: int = 300) -> list[dict[str, Any]]:
+    """The files a run looked at: its name, what became of it, and the album it was linked to."""
+    if not settings.library_path.exists():
+        return []
+    start, end = _window(job)
+    text = [_plain(line) for line in job.lines]
+    with Library.for_settings(settings, readonly=True) as lib:
+        rows = lib.conn.execute(
+            "SELECT l.path, l.outcome, l.score, l.at, a.title, a.volume, s.name AS series FROM import_log l "
+            "LEFT JOIN albums a ON a.id = l.album_id LEFT JOIN series s ON s.id = a.series_id "
+            "WHERE l.at >= datetime(?, 'unixepoch') AND l.at <= datetime(?, 'unixepoch') ORDER BY l.id LIMIT ?", (start, end, limit)).fetchall()
+        return [{"name": os.path.basename(r["path"]), "outcome": OUTCOMES.get(r["outcome"], r["outcome"]), "score": r["score"], "why": _why(text, os.path.basename(r["path"])),
+                 "album": " ".join(x for x in (r["series"], f"T{r['volume']}" if r["volume"] else None, r["title"]) if x) or None} for r in rows]
+
+
+_ANSI = __import__("re").compile(r"\x1b\[[0-9;]*m")
+
+
+def _plain(line: str) -> str:
+    return _ANSI.sub("", line).strip()
+
+
+def _why(text: list[str], name: str) -> str:
+    """What the run's own output said about a file (its reason for skipping or failing): the first line that names it and says more than its name."""
+    for line in text:
+        if name in line:
+            rest = line.split(name, 1)[1].strip(" :-—·→()")
+            if len(rest) > 3:
+                return rest[:200]
+    return ""
+
+
+def _problems(job) -> list[str]:
+    """What went wrong in a run, in its own words: the lines that say so (not the closing advice about the command line)."""
+    bad = [_plain(line) for line in job.lines if any(w in line.lower() for w in ("error", "failed", "traceback", "cannot", "can not", "refused"))]
+    return [line for line in bad if line and "bdnex " not in line][:6]

@@ -140,12 +140,15 @@ def _text_condition(group: str, value: str, strong: float = 90.0) -> tuple[str, 
     raise ValueError(f"no filter {group!r}")
 
 
-def facets(library, strong: float = 90.0) -> dict[str, list[tuple[str, int]]]:
-    """``{group: [(value, files)]}``: what the Filters tree lists, most files first inside a group (names in order for the long ones)."""
+def facets(library, strong: float = 90.0, scope: Optional[str] = None) -> dict[str, list[tuple[str, int]]]:
+    """``{group: [(value, files)]}``: what the Filters tree lists, most files first inside a group (names in order for the long ones).
+    ``scope``: a window of ``ADDED_SQL`` ('last 7 days'): only the files added in it are counted (the Imports page counts what is new, not the library).
+    There is no group Added then: the window is the Added filter."""
     conn = library.conn
+    where = ADDED_SQL[scope] if scope else "1"  # (a fixed string of this module, never the caller's text)
     found: dict[str, list[tuple[str, int]]] = {}
     counts: dict[tuple, int] = {}
-    for link, confirmed, album, n in conn.execute(f"SELECT {link_sql(strong)}, {CONFIRMED_SQL}, f.album_id IS NULL, COUNT(*) {JOINS} GROUP BY 1, 2, 3"):
+    for link, confirmed, album, n in conn.execute(f"SELECT {link_sql(strong)}, {CONFIRMED_SQL}, f.album_id IS NULL, COUNT(*) {JOINS} WHERE {where} GROUP BY 1, 2, 3"):
         counts[(link, bool(confirmed), bool(album))] = n
     total = lambda pick: sum(n for key, n in counts.items() if pick(*key))  # noqa: E731
     found["Colour"] = [(name, total(lambda link, ok, none, name=name: (ok and name == "green") or (not ok and COLOUR_OF[link] == name)))
@@ -153,24 +156,26 @@ def facets(library, strong: float = 90.0) -> dict[str, list[tuple[str, int]]]:
     found["Link"] = [(name, total(lambda link, ok, none, name=name: link == name)) for name, _ in LINKS]
     found["Review"] = [("confirmed", total(lambda link, ok, none: ok)), ("not confirmed", total(lambda link, ok, none: not ok)),
                        ("no album online", total(lambda link, ok, none: ok and none))]
-    found["Other"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {OTHER_SQL[name]}").fetchone()[0]) for name, _ in OTHERS]
-    found["Favorite"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {FAVORITE_SQL[name]}").fetchone()[0]) for name, _ in FAVORITE]
-    found["Added"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {ADDED_SQL[name]}").fetchone()[0]) for name, _ in ADDED]
-    found["Quality"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {_text_condition('Quality', name)[0]}", _text_condition("Quality", name)[1]).fetchone()[0])
+    found["Other"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {OTHER_SQL[name]}").fetchone()[0]) for name, _ in OTHERS]
+    found["Favorite"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {FAVORITE_SQL[name]}").fetchone()[0]) for name, _ in FAVORITE]
+    found["Added"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {ADDED_SQL[name]}").fetchone()[0]) for name, _ in ADDED]
+    found["Quality"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {_text_condition('Quality', name)[0]}", _text_condition("Quality", name)[1]).fetchone()[0])
                         for name, _ in QUALITY]
     rows = lambda sql: [(r[0], r[1]) for r in conn.execute(sql) if r[0] is not None]  # noqa: E731
-    found["Kind"] = rows(f"SELECT a.kind, COUNT(*) {JOINS} WHERE a.id IS NOT NULL GROUP BY a.kind ORDER BY 2 DESC")
-    found["Category"] = rows(f"SELECT COALESCE(a.category, '{NONE}'), COUNT(*) {JOINS} WHERE a.id IS NOT NULL GROUP BY 1 ORDER BY 2 DESC")
-    found["Collection"] = rows(f"SELECT a.collection, COUNT(*) {JOINS} WHERE a.collection IS NOT NULL AND a.collection != '' GROUP BY 1 ORDER BY 1 COLLATE NOCASE")
+    found["Kind"] = rows(f"SELECT a.kind, COUNT(*) {JOINS} WHERE a.id IS NOT NULL AND {where} GROUP BY a.kind ORDER BY 2 DESC")
+    found["Category"] = rows(f"SELECT COALESCE(a.category, '{NONE}'), COUNT(*) {JOINS} WHERE a.id IS NOT NULL AND {where} GROUP BY 1 ORDER BY 2 DESC")
+    found["Collection"] = rows(f"SELECT a.collection, COUNT(*) {JOINS} WHERE a.collection IS NOT NULL AND a.collection != '' AND {where} GROUP BY 1 ORDER BY 1 COLLATE NOCASE")
     found["Genre"] = rows("SELECT g.name, COUNT(DISTINCT f.id) FROM files f JOIN album_genres ag ON ag.album_id = f.album_id "
-                          "JOIN genres g ON g.id = ag.genre_id GROUP BY g.name ORDER BY 2 DESC")
+                          f"JOIN genres g ON g.id = ag.genre_id WHERE {where} GROUP BY g.name ORDER BY 2 DESC")
     found["Author"] = rows("SELECT p.name, COUNT(DISTINCT f.id) FROM files f JOIN album_credits c ON c.album_id = f.album_id "
-                           "JOIN people p ON p.id = c.person_id GROUP BY p.name ORDER BY p.name COLLATE NOCASE")
-    found["Series"] = rows(f"SELECT s.name, COUNT(*) {JOINS} WHERE s.id IS NOT NULL GROUP BY s.name ORDER BY s.name COLLATE NOCASE")
+                           f"JOIN people p ON p.id = c.person_id WHERE {where} GROUP BY p.name ORDER BY p.name COLLATE NOCASE")
+    found["Series"] = rows(f"SELECT s.name, COUNT(*) {JOINS} WHERE s.id IS NOT NULL AND {where} GROUP BY s.name ORDER BY s.name COLLATE NOCASE")
     found["Publisher"] = rows("SELECT p.name, COUNT(*) FROM files f JOIN albums a ON a.id = f.album_id JOIN publishers p ON p.id = a.publisher_id "
-                              "GROUP BY p.name ORDER BY 2 DESC")
-    found["Format"] = rows("SELECT f.format, COUNT(*) FROM files f GROUP BY f.format ORDER BY 2 DESC")
-    found["Language"] = rows(f"SELECT a.language, COUNT(*) {JOINS} WHERE a.language IS NOT NULL GROUP BY 1 ORDER BY 2 DESC")
+                              f"WHERE {where} GROUP BY p.name ORDER BY 2 DESC")
+    found["Format"] = rows(f"SELECT f.format, COUNT(*) FROM files f WHERE {where} GROUP BY f.format ORDER BY 2 DESC")
+    found["Language"] = rows(f"SELECT a.language, COUNT(*) {JOINS} WHERE a.language IS NOT NULL AND {where} GROUP BY 1 ORDER BY 2 DESC")
+    if scope:
+        found.pop("Added")
     return found
 
 

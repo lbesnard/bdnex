@@ -438,12 +438,14 @@ const NOT_CONFIRMED = "Review:not confirmed";  // the filter group and value of 
 async function drawLibrary(params, page = { id: "library" }) {
   const mine = ++drawToken;
   if (page.defaultFacet && ![...params.keys()].length) params = new URLSearchParams([["facet", page.defaultFacet]]);
+  // A scoped page (Imports) is about the files that came in a window of time: no folder tree, and every count and list is of those files, not of the library.
+  const scoped = !!page.scoped, scopes = ["last day", "last 7 days", "last 30 days", "any time"];
   komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
   const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
-  const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
+  const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (scoped || (params.getAll("facet").length && !params.getAll("folder").length)) ? "filters" : "folders", scope: scoped ? (scopes.includes(params.get("scope")) ? params.get("scope") : "last 7 days") : "",
                   items: [], count: 0, current: null, ticked: new Set(), last: null,
                   view: ["details", "small", "large", "compare"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
-  let [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets")]);  // (`tree` is replaced when the counts are read again)
+  let [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets", { params: { scope: scoped && state.scope !== "any time" ? state.scope : "" } })]);  // (`tree` is replaced when the counts are read again)
   if (mine !== drawToken) return;
 
   for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }  // show where a selected folder is
@@ -457,7 +459,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   autoLoad(more);  // "Show more" presses itself when the end of the list comes near
   const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
   // (a phone only: the button that opens the folders drawer; it lives in the toolbar, which stays in view while the list scrolls)
-  const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, "\u2630 Folders and filters");
+  const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, scoped ? "\u2630 Filters" : "\u2630 Folders and filters");
 
   // The selection is in the address, so a view can be bookmarked; no redraw. A step that changes what you look at (a folder, a filter, a
   // file) is a step of the browser's history too (`push`), so the Back button goes to the step before it, not to the page before the Library.
@@ -466,6 +468,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     const q = new URLSearchParams();
     state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
     if (state.search) q.set("q", state.search);
+    if (scoped) q.set("scope", state.scope);
     if (state.current) q.set("file", String(state.current.file_id));
     const url = "#/" + (page.id || "library") + (q.toString() ? "?" + q : "");
     const drawer = !!(shell && shell.classList.contains("panel-open"));
@@ -482,6 +485,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   const restore = p => {
     if (!shell || !shell.isConnected || location.hash.slice(2).split("?")[0] !== (page.id || "library")) return false;  // (another page that draws this list: drawn again)
     state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.search = (p.get("q") || "").trim(); state.ticked.clear();
+    if (scoped) state.scope = scopes.includes(p.get("scope")) ? p.get("scope") : "last 7 days";
     for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }
     wanted = Number(p.get("file")) || null; searchInput.value = state.search;
     shell.classList.toggle("panel-open", !!(history.state && history.state.drawer));
@@ -494,6 +498,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     const q = new URLSearchParams({ limit: "100", offset: String(offset) });
     state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
     if (state.search) q.set("q", state.search);
+    if (scoped && state.scope !== "any time") q.set("scope", state.scope);
     return q.toString();
   };
 
@@ -568,7 +573,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     drawTree(tree);
     const keep = state.current && state.current.file_id, shown = Math.max(100, state.items.length);
     const data = await api("/api/browse/files?" + (() => { const q = new URLSearchParams({ limit: String(Math.min(shown, 1000)), offset: "0" });
-      state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); return q.toString(); })());
+      state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope); return q.toString(); })());
     state.items = data.items; state.count = data.count;
     state.current = state.items.find(i => i.file_id === keep) || null;
     drawTable(); drawDetail();
@@ -699,7 +704,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     drawTable();
   }
   async function tickAll() {
-    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search);
+    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope);
     const data = await api("/api/browse/ids?" + q);
     data.ids.forEach(id => state.ticked.add(id));
     if (data.truncated) alert(`Only the first ${data.ids.length} of ${data.count} files are ticked: narrow the selection to edit the rest.`);
@@ -708,7 +713,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   // the ticked files, or everything in the view (the folders and filters chosen), whatever the Tasks page could not know
   async function applyAction(action) {
     if (state.ticked.size) { actionDialog(action, [...state.ticked], `the ${state.ticked.size} ticked file(s)`, false); return; }
-    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search);
+    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope);
     try { const data = await api("/api/browse/ids?" + q); actionDialog(action, data.ids, `the ${data.count} file(s) of this view`, data.truncated); } catch (e) { alert(e.message); }
   }
   async function decideTicked(action) {
@@ -920,7 +925,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       const list = el("div", { class: "lib-values" }, valueBox(group, group.values));
       const search = group.described || group.total <= group.values.length ? null : el("form", { class: "row", onsubmit: async e => {
         e.preventDefault();
-        const data = await api("/api/browse/facets", { params: { group: group.name, q: e.target.elements.q.value } });
+        const data = await api("/api/browse/facets", { params: { group: group.name, q: e.target.elements.q.value, scope: scoped && state.scope !== "any time" ? state.scope : "" } });
         list.replaceChildren(...valueBox(group, data.groups[0].values));
       } }, el("input", { type: "search", name: "q", placeholder: `search ${group.total} values` }));
       const open = [...state.facets].some(f => f.startsWith(group.name + ":"));
@@ -938,7 +943,7 @@ async function drawLibrary(params, page = { id: "library" }) {
 
   const tab = (id, text) => el("button", { class: "tab" + (state.tab === id ? " on" : ""), onclick: () => {
     state.tab = id; pickHint.hidden = id !== "folders"; treeBox.hidden = id !== "folders"; filterBox.hidden = id !== "filters"; tabs.replaceChildren(...tabButtons()); } }, text);
-  const tabButtons = () => [tab("folders", "Folders"), tab("filters", "Filters")];
+  const tabButtons = () => scoped ? [] : [tab("folders", "Folders"), tab("filters", "Filters")];
   const tabs = el("div", { class: "row lib-tabs" }, tabButtons());
   const pickHint = el("p", { class: "hint lib-pick-hint", hidden: state.tab !== "folders" }, "Tap a folder to see only it. To add more, press and hold (Ctrl-click on a computer). ",
     el("button", { type: "button", class: "linkish legend-btn", title: "What the dots, the numbers and the ≠ of the tree mean", onclick: legendDialog }, "What do these mean?"));
@@ -1006,15 +1011,24 @@ async function drawLibrary(params, page = { id: "library" }) {
     shell.classList.toggle("panel-open", open);
     history.pushState({ drawer: open, sheet: false }, "", location.hash || "#/library");
   };
+  // (the Imports page) the window of time the files came in: the list and every count are of those files
+  function windowBox() {
+    const pick = el("select", { "aria-label": "files added", onchange: async () => {
+      state.scope = pick.value; state.ticked.clear(); remember(true);
+      found = await api("/api/browse/facets", { params: { scope: state.scope !== "any time" ? state.scope : "" } });
+      drawFilters(found.groups); load(false);
+    } }, ...scopes.map(v => el("option", { value: v, selected: v === state.scope }, v === "any time" ? "any time" : "added in the " + v)));
+    return el("div", { class: "row" }, el("label", {}, "Files ", pick), el("span", { class: "hint" }, "Only the files that came in this window are listed and counted."));
+  }
   libraryShellNode = shell = el("div", { class: "lib", onclick: e => { if (e.target === shell) setPanel(false); } },
     el("div", { class: "panel lib-side" },
       el("div", { class: "lib-side-top" },  // stays at the top of the panel while the folders scroll under it
-        el("div", { class: "lib-side-head" }, el("strong", {}, "Folders and filters"),
+        el("div", { class: "lib-side-head" }, el("strong", {}, scoped ? "Filters" : "Folders and filters"),
           el("button", { type: "button", class: "sheet-close", "aria-label": "close", onclick: () => setPanel(false) }, "\u00d7")),
-        el("div", { class: "find-wrap" }, findBox, finding, clearFind), findList, tabs),
+        scoped ? null : el("div", { class: "find-wrap" }, findBox, finding, clearFind), findList, tabs),
       pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
-    el("div", { class: "lib-main" }, searchForm, chips, checkNote, status, bar, detail, table, more));
+    el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, status, bar, detail, table, more));
   render(...header(page.title || "Library", page.subtitle || "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), ...(page.top ? [page.top] : []), shell);
   await load(false);
 }

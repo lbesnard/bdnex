@@ -27,6 +27,31 @@ class Refused(ValueError):
     """The file is not parked, and why (nothing was changed)."""
 
 
+_DAMAGE: dict[tuple, Optional[str]] = {}  # (path, size, mtime) -> why it is damaged (None: it is not); a file is read whole once, not at every look
+
+
+def damage_known(path: str) -> bool:
+    """Whether :func:`damage` already read this file (as it is now): asking again costs nothing."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return False
+    return (os.path.abspath(path), stat.st_size, stat.st_mtime_ns) in _DAMAGE
+
+
+def damage(path: str) -> Optional[str]:
+    """Why a comic file is damaged (a page that fails its checksum, an archive that does not open), or ``None``. Reads the file once; the answer is kept
+    for as long as its size and date stay the same. A damaged file is never parked: it needs `bdnex repair` or a new download, not a place to sort it."""
+    from bdnex.library.scan import inspect_file
+
+    stat = os.stat(path)
+    key = (os.path.abspath(path), stat.st_size, stat.st_mtime_ns)
+    if key not in _DAMAGE:
+        info = inspect_file(path)
+        _DAMAGE[key] = (info.problem or "damaged archive") if (info.corrupted or not info.readable) else None
+    return _DAMAGE[key]
+
+
 def folder(settings) -> Optional[Path]:
     """The holding folder (inside the collection), or ``None`` when ``import.unsorted`` is empty."""
     name = (settings.import_.unsorted or "").strip().strip("/")
@@ -49,6 +74,9 @@ def park(library, settings, path: str) -> dict[str, Any]:
         raise Refused(f"{path} is not a comic file that is there")
     if library.get_origin(src) is not None:
         raise Refused(f"{path} was already copied into the collection")
+    problem = damage(src)
+    if problem:
+        raise Refused(f"{path} is damaged ({problem}): it stays where it is")
     dest = trash.unique(home / source.alias / os.path.relpath(src, source.folder))
     dest.parent.mkdir(parents=True, exist_ok=True)
     stat = os.stat(src)

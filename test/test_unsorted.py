@@ -199,3 +199,29 @@ def test_an_original_is_cleared_only_when_its_size_and_date_are_those_the_copy_r
         lib.record_origin(str(copy), str(original), stat.st_size + 1, stat.st_mtime)  # another size, the same date: it changed
         assert unsorted.clearable(lib, source, str(original)) is None
         assert unsorted.clearable(lib, on.import_.sources[0].__class__(path=str(inbox), mode="move", name="nas"), str(original)) is None  # a move source: nothing is cleared
+
+
+def test_a_damaged_file_is_never_parked_and_the_imports_list_names_it_as_corrupted(env, tmp_path):
+    from bdnex.importer import arrivals
+
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "move")
+    broken = inbox / "broken.cbz"
+    broken.write_bytes(b"PK\x03\x04 this is not a whole archive")
+    fine = comic(inbox, "fine.cbz")
+    with Library.for_settings(on) as lib:
+        with pytest.raises(unsorted.Refused, match="damaged"):
+            unsorted.park(lib, on, str(broken))
+        assert broken.exists() and lib.get_file(str(broken)) is None  # left where it is, recorded nowhere
+        session = ImportSession(lib, source=None, settings=on, park=True)
+        report = ImportReport(results=[ImportResult(str(p), SKIPPED) for p in (broken, fine)])
+        session._park_skipped(report)
+        assert broken.exists() and not fine.exists() and "holding folder" not in report.results[0].note
+        for name in ("broken.cbz", "again.cbz"):
+            path = inbox / name
+            if not path.exists():
+                path.write_bytes(b"PK\x03\x04 nope")
+            lib.log_import(str(path), "skipped" if name == "broken.cbz" else "failed")
+        got = arrivals.look(lib, on, settle=0)
+        assert got["counts"]["corrupted"] == 2 and {f["name"] for f in got["files"]["corrupted"]} == {"broken.cbz", "again.cbz"}
+        assert got["counts"]["skipped"] == 0 and got["files"]["corrupted"][0]["problem"]
