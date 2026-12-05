@@ -42,14 +42,43 @@ def damage_known(path: str) -> bool:
 def damage(path: str) -> Optional[str]:
     """Why a comic file is damaged (a page that fails its checksum, an archive that does not open), or ``None``. Reads the file once; the answer is kept
     for as long as its size and date stay the same. A damaged file is never parked: it needs `bdnex repair` or a new download, not a place to sort it."""
-    from bdnex.library.scan import inspect_file
-
     stat = os.stat(path)
     key = (os.path.abspath(path), stat.st_size, stat.st_mtime_ns)
     if key not in _DAMAGE:
-        info = inspect_file(path)
-        _DAMAGE[key] = (info.problem or "damaged archive") if (info.corrupted or not info.readable) else None
+        _DAMAGE[key] = _problem(path)
     return _DAMAGE[key]
+
+
+def _problem(path: str) -> Optional[str]:
+    """Open the archive and test it: why it is broken, or ``None``. A reader that is not installed (no ``unrar``) says nothing about the file: that is not damage."""
+    import zipfile
+
+    from bdnex import rartool
+    from bdnex.library.scan import detect_format
+
+    try:
+        fmt = detect_format(path)
+        if fmt == "cbz":
+            with zipfile.ZipFile(path) as zf:
+                bad = zf.testzip()
+                return f"page {bad} failed its checksum" if bad is not None else None
+        if fmt == "cbr":
+            import rarfile
+
+            try:
+                with rartool.RarFile(path) as rf:
+                    rf.namelist()
+            except rarfile.RarCannotExec:
+                return None
+            return None
+        if fmt == "pdf":
+            import pymupdf
+
+            with pymupdf.open(path):
+                return None
+        return "not a CBZ, CBR or PDF file"
+    except Exception as err:  # (a truncated or foreign file)
+        return f"can not be opened: {err}"
 
 
 def folder(settings) -> Optional[Path]:

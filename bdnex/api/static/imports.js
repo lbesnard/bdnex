@@ -15,6 +15,9 @@
   async function watchPanel() {
     let data = await api("/api/imports");
     const ticked = new Set(), progress = el("div", {}), opened = new Set(), box = el("div", {});  // kept from one drawing to the next
+    let nextSpan = null;
+    const nextText = w => !w.enabled ? "`watch.enabled` turns it on (Settings)" : !w.next_at ? `looks every ${w.interval} min`
+      : w.next_at - w.now > 0 ? `next automatic import at ${clock(w.next_at)} (${inMinutes(w.next_at - w.now)}), then every ${w.interval} min` : "importing now…";
     const build = () => {
     const w = data.watch, c = data.counts;
     const status = el("span", { class: "hint", role: "status" });
@@ -32,8 +35,13 @@
         if (loaded) return; loaded = true;
         try {
           const got = await api("/api/imports/run/" + r.id);
-          list.replaceChildren(...(got.items.length ? got.items.map(i => el("div", { class: "row" }, el("span", { class: "tag " + (i.outcome === "imported" ? "ok" : i.outcome === "failed" ? "warn" : "") }, i.outcome),
-            el("span", {}, i.name), i.album ? el("span", { class: "hint" }, "→ " + i.album) : null, i.why && !i.album ? el("span", { class: "hint" }, i.why) : null)) : [el("p", { class: "hint" }, "This run looked at no file.")]),
+          const ORDER = [["failed", "Failed"], ["imported", "Imported"], ["skipped", "Not matched"], ["duplicate", "Already in the library"]];
+          const line = i => el("div", { class: "row" }, el("span", {}, i.name), i.album ? el("span", { class: "hint" }, "→ " + i.album) : null,
+            i.score != null && i.album ? el("span", { class: "hint" }, `${Math.round(i.score)}%`) : null, i.why && !i.album ? el("span", { class: "hint" }, i.why) : null);
+          const groups = ORDER.map(([key, title]) => [key, title, got.items.filter(i => i.outcome === key)]).filter(([, , items]) => items.length);
+          list.replaceChildren(...(groups.length ? groups.map(([key, title, items]) => el("details", { open: key === "failed" || key === "imported" },
+            el("summary", {}, el("span", { class: "tag " + (key === "imported" ? "ok" : key === "failed" ? "warn" : "") }, title), ` ${items.length}`), ...items.map(line)))
+            : [el("p", { class: "hint" }, "This run looked at no file.")]),
             ...got.problems.map(t => el("p", { class: "hint warn" }, t)),
             el("a", { href: "#/tasks?job=" + r.id }, "the run's full output"));
         } catch (e) { loaded = false; list.replaceChildren(el("p", { class: "hint" }, e.message)); }
@@ -67,7 +75,7 @@
     const waiting = c.new + c.changing + c.skipped + c.corrupted;
     return el("div", { class: "panel" },
       el("div", { class: "row" }, look, el("span", { class: "tag " + (w.enabled ? "ok" : "") }, w.enabled ? "watch on" : "watch off"),
-        el("span", { class: "hint" }, w.enabled ? (w.next_at ? (w.next_at - w.now > 0 ? `next automatic import at ${clock(w.next_at)} (${inMinutes(w.next_at - w.now)}), then every ${w.interval} min` : "importing now…") : `looks every ${w.interval} min`) : "`watch.enabled` turns it on (Settings)"),
+        nextSpan = el("span", { class: "hint" }, nextText(w)),
         el("span", { class: "hint" }, `a file is taken ${w.settle ? `once it has stood still for ${w.settle} s` : "at once"}`), status),
       data.sources.length ? el("div", { class: "hint" }, data.sources.map(s => `${s.name || s.path}: ${s.path} (${s.mode})${s.present ? "" : " — not there"}`).join(" · ") + ` · ${c.imported} file(s) already imported`)
         : el("div", { class: "panel warn", role: "alert" }, el("b", {}, "No import folder is set up, so there is nothing to watch. "),
@@ -95,12 +103,12 @@
       if (document.hidden) return;
       try {
         const next = await api("/api/imports");
-        if (signature(next) === signature(data)) { data.watch.now = next.watch.now; data.watch.next_at = next.watch.next_at; box.replaceChildren(build()); return; }
+        if (signature(next) === signature(data)) { data.watch = next.watch; if (nextSpan) nextSpan.textContent = nextText(data.watch); return; }  // (nothing new: only the countdown moves, what is open stays open)
         const ended = next.runs[0] && (!data.runs[0] || next.runs[0].id !== data.runs[0].id || next.runs[0].status !== data.runs[0].status) || next.added.day !== data.added.day;
         data = next; box.replaceChildren(build());
         if (ended && !ticked.size && !document.querySelector(".lib-detail .card")) again();
       } catch (e) { /* the next tick tries again */ }
-    }, 8000);
+    }, 15000);
     return box;
   }
 

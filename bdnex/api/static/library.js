@@ -39,15 +39,18 @@ function komgaButton(fileId) {
 // What the toolbar's Actions menu offers for the ticked files (or the whole view): the tasks of the Tasks page that take "only these files" (`fileid:`
 // terms, which the review screen uses as well), like the review screen's Actions panel. A preview first for the ones that change something.
 const ACTIONS = [
-  { command: "write", label: "Write the tags into the files", help: "`bdnex write`: the album's values go into each file's ComicInfo.xml (a PDF keeps its own metadata)." },
-  { command: "move", label: "Write the tags and move the files into place", help: "`bdnex move`: as Write, then each file goes where the `paths` template puts it. `bdnex undo` takes a run back." },
-  { command: "repair", label: "Repair the damaged files", help: "`bdnex repair`: rebuilds the damaged archives among them (the original goes to the trash)." },
-  { command: "convert", label: "Convert PDFs or CBRs to CBZ", help: "`bdnex convert`: lossless; the original goes to the trash.", formats: true },
-  { command: "komga-push", label: "Send the metadata to Komga", help: "`bdnex komga push`: title, summary, credits and the rest, for the books Komga also holds (paired by file name and size). Only what differs is sent, and the fields sent are locked in Komga. No comic file is changed.", komga: true },
-  { command: "komga-show", label: "Compare with Komga", help: "`bdnex komga show`: what Komga holds next to what the library would send. Changes nothing.", komga: true },
-  { command: "reparse", label: "Update the albums from their stored pages", help: "`bdnex reparse`: reads the saved album pages again (no download)." },
-  { command: "update", label: "Read the changed files again", help: "`bdnex update`: files that another tool changed (size, checksum, pages, damage)." },
+  { command: "write", icon: "✎", label: "Write the tags into the files", help: "`bdnex write`: the album's values go into each file's ComicInfo.xml (a PDF keeps its own metadata)." },
+  { command: "move", icon: "➜", label: "Write the tags and move the files into place", help: "`bdnex move`: as Write, then each file goes where the `paths` template puts it. `bdnex undo` takes a run back." },
+  { command: "repair", icon: "🛠", label: "Repair the damaged files", help: "`bdnex repair`: rebuilds the damaged archives among them (the original goes to the trash)." },
+  { command: "convert", icon: "⇄", label: "Convert PDFs or CBRs to CBZ", help: "`bdnex convert`: lossless; the original goes to the trash.", formats: true },
+  { command: "komga-push", icon: "komga", label: "Send the metadata to Komga", help: "`bdnex komga push`: title, summary, credits and the rest, for the books Komga also holds (paired by file name and size). Only what differs is sent, and the fields sent are locked in Komga. No comic file is changed.", komga: true },
+  { command: "komga-show", icon: "komga", label: "Compare with Komga", help: "`bdnex komga show`: what Komga holds next to what the library would send. Changes nothing.", komga: true },
+  { command: "reparse", icon: "↻", label: "Update the albums from their stored pages", help: "`bdnex reparse`: reads the saved album pages again (no download)." },
+  { command: "update", icon: "⟲", label: "Read the changed files again", help: "`bdnex update`: files that another tool changed (size, checksum, pages, damage)." },
+  // not a task: the ticked files go to the trash folder at once (after a question), and the Trash page restores them. Only ticked files: never "the whole view".
+  { command: "trash", icon: "🗑", label: "Move to the trash", help: "Moves the ticked files to the trash folder (restore them from the Trash page). A file of a source that is only copied from is never touched.", trash: true },
 ];
+const actionIcon = action => el("span", { class: "act-icon", "aria-hidden": "true" }, action.icon === "komga" ? bookIcon() : action.icon);
 
 function actionDialog(action, ids, what, truncated) {
   const dialog = $("#dialog"), out = el("div", {});
@@ -445,7 +448,9 @@ async function drawLibrary(params, page = { id: "library" }) {
   const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (scoped || (params.getAll("facet").length && !params.getAll("folder").length)) ? "filters" : "folders", scope: scoped ? (scopes.includes(params.get("scope")) ? params.get("scope") : "last 7 days") : "",
                   items: [], count: 0, current: null, ticked: new Set(), last: null,
                   view: ["details", "small", "large", "compare"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
-  let [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets", { params: { scope: scoped && state.scope !== "any time" ? state.scope : "" } })]);  // (`tree` is replaced when the counts are read again)
+  // (a scoped page has no tree: it is not asked for, which on a big library is the slowest part of opening the page)
+  const readTree = () => scoped ? Promise.resolve({ path: "", name: "", children: [], check: false, to_check: 0, checking: false }) : api("/api/browse/tree");
+  let [tree, found] = await Promise.all([readTree(), api("/api/browse/facets", { params: { scope: scoped && state.scope !== "any time" ? state.scope : "" } })]);  // (`tree` is replaced when the counts are read again)
   if (mine !== drawToken) return;
 
   for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }  // show where a selected folder is
@@ -569,7 +574,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     }
   }
   const reloadAll = async () => {  // after a decision: the counts of the tree and the page again
-    tree = await api("/api/browse/tree");  // kept: the next redraw (opening a folder, choosing another) must not bring the old colours back
+    tree = await readTree();  // kept: the next redraw (opening a folder, choosing another) must not bring the old colours back
     drawTree(tree);
     const keep = state.current && state.current.file_id, shown = Math.max(100, state.items.length);
     const data = await api("/api/browse/files?" + (() => { const q = new URLSearchParams({ limit: String(Math.min(shown, 1000)), offset: "0" });
@@ -711,7 +716,18 @@ async function drawLibrary(params, page = { id: "library" }) {
     drawTable();
   }
   // the ticked files, or everything in the view (the folders and filters chosen), whatever the Tasks page could not know
+  async function trashTicked() {
+    const ids = [...state.ticked];
+    if (!ids.length) return;
+    if (!(await askYes(`Move the ${ids.length} ticked file(s) to the trash? They leave the library and the folder; the Trash page restores them.`, "Move to the trash", true))) return;
+    try {
+      const got = await api("/api/browse/trash", { method: "POST", body: { file_ids: ids } });
+      toast(`${got.trashed} file(s) moved to the trash` + (got.left_count ? `; ${got.left_count} left where they were: ${got.left.slice(0, 3).join("; ")}` : ""));
+      state.ticked.clear(); await reloadAll(); drawBar();
+    } catch (e) { alert(e.message); }
+  }
   async function applyAction(action) {
+    if (action.trash) return trashTicked();
     if (state.ticked.size) { actionDialog(action, [...state.ticked], `the ${state.ticked.size} ticked file(s)`, false); return; }
     const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope);
     try { const data = await api("/api/browse/ids?" + q); actionDialog(action, data.ids, `the ${data.count} file(s) of this view`, data.truncated); } catch (e) { alert(e.message); }
@@ -758,8 +774,8 @@ async function drawLibrary(params, page = { id: "library" }) {
         el("button", { type: "button", title: text, "aria-pressed": String(state.view === id), class: state.view === id ? "on" : "",
           onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),
       el("details", { class: "acts actions" }, el("summary", { class: "btn" }, "Actions ▾"), el("div", { class: "menu" },
-        ACTIONS.map(action => el("button", { type: "button", disabled: !state.count, title: action.help.replace(/`/g, ""),
-          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, action.label)))));
+        ACTIONS.map(action => el("button", { type: "button", class: action.trash ? "danger-item" : "", disabled: action.trash ? !state.ticked.size || !canChange() : !state.count, title: action.trash && !state.ticked.size ? "Tick the files to move to the trash first" : action.help.replace(/`/g, ""),
+          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, actionIcon(action), el("span", {}, action.label))))));
   }
 
   // the dialogs (one form for the ticked files, another version, choose the album) are a factory of their own: the Duplicates page opens them too
@@ -906,7 +922,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     try {
       for (let tries = 0; tries < 20 && shell && shell.isConnected; tries++) {
         await new Promise(r => setTimeout(r, 2500));
-        tree = await api("/api/browse/tree");
+        tree = await readTree();
         if (!tree.checking) break;
       }
     } catch (e) { /* the marks stay as they were */ } finally { watching = false; }

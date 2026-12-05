@@ -339,3 +339,22 @@ def test_the_files_list_and_its_filters_can_be_limited_to_a_window_and_a_run_lis
     assert [(i["name"], i["outcome"]) for i in items] == [(os.path.basename(book), "imported"), ("stuck.cbz", "skipped")]
     assert items[1]["why"] == "no album found" and items[0]["score"] == 95.0
     assert imports_api._problems(fake) == ["Error: boom"]  # (not the closing advice about the command line)
+
+
+def test_the_ticked_files_can_be_moved_to_the_trash_from_the_library_page(env, tmp_path):
+    import os
+
+    from api.test_web_more import HEADERS, client
+    from bdnex.library import Library
+
+    settings, book, album = env
+    web = client(settings)
+    with Library.for_settings(settings, readonly=True) as lib:
+        file_id = lib.get_file(book)["id"]
+    assert web.post("/api/browse/trash", json={"file_ids": [file_id]}, headers=HEADERS).status_code == 403  # read only
+    web = client(settings, allow_changes=True)
+    got = web.post("/api/browse/trash", json={"file_ids": [file_id, 99999]}, headers=HEADERS).json()
+    assert got["trashed"] == 1 and got["left_count"] == 1 and not os.path.exists(book)
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_file(book) is None  # out of the library, in the trash (restorable from the Trash page)
+    assert web.get("/api/trash").json()["count"] >= 1

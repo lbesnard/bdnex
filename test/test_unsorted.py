@@ -225,3 +225,44 @@ def test_a_damaged_file_is_never_parked_and_the_imports_list_names_it_as_corrupt
         got = arrivals.look(lib, on, settle=0)
         assert got["counts"]["corrupted"] == 2 and {f["name"] for f in got["files"]["corrupted"]} == {"broken.cbz", "again.cbz"}
         assert got["counts"]["skipped"] == 0 and got["files"]["corrupted"][0]["problem"]
+
+
+def test_a_missing_rar_reader_is_not_damage_but_a_file_that_does_not_open_is(env, tmp_path, monkeypatch):
+    import rarfile
+
+    from bdnex import rartool
+
+    fake = tmp_path / "fine.cbr"
+    fake.write_bytes(b"Rar!\x1a\x07\x00 whatever")
+
+    def no_tool(path):
+        raise rarfile.RarCannotExec("no unrar")
+    monkeypatch.setattr(rartool, "RarFile", no_tool)
+    assert unsorted.damage(str(fake)) is None  # the file may be fine: this machine just cannot read it, so it is not called corrupted
+
+    def broken(path):
+        raise rarfile.BadRarFile("not a rar")
+    other = tmp_path / "broken.cbr"
+    other.write_bytes(b"Rar!\x1a\x07\x00 cut short")
+    monkeypatch.setattr(rartool, "RarFile", broken)
+    assert "can not be opened" in unsorted.damage(str(other))
+    plain = tmp_path / "plain.cbz"
+    plain.write_bytes(b"not an archive at all")
+    assert unsorted.damage(str(plain)) == "not a CBZ, CBR or PDF file"
+
+
+def test_an_unattended_run_also_parks_the_files_an_earlier_run_skipped(env, tmp_path):
+    """The files a run of an older version left in the inbox ("skipped earlier") are put in the holding folder by the next unattended run, whole run included."""
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "move")
+    old = comic(inbox, "left earlier.cbz")
+    with Library.for_settings(on) as lib:
+        lib.log_import(str(old), SKIPPED)  # (what an import without the holding folder left behind)
+        from helpers import FakeSource
+
+        source = FakeSource(lib, {})
+        source.prepare()
+        report = ImportSession(lib, source=source, settings=on, park=True, steps={"match"}).run([str(inbox)])
+        assert not old.exists(), [(r.path, r.outcome, r.note) for r in report.results]
+        assert (Path(on.collection_path) / "_unsorted" / "nas" / "left earlier.cbz").exists()
+        assert any("holding folder" in r.note for r in report.results)

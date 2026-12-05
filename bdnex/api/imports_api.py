@@ -95,7 +95,7 @@ def _summaries(settings, runs) -> dict[int, dict[str, int]]:
     return out
 
 
-def _run_items(settings, job, limit: int = 300) -> list[dict[str, Any]]:
+def _run_items(settings, job, limit: int = 5000) -> list[dict[str, Any]]:
     """The files a run looked at: its name, what became of it, and the album it was linked to."""
     if not settings.library_path.exists():
         return []
