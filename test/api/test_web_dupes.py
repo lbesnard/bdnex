@@ -171,3 +171,17 @@ def test_a_group_whose_decision_waits_in_the_queue_is_not_listed_as_open(twins, 
     after = web.get("/api/dupes").json()
     assert key not in [item["key"] for item in after["items"]] and after["total"] == listed["total"] - 1 and after["counts"]["open"] == listed["counts"]["open"] - 1
     release.set()
+
+
+def test_trashing_the_copy_that_is_not_on_the_disk_only_removes_its_record(twins):
+    """A library row whose file is gone (moved by hand, an import that never moved it) made the whole decision fail with `[Errno 2] No such file or directory`."""
+    settings, album, paths, ids = twins
+    os.remove(paths[1])
+    web = client(settings, allow_changes=True)
+    key = web.get("/api/dupes").json()["items"][0]["key"]
+    body = {"key": key, "choices": [{"file_id": ids[0], "action": "keep", "note": ""}, {"file_id": ids[1], "action": "trash", "note": ""}]}
+    got = web.post("/api/dupes/resolve", json=body, headers=HEADERS)
+    assert got.status_code == 200 and got.json()["trashed"] == 1 and got.json()["missing"] == 1
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_file(paths[1]) is None and lib.get_file(paths[0])["spare"] == 0  # the record is gone, the other file is the main one
+    assert web.get("/api/trash").json()["count"] == 0  # (there was nothing to put in the trash)
