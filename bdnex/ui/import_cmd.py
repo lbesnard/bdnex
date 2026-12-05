@@ -531,10 +531,16 @@ def _stage(settings, library, report):
     (the Imports page: ``bdnex move``). Returns ``([], notes)`` like ``_place``."""
     from bdnex.importer import unsorted
 
+    from bdnex.formatting import human_size
+
     staged, left = 0, []
-    for result in report.results:
-        if result.outcome not in ("tagged", "partial") or settings.source_for(result.path) is None:
-            continue
+    todo = [r for r in report.results if r.outcome in ("tagged", "partial") and settings.source_for(r.path) is not None]
+    for number, result in enumerate(todo, 1):
+        try:
+            size = human_size(os.path.getsize(result.path))
+        except OSError:
+            size = "?"
+        progress(f"[{number}/{len(todo)}] moving to the holding folder: {os.path.basename(result.path)} ({size})")  # (a big file over a network mount takes minutes: the run says where it is)
         try:
             put = unsorted.stage(library, settings, result.path)
         except (unsorted.Refused, OSError) as err:

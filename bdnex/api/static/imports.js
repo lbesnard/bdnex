@@ -24,7 +24,7 @@
   const barOf = o => el("span", { class: "runbar", role: "img", "aria-label": countText(o) || "no file" },
     ...OUTCOME.filter(x => o && o[x[0]]).map(x => el("i", { style: `flex:${o[x[0]]};background:${x[2]}`, title: `${o[x[0]]} ${x[1].toLowerCase()}` })));
   // A run that has not ended has no result list yet: say how far it is, not "no file"
-  const progressOf = r => r.progress ? "matching: " + r.progress : r.status === "queued" ? "waiting for the running task" : "starting…";
+  const progressOf = r => r.progress ? r.progress : r.status === "queued" ? "waiting for the running task" : "starting…";
 
   // A file of the inbox next to the library files it may duplicate: the first pages side by side, format, size, pages, sharpness, and which one is better. Read from the whole file: a moment.
   // ← and → (or the arrows) go to the next file of the list; trashing one goes to the next. `after()` redraws the page once the dialog is closed.
@@ -101,7 +101,7 @@
       const left = c.corrupted + c.duplicate + c.failed;
       return el("div", { class: "panel" },
         el("div", { class: "row" }, look, el("span", { class: "tag " + (w.enabled ? "ok" : "") }, w.enabled ? "watch on" : "watch off"),
-          running ? el("span", { class: "tag warn", role: "status" }, spinner(), " importing: " + progressOf(running).replace("matching: ", "")) : null,
+          running ? el("span", { class: "tag warn", role: "status" }, spinner(), " importing: " + progressOf(running)) : null,
           nextSpan = el("span", { class: "hint" }, nextText(w)), status),
         data.sources.length ? el("div", { class: "hint" }, data.sources.map(s => `${s.name || s.path}: ${s.path} (${s.mode})${s.present ? "" : " — not there"}`).join(" · ")
             + (waiting ? ` · ${waiting} waiting for the next import` + (c.changing ? ` (${c.changing} still being copied: taken once ${w.settle} s have passed without a change)` : "") : " · nothing waiting"))

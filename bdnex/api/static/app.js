@@ -1176,6 +1176,7 @@ async function followJob(id, box, onDone) {  // `onDone(status)`: called once th
 }
 
 // ------------------------------------------------------------------ navigation
+const lastedFor = started => { const m = Math.round((Date.now() / 1000 - started) / 60); return m < 1 ? "under a minute" : m < 90 ? `${m} min` : `${(m / 60).toFixed(1)} h`; };
 let badgeBusy = false;
 async function refreshBadge() {
   if (badgeBusy) return;  // the last one is still on its way (a busy library): another one now would only queue behind it
@@ -1394,7 +1395,9 @@ function drawMode() {
   const top = $("#logout-top");
   if (top) { top.hidden = !(o && o.login_required); top.onclick = logout; }
   $("#mode").replaceChildren(...[o ? el("b", { class: o.allow_changes ? "on" : "" }, o.allow_changes ? "changes allowed" : "read-only") : null,
-    o && o.busy ? el("div", {}, "a job is running" + (o.queued ? `, ${o.queued} waiting` : "")) : null,
+    o && o.busy ? el("div", { class: "busy-note" }, "a job is running" + (o.queued ? `, ${o.queued} waiting` : ""),
+      ...(o.running || []).map(j => el("div", { class: "hint" }, el("a", { href: "#/tasks?job=" + j.id }, `#${j.id} ${j.label}`), ` · running for ${lastedFor(j.started)}`, j.asking ? " · waiting for your answer" : "",
+        j.last ? " · " + j.last.slice(0, 90) : ""))) : null,
     o && o.watch && o.watch.enabled ? el("div", { title: "Settings: watch.enabled" }, `watching the sources every ${o.watch.every} min`) : null,
     o && "Notification" in window && window.isSecureContext && Notification.permission === "default"
       ? el("div", {}, el("button", { onclick: () => Notification.requestPermission().then(drawMode) }, "Notify me when a question waits")) : null,
