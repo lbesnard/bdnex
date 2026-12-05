@@ -11,6 +11,7 @@
     ["corrupted", "Corrupted", "The archive is damaged (a page fails its check, or it does not open). It is left where it is and never put in the holding folder: download it again."]];
   const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const inMinutes = seconds => seconds < 60 ? "in under a minute" : seconds < 3600 ? `in ${Math.round(seconds / 60)} min` : `in ${Math.floor(seconds / 3600)} h ${Math.round(seconds % 3600 / 60)} min`;
+  const spinner = () => el("span", { class: "spin small", "aria-hidden": "true" });
   const live = r => r.status === "running" || r.status === "queued";
   // A run that has not ended has no result list yet: say how far it is, not "no file"
   const progressOf = r => r.progress ? "matching: " + r.progress : r.status === "queued" ? "waiting for the running task" : "starting…";
@@ -94,12 +95,12 @@
           const groups = ORDER.map(([key, title]) => [key, title, got.items.filter(i => i.outcome === key)]).filter(([, , items]) => items.length);
           list.replaceChildren(...(groups.length ? groups.map(([key, title, items]) => el("details", { open: key === "failed" || key === "imported" },
             el("summary", {}, el("span", { class: "tag " + (key === "imported" ? "ok" : key === "failed" ? "warn" : "") }, title), ` ${items.length}`), ...items.map(line)))
-            : [el("p", { class: "hint" }, live(r) ? "This run is still going: its files are listed here when it ends. " + progressOf(r) : "This run looked at no file.")]),
+            : [live(r) ? el("p", { class: "row" }, spinner(), el("span", {}, "This run is still going: its files are listed here when it ends. " + progressOf(r))) : el("p", { class: "hint" }, "This run looked at no file.")]),
             ...got.problems.map(t => el("p", { class: "hint warn" }, t)));
         } catch (e) { loaded = false; list.replaceChildren(el("p", { class: "hint" }, e.message)); }
       };
       const one = el("details", { open: opened.has(key), ontoggle: e => { e.target.open ? opened.add(key) : opened.delete(key); if (e.target.open) fill(); } },
-        el("summary", {}, `${when(r.started)} · `, el("span", { class: "tag " + (r.status === "failed" ? "warn" : r.status === "done" ? "ok" : "") }, r.status), ` · ${live(r) ? progressOf(r) : outcomeText(r.outcomes)} · `,
+        el("summary", {}, `${when(r.started)} · `, el("span", { class: "tag " + (r.status === "failed" ? "warn" : r.status === "done" ? "ok" : "warn") }, ...(live(r) ? [spinner(), " "] : []), r.status), ` · ${live(r) ? progressOf(r) : outcomeText(r.outcomes)} · `,
           el("a", { href: "#/imports?scope=" + encodeURIComponent(`run:${r.started}:${r.finished || Date.now() / 1000}`), title: "The albums this run linked, in the list below (the files it did not match have no album)" }, "see its albums below")), list);
       if (opened.has(key)) fill();
       return one;
@@ -144,6 +145,7 @@
     const waiting = c.new + c.changing + c.skipped + c.corrupted + c.duplicate;
     return el("div", { class: "panel" },
       el("div", { class: "row" }, look, el("span", { class: "tag " + (w.enabled ? "ok" : "") }, w.enabled ? "watch on" : "watch off"),
+        data.runs[0] && live(data.runs[0]) ? el("span", { class: "tag warn", role: "status" }, spinner(), " importing: " + progressOf(data.runs[0]).replace("matching: ", "")) : null,
         nextSpan = el("span", { class: "hint" }, nextText(w)),
         el("span", { class: "hint" }, `a file is taken ${w.settle ? `once it has stood still for ${w.settle} s` : "at once"}`), status),
       data.sources.length ? el("div", { class: "hint" }, data.sources.map(s => `${s.name || s.path}: ${s.path} (${s.mode})${s.present ? "" : " — not there"}`).join(" · ") + ` · ${c.imported} file(s) already imported`)
