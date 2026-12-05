@@ -57,17 +57,28 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
         if jobs.busy():
             raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
 
-    def run_or_queue(request: Request, label: str, work):
+    waiting: dict[str, int] = {}  # "what:group key" -> the queued job that will do it: deciding the same group again while it waits queues nothing more
+
+    def run_or_queue(request: Request, label: str, work, key: str = ""):
         """Do a change now, or, while a task runs, queue it behind the running one (as linking and confirming do): it is done when its turn comes, in order,
         and the page follows the job. ``work()`` returns ``(answer, detail)``; a refusal that comes only at its turn fails the job and says why there."""
         can_change(request)
         if jobs.busy() or jobs.queued():
+            held = jobs.get(waiting[key]) if key and key in waiting else None
+            if held is not None and held.status in ("queued", "running"):
+                request.state.detail = {"queued": True, "job": held.id, "again": True}
+                return {"queued": held.id, "already": True}  # (the same decision is waiting its turn: a second one would be done twice, or fail)
+
             def later(log):
                 try:
                     return work()[0]
                 except HTTPException as err:
                     raise RuntimeError(str(err.detail)) from err
+                finally:
+                    waiting.pop(key, None)
             job = jobs.submit(label, later)
+            if key:
+                waiting[key] = job.id
             request.state.detail = {"queued": True, "job": job.id}
             return {"queued": job.id}
         answer, detail = work()
@@ -108,7 +119,7 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
                 except (OSError, ValueError) as err:
                     raise HTTPException(409, str(err)) from err
                 return {"resolved": True, **done}, {"group": body.key, **done}
-        return run_or_queue(request, "Decide a duplicate group", work)
+        return run_or_queue(request, "Decide a duplicate group", work, "resolve:" + body.key)
 
     @app.post("/api/dupes/dismiss", dependencies=guarded, summary="**Change:** these files are not duplicates (or are kept as they are): they are not listed again")
     def dupes_dismiss(body: Dismissal, request: Request):
@@ -121,14 +132,14 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
                 rows_of(lib, body.key)
                 dupes.mark(lib, body.key, body.how)
             return {"resolved": True}, {"group": body.key, "how": body.how}
-        return run_or_queue(request, "Mark a duplicate group as fine", work)
+        return run_or_queue(request, "Mark a duplicate group as fine", work, "dismiss:" + body.key)
 
     @app.post("/api/dupes/reopen", dependencies=guarded, summary="**Change:** list a resolved group again")
     def dupes_reopen(body: KeyOnly, request: Request):
         def work():
             with Library.for_settings(settings) as lib:
                 return {"reopened": dupes.unmark(lib, body.key)}, {"group": body.key}
-        return run_or_queue(request, "List a duplicate group again", work)
+        return run_or_queue(request, "List a duplicate group again", work, "reopen:" + body.key)
 
     @app.post("/api/dupes/identical", dependencies=guarded,
               summary="**Change:** for every group of identical files under one album: keep the suggested file and trash the others (`preview` says what it would do)")
