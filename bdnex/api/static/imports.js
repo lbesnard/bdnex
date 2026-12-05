@@ -64,7 +64,7 @@
           const got = await api("/api/imports/run/" + r.id);
           const ORDER = [["failed", "Failed"], ["imported", "Imported"], ["partial", "Imported, details still to fetch"], ["skipped", "Not matched"], ["duplicate", "Already in the library"]];
           const line = i => el("div", { class: "row" }, el("span", {}, i.name), i.album ? el("span", { class: "hint" }, "→ " + i.album) : null,
-            i.score != null && i.album ? el("span", { class: "hint" }, `${Math.round(i.score)}%`) : null, i.why && !i.album ? el("span", { class: "hint" }, i.why) : null);
+            i.score != null && i.album ? el("span", { class: "hint" }, `${Math.round(i.score)}%`) : null, i.why && !i.album ? el("span", { class: "hint" }, "— " + i.why) : null);
           const groups = ORDER.map(([key, title]) => [key, title, got.items.filter(i => i.outcome === key)]).filter(([, , items]) => items.length);
           list.replaceChildren(...(groups.length ? groups.map(([key, title, items]) => el("details", { open: key === "failed" || key === "imported" },
             el("summary", {}, el("span", { class: "tag " + (key === "imported" ? "ok" : key === "failed" ? "warn" : "") }, title), ` ${items.length}`), ...items.map(line)))

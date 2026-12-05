@@ -56,7 +56,8 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
         job = jobs.get(job_id)
         if job is None or job.command not in ("watch", "import"):
             raise HTTPException(404, f"no import run {job_id}")
-        return {"id": job_id, "items": _run_items(settings, job), "problems": _problems(job)}
+        items = _run_items(settings, job)
+        return {"id": job_id, "items": items, "problems": _unexplained(_problems(job), items)}
 
     def inbox_file(path: str) -> str:
         """A comic file under an import folder (the comparison reads files: never one outside them)."""
@@ -291,6 +292,12 @@ def _why(text: list[str], name: str) -> str:
             if len(rest) > 3:
                 return rest[:200]
     return ""
+
+
+def _unexplained(problems: list[str], items: list[dict[str, Any]]) -> list[str]:
+    """A file's own ``failed: name - reason`` line is in its list already: only what no file explains is a problem of the run."""
+    names = [item["name"] for item in items]
+    return [line for line in problems if not any(name in line for name in names)]
 
 
 def _problems(job) -> list[str]:

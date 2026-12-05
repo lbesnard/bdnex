@@ -339,6 +339,8 @@ def test_the_files_list_and_its_filters_can_be_limited_to_a_window_and_a_run_lis
     assert [(i["name"], i["outcome"]) for i in items] == [(os.path.basename(book), "imported"), ("stuck.cbz", "skipped")]
     assert items[1]["why"] == "no album found" and items[0]["score"] == 95.0
     assert imports_api._problems(fake) == ["Error: boom"]  # (not the closing advice about the command line)
+    both = ["failed: stuck.cbz - not a CBZ, CBR or PDF file", "Error: boom"]
+    assert imports_api._unexplained(both, items) == ["Error: boom"]  # (stuck.cbz is listed with its reason: its line is not said twice)
 
 
 def test_the_ticked_files_can_be_moved_to_the_trash_from_the_library_page(env, tmp_path):
