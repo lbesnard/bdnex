@@ -195,8 +195,11 @@ def test_when_every_endpoint_fails_the_error_says_why_for_each(monkeypatch):
     fetchers._down.clear()
     _config_with_endpoint(monkeypatch, ["http://a/v1", "http://b/v1"])
     monkeypatch.setattr("requests.post", lambda endpoint, **k: (_ for _ in ()).throw(requests.ConnectionError(f"no {endpoint}")))
-    with pytest.raises(RuntimeError, match=r"no FlareSolverr endpoint.*http://a/v1.*http://b/v1"):
+    with pytest.raises(RuntimeError) as err:
         flaresolverr_fetch(ONESHOT_URL)
+    # (which endpoint is tried first depends on how many requests earlier tests made: the load is spread round-robin; the message names both, in the order tried)
+    message = str(err.value)
+    assert message.startswith("no FlareSolverr endpoint") and "http://a/v1: no http://a/v1" in message and "http://b/v1: no http://b/v1" in message
 
 
 def test_which_endpoint_served_each_page_is_logged_and_a_fallback_is_not_silent(monkeypatch, caplog):
