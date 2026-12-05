@@ -44,6 +44,18 @@ def wait(web, job_id, seconds=10):
     raise AssertionError(f"job {job_id} did not finish: {job['status']}")
 
 
+def reach(web, job_id, wanted, seconds=10):
+    """Wait until the job has this status (a task starts a moment after the one before it ends: not at the same instant)."""
+    import time
+
+    end = time.time() + seconds
+    while time.time() < end:
+        if status(web, job_id) == wanted:
+            return wanted
+        time.sleep(0.03)
+    raise AssertionError(f"job {job_id} is {status(web, job_id)}, not {wanted}")
+
+
 def start(web, command):
     return web.post("/api/jobs", json={"command": command, "queue": True, "preview": False}, headers=HEADERS).json()["id"]
 
@@ -103,7 +115,7 @@ def test_a_task_that_runs_alone_waits_for_both_queues_and_holds_the_other_back(e
     more = start(web, "slow-library")  # a library job behind it in its own lane: it must not jump the one waiting to run alone? it is another lane head
     gates["site"].set()
     wait(web, read)
-    assert status(web, alone) == "running"
+    assert reach(web, alone, "running") == "running"
     assert status(web, more) == "queued"  # nothing starts beside a task that runs alone
     gates["alone"].set()
     wait(web, alone)
