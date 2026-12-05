@@ -170,6 +170,19 @@ def stage(library, settings, path: str) -> dict[str, Any]:
     return {"path": str(dest), "how": "copied" if source.mode == "copy" else "moved"}
 
 
+def leftovers(library, settings) -> list[str]:
+    """Library files linked to an album, registered at a path inside an import folder and still there (a file recorded as it is, with no album, is the user's choice): an import linked them where they were and nothing moved them (a run that was
+    interrupted, an older version). They show in the Library as `@source/...` and nowhere on the Imports page: staging puts them in the holding folder like the others."""
+    found = []
+    for source in settings.import_.sources:
+        prefix = f"@{source.alias}/"
+        for (file_id,) in library.conn.execute("SELECT id FROM files WHERE album_id IS NOT NULL AND substr(path, 1, ?) = ?", (len(prefix), prefix)).fetchall():
+            row = library.file_by_id(file_id)
+            if row and os.path.isfile(row["path"]):
+                found.append(row["path"])
+    return found
+
+
 def prune(start: str, root: str) -> None:
     """Remove ``start`` and the folders above it that a file left empty (system leftovers ignored), up to but never including ``root``."""
     folder_ = os.path.abspath(start)

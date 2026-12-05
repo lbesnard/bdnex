@@ -357,3 +357,36 @@ def test_a_file_rejected_as_damaged_is_not_read_again_until_it_changes(env, tmp_
         lib.conn.commit()
         third = ImportSession(lib, source=source, settings=on, park=True, steps={"match"}).run([str(inbox)])
         assert [r.outcome for r in third.results] == ["failed"]  # looked at again
+
+
+def test_files_an_earlier_import_registered_where_they_were_are_staged_with_the_rest(env, tmp_path):
+    """Library files that are still at `@inbox/...` (an interrupted run, an older version) showed in the Library tree and nowhere else: the watch stages them too."""
+    from bdnex.ui import import_cmd
+
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "move")
+    old = comic(inbox, "left behind.cbz")
+    gone = comic(inbox, "gone.cbz")
+    with Library.for_settings(on) as lib:
+        album = _linked(lib, old, "Left")
+        _linked(lib, gone, "Gone")
+        gone.unlink()  # (registered, but not on the disk any more: nothing to move)
+        assert unsorted.leftovers(lib, on) == [str(old)]
+        results, notes = import_cmd._stage(on, lib, ImportReport(results=[]))
+        assert "1 file(s) are in the holding folder" in notes[0] and not old.exists()
+        moved = lib.get_file(str(Path(on.collection_path) / "_unsorted" / "nas" / "left behind.cbz"))
+        assert moved["album_id"] == album and unsorted.leftovers(lib, on) == []
+
+
+def test_a_linked_file_still_in_an_import_folder_is_listed_as_waiting_not_as_imported(env, tmp_path):
+    from bdnex.importer import arrivals
+
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "move")
+    linked, recorded = comic(inbox, "linked.cbz"), comic(inbox, "recorded as it is.cbz")
+    with Library.for_settings(on) as lib:
+        _linked(lib, linked)
+        lib.add_file(str(recorded))  # (no album: the user chose to keep it as it is)
+        seen = arrivals.look(lib, on, 0)
+        assert seen["counts"]["new"] == 1 and seen["counts"]["imported"] == 1
+        assert seen["files"]["new"][0]["name"] == "linked.cbz" and "holding folder" in seen["files"]["new"][0]["problem"]

@@ -31,7 +31,15 @@ def look(library, settings, settle: float) -> dict[str, Any]:
         if not present:
             continue
         for path in iter_comic_files(source.folder):
-            if library.get_origin(path) is not None or library.get_file(path) is not None:
+            held = library.get_file(path) if library.get_origin(path) is None else None
+            if held is not None and held["album_id"] is not None:
+                # registered in the library right where it is (an import that was interrupted, an older version): it is not imported into place yet, and the next import moves it to the holding folder
+                counts["new"] += 1
+                if len(files["new"]) < LIST_MAX:
+                    files["new"].append({"path": path, "name": os.path.basename(path), "source": source.alias, "size": os.path.getsize(path) if os.path.exists(path) else None,
+                                         "problem": "already in the library, but still in this folder: moved to the holding folder at the next import"})
+                continue
+            if library.get_origin(path) is not None or library.get_file(path) is not None:  # (a file recorded as it is, with no album, is the user's choice: imported)
                 counts["imported"] += 1
                 if clearable(library, source, path) is not None:
                     counts["clearable"] += 1
