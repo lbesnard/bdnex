@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 
 from bdnex.importer import arrivals
+from bdnex.library import browse
 from bdnex.library import Library
 
 RUNS = 8  # the watch's latest runs shown
@@ -62,11 +63,11 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
 
 
 def _added(settings, ago: str) -> int:
-    """Files put in the library in the last day or week."""
+    """Files an import took from the import folders in the last day or week."""
     if not settings.library_path.exists():
         return 0
     with Library.for_settings(settings, readonly=True) as lib:
-        return lib.conn.execute("SELECT COUNT(*) FROM files WHERE added >= datetime('now', ?)", (ago,)).fetchone()[0]
+        return lib.conn.execute(f"SELECT COUNT(*) FROM files f WHERE {browse.IMPORTED_SQL['last day' if ago == '-1 day' else 'last 7 days']}").fetchone()[0]
 
 
 

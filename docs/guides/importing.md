@@ -541,7 +541,7 @@ the database wins a conflict, originals are kept). Whatever is left is yours to 
 on the Tasks page ("only the files skipped earlier") or `bdnex import --skipped`. A look is skipped while another task runs, each one
 is a task in the list of runs ("Watch the import sources"), and the setting can be changed from the Settings page without a restart.
 A file is taken only once it has stood still for `watch.settle` seconds (60), so a file still being copied into the folder waits for the next look.
-The **Imports** page is the [Library](webapp.md#the-library)'s list (the same filters, forms and actions, no folder tree) limited to the files added in the last day, 7 or 30 days, with the
+The **Imports** page is the [Library](webapp.md#the-library)'s list (the same filters, forms and actions, no folder tree) limited to the files an import took from the import folders in the last day, 7 or 30 days (not the files that came into the library otherwise), with the
 watch above it: on or off, the time of the next automatic import, each recent run file by file (what was imported and into which album, what was skipped or failed and why), what waits in the folders (ready, still being copied, not matched, corrupted) and **Import now**, which starts the
 same task at once. A file that cannot be matched with confidence goes to the **holding folder** (see below); a damaged archive does not: it stays where it is and is listed as **Corrupted**. On the page you can also tick the waiting or skipped files and press **Put the N ticked in the holding folder**, and **Clear the N imported originals…** empties a `copy` source of what is already in the library.
 

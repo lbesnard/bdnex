@@ -506,7 +506,8 @@ const VIEWS = {
         el("div", { class: "row" }, el("b", {}, `#${j.id}`), j.label, el("span", { class: "tag " + (j.status === "done" ? "ok" : j.status === "running" || j.status === "queued" ? "warn" : "bad") }, j.status),
           el("button", { onclick: () => followJob(j.id, logBox) }, "Show"))) : el("span", { class: "hint" }, "Nothing has run yet.")));
     const running = history.items.find(j => j.status === "running");
-    if (jobId) followJob(Number(jobId), logBox); else if (running) followJob(running.id, logBox);
+    if (jobId) { followJob(Number(jobId), logBox); logBox.scrollIntoView({ block: "start" }); }  // (a link to a run: its output is the point, not the forms above it)
+    else if (running) followJob(running.id, logBox);
   } },
   files: { name: "Files", icon: "▤", async draw(q = "", offset = 0) {
     const mine = ++drawToken;

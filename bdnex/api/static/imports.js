@@ -25,7 +25,7 @@
       title: canChange() ? "Import what is new in the folders, now (it waits behind a running task)" : "Read-only server: `api.allow_changes` lets you do this",
       onclick: async () => {
         const got = await api("/api/imports/look", { method: "POST", body: {} });
-        if (got.started) { location.hash = "#/tasks?job=" + got.job; return; }
+        if (got.started) { followJob(got.job, progress, st => { if (st === "done" || st === "failed") { data = null; refresh(); } }); return; }  // (the run is followed here, not on the Tasks page)
         status.textContent = got.reason || "Nothing started.";
       } }, "Import now");
     const runs = data.runs.map(r => {
@@ -42,8 +42,7 @@
           list.replaceChildren(...(groups.length ? groups.map(([key, title, items]) => el("details", { open: key === "failed" || key === "imported" },
             el("summary", {}, el("span", { class: "tag " + (key === "imported" ? "ok" : key === "failed" ? "warn" : "") }, title), ` ${items.length}`), ...items.map(line)))
             : [el("p", { class: "hint" }, "This run looked at no file.")]),
-            ...got.problems.map(t => el("p", { class: "hint warn" }, t)),
-            el("a", { href: "#/tasks?job=" + r.id }, "the run's full output"));
+            ...got.problems.map(t => el("p", { class: "hint warn" }, t)));
         } catch (e) { loaded = false; list.replaceChildren(el("p", { class: "hint" }, e.message)); }
       };
       const one = el("details", { open: opened.has(key), ontoggle: e => { e.target.open ? opened.add(key) : opened.delete(key); if (e.target.open) fill(); } },
@@ -93,11 +92,12 @@
           followJob(job.id, progress, st => { if (st === "done") again(); });
         } }, `Clear the ${c.clearable} imported originals…`), el("span", { class: "hint" }, "to the trash: only files that are copied and unchanged since")) : null, data.sources.length && !waiting ? el("div", { class: "hint" }, "Nothing is waiting in the folders.") : null,
       runs.length ? el("details", { open: true }, el("summary", {}, "Latest automatic imports"), ...runs) : null,
-      el("div", { class: "hint" }, `Below: the files added to the library (${data.added.day} in the last day, ${data.added.week} in the last 7 days). The filters count only these files, not the whole library.`));
+      el("div", { class: "hint" }, `Below: the files taken from the import folders (${data.added.day} in the last day, ${data.added.week} in the last 7 days). The filters count only these files, not the whole library.`));
     };
     // The panel keeps itself up to date: the next import's time, the files waiting, a run that ends (then the list below is drawn again, unless you are in the middle of ticking files).
     const signature = d => JSON.stringify({ ...d, watch: { ...d.watch, now: 0 } });
     box.replaceChildren(build());
+    const refresh = async () => { data = await api("/api/imports"); box.replaceChildren(build()); if (!ticked.size) again(); };  // (a run you started ended: the panel and the list show what it did)
     const timer = setInterval(async () => {
       if (!box.isConnected) { clearInterval(timer); return; }
       if (document.hidden) return;
@@ -113,7 +113,7 @@
   }
 
   const draw = async params => drawLibrary(params || new URLSearchParams(), { id: "imports", title: "Imports", scoped: true, top: await watchPanel(),
-    subtitle: "What was imported lately, and what waits in the import folders. The list is the Library's (the same filters, forms and actions), limited to the files added in the time you choose." });
+    subtitle: "What was imported lately, and what waits in the import folders. The list is the Library's (the same filters, forms and actions), limited to the files taken from the import folders in the time you choose." });
 
   const order = Object.entries(VIEWS);
   for (const [id] of order) delete VIEWS[id];

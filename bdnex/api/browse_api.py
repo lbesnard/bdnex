@@ -178,7 +178,7 @@ def parse_scope(scope: str) -> Optional[str]:
 
 
 def parse_facets(raw: list[str], scope: Optional[str] = None) -> list[tuple[str, tuple[str, str]]]:
-    selections = [("facet", ("Added", scope))] if scope else []
+    selections = [("facet", ("Imported", scope))] if scope else []
     for item in raw:
         group, sep, value = item.partition(":")
         if not sep or group not in browse.GROUPS:
