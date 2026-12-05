@@ -55,13 +55,11 @@ def iter_comic_files(root) -> Iterator[str]:
 
     Hidden folders (``.bdnex-trash``...) are not searched: what is in them is not part of the collection.
     """
-    root = Path(root)
-    paths = [
-        p.absolute().as_posix()
-        for p in root.rglob("*")
-        if p.is_file() and p.suffix.lower() in COMIC_EXTENSIONS
-        and not any(part.startswith(".") for part in p.relative_to(root).parts[:-1])
-    ]
+    # os.walk reads the kind of each entry from the directory listing itself: no stat() per file, which is what makes a folder of thousands on a network mount slow.
+    paths = []
+    for folder, dirs, names in os.walk(os.fspath(root)):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        paths.extend(os.path.join(os.path.abspath(folder), n) for n in names if n.lower().endswith(COMIC_EXTENSIONS))
     yield from sorted(paths)
 
 

@@ -17,15 +17,25 @@ from bdnex.library import Library
 RUNS = 8  # the watch's latest runs shown
 
 
+LOOK_KEPT = 20  # seconds the folders' state is kept (a file that was just copied in shows at the next look: the watch settles files for longer than that)
+
+
 def register(app, settings, guarded, can_change, jobs, watcher) -> None:
+    kept: dict[str, Any] = {"key": None, "at": 0.0, "found": None}
+
     @app.get("/api/imports", dependencies=guarded,
              summary="The folder watch (on or off, when it looks next, its latest runs) and what waits in the import folders: new, still being copied, skipped")
     def imports_state() -> dict[str, Any]:
         found: dict[str, Any] = {"sources": [], "counts": {"imported": 0, "skipped": 0, "changing": 0, "new": 0, "clearable": 0, "corrupted": 0}, "files": {"skipped": [], "changing": [], "new": [], "corrupted": []}, "max": arrivals.LIST_MAX}
-        if settings.library_path.exists() and settings.import_.sources:
-            with Library.for_settings(settings, readonly=True) as lib:
-                found = arrivals.look(lib, settings, settings.watch.settle)
         runs = [job for job in jobs.all() if job.command == "watch"][:RUNS]
+        if settings.library_path.exists() and settings.import_.sources:
+            # Looking walks every import folder (on a network mount, one round trip per file): the answer is kept for a few seconds, and until a run starts or ends
+            # (the page asks again every 15 s, and the Library list beside it asks for its own things).
+            key = (tuple((job.id, job.status) for job in jobs.all()[:3]), settings.watch.settle)
+            if kept["key"] != key or time.time() - kept["at"] > LOOK_KEPT:
+                with Library.for_settings(settings, readonly=True) as lib:
+                    kept.update(key=key, at=time.time(), found=arrivals.look(lib, settings, settings.watch.settle))
+            found = kept["found"]
         summaries = _summaries(settings, runs)
         return {**found,
                 "watch": {"enabled": settings.watch.enabled, "interval": settings.watch.interval, "settle": settings.watch.settle,

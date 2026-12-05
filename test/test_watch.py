@@ -358,3 +358,23 @@ def test_the_ticked_files_can_be_moved_to_the_trash_from_the_library_page(env, t
     with Library.for_settings(settings, readonly=True) as lib:
         assert lib.get_file(book) is None  # out of the library, in the trash (restorable from the Trash page)
     assert web.get("/api/trash").json()["count"] >= 1
+
+
+def test_the_imports_page_walks_the_folders_once_not_at_every_poll(env, tmp_path, monkeypatch):
+    """The page asks every 15 s: on a network mount each look is a round trip per file, so the answer is kept for a few seconds (and dropped when a task starts or ends)."""
+    from api.test_web_more import client
+    from bdnex.importer import arrivals
+
+    settings, book, album = env
+    on = watching(settings, tmp_path)
+    _fresh_comic(tmp_path / "inbox")
+    web = client(on)
+    looks = []
+    real = arrivals.look
+    monkeypatch.setattr(arrivals, "look", lambda *a, **k: looks.append(1) or real(*a, **k))
+    first = web.get("/api/imports").json()
+    assert web.get("/api/imports").json()["counts"] == first["counts"] and len(looks) == 1
+    from bdnex.api import imports_api
+    monkeypatch.setattr(imports_api, "LOOK_KEPT", -1)  # (kept for no time: it looks again)
+    web.get("/api/imports")
+    assert len(looks) == 2
