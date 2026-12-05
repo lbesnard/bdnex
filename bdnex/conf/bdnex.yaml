@@ -25,6 +25,7 @@ import:
   workers: 0                            # processes that match names and read each file ahead (check + checksum, once); 0 = CPU cores - 1, 1 = none
   lookahead: 100                        # files matched ahead of the one you are reviewing
   outside: ask                          # files imported from outside `collection_path`: ask | move | copy | leave
+  unsorted: _unsorted                   # a folder of the collection where the folder watch (`import --unattended`) puts what it imports, for you to check: files nothing could be matched to (recorded with no album) and, with `watch.stage`, the matched ones too; moved or copied as the source says; empty: they stay in the source
   sources: []                           # folders to copy or move comics from (see the docs)
   thumbnails: auto                      # a picture of the file's first page beside the match question: auto | kitty | iterm2 | never
   series: ask                           # several files in a folder: ask | always (assume a series) | never (match each file alone)
@@ -51,6 +52,8 @@ trash:
 watch:
   enabled: false                        # `bdnex serve` looks at the import sources by itself and imports what is new, asking nothing
   interval: 15                          # minutes between two looks
+  settle: 60                            # seconds a file must stand still before it is imported: one still being copied waits for the next look (0: no wait)
+  stage: true                           # a file the watch imports is put in the holding folder (`import.unsorted`) for you to check, then accepted into the collection on the Imports page (false: placed at once, as `import.mode` / the source's mode say)
 
 hooks:                                  # commands of your own, run (not through a shell) after bdnex changed something
   after_import: []                      # e.g. ["bdnex komga push -y"]: after an import that linked files

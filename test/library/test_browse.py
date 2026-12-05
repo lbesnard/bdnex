@@ -141,3 +141,58 @@ def test_the_added_filter_lists_the_files_put_in_the_library_recently(env):
     assert dict(browse.facets(lib)["Added"]) == {"last day": 4, "last 7 days": 4, "last 30 days": 5}
     got = browse.rows_for(lib, settings, "facet", ("Added", "last 30 days"))
     assert got.total == 5 and all(row.path != "OneShot/loose.cbz" for row in got)
+
+
+def test_the_facets_of_a_window_count_only_the_files_an_import_took_from_a_folder(env):
+    """The Imports page is about the inbox: a file that merely came into the library (all of them did, recently) or was tagged from outside a source is not in it."""
+    settings, lib, files = env
+    whole = browse.facets(lib)
+    nains = lib.file_by_id(files["Series/Nains/1.cbz"])
+    with lib.conn:
+        lib.conn.execute("INSERT INTO import_log(path, outcome, score, album_id) VALUES ('@inbox/1.cbz', 'tagged', 95, ?)", (nains["album_id"],))  # from a source: counts
+        lib.conn.execute("INSERT INTO import_log(path, outcome, score, album_id) VALUES ('some/where/else.cbz', 'tagged', 95, ?)",
+                         (lib.file_by_id(next(i for k, i in files.items() if i != files["Series/Nains/1.cbz"]))["album_id"],))  # not from a source: does not
+    fresh = browse.facets(lib, scope="last 7 days")
+    assert "Added" not in fresh and "Added" in whole
+    assert sum(n for _, n in fresh["Format"]) == 1 and sum(n for _, n in fresh["Colour"]) == 1  # one imported file, not the library's six
+    assert dict(fresh["Series"]) == {"Nains": 1}
+    with lib.conn:
+        lib.conn.execute("UPDATE import_log SET at = datetime('now', '-40 days')")
+    assert sum(n for _, n in browse.facets(lib, scope="last 30 days")["Format"]) == 0  # it was long ago
+
+
+def test_the_window_counts_the_files_put_in_the_holding_folder_too(env):
+    """Files nothing could be matched to are parked with no album: they came from the inbox as much as the matched ones."""
+    settings, lib, files = env
+    with lib.conn:
+        lib.conn.execute("INSERT INTO files(path, md5, size, format, added) VALUES ('_unsorted/inbox/new.cbz', 'a', 1, 'cbz', datetime('now', '-1 hours'))")
+        lib.conn.execute("INSERT INTO files(path, md5, size, format, added) VALUES ('_unsorted/inbox/old.cbz', 'b', 1, 'cbz', datetime('now', '-40 days'))")
+        lib.conn.execute("INSERT INTO files(path, md5, size, format, added) VALUES ('other/new.cbz', 'c', 1, 'cbz', datetime('now', '-1 hours'))")
+    assert sum(n for _, n in browse.facets(lib, scope="last 7 days|_unsorted")["Format"]) == 1  # the parked one, not the old one, not another folder's
+    assert sum(n for _, n in browse.facets(lib, scope="last 7 days")["Format"]) == 0  # (without the folder's name: only imports the log knows)
+    assert sum(n for _, n in browse.facets(lib, scope="last 30 days|_unsorted")["Format"]) == 1
+
+
+def test_a_run_of_the_watch_lists_the_albums_its_import_linked(env):
+    settings, lib, files = env
+    first = lib.file_by_id(files["Series/Nains/1.cbz"])
+    with lib.conn:
+        lib.conn.execute("INSERT INTO import_log(path, outcome, score, album_id, at) VALUES ('@inbox/a.cbz', 'tagged', 95, ?, '2026-12-05 22:10:30')", (first["album_id"],))
+    import calendar
+    import time as _t
+
+    mid = calendar.timegm(_t.strptime("2026-12-05 22:10:30", "%Y-%m-%d %H:%M:%S"))
+    assert sum(n for _, n in browse.facets(lib, scope=f"run:{mid - 20}:{mid + 20}")["Format"]) == 1
+    assert sum(n for _, n in browse.facets(lib, scope=f"run:{mid + 600}:{mid + 700}")["Format"]) == 0  # another run
+
+
+def test_a_run_also_lists_what_it_put_in_the_holding_folder(env):
+    settings, lib, files = env
+    with lib.conn:
+        lib.conn.execute("INSERT INTO files(path, md5, size, format, added) VALUES ('_unsorted/inbox/p.cbz', 'p', 1, 'cbz', '2026-12-05 18:35:30')")
+    import calendar
+    import time as _t
+
+    mid = calendar.timegm(_t.strptime("2026-12-05 18:35:30", "%Y-%m-%d %H:%M:%S"))
+    assert sum(n for _, n in browse.facets(lib, scope=f"run:{mid - 20}:{mid + 20}|_unsorted")["Format"]) == 1
+    assert sum(n for _, n in browse.facets(lib, scope=f"run:{mid + 600}:{mid + 700}|_unsorted")["Format"]) == 0

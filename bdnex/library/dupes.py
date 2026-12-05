@@ -367,7 +367,11 @@ def apply(library, settings, rows: list[dict[str, Any]], choices: dict[int, dict
             done["versions"] += 1
     for row in rows:
         if choices[row["id"]]["action"] == "trash":
-            trash.move_to_trash(library, settings, path_of[row["id"]], "a duplicate (the duplicates page)", row=library.file_by_id(row["id"]))
+            if not os.path.exists(path_of[row["id"]]):
+                library.remove_file(path_of[row["id"]])  # the file is not on the disk (moved by hand, or an import that never moved it): only its record is left to remove
+                done["missing"] = done.get("missing", 0) + 1
+            else:
+                trash.move_to_trash(library, settings, path_of[row["id"]], "a duplicate (the duplicates page)", row=library.file_by_id(row["id"]))
             done["trashed"] += 1
     for row in rows:
         choice = choices[row["id"]]

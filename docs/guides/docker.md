@@ -75,6 +75,9 @@ import:
       name: downloads
 ```
 
+A ready-made file with this inbox and the folder watch on is `examples/docker/bdnex.yaml` in the repository. Until a source is listed,
+the Imports page of the web app says so, with the lines to add.
+
 After changing `compose.yaml` run `docker compose up -d` (it recreates the container); after changing `bdnex.yaml` restart it
 (`docker compose restart bdnex`). Files bdnex writes in `/comics` belong to `PUID:PGID`, so give them your own ids (`id -u`, `id -g`).
 

@@ -29,6 +29,7 @@ def test_the_menu_lists_only_tasks_the_server_has_and_the_album_window_has_a_kom
     script = (STATIC / "library.js").read_text()
     from bdnex.api.jobs import SPECS
 
-    commands = [c for c in __import__("re").findall(r'\{ command: "([a-z-]+)"', script)]
+    commands = [c for c in __import__("re").findall(r'\{ command: "([a-z-]+)"', script) if c != "trash"]  # (the trash is not a task: its own route, `/api/browse/trash`)
     assert commands and all(c in SPECS and "query" in SPECS[c].fields for c in commands)
+    assert 'command: "trash"' in script and "/api/browse/trash" in script
     assert "komgaButton(f.id)" in (STATIC / "app.js").read_text()

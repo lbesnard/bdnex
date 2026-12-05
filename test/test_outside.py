@@ -271,3 +271,36 @@ def test_a_file_whose_match_looks_wrong_is_neither_written_nor_moved(world, tmp_
     assert "whose match looks wrong were not written or moved" in text and "bdnex review" in text
     with library(tmp_path) as lib:
         assert lib.get_file(comic)["review"] and lib.get_file(comic)["album_id"] is not None  # still linked, still flagged
+
+
+def test_a_file_written_to_a_moment_ago_waits_for_the_next_run(world, tmp_path):
+    """`--settled`: a copy that is not over would be read truncated. The file stays where it is, is said, and is not logged as skipped."""
+    root, downloads, comic, _ = world
+    code, text = do("--database-only", "--auto=all", "--settled", "3600", str(downloads))
+    assert code == 0 and os.path.exists(comic)
+    assert "changed in the last 3600 s" in text
+    with library(tmp_path) as lib:
+        assert lib.conn.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 0 and lib.last_import(comic) is None  # nothing recorded: the next run takes it
+    import time
+
+    time.sleep(0.05)
+    code, _ = do("--database-only", "--auto=all", "--settled", "0.01", str(downloads))
+    assert code == 0
+    with library(tmp_path) as lib:
+        assert lib.conn.execute("SELECT COUNT(*) FROM files").fetchone()[0] >= 1
+
+
+def test_a_file_is_changing_while_its_modification_or_change_time_is_recent(tmp_path):
+    import time
+
+    from bdnex.library.scan import changing
+
+    path = tmp_path / "a.cbz"
+    path.write_bytes(b"PK")
+    assert changing(path, 60) is True  # just written
+    assert changing(path, 60, now=time.time() + 3600) is False  # an hour later it has stood still
+    assert changing(path, 0) is False  # 0: no wait
+    assert changing(tmp_path / "missing.cbz", 60) is True  # a file that cannot be looked at is not taken
+    old = time.time() - 7200
+    os.utime(path, (old, old))  # a copy that keeps the source's old modification time: the change time still says it was just written
+    assert changing(path, 60) is True

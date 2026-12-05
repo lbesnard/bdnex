@@ -123,3 +123,65 @@ def test_a_decision_made_while_a_task_runs_waits_in_the_queue_instead_of_being_r
         assert lib.get_file(paths[0])["spare"]  # made when its turn came
     # a refusal that only comes at its turn fails the job and says why (the group is not a group any more)
     assert web.get("/api/dupes", params={"state": "resolved"}).json()["counts"]["open"] == 0
+
+
+def test_deciding_the_same_group_again_while_it_waits_in_the_queue_queues_nothing_more(twins, monkeypatch):
+    """The page used to list a group again (the decision was not made yet) and the same pair was decided twice: 43 jobs waited. The second answer is the first job."""
+    import threading
+    import time
+
+    from bdnex.api import jobs
+
+    settings, album, paths, ids = twins
+    release = threading.Event()
+    monkeypatch.setitem(jobs.SPECS, "slow", jobs.Spec("slow", False, lambda options, settings: (lambda out: release.wait(5) and 0, [])))
+    web = client(settings, allow_changes=True)
+    web.post("/api/jobs", json={"command": "slow"})
+    key = web.get("/api/dupes").json()["items"][0]["key"]
+    body = {"key": key, "choices": [{"file_id": ids[0], "action": "spare", "note": ""}, {"file_id": ids[1], "action": "keep", "note": ""}]}
+    first = web.post("/api/dupes/resolve", json=body, headers=HEADERS).json()
+    second = web.post("/api/dupes/resolve", json=body, headers=HEADERS).json()
+    assert second["queued"] == first["queued"] and second.get("already") is True
+    assert len([j for j in web.get("/api/jobs").json()["items"] if j["status"] == "queued"]) == 1  # (one waiting, not two)
+    release.set()
+    for _ in range(200):
+        if web.get(f"/api/jobs/{first['queued']}").json()["status"] not in ("queued", "running"):
+            break
+        time.sleep(0.05)
+    third = web.post("/api/dupes/resolve", json=body, headers=HEADERS)
+    assert third.status_code in (200, 409) and not third.json().get("already")  # (decided now: a new answer is a new question, not the old job)
+
+
+def test_a_group_whose_decision_waits_in_the_queue_is_not_listed_as_open(twins, monkeypatch):
+    """Whatever the page does (it was left and opened again, another device), a pair decided and waiting its turn is not offered again. The queue is in memory:
+    a server that restarts drops the waiting decision, and the group is back, still to decide."""
+    import threading
+
+    from bdnex.api import jobs
+
+    settings, album, paths, ids = twins
+    release = threading.Event()
+    monkeypatch.setitem(jobs.SPECS, "slow", jobs.Spec("slow", False, lambda options, settings: (lambda out: release.wait(5) and 0, [])))
+    web = client(settings, allow_changes=True)
+    web.post("/api/jobs", json={"command": "slow"})
+    listed = web.get("/api/dupes").json()
+    key = listed["items"][0]["key"]
+    body = {"key": key, "choices": [{"file_id": ids[0], "action": "spare", "note": ""}, {"file_id": ids[1], "action": "keep", "note": ""}]}
+    assert web.post("/api/dupes/resolve", json=body, headers=HEADERS).json()["queued"]
+    after = web.get("/api/dupes").json()
+    assert key not in [item["key"] for item in after["items"]] and after["total"] == listed["total"] - 1 and after["counts"]["open"] == listed["counts"]["open"] - 1
+    release.set()
+
+
+def test_trashing_the_copy_that_is_not_on_the_disk_only_removes_its_record(twins):
+    """A library row whose file is gone (moved by hand, an import that never moved it) made the whole decision fail with `[Errno 2] No such file or directory`."""
+    settings, album, paths, ids = twins
+    os.remove(paths[1])
+    web = client(settings, allow_changes=True)
+    key = web.get("/api/dupes").json()["items"][0]["key"]
+    body = {"key": key, "choices": [{"file_id": ids[0], "action": "keep", "note": ""}, {"file_id": ids[1], "action": "trash", "note": ""}]}
+    got = web.post("/api/dupes/resolve", json=body, headers=HEADERS)
+    assert got.status_code == 200 and got.json()["trashed"] == 1 and got.json()["missing"] == 1
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_file(paths[1]) is None and lib.get_file(paths[0])["spare"] == 0  # the record is gone, the other file is the main one
+    assert web.get("/api/trash").json()["count"] == 0  # (there was nothing to put in the trash)

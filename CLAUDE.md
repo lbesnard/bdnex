@@ -30,7 +30,8 @@ About 1900 tests; the whole suite takes ~6 minutes, so run the tests of what you
   its absolute path. Always go through `Library._store` / `_resolve`, never build stored paths by hand. A collection folder whose name
   starts with `@` is stored as `./@…`.
 - **A `copy` source is read-only**: `Organizer._read_only` refuses write/repair/move on files under it. Never add a code path that
-  modifies, moves, converts or deletes such a file.
+  modifies, moves, converts or deletes such a file. The one exception, which the user asks for: `import --clear-sources` (`importer/unsorted.py`) sends to the **trash** an
+  original that is unchanged since its copy and whose copy is in the library and on disk. `--park` / the holding folder only *copies* out of a `copy` source.
 - **Copies remember their origin** (`origins` table): `import` skips what was already copied and never re-copies a file that changed at the source.
 - `bdnex import .` / `--sources`: a path under a source follows its mode with no question; other outside folders follow `import.outside`;
   `--move` / `--copy` / `--no-move` win for one run.

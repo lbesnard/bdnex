@@ -506,7 +506,8 @@ const VIEWS = {
         el("div", { class: "row" }, el("b", {}, `#${j.id}`), j.label, el("span", { class: "tag " + (j.status === "done" ? "ok" : j.status === "running" || j.status === "queued" ? "warn" : "bad") }, j.status),
           el("button", { onclick: () => followJob(j.id, logBox) }, "Show"))) : el("span", { class: "hint" }, "Nothing has run yet.")));
     const running = history.items.find(j => j.status === "running");
-    if (jobId) followJob(Number(jobId), logBox); else if (running) followJob(running.id, logBox);
+    if (jobId) { followJob(Number(jobId), logBox); logBox.scrollIntoView({ block: "start" }); }  // (a link to a run: its output is the point, not the forms above it)
+    else if (running) followJob(running.id, logBox);
   } },
   files: { name: "Files", icon: "▤", async draw(q = "", offset = 0) {
     const mine = ++drawToken;
@@ -541,10 +542,34 @@ const VIEWS = {
     const restore = async (t, place) => (await askYes(`Put ${t.path} back${place ? " and move it where its album belongs" : ""}?`, "Put it back")) &&
       startJob("trash-restore", { id: t.id, place, preview: false, interactive: true });
     const gone = data.items.filter(t => !t.in_trash).length;
-    render(...header("Trash", "Files that were replaced wait here, in " + data.folder + ". Empty them from the Tasks page."),
+    // Emptying deletes the files for good: after a question that says how many and how much, as a task (it waits for the others), followed here
+    const ticked = new Set(), boxes = [], deleteBar = el("div", { class: "row" });
+    const drawBar = () => deleteBar.replaceChildren(el("button", { class: "danger", type: "button", disabled: !ticked.size || !canChange(), onclick: async () => {
+        const total = data.items.filter(t => ticked.has(t.id)).reduce((a, t) => a + (t.size || 0), 0);
+        if (!(await askYes(`Delete the ${ticked.size} ticked file(s) (${size(total)}) for good? This cannot be undone.`, "Delete for good", true))) return;
+        try {
+          const got = await api("/api/trash/delete", { method: "POST", body: { ids: [...ticked] } });
+          toast(`${got.deleted} file(s) deleted, ${size(got.freed)} freed` + (got.problems.length ? `; ${got.problems.join("; ")}` : ""));
+        } catch (e) { alert(e.message); }
+        VIEWS.trash.draw();
+      } }, ticked.size ? `Delete the ${ticked.size} ticked for good…` : "Delete the ticked for good…"));
+    const tick = t => { const b = el("input", { type: "checkbox", "aria-label": "tick " + t.path.split("/").pop(), onchange: e => { e.target.checked ? ticked.add(t.id) : ticked.delete(t.id); drawBar(); } }); boxes.push([b, t]); return b; };
+    const all = el("input", { type: "checkbox", "aria-label": "tick every file listed", onchange: e => { boxes.forEach(([b, t]) => { b.checked = e.target.checked; e.target.checked ? ticked.add(t.id) : ticked.delete(t.id); }); drawBar(); } });
+    drawBar();
+    const out = el("div", {}), days = el("input", { type: "number", min: 1, value: 30, "aria-label": "days", style: "width:5em" });
+    const empty = async older => {
+      if (!(await askYes(`Delete ${older ? `the files trashed more than ${older} days ago` : "everything in the trash"} for good? ${older ? "" : `${data.items.length} file(s), ${size(data.items.reduce((a, t) => a + (t.size || 0), 0))}. `}This cannot be undone.`, "Delete for good", true))) return;
+      const job = await api("/api/jobs", { method: "POST", body: { command: "trash-empty", queue: true, preview: false, ...(older ? { older_than: older } : {}) } });
+      followJob(job.id, out, () => VIEWS.trash.draw());
+    };
+    render(...header("Trash", "Files that were replaced or removed wait here, in " + data.folder + ". Restore one, or delete them for good."),
+      canChange() && data.items.length ? el("div", { class: "row" }, el("button", { class: "danger", type: "button", onclick: () => empty(0) }, "Empty the trash…"),
+        el("span", { class: "hint" }, "or only what was trashed more than"), days, el("span", { class: "hint" }, "days ago"),
+        el("button", { type: "button", onclick: () => empty(Math.max(1, Number(days.value) || 30)) }, "Delete those…")) : null,
+      canChange() && data.items.length ? deleteBar : null, out,
       gone ? el("div", { class: "panel warn" }, `${gone} record(s) point at a file that is not in the trash folder: it was trashed while another collection folder was set, or deleted by hand. Nothing here is lost or changed for those: the record is the only thing left. `, el("code", {}, "bdnex check --fix"), " removes such records.") : null,
-      el("div", { class: "panel scroll" }, data.items.length ? el("table", {}, el("thead", {}, el("tr", {}, ["Was at", "Why", "Size", "Trashed", "The trashed file", ""].map(h => el("th", {}, h)))),
-        el("tbody", {}, data.items.map(t => el("tr", {}, el("td", {}, t.path), el("td", {}, t.reason), el("td", {}, size(t.size)), el("td", {}, t.trashed),
+      el("div", { class: "panel scroll" }, data.items.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, canChange() ? all : ""), ...["Was at", "Why", "Size", "Trashed", "The trashed file", ""].map(h => el("th", {}, h)))),
+        el("tbody", {}, data.items.map(t => el("tr", {}, el("td", {}, canChange() ? tick(t) : ""), el("td", {}, t.path), el("td", {}, t.reason), el("td", {}, size(t.size)), el("td", {}, t.trashed),
           el("td", { title: t.trash_path }, t.in_trash ? el("span", { class: "tag ok" }, "in the trash") : el("span", { class: "tag bad" }, "not found")),
           el("td", {}, canChange() ? el("div", { class: "row" }, el("button", { disabled: !t.in_trash, title: t.in_trash ? "" : "the trashed file is not there", onclick: () => restore(t, false) }, "Restore"),
             el("button", { disabled: !t.in_trash, onclick: () => restore(t, true) }, "Restore and place")) : ""))))) : "The trash is empty."));
@@ -1175,6 +1200,7 @@ async function followJob(id, box, onDone) {  // `onDone(status)`: called once th
 }
 
 // ------------------------------------------------------------------ navigation
+const lastedFor = started => { const m = Math.round((Date.now() / 1000 - started) / 60); return m < 1 ? "under a minute" : m < 90 ? `${m} min` : `${(m / 60).toFixed(1)} h`; };
 let badgeBusy = false;
 async function refreshBadge() {
   if (badgeBusy) return;  // the last one is still on its way (a busy library): another one now would only queue behind it
@@ -1393,7 +1419,9 @@ function drawMode() {
   const top = $("#logout-top");
   if (top) { top.hidden = !(o && o.login_required); top.onclick = logout; }
   $("#mode").replaceChildren(...[o ? el("b", { class: o.allow_changes ? "on" : "" }, o.allow_changes ? "changes allowed" : "read-only") : null,
-    o && o.busy ? el("div", {}, "a job is running" + (o.queued ? `, ${o.queued} waiting` : "")) : null,
+    o && o.busy ? el("div", { class: "busy-note" }, "a job is running" + (o.queued ? `, ${o.queued} waiting` : ""),
+      ...(o.running || []).map(j => el("div", { class: "hint" }, el("a", { href: "#/tasks?job=" + j.id }, `#${j.id} ${j.label}`), ` · running for ${lastedFor(j.started)}`, j.asking ? " · waiting for your answer" : "",
+        j.last ? " · " + j.last.slice(0, 90) : ""))) : null,
     o && o.watch && o.watch.enabled ? el("div", { title: "Settings: watch.enabled" }, `watching the sources every ${o.watch.every} min`) : null,
     o && "Notification" in window && window.isSecureContext && Notification.permission === "default"
       ? el("div", {}, el("button", { onclick: () => Notification.requestPermission().then(drawMode) }, "Notify me when a question waits")) : null,
@@ -1412,7 +1440,7 @@ async function route() {
     return route();
   }
   const entry = VIEWS[id === "albums" ? "library" : id] || VIEWS.overview;
-  if (id === "library" && typeof libraryRestore === "function" && libraryRestore(params)) { drawNav(); return; }  // Back / Forward inside the Library
+  if ((id === "library" || id === "imports") && typeof libraryRestore === "function" && libraryRestore(params)) { drawNav(); return; }  // Back / Forward inside the Library
   following += 1; if (stopFollowKeys) stopFollowKeys(); drawToken += 1;  // leaving a job's page: its polling and its keys end with it
   drawNav(); loading();
   try {  // a link such as #/albums?q=series:nains or #/series?name=nains opens the view already filtered
@@ -1423,7 +1451,7 @@ async function route() {
     else if (id === "series") await entry.draw(params.get("name") || "", params.get("missing") === "1");
     else if (id === "files" || id === "people") await entry.draw(params.get("q") || "");
     else if (id === "tasks") await entry.draw(params.get("job"));
-    else if (id === "library") await entry.draw(params);
+    else if (id === "library" || id === "imports") await entry.draw(params);
     else await entry.draw();
   } catch (e) { failure(e); }
   window.scrollTo(0, 0);

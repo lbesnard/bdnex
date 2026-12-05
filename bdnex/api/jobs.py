@@ -133,6 +133,11 @@ def _import_command(options: dict, settings):
         argv.append("--" + where.replace("_", "-"))
     if options.get("force"):
         argv.append("--force")  # redo the steps for files that are already done: a rematch
+    settled = options.get("settled") or 0
+    if isinstance(settled, bool) or not isinstance(settled, (int, float)) or not 0 <= settled <= 86400:
+        raise JobError("`settled` is a number of seconds, 0 to 86400")
+    if settled:
+        argv += ["--settled", f"{settled:g}"]  # the files still being copied wait for the next run
     argv += _paths(options, settings)
     return (lambda out: import_cmd.run(argv, out=out)), argv
 
@@ -256,6 +261,10 @@ SPECS: dict[str, Spec] = {
     "init": Spec("Download the album list (init)", True, _simple("init_cmd", lambda o, s: []), preview=False, lane="site"),
     "record": Spec("Record files as they are", True,
                    _simple("import_cmd", lambda o, s: ["--as-is", *_preview(o), *_paths(o, s)]), fields=("paths",)),
+    "park": Spec("Put files in the holding folder (no matching)", True,
+                 _simple("import_cmd", lambda o, s: ["--park", *_preview(o), *_paths(o, s)]), fields=("paths",), exclusive=True),  # (moves or copies files)
+    "clear-sources": Spec("Clear the import folders of what was copied (to the trash)", True,
+                          _simple("import_cmd", lambda o, s: ["--clear-sources", *_preview(o)]), exclusive=True),  # (the one thing that removes anything from a `copy` source)
     "import": Spec("Match and read new files (import)", True, _import_command, fields=("paths", "import"), lane="site",
                    exclusive=lambda o: (o.get("files") or "") != "database_only"),  # `--database-only` changes no comic file; any other import may move or write them
     "watch": Spec("Watch the import sources (automatic import)", True, _import_command, listed=False, lane="site", exclusive=True),  # (copies or moves what arrives)

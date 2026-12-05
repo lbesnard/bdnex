@@ -162,8 +162,8 @@ def test_the_import_report_is_in_colour_only_when_asked_or_on_a_terminal(world, 
     assert "\x1b" not in plain and "pretend" in plain
     monkeypatch.setenv("FORCE_COLOR", "1")
     painted = do("--match", "--auto", "-n", str(downloads))[1]
-    assert "\x1b[1;36mpretend  " in painted  # the outcome in its colour (cyan for a preview, as in write)
-    assert re.search(r"\x1b\[38;[25];[\d;]+m100\.0\x1b\[0m", painted)  # a perfect score, on the gradient
+    assert re.search(r"\x1b\[1;36m●\x1b\[0m \x1b\[1;36mpretend\x1b\[0m", painted)  # the outcome in its colour (cyan for a preview, as in write)
+    assert re.search(r"\x1b\[38;[25];[\d;]+m100%\x1b\[0m", painted)  # a perfect score, on the gradient
     assert ANSI.sub("", painted) == plain  # only colour was added
     monkeypatch.setenv("NO_COLOR", "1")
     assert "\x1b" not in do("--match", "--auto", "-n", str(downloads))[1]

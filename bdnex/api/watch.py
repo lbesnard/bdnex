@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from typing import Callable, Optional
 
 from bdnex.api.jobs import Busy, JobError, JobManager
@@ -27,6 +28,9 @@ class Watcher:
         self._stop = threading.Event()
         self._wait = wait or self._stop.wait   # returns True when asked to stop (a test passes its own)
         self.last_job: Optional[int] = None
+        self.last_at: Optional[float] = None   # when it last looked (time.time())
+        self.next_at: Optional[float] = None   # when it will look next (while it is on)
+        self.reason = ""                       # why the last look started nothing
         self.failures = 0  # runs in a row that failed (the site or the fetcher is down, a disk is gone): the wait grows
         self._missing_said = False
         self._thread: Optional[threading.Thread] = None
@@ -42,6 +46,7 @@ class Watcher:
     def run(self) -> None:
         """Sleep in short steps (so a change of the settings is seen), look when the time has come, and again after the interval."""
         delay = FIRST_LOOK
+        self.next_at = time.time() + delay
         while True:
             step = min(delay, POLL)
             if self._wait(step):
@@ -55,6 +60,7 @@ class Watcher:
                 logger.exception("the folder watch failed; it will look again")
                 self.failures += 1
             delay = max(1, self.settings.watch.interval) * 60.0 * 2 ** min(self.failures, MAX_BACKOFF)
+            self.next_at = time.time() + delay
 
     def _learn_from_last_run(self) -> None:
         """How the previous run ended: a failure lengthens the wait before the next look, a success resets it."""
@@ -63,25 +69,39 @@ class Watcher:
             return
         self.failures = self.failures + 1 if previous.status == "failed" else 0
 
-    def look(self) -> bool:
-        """One look: start an automatic import when it is wanted and possible. ``True`` when one was started."""
-        if not self.settings.watch.enabled or not self.settings.import_.sources:
+    def look(self, now: bool = False) -> bool:
+        """One look: start an automatic import when it is wanted and possible. ``True`` when one was started. ``now`` (the page's button): even when the
+        watch is off, and the import waits its turn behind a running task instead of giving up (``reason`` says why nothing started)."""
+        self.reason = ""
+        if not self.settings.import_.sources:
+            self.reason = "there is no import source in the configuration (`import.sources`)"
+            return False
+        if not self.settings.watch.enabled and not now:
             return False
         self._learn_from_last_run()
+        previous = self.jobs.get(self.last_job) if self.last_job is not None else None
+        if now and previous is not None and previous.status in ("running", "queued"):
+            self.reason = "an automatic import is already running or waiting"
+            return False
         present = [source for source in self.settings.import_.sources if os.path.isdir(source.folder)]
         if not present:  # an unmounted disk or an empty mount point: a run would only fail (or hammer the site) every interval
             if not self._missing_said:
                 logger.warning("the folder watch is waiting: none of the import sources is there (%s)",
                                ", ".join(source.folder for source in self.settings.import_.sources))
                 self._missing_said = True
+            self.reason = "none of the import folders is there (an unmounted disk?)"
             return False
         self._missing_said = False
         try:
-            job = self.jobs.start("watch", {"preview": False, "sources": True, "unattended": True}, allow_changes=True)
+            job = self.jobs.start("watch", {"preview": False, "sources": True, "unattended": True, "settled": self.settings.watch.settle}, allow_changes=True,
+                                  queue=now)
         except Busy:
+            self.reason = "another task is running"
             return False  # something else is running: the next look will do
         except (JobError, PermissionError) as err:
             logger.warning(f"the folder watch could not start: {err}")
+            self.reason = str(err)
             return False
         self.last_job = job.id
+        self.last_at = time.time()
         return True

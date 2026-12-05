@@ -39,15 +39,18 @@ function komgaButton(fileId) {
 // What the toolbar's Actions menu offers for the ticked files (or the whole view): the tasks of the Tasks page that take "only these files" (`fileid:`
 // terms, which the review screen uses as well), like the review screen's Actions panel. A preview first for the ones that change something.
 const ACTIONS = [
-  { command: "write", label: "Write the tags into the files", help: "`bdnex write`: the album's values go into each file's ComicInfo.xml (a PDF keeps its own metadata)." },
-  { command: "move", label: "Write the tags and move the files into place", help: "`bdnex move`: as Write, then each file goes where the `paths` template puts it. `bdnex undo` takes a run back." },
-  { command: "repair", label: "Repair the damaged files", help: "`bdnex repair`: rebuilds the damaged archives among them (the original goes to the trash)." },
-  { command: "convert", label: "Convert PDFs or CBRs to CBZ", help: "`bdnex convert`: lossless; the original goes to the trash.", formats: true },
-  { command: "komga-push", label: "Send the metadata to Komga", help: "`bdnex komga push`: title, summary, credits and the rest, for the books Komga also holds (paired by file name and size). Only what differs is sent, and the fields sent are locked in Komga. No comic file is changed.", komga: true },
-  { command: "komga-show", label: "Compare with Komga", help: "`bdnex komga show`: what Komga holds next to what the library would send. Changes nothing.", komga: true },
-  { command: "reparse", label: "Update the albums from their stored pages", help: "`bdnex reparse`: reads the saved album pages again (no download)." },
-  { command: "update", label: "Read the changed files again", help: "`bdnex update`: files that another tool changed (size, checksum, pages, damage)." },
+  { command: "write", icon: "✎", label: "Write the tags into the files", help: "`bdnex write`: the album's values go into each file's ComicInfo.xml (a PDF keeps its own metadata)." },
+  { command: "move", icon: "➜", label: "Write the tags and move the files into place", help: "`bdnex move`: as Write, then each file goes where the `paths` template puts it. `bdnex undo` takes a run back." },
+  { command: "repair", icon: "🛠", label: "Repair the damaged files", help: "`bdnex repair`: rebuilds the damaged archives among them (the original goes to the trash)." },
+  { command: "convert", icon: "⇄", label: "Convert PDFs or CBRs to CBZ", help: "`bdnex convert`: lossless; the original goes to the trash.", formats: true },
+  { command: "komga-push", icon: "komga", label: "Send the metadata to Komga", help: "`bdnex komga push`: title, summary, credits and the rest, for the books Komga also holds (paired by file name and size). Only what differs is sent, and the fields sent are locked in Komga. No comic file is changed.", komga: true },
+  { command: "komga-show", icon: "komga", label: "Compare with Komga", help: "`bdnex komga show`: what Komga holds next to what the library would send. Changes nothing.", komga: true },
+  { command: "reparse", icon: "↻", label: "Update the albums from their stored pages", help: "`bdnex reparse`: reads the saved album pages again (no download)." },
+  { command: "update", icon: "⟲", label: "Read the changed files again", help: "`bdnex update`: files that another tool changed (size, checksum, pages, damage)." },
+  // not a task: the ticked files go to the trash folder at once (after a question), and the Trash page restores them. Only ticked files: never "the whole view".
+  { command: "trash", icon: "🗑", label: "Move to the trash", help: "Moves the ticked files to the trash folder (restore them from the Trash page). A file of a source that is only copied from is never touched.", trash: true },
 ];
+const actionIcon = action => el("span", { class: "act-icon", "aria-hidden": "true" }, action.icon === "komga" ? bookIcon() : action.icon);
 
 function actionDialog(action, ids, what, truncated) {
   const dialog = $("#dialog"), out = el("div", {});
@@ -433,14 +436,22 @@ const libraryShell = () => libraryShellNode;
 
 const NOT_CONFIRMED = "Review:not confirmed";  // the filter group and value of browse.GROUPS
 
-async function drawLibrary(params) {
+// `page`: the Library, or another page that is the same list with something of its own (the Imports page: its own title, a panel above, and the files added last
+// by default). `page.id` is its address (`#/library`, `#/imports`); `page.top` an element drawn above the list.
+async function drawLibrary(params, page = { id: "library" }) {
   const mine = ++drawToken;
+  if (page.defaultFacet && ![...params.keys()].length) params = new URLSearchParams([["facet", page.defaultFacet]]);
+  // A scoped page (Imports) is about the files that came in a window of time: no folder tree, and every count and list is of those files, not of the library.
+  const scoped = !!page.scoped, scopes = ["to check", "last day", "last 7 days", "last 30 days", "any time"];
+  const isRun = v => /^run:[\d.]+:[\d.]+$/.test(v || "");
   komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
   const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
-  const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (params.getAll("facet").length && !params.getAll("folder").length) ? "filters" : "folders",
+  const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (scoped || (params.getAll("facet").length && !params.getAll("folder").length)) ? "filters" : "folders", scope: scoped ? (scopes.includes(params.get("scope")) || isRun(params.get("scope")) ? params.get("scope") : "to check") : "",
                   items: [], count: 0, current: null, ticked: new Set(), last: null,
                   view: ["details", "small", "large", "compare"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
-  let [tree, found] = await Promise.all([api("/api/browse/tree"), api("/api/browse/facets")]);  // (`tree` is replaced when the counts are read again)
+  // (a scoped page has no tree: it is not asked for, which on a big library is the slowest part of opening the page)
+  const readTree = () => scoped ? Promise.resolve({ path: "", name: "", children: [], check: false, to_check: 0, checking: false }) : api("/api/browse/tree");
+  let [tree, found] = await Promise.all([readTree(), api("/api/browse/facets", { params: { scope: scoped && state.scope !== "any time" ? state.scope : "" } })]);  // (`tree` is replaced when the counts are read again)
   if (mine !== drawToken) return;
 
   for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }  // show where a selected folder is
@@ -454,7 +465,7 @@ async function drawLibrary(params) {
   autoLoad(more);  // "Show more" presses itself when the end of the list comes near
   const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
   // (a phone only: the button that opens the folders drawer; it lives in the toolbar, which stays in view while the list scrolls)
-  const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, "\u2630 Folders and filters");
+  const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, scoped ? "\u2630 Filters" : "\u2630 Folders and filters");
 
   // The selection is in the address, so a view can be bookmarked; no redraw. A step that changes what you look at (a folder, a filter, a
   // file) is a step of the browser's history too (`push`), so the Back button goes to the step before it, not to the page before the Library.
@@ -463,8 +474,9 @@ async function drawLibrary(params) {
     const q = new URLSearchParams();
     state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
     if (state.search) q.set("q", state.search);
+    if (scoped) q.set("scope", state.scope);
     if (state.current) q.set("file", String(state.current.file_id));
-    const url = "#/library" + (q.toString() ? "?" + q : "");
+    const url = "#/" + (page.id || "library") + (q.toString() ? "?" + q : "");
     const drawer = !!(shell && shell.classList.contains("panel-open"));
     const sheet = !!state.current && !!(push || (history.state && history.state.sheet));  // this entry opened the file's card
     if (push && url !== location.hash) history.pushState({ drawer, sheet }, "", url); else history.replaceState({ drawer, sheet }, "", url);
@@ -477,8 +489,9 @@ async function drawLibrary(params) {
   };
   // Back and Forward inside the Library: the page puts the step back without drawing everything again (route() asks it first)
   const restore = p => {
-    if (!shell || !shell.isConnected) return false;
+    if (!shell || !shell.isConnected || location.hash.slice(2).split("?")[0] !== (page.id || "library")) return false;  // (another page that draws this list: drawn again)
     state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.search = (p.get("q") || "").trim(); state.ticked.clear();
+    if (scoped) state.scope = scopes.includes(p.get("scope")) || isRun(p.get("scope")) ? p.get("scope") : "to check";
     for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }
     wanted = Number(p.get("file")) || null; searchInput.value = state.search;
     shell.classList.toggle("panel-open", !!(history.state && history.state.drawer));
@@ -491,6 +504,7 @@ async function drawLibrary(params) {
     const q = new URLSearchParams({ limit: "100", offset: String(offset) });
     state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
     if (state.search) q.set("q", state.search);
+    if (scoped && state.scope !== "any time") q.set("scope", state.scope);
     return q.toString();
   };
 
@@ -561,11 +575,11 @@ async function drawLibrary(params) {
     }
   }
   const reloadAll = async () => {  // after a decision: the counts of the tree and the page again
-    tree = await api("/api/browse/tree");  // kept: the next redraw (opening a folder, choosing another) must not bring the old colours back
+    tree = await readTree();  // kept: the next redraw (opening a folder, choosing another) must not bring the old colours back
     drawTree(tree);
     const keep = state.current && state.current.file_id, shown = Math.max(100, state.items.length);
     const data = await api("/api/browse/files?" + (() => { const q = new URLSearchParams({ limit: String(Math.min(shown, 1000)), offset: "0" });
-      state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); return q.toString(); })());
+      state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope); return q.toString(); })());
     state.items = data.items; state.count = data.count;
     state.current = state.items.find(i => i.file_id === keep) || null;
     drawTable(); drawDetail();
@@ -696,16 +710,27 @@ async function drawLibrary(params) {
     drawTable();
   }
   async function tickAll() {
-    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search);
+    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope);
     const data = await api("/api/browse/ids?" + q);
     data.ids.forEach(id => state.ticked.add(id));
     if (data.truncated) alert(`Only the first ${data.ids.length} of ${data.count} files are ticked: narrow the selection to edit the rest.`);
     drawTable();
   }
   // the ticked files, or everything in the view (the folders and filters chosen), whatever the Tasks page could not know
+  async function trashTicked() {
+    const ids = [...state.ticked];
+    if (!ids.length) return;
+    if (!(await askYes(`Move the ${ids.length} ticked file(s) to the trash? They leave the library and the folder; the Trash page restores them.`, "Move to the trash", true))) return;
+    try {
+      const got = await api("/api/browse/trash", { method: "POST", body: { file_ids: ids } });
+      toast(`${got.trashed} file(s) moved to the trash` + (got.left_count ? `; ${got.left_count} left where they were: ${got.left.slice(0, 3).join("; ")}` : ""));
+      state.ticked.clear(); await reloadAll(); drawBar();
+    } catch (e) { alert(e.message); }
+  }
   async function applyAction(action) {
+    if (action.trash) return trashTicked();
     if (state.ticked.size) { actionDialog(action, [...state.ticked], `the ${state.ticked.size} ticked file(s)`, false); return; }
-    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search);
+    const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope);
     try { const data = await api("/api/browse/ids?" + q); actionDialog(action, data.ids, `the ${data.count} file(s) of this view`, data.truncated); } catch (e) { alert(e.message); }
   }
   async function decideTicked(action) {
@@ -727,6 +752,8 @@ async function drawLibrary(params) {
         onclick: () => { state.items.forEach(i => state.ticked.add(i.file_id)); drawTable(); } }, `Tick the ${state.items.length} shown`) : null,
       state.view === "compare" ? el("label", { class: "tick", title: "List only the files you have not confirmed yet (the filter Review: not confirmed): the ones you confirm leave the list" },
         el("input", { type: "checkbox", checked: state.facets.has(NOT_CONFIRMED), onchange: e => { e.target.checked ? state.facets.add(NOT_CONFIRMED) : state.facets.delete(NOT_CONFIRMED); changed(); } }), " only not confirmed") : null,
+      scoped && state.scope === "to check" ? el("button", { class: "primary", disabled: !n || !canChange(), title: canChange() ? "Accept the ticked files: their tags are written and they move from the holding folder into the collection, where the `paths` template puts them (`bdnex undo` takes it back)" : "Read-only server: `api.allow_changes` lets you do this",
+        onclick: () => actionDialog(ACTIONS.find(a => a.command === "move"), [...state.ticked], `the ${n} ticked file(s)`, false) }, n ? `Accept the ${n} ticked` : "Accept the ticked") : null,
       n ? el("button", { onclick: () => { state.ticked.clear(); drawTable(); } }, "Clear ticks") : null,
       el("span", { class: "hint" }, n ? `${n} ticked` : "none ticked"),
       el("button", { disabled: !target.length || !canChange(), title: "Choose the album of the ticked files (or of the file you are looking at): search, an address, a whole series by volume, Comic Vine",
@@ -750,8 +777,8 @@ async function drawLibrary(params) {
         el("button", { type: "button", title: text, "aria-pressed": String(state.view === id), class: state.view === id ? "on" : "",
           onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),
       el("details", { class: "acts actions" }, el("summary", { class: "btn" }, "Actions ▾"), el("div", { class: "menu" },
-        ACTIONS.map(action => el("button", { type: "button", disabled: !state.count, title: action.help.replace(/`/g, ""),
-          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, action.label)))));
+        ACTIONS.map(action => el("button", { type: "button", class: action.trash ? "danger-item" : "", disabled: action.trash ? !state.ticked.size || !canChange() : !state.count, title: action.trash && !state.ticked.size ? "Tick the files to move to the trash first" : action.help.replace(/`/g, ""),
+          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, actionIcon(action), el("span", {}, action.label))))));
   }
 
   // the dialogs (one form for the ticked files, another version, choose the album) are a factory of their own: the Duplicates page opens them too
@@ -825,6 +852,15 @@ async function drawLibrary(params) {
           item.album_id ? el("button", { disabled: !allowed, onclick: async () => (await askYes("Unlink this file from its album? It stays on disk.", "Unlink", true)) && decide("unlink") }, "Unlink") : null,
           el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Match with a different album…" : "Search for its album…"),
           el("button", { title: "Read the file's pages here (it only reads)", onclick: () => readerDialog(item) }, "Read"),
+          el("button", { class: "danger", disabled: !allowed, title: "Move this file to the trash: it leaves the library and its folder, and the Trash page restores it",
+            onclick: async () => {
+              if (!(await askYes(`Move ${item.name} to the trash? It leaves the library and its folder; the Trash page restores it.`, "Move to the trash", true))) return;
+              try {
+                const got = await api("/api/browse/trash", { method: "POST", body: { file_ids: [item.file_id] } });
+                toast(got.trashed ? "Moved to the trash." : `Not moved: ${got.left.join("; ")}`);
+                if (got.trashed) { state.current = null; state.ticked.delete(item.file_id); remember(); await reloadAll(); refreshBadge(); }
+              } catch (e) { detail.append(el("p", { class: "err" }, e.message)); }
+            } }, "Move to the trash…"),
           el("button", { disabled: !allowed, title: "Change this file's album: series, volume, title, credits, summary…, and the other versions' name (one form, as for many files)", onclick: () => bulkDialog([item.file_id]) }, "Edit…"),
           item.album_id ? el("button", { disabled: !allowed, title: "This file is another edition of its album (N&B, Scénario, a dossier…): it gets an album of its own, linked to the first as a version", onclick: () => versionDialog(item) }, "Another version…") : null),
         allowed ? null : el("p", { class: "hint" }, "Read-only server: `api.allow_changes` lets you decide here."),
@@ -898,7 +934,7 @@ async function drawLibrary(params) {
     try {
       for (let tries = 0; tries < 20 && shell && shell.isConnected; tries++) {
         await new Promise(r => setTimeout(r, 2500));
-        tree = await api("/api/browse/tree");
+        tree = await readTree();
         if (!tree.checking) break;
       }
     } catch (e) { /* the marks stay as they were */ } finally { watching = false; }
@@ -917,7 +953,7 @@ async function drawLibrary(params) {
       const list = el("div", { class: "lib-values" }, valueBox(group, group.values));
       const search = group.described || group.total <= group.values.length ? null : el("form", { class: "row", onsubmit: async e => {
         e.preventDefault();
-        const data = await api("/api/browse/facets", { params: { group: group.name, q: e.target.elements.q.value } });
+        const data = await api("/api/browse/facets", { params: { group: group.name, q: e.target.elements.q.value, scope: scoped && state.scope !== "any time" ? state.scope : "" } });
         list.replaceChildren(...valueBox(group, data.groups[0].values));
       } }, el("input", { type: "search", name: "q", placeholder: `search ${group.total} values` }));
       const open = [...state.facets].some(f => f.startsWith(group.name + ":"));
@@ -935,7 +971,7 @@ async function drawLibrary(params) {
 
   const tab = (id, text) => el("button", { class: "tab" + (state.tab === id ? " on" : ""), onclick: () => {
     state.tab = id; pickHint.hidden = id !== "folders"; treeBox.hidden = id !== "folders"; filterBox.hidden = id !== "filters"; tabs.replaceChildren(...tabButtons()); } }, text);
-  const tabButtons = () => [tab("folders", "Folders"), tab("filters", "Filters")];
+  const tabButtons = () => scoped ? [] : [tab("folders", "Folders"), tab("filters", "Filters")];
   const tabs = el("div", { class: "row lib-tabs" }, tabButtons());
   const pickHint = el("p", { class: "hint lib-pick-hint", hidden: state.tab !== "folders" }, "Tap a folder to see only it. To add more, press and hold (Ctrl-click on a computer). ",
     el("button", { type: "button", class: "linkish legend-btn", title: "What the dots, the numbers and the ≠ of the tree mean", onclick: legendDialog }, "What do these mean?"));
@@ -1003,15 +1039,25 @@ async function drawLibrary(params) {
     shell.classList.toggle("panel-open", open);
     history.pushState({ drawer: open, sheet: false }, "", location.hash || "#/library");
   };
+  // (the Imports page) the window of time the files came in: the list and every count are of those files
+  function windowBox() {
+    const pick = el("select", { "aria-label": "files added", onchange: async () => {
+      state.scope = pick.value; state.ticked.clear(); remember(true);
+      found = await api("/api/browse/facets", { params: { scope: state.scope !== "any time" ? state.scope : "" } });
+      drawFilters(found.groups); load(false);
+    } }, ...(state.scope.startsWith("run:") ? [el("option", { value: state.scope, selected: true }, "the run you picked")] : []),
+      ...scopes.map(v => el("option", { value: v, selected: v === state.scope }, v === "to check" ? "waiting for your check" : v === "any time" ? "any time" : "imported from the folders in the " + v)));
+    return el("div", { class: "row" }, el("label", {}, "Show ", pick), el("span", { class: "hint" }, state.scope === "to check" ? "What the watch imported and nobody accepted yet." : "Only the files that came in this window are listed and counted."));
+  }
   libraryShellNode = shell = el("div", { class: "lib", onclick: e => { if (e.target === shell) setPanel(false); } },
     el("div", { class: "panel lib-side" },
       el("div", { class: "lib-side-top" },  // stays at the top of the panel while the folders scroll under it
-        el("div", { class: "lib-side-head" }, el("strong", {}, "Folders and filters"),
+        el("div", { class: "lib-side-head" }, el("strong", {}, scoped ? "Filters" : "Folders and filters"),
           el("button", { type: "button", class: "sheet-close", "aria-label": "close", onclick: () => setPanel(false) }, "\u00d7")),
-        el("div", { class: "find-wrap" }, findBox, finding, clearFind), findList, tabs),
+        scoped ? null : el("div", { class: "find-wrap" }, findBox, finding, clearFind), findList, tabs),
       pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
-    el("div", { class: "lib-main" }, searchForm, chips, checkNote, status, bar, detail, table, more));
-  render(...header("Library", "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), shell);
+    el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, status, bar, detail, table, more));
+  render(...header(page.title || "Library", page.subtitle || "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), ...(page.top ? [page.top] : []), shell, ...(page.bottom ? [page.bottom] : []));
   await load(false);
 }

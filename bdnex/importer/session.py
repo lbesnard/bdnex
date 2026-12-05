@@ -20,7 +20,7 @@ from typing import Callable, Optional
 
 from bdnex import trash
 from bdnex.config import Settings
-from bdnex.importer import covers, folders
+from bdnex.importer import covers, folders, unsorted
 from bdnex.importer.matching import Match, Recommendation, find_matches, recommend
 from bdnex.importer.pipeline import match_ahead, resolve_workers
 from bdnex.importer.source import Candidate, MetadataSource
@@ -28,7 +28,7 @@ from bdnex.formatting import human_duration
 from bdnex.library import Library
 from bdnex.library.database import analyse_file
 from bdnex.library.hashing import file_md5
-from bdnex.library.scan import iter_comic_files
+from bdnex.library.scan import changing, iter_comic_files
 from bdnex.versions import compare, facts_of
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,7 @@ from bdnex.importer.session_covers import CoverPass  # noqa: E402
 from bdnex.importer.session_vote import CoverVote  # noqa: E402
 from bdnex.importer.session_early import EarlyFetch  # noqa: E402
 from bdnex.importer.session_types import (  # noqa: E402,F401
-    ALREADY, DUPLICATE, FAILED, OUTCOME_LABELS, PARTIAL, PRETEND, SKIPPED, STEPS, TAGGED, GoBack, ImportAborted,
+    ALREADY, DUPLICATE, FAILED, OUTCOME_LABELS, PARTIAL, PRETEND, REJECTED, SKIPPED, STEPS, TAGGED, GoBack, ImportAborted,
     ImportReport, ImportResult, Journal, NeedsTerminal, Prompter, SkipFolder, album_label)
 
 
@@ -60,8 +60,11 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                  cover_check: Optional[bool] = None, series: Optional[str] = None,
                  phase: Optional[Callable[[str, str], None]] = None, retry_skipped: bool = False,
                  files_untouched: bool = False, verbosity: int = 1,
-                 pinned: Optional[Candidate] = None, duplicates: Optional[str] = None, refetch: Optional[bool] = None):
+                 pinned: Optional[Candidate] = None, duplicates: Optional[str] = None, refetch: Optional[bool] = None, settled: float = 0, park: bool = False):
         self.library = library
+        self.park = park  # an unattended run: a file of a source that was skipped is put in the holding folder (`import.unsorted`)
+        self._unsettled: set[str] = set()  # files left for the next run because they are still being written
+        self.settled = settled  # seconds a file must have stood still to be imported (`--settled`): one still being copied is left for the next run
         self._fresh: set[str] = set()  # album pages the queue has just downloaded
         self.refetch = refetch  # None: --force also asks the site again; False: match again but read the stored pages
         self.duplicates = duplicates  # `--keep-both`: this file is linked even when the album has another file (a spare version)
@@ -120,7 +123,9 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         the page queue, the cover threads (they wait out a polite delay and would keep the program from exiting) and the matching."""
         self._stopped = False
         try:
-            return self._run(paths)
+            report = self._run(paths)
+            self._park_skipped(report)
+            return report
         except BaseException:
             stream = getattr(self, "_stream", None)
             if stream is not None:
@@ -137,6 +142,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                 report.results.append(ImportResult(path, FAILED, note=f"{path!r} is not an existing file or folder"))
             else:
                 files.extend(self._collect([path]))
+        files = self._leave_changing(files, report)
         if not paths:  # no path: everything the library already knows
             files = [row["path"] for row in self.library.query([], files=True, light=True)]
         if not files:
@@ -449,7 +455,11 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
     def _skipped_before(self, path: str) -> bool:
         """You (or the matching) skipped this file, and no new albums have been downloaded since."""
         last = self.library.last_import(path)
-        if self.retry_skipped or not last or last["outcome"] != SKIPPED:
+        if last and last["outcome"] == REJECTED and not self.retry_skipped:
+            return not unsorted.changed_since(path, last["at"])  # (the same file: not read again; a file that was written to since may be a good copy now)
+        if self.park and last and last["outcome"] == DUPLICATE and last["score"] is not None:
+            return False  # (the watch takes another file of the same album as a spare version now: the ones set aside before are looked at again; identical files stay remembered)
+        if self.retry_skipped or not last or last["outcome"] not in (SKIPPED, DUPLICATE):  # (a duplicate is as settled as a skip: asking again every 15 minutes finds the same thing)
             return False
         refreshed = self.library.get_meta("sitemaps_at")
         return not (refreshed and refreshed > last["at"])
@@ -465,6 +475,13 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                 pass
             return ImportResult(path, ALREADY, note=note)
         if kind == "remembered":
+            last = self.library.last_import(path)
+            if last and last["outcome"] == REJECTED:
+                return ImportResult(path, ALREADY, note=f"rejected earlier ({last.get('note') or 'damaged'}): not read again until the file changes")
+            if last and last["outcome"] == DUPLICATE:
+                # (the log has no note: a duplicate of the same bytes was logged with no score, one of the same album with the best guess's score)
+                what = "the identical file" if last["score"] is None else "another file of the same album"
+                return ImportResult(path, DUPLICATE, note=f"already in the library ({what}): left in its folder, not checked again")  # (not parked: it is in the library already)
             return ImportResult(path, SKIPPED, note="skipped earlier")
         if kind == "unmatched":
             return ImportResult(path, SKIPPED, note="not matched yet: `bdnex import --match` first")
@@ -595,6 +612,38 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
 
 
 
+    def _leave_changing(self, files: list[str], report: ImportReport) -> list[str]:
+        """Without the files written to in the last ``settled`` seconds: a copy that is not over would be read truncated. They are said, not logged
+        (they are not skipped by a decision: the next run takes them once they stand still)."""
+        if self.settled <= 0:
+            return files
+        now = time.time()
+        kept = []
+        for path in files:
+            if changing(path, self.settled, now):
+                self._unsettled.add(path)
+                report.results.append(ImportResult(path, SKIPPED, note=f"changed in the last {self.settled:g} s (still being copied?): left for the next run"))
+            else:
+                kept.append(path)
+        if len(kept) != len(files):
+            self.progress(f"{len(files) - len(kept)} file(s) changed in the last {self.settled:g} s: left for the next run")
+        return kept
+
+    def _park_skipped(self, report: ImportReport) -> None:
+        """An unattended run: what it skipped, in a source, goes to the holding folder (recorded with no album) so the import folder empties and the files that need you
+        are in one place. Not a file still being written, not a preview, not ``--database-only`` (no file moves)."""
+        if not self.park or self.pretend or self.files_untouched or unsorted.folder(self.settings) is None:
+            return
+        for result in report.results:
+            if result.outcome != SKIPPED or result.path in self._unsettled or self.settings.source_for(result.path) is None:
+                continue
+            try:
+                put = unsorted.park(self.library, self.settings, result.path)
+            except (unsorted.Refused, OSError) as err:
+                logger.info(f"{result.path}: not put in the holding folder: {err}")
+                continue
+            result.note = (result.note + "; " if result.note else "") + f"{put['how']} to the holding folder: {put['path']}"
+
     @staticmethod
     def _collect(paths: list[str]) -> list[str]:
         files: list[str] = []
@@ -635,9 +684,10 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         info, md5 = self._analysis(path)
         logger.debug("%s: %s, %s page(s), %s", os.path.basename(path), info.format, info.page_count,
                      "read ahead" if path in self._analysed else "read here")
-        if not info.readable:
-            self._log(path, FAILED)
-            return ImportResult(path, FAILED, note=info.problem or "unreadable archive")
+        if not info.readable or (info.corrupted and self.park):  # (the watch never imports a damaged file: it is rejected once, and not read again until it changes)
+            reason = info.problem or "unreadable archive"
+            self._log(path, REJECTED, note=reason)
+            return ImportResult(path, FAILED, note=reason if not info.readable else f"damaged ({reason}): rejected, never imported")
         damaged = f"archive damaged ({info.problem}): `bdnex repair` can try to fix it" if info.corrupted else ""
 
         dup = self._duplicate_file(path, md5)
@@ -654,8 +704,9 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         else:
             candidate, score = self._select(path, matches)
         if candidate is None:
-            self._log(path, SKIPPED, matches[0].score if matches else None)  # how close the best guess was
-            return ImportResult(path, SKIPPED, note=self._why_no_match(matches))
+            why = self._why_no_match(matches)
+            self._log(path, SKIPPED, matches[0].score if matches else None, note=why)  # how close the best guess was
+            return ImportResult(path, SKIPPED, note=why)
 
         shown = via or (f"{score:.0f}%" if score is not None else "chosen by you")
         self.detail(f"    match: {candidate.url.rsplit('/', 1)[-1]} ({shown})")
@@ -665,7 +716,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
 
         album_action, others = self._duplicate_album(path, candidate)
         if album_action == "skip":
-            self._log(path, DUPLICATE, score)
+            held = self.library.get_file(others[0]) if others else None
+            self._log(path, DUPLICATE, score, held["album_id"] if held else None, "another file of the same album is in the library")  # (the album it duplicates: the Imports page compares the two)
             return ImportResult(path, DUPLICATE, score=score, note="album already in library")
 
         existed = self.library.find_album(self.source.name, candidate.source_id) is not None
@@ -720,10 +772,10 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             return f"best guess {title} scored {best.score:.0f}: not applied without asking ({why}, or --auto=all)"
         return f"no match: best guess {title} scored {best.score:.0f}, under {medium:.0f}, the lowest score applied"
 
-    def _log(self, path, outcome, score=None, album_id=None):
+    def _log(self, path, outcome, score=None, album_id=None, note=None):
         if not self.pretend:
-            self.library.log_import(path, outcome, score, album_id)
-            if outcome in (SKIPPED, DUPLICATE, FAILED):
+            self.library.log_import(path, outcome, score, album_id, note)
+            if outcome in (SKIPPED, DUPLICATE, FAILED, REJECTED):
                 self.library.record_unmatched(path)  # not linked, but not lost: it waits in the library for you
             if self._journal is not None:
                 self._journal.logged = True
@@ -771,6 +823,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         action = self.settings.duplicates.action
         if action != "ask":
             return action
+        if self.park and not self.pretend and what == "album already linked":
+            return "keep_both"  # the watch: another file of an album that has one (a CBR and a CBZ, two scans) is a spare version, which the Duplicates page decides; nothing is deleted
         if self.auto == "all" or self.prompter is None or self.pretend:
             return "skip"  # never silently create/replace duplicates; a preview does not ask
         chooser = getattr(self.prompter, "resolve_duplicate", None)
@@ -814,7 +868,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             if not self.pretend:  # a preview trashes nothing, and nothing is trashed for a file that ends up unlinked or skipped:
                 self._identical_to_trash = same  # it is done when the new file is linked (`_import_matched`)
             return None
-        self._log(path, DUPLICATE)
+        self._log(path, DUPLICATE, note=f"the identical file is in the library: {same[0]}")
         return ImportResult(path, DUPLICATE, note=f"identical to {same[0]}")
 
     def _duplicate_album(self, path, candidate: Candidate) -> tuple[str, list[str]]:

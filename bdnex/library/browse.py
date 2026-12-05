@@ -45,6 +45,35 @@ ADDED = (("last day", "put in the library in the last 24 hours"), ("last 7 days"
 ADDED_SQL = {"last day": "f.added >= datetime('now', '-1 day')", "last 7 days": "f.added >= datetime('now', '-7 days')",
              "last 30 days": "f.added >= datetime('now', '-30 days')"}  # (`added` is when the file was first registered, in UTC)
 QUALITY = tuple((name, text) for name, _, text in _quality.TIERS) + ((_quality.NOT_MEASURED, "`bdnex check --quality` measures the files that were not"),)
+DAYS = {"last day": 1, "last 7 days": 7, "last 30 days": 30}
+
+
+def imported_where(scoped: str) -> str:
+    """The files an import took from an import folder in a window (``"last 7 days"``, or ``"last 7 days|_unsorted"`` with the name of the holding folder): the albums the
+    import log says were tagged from a path under a source (stored `@alias/...`), the copies made from one, and the files put in the holding folder (they have no album).
+    Not the files that merely came into the library (a collection import, a rematch): the Imports page is about the inbox."""
+    if scoped.startswith("to check"):  # what the watch put in the holding folder and nobody accepted yet (any age)
+        home = scoped.partition("|")[2].strip("/")
+        return f"(substr(f.path, 1, {len(home) + 1}) = '{home.replace(chr(39), chr(39) * 2)}/')" if home else "0"
+    if scoped.startswith("run:"):  # one run of the watch: `run:<start>:<end>` (seconds), a little wider each side; what its imports linked to an album, and what it put in the holding folder
+        window, _, home = scoped.partition("|")
+        _, start, end = window.split(":")
+        since, until = f"datetime({float(start) - 2}, 'unixepoch')", f"datetime({float(end) + 2}, 'unixepoch')"
+        parts = [f"f.album_id IN (SELECT album_id FROM import_log WHERE outcome IN ('tagged', 'partial') AND album_id IS NOT NULL AND at >= {since} AND at <= {until})"]
+        if home.strip("/"):
+            parts.append(f"(substr(f.path, 1, {len(home.strip('/')) + 1}) = '{home.strip('/').replace(chr(39), chr(39) * 2)}/' AND f.added >= {since} AND f.added <= {until})")
+        return "(" + " OR ".join(parts) + ")"
+    scope, _, home = scoped.partition("|")
+    since = f"datetime('now', '-{DAYS[scope]} days')"
+    parts = [f"f.album_id IN (SELECT album_id FROM import_log WHERE outcome IN ('tagged', 'partial') AND album_id IS NOT NULL AND path LIKE '@%' AND at >= {since})",
+             f"f.id IN (SELECT file_id FROM origins WHERE copied >= {since})"]
+    home = home.strip("/")
+    if home:
+        quoted = home.replace("'", "''") + "/"
+        parts.append(f"(substr(f.path, 1, {len(home) + 1}) = '{quoted}' AND f.added >= {since})")
+    return "(" + " OR ".join(parts) + ")"
+
+
 DESCRIBED = {name: text for group in (LINKS, COLOURS, REVIEWS, OTHERS, FAVORITE, ADDED, QUALITY) for name, text in group}
 NO_LETTERS = ("Colour", "Link", "Review", "Favorite", "Other", "Added", "Quality")  # short groups: always a plain list, with what each value means
 LATEST_CHANGE = ("(CASE WHEN a.changed_at IS NULL THEN f.changed_at WHEN f.changed_at IS NULL THEN a.changed_at "
@@ -122,6 +151,8 @@ def _text_condition(group: str, value: str, strong: float = 90.0) -> tuple[str, 
         return FAVORITE_SQL[value], []
     if group == "Added":
         return ADDED_SQL[value], []
+    if group == "Imported":  # (only ever built by the Imports page's scope, never typed)
+        return imported_where(value), []
     if group == "Quality":
         if value == _quality.NOT_MEASURED:
             return "f.dpi IS NULL", []
@@ -140,12 +171,15 @@ def _text_condition(group: str, value: str, strong: float = 90.0) -> tuple[str, 
     raise ValueError(f"no filter {group!r}")
 
 
-def facets(library, strong: float = 90.0) -> dict[str, list[tuple[str, int]]]:
-    """``{group: [(value, files)]}``: what the Filters tree lists, most files first inside a group (names in order for the long ones)."""
+def facets(library, strong: float = 90.0, scope: Optional[str] = None) -> dict[str, list[tuple[str, int]]]:
+    """``{group: [(value, files)]}``: what the Filters tree lists, most files first inside a group (names in order for the long ones).
+    ``scope``: a window of ``ADDED_SQL`` ('last 7 days'): only the files added in it are counted (the Imports page counts what is new, not the library).
+    There is no group Added then: the window is the Added filter."""
     conn = library.conn
+    where = imported_where(scope) if scope else "1"  # (a fixed string of this module, never the caller's text)
     found: dict[str, list[tuple[str, int]]] = {}
     counts: dict[tuple, int] = {}
-    for link, confirmed, album, n in conn.execute(f"SELECT {link_sql(strong)}, {CONFIRMED_SQL}, f.album_id IS NULL, COUNT(*) {JOINS} GROUP BY 1, 2, 3"):
+    for link, confirmed, album, n in conn.execute(f"SELECT {link_sql(strong)}, {CONFIRMED_SQL}, f.album_id IS NULL, COUNT(*) {JOINS} WHERE {where} GROUP BY 1, 2, 3"):
         counts[(link, bool(confirmed), bool(album))] = n
     total = lambda pick: sum(n for key, n in counts.items() if pick(*key))  # noqa: E731
     found["Colour"] = [(name, total(lambda link, ok, none, name=name: (ok and name == "green") or (not ok and COLOUR_OF[link] == name)))
@@ -153,24 +187,26 @@ def facets(library, strong: float = 90.0) -> dict[str, list[tuple[str, int]]]:
     found["Link"] = [(name, total(lambda link, ok, none, name=name: link == name)) for name, _ in LINKS]
     found["Review"] = [("confirmed", total(lambda link, ok, none: ok)), ("not confirmed", total(lambda link, ok, none: not ok)),
                        ("no album online", total(lambda link, ok, none: ok and none))]
-    found["Other"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {OTHER_SQL[name]}").fetchone()[0]) for name, _ in OTHERS]
-    found["Favorite"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {FAVORITE_SQL[name]}").fetchone()[0]) for name, _ in FAVORITE]
-    found["Added"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {ADDED_SQL[name]}").fetchone()[0]) for name, _ in ADDED]
-    found["Quality"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {_text_condition('Quality', name)[0]}", _text_condition("Quality", name)[1]).fetchone()[0])
+    found["Other"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {OTHER_SQL[name]}").fetchone()[0]) for name, _ in OTHERS]
+    found["Favorite"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {FAVORITE_SQL[name]}").fetchone()[0]) for name, _ in FAVORITE]
+    found["Added"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {ADDED_SQL[name]}").fetchone()[0]) for name, _ in ADDED]
+    found["Quality"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {_text_condition('Quality', name)[0]}", _text_condition("Quality", name)[1]).fetchone()[0])
                         for name, _ in QUALITY]
     rows = lambda sql: [(r[0], r[1]) for r in conn.execute(sql) if r[0] is not None]  # noqa: E731
-    found["Kind"] = rows(f"SELECT a.kind, COUNT(*) {JOINS} WHERE a.id IS NOT NULL GROUP BY a.kind ORDER BY 2 DESC")
-    found["Category"] = rows(f"SELECT COALESCE(a.category, '{NONE}'), COUNT(*) {JOINS} WHERE a.id IS NOT NULL GROUP BY 1 ORDER BY 2 DESC")
-    found["Collection"] = rows(f"SELECT a.collection, COUNT(*) {JOINS} WHERE a.collection IS NOT NULL AND a.collection != '' GROUP BY 1 ORDER BY 1 COLLATE NOCASE")
+    found["Kind"] = rows(f"SELECT a.kind, COUNT(*) {JOINS} WHERE a.id IS NOT NULL AND {where} GROUP BY a.kind ORDER BY 2 DESC")
+    found["Category"] = rows(f"SELECT COALESCE(a.category, '{NONE}'), COUNT(*) {JOINS} WHERE a.id IS NOT NULL AND {where} GROUP BY 1 ORDER BY 2 DESC")
+    found["Collection"] = rows(f"SELECT a.collection, COUNT(*) {JOINS} WHERE a.collection IS NOT NULL AND a.collection != '' AND {where} GROUP BY 1 ORDER BY 1 COLLATE NOCASE")
     found["Genre"] = rows("SELECT g.name, COUNT(DISTINCT f.id) FROM files f JOIN album_genres ag ON ag.album_id = f.album_id "
-                          "JOIN genres g ON g.id = ag.genre_id GROUP BY g.name ORDER BY 2 DESC")
+                          f"JOIN genres g ON g.id = ag.genre_id WHERE {where} GROUP BY g.name ORDER BY 2 DESC")
     found["Author"] = rows("SELECT p.name, COUNT(DISTINCT f.id) FROM files f JOIN album_credits c ON c.album_id = f.album_id "
-                           "JOIN people p ON p.id = c.person_id GROUP BY p.name ORDER BY p.name COLLATE NOCASE")
-    found["Series"] = rows(f"SELECT s.name, COUNT(*) {JOINS} WHERE s.id IS NOT NULL GROUP BY s.name ORDER BY s.name COLLATE NOCASE")
+                           f"JOIN people p ON p.id = c.person_id WHERE {where} GROUP BY p.name ORDER BY p.name COLLATE NOCASE")
+    found["Series"] = rows(f"SELECT s.name, COUNT(*) {JOINS} WHERE s.id IS NOT NULL AND {where} GROUP BY s.name ORDER BY s.name COLLATE NOCASE")
     found["Publisher"] = rows("SELECT p.name, COUNT(*) FROM files f JOIN albums a ON a.id = f.album_id JOIN publishers p ON p.id = a.publisher_id "
-                              "GROUP BY p.name ORDER BY 2 DESC")
-    found["Format"] = rows("SELECT f.format, COUNT(*) FROM files f GROUP BY f.format ORDER BY 2 DESC")
-    found["Language"] = rows(f"SELECT a.language, COUNT(*) {JOINS} WHERE a.language IS NOT NULL GROUP BY 1 ORDER BY 2 DESC")
+                              f"WHERE {where} GROUP BY p.name ORDER BY 2 DESC")
+    found["Format"] = rows(f"SELECT f.format, COUNT(*) FROM files f WHERE {where} GROUP BY f.format ORDER BY 2 DESC")
+    found["Language"] = rows(f"SELECT a.language, COUNT(*) {JOINS} WHERE a.language IS NOT NULL AND {where} GROUP BY 1 ORDER BY 2 DESC")
+    if scope:
+        found.pop("Added")
     return found
 
 

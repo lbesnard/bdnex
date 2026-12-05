@@ -1,0 +1,26 @@
+# An example /config/bdnex.yaml for the compose setup, with the folder watch on: new downloads put in the inbox are imported by themselves.
+# Copy it to ./config/bdnex.yaml (CONFIG_DIR) before the first `docker compose up -d`, or merge the `import` and `watch` parts into the file
+# the container made. Every path is a path INSIDE the container: /inbox is the volume `${INBOX_DIR}:/inbox` of compose.yaml (uncomment that line
+# and set INBOX_DIR in .env to a folder of your machine, created beforehand).
+config_version: 2
+collection_path: /comics            # the volume with your comics (COMICS_DIR in .env): leave it
+library: /data/bdnex.sqlite
+cover:
+  dir: /covers
+bedetheque:
+  pages_dir: /data/pages
+api:
+  host: 0.0.0.0
+  allow_changes: true               # the page can run tasks; the login is BDNEX_USER / BDNEX_PASSWORD
+
+import:
+  sources:
+    - path: /inbox                  # where new files arrive (never inside /comics)
+      mode: move                    # move: the file leaves the inbox once imported. copy: the original stays (the Imports page can send it to the trash)
+      name: inbox
+  unsorted: _unsorted               # what the watch imports waits here (inside /comics) to be checked on the Imports page, then accepted into the collection; files nothing could be matched to are here too, with no album: sort them from the Imports page
+
+watch:
+  enabled: true                     # `bdnex serve` looks at the inbox by itself, imports what it matches with confidence, asks nothing
+  interval: 15                      # minutes between two looks
+  settle: 60                        # seconds a file must stand still before it is taken (one still being copied waits)
