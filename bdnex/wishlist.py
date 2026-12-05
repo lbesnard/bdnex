@@ -108,17 +108,21 @@ SORTS = {"added": lambda r: (r["added"], r["album_id"]),
 
 
 def listing(library: Library, sort: str = "added", desc: bool = False, q: str = "", genre: str = "", year: Optional[int] = None,
-            limit: int = 100, offset: int = 0) -> dict[str, Any]:
+            limit: int = 100, offset: int = 0, kind: str = "") -> dict[str, Any]:
     """The wishlist as the page shows it: filtered (words of the title, series, authors or publisher, one genre, one year), sorted, and cut into a
     page. The sort and the filters are done here, on the whole list, so that a page loaded later (the list loads as you scroll) goes on from the same
-    order. ``genres`` and ``years`` count what the whole wishlist holds, for the page's filters. Raises ``ValueError`` for an unknown sort."""
+    order. ``genres`` and ``years`` count what the whole wishlist holds, for the page's filters. ``kind``: ``series`` (an album of a series) or ``oneshot`` (an album
+    with no series), empty for both. Raises ``ValueError`` for an unknown sort or kind."""
     if sort not in SORTS:
         raise ValueError(f"sort by {', '.join(SORTS)}")
+    if kind not in ("", "series", "oneshot"):
+        raise ValueError("kind is series or oneshot")
     every = _all(library)
     words = [fold(w) for w in q.split()]
     shown = [r for r in every
              if all(w in fold(" ".join(filter(None, [r["label"], r["series"], r["authors"], r["publisher"]]))) for w in words)
-             and (not genre or genre in r["genres"]) and (year is None or r["year"] == year)]
+             and (not genre or genre in r["genres"]) and (year is None or r["year"] == year)
+             and (not kind or bool(r["series"]) == (kind == "series"))]
     shown.sort(key=SORTS[sort], reverse=desc)
     genres: dict[str, int] = {}
     years: dict[int, int] = {}

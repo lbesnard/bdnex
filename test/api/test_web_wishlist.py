@@ -414,3 +414,20 @@ def test_the_pages_are_fetched_by_every_endpoint_at_once(env, monkeypatch):
             wishlist.add(lib, source, number)
         done = wishlist.fetch(lib, settings, source, say=lambda line: None, covers=False)
         assert done["read"] == 4 and most[0] >= 2  # (the fixture's series page is read once, then it is cached)
+
+
+def test_the_wishlist_can_be_cut_into_series_albums_and_one_shots(env):
+    settings, _, _ = env
+    wish(client(settings, allow_changes=True), NAINS)
+    with Library.for_settings(settings) as lib:
+        album = wishlist.rows(lib)[0]["album_id"]
+        assert wishlist.rows(lib)[0]["series"]
+        assert wishlist.listing(lib, kind="series")["count"] == 1 and wishlist.listing(lib, kind="oneshot")["count"] == 0
+        lib.conn.execute("UPDATE albums SET series_id = NULL, kind = 'oneshot' WHERE id = ?", (album,))
+        lib.conn.commit()
+        assert wishlist.listing(lib, kind="series")["count"] == 0 and wishlist.listing(lib, kind="oneshot")["count"] == 1
+        assert wishlist.listing(lib)["count"] == 1
+        with pytest.raises(ValueError):
+            wishlist.listing(lib, kind="both")
+    web = client(settings)
+    assert web.get("/api/wishlist?kind=oneshot").json()["count"] == 1 and web.get("/api/wishlist?kind=nope").status_code == 400

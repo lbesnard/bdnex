@@ -28,14 +28,14 @@ class Wish(BaseModel):
 
 def register(app, settings, guarded, can_change, jobs, allow_changes, source_of) -> None:
     @app.get("/api/wishlist", dependencies=guarded,
-             summary="The albums you want and have no file for: searched (`q`), filtered by `genre` and `year`, sorted (`sort`: added, title, series, year, authors, publisher; `desc`) and paged (`limit`, `offset`)")
-    def wishlist_items(q: str = Query("", max_length=200), genre: str = Query("", max_length=100), year: Optional[int] = None,
+             summary="The albums you want and have no file for: searched (`q`), filtered by `genre`, `year` and `kind` (series or oneshot), sorted (`sort`: added, title, series, year, authors, publisher; `desc`) and paged (`limit`, `offset`)")
+    def wishlist_items(q: str = Query("", max_length=200), genre: str = Query("", max_length=100), year: Optional[int] = None, kind: str = Query("", max_length=10),
                        sort: str = Query("added"), desc: bool = False, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)):
         if not settings.library_path.exists():
             return {"items": [], "total": 0, "count": 0, "unread": 0, "genres": [], "years": [], "offset": 0, "limit": limit}
         with Library.for_settings(settings, readonly=True) as lib:
             try:
-                return wishlist.listing(lib, sort, desc, q, genre, year, limit, offset)
+                return wishlist.listing(lib, sort, desc, q, genre, year, limit, offset, kind)
             except ValueError as err:
                 raise HTTPException(400, str(err)) from err
 
