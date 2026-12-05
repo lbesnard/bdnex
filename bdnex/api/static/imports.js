@@ -7,7 +7,7 @@
     ["new", "Ready to import", "Imported at the next automatic import, or press “Import now”."],
     ["changing", "Still being copied", "Changed a moment ago, so it may not be complete. It is imported automatically once it has stopped changing."],
     ["skipped", "Not matched", "An import found no album it was sure of, so the file stayed in its folder. Tick the ones to put in the holding folder (no album, edit them by hand below), or ask about them again on the Tasks page (“import: only files skipped earlier”)."],
-    ["duplicate", "Already in the library", "An import found this album (or this very file) in the library, so the file stayed in its folder and is not looked at again. Delete it, or `--retry-skipped` asks again."],
+    ["duplicate", "Already in the library", "An import found this album (or this very file) in the library, so the file stayed in its folder and is not looked at again. Tick the ones to trash (restorable), or `--retry-skipped` asks again."],
     ["corrupted", "Corrupted", "The archive is damaged (a page fails its check, or it does not open). It is left where it is and never put in the holding folder: download it again."]];
   const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const inMinutes = seconds => seconds < 60 ? "in under a minute" : seconds < 3600 ? `in ${Math.round(seconds / 60)} min` : `in ${Math.floor(seconds / 3600)} h ${Math.round(seconds % 3600 / 60)} min`;
@@ -15,7 +15,7 @@
 
   async function watchPanel(scope) {
     let data = await api("/api/imports");
-    const ticked = new Set(), progress = el("div", {}), opened = new Set(), box = el("div", {});  // kept from one drawing to the next
+    const ticked = new Set(), dupes = new Set(), progress = el("div", {}), opened = new Set(), box = el("div", {});  // kept from one drawing to the next
     let nextSpan = null;
     const nextText = w => !w.enabled ? "`watch.enabled` turns it on (Settings)" : !w.next_at ? `looks every ${w.interval} min`
       : w.next_at - w.now > 0 ? `next automatic import at ${clock(w.next_at)} (${inMinutes(w.next_at - w.now)}), then every ${w.interval} min` : "importing now…";
@@ -64,14 +64,29 @@
         followJob(job.id, progress, st => { if (st === "done") again(); });
       } }, ticked.size ? `Put the ${ticked.size} ticked in the holding folder` : "Put the ticked in the holding folder"));
     drawBar();
+    // The files an import found in the library already: tick them and send them to the trash (restorable). Not the ones the other button takes.
+    const dupBar = el("div", { class: "row" });
+    const drawDupBar = () => dupBar.replaceChildren(el("button", { type: "button", disabled: !dupes.size || !canChange(), busy: "Moving…",
+      title: canChange() ? "Move the ticked files to the trash: the Trash page restores them. A file in a source that is only copied from is left alone." : "Read-only server: `api.allow_changes` lets you do this",
+      onclick: async () => {
+        if (!(await askYes(`Move ${dupes.size} file(s) of the import folder to the trash? An import found them in the library already; the Trash page restores them.`, "Move to the trash", true))) return;
+        const got = await api("/api/imports/trash", { method: "POST", body: { paths: [...dupes] } });
+        dupes.clear(); drawDupBar();
+        progress.replaceChildren(el("p", { class: got.left_count ? "hint warn" : "hint ok" }, `${got.trashed} file(s) moved to the trash.` + (got.left_count ? ` ${got.left_count} left: ${got.left.join("; ")}` : "")));
+        data = await api("/api/imports"); box.replaceChildren(build());
+      } }, dupes.size ? `Move the ${dupes.size} ticked to the trash` : "Move the ticked to the trash"));
+    drawDupBar();
     const group = ([key, title, hint]) => {
       if (!c[key]) return null;
       const files = data.files[key];
-      const pickable = key === "new" || key === "skipped";  // (a file still being copied is not recorded: it would be read truncated)
-      const box = f => el("input", { type: "checkbox", checked: ticked.has(f.path), "aria-label": "tick " + f.name, onchange: e => { e.target.checked ? ticked.add(f.path) : ticked.delete(f.path); drawBar(); } });
+      const pickable = key === "new" || key === "skipped" || key === "duplicate";  // (a file still being copied is not recorded: it would be read truncated)
+      const mine = key === "duplicate" ? dupes : ticked, redraw = key === "duplicate" ? drawDupBar : drawBar;
+      const boxes = [];
+      const box = f => { const b = el("input", { type: "checkbox", checked: mine.has(f.path), "aria-label": "tick " + f.name, onchange: e => { e.target.checked ? mine.add(f.path) : mine.delete(f.path); redraw(); } }); boxes.push([b, f]); return b; };
+      const all = key === "duplicate" ? el("label", { class: "row" }, el("input", { type: "checkbox", "aria-label": "tick every file listed", onchange: e => { boxes.forEach(([b, f]) => { b.checked = e.target.checked; e.target.checked ? mine.add(f.path) : mine.delete(f.path); }); redraw(); } }), el("span", { class: "hint" }, "tick all listed")) : null;
       return el("details", { class: "panel", open: opened.has(key) || (!opened.has("-" + key) && files.length <= 5 && key !== "skipped"), ontoggle: e => { e.target.open ? (opened.add(key), opened.delete("-" + key)) : (opened.delete(key), opened.add("-" + key)); } }, el("summary", {}, `${title}: ${c[key]}`), el("p", { class: "hint" }, hint),
-        ...files.map(f => el("label", { class: "row" }, ...(pickable ? [box(f)] : []), el("span", {}, f.name), el("span", { class: "hint" }, `${f.source} · ${size(f.size)}` + (f.problem ? ` · ${f.problem}` : "")))),
-        c[key] > files.length ? el("p", { class: "hint" }, `…and ${c[key] - files.length} more`) : null);
+        all, ...files.map(f => el("label", { class: "row" }, ...(pickable ? [box(f)] : []), el("span", {}, f.name), el("span", { class: "hint" }, `${f.source} · ${size(f.size)}` + (f.problem ? ` · ${f.problem}` : "")))),
+        c[key] > files.length ? el("p", { class: "hint" }, `…and ${c[key] - files.length} more`) : null, key === "duplicate" ? dupBar : null);
     };
     const waiting = c.new + c.changing + c.skipped + c.corrupted + c.duplicate;
     return el("div", { class: "panel" },

@@ -151,7 +151,7 @@ def _minimal_body(route):
 
 # What may answer something else than 403 with changes off: previews (they change nothing, so they need no permission) and requests that
 # a handler refuses for their content before it comes to the guard. Everything else is a change and must say 403.
-NOT_REFUSED_FOR_CHANGES = {"/api/albums/{album_id}/edit", "/api/edit", "/api/settings", "/api/paths/preview", "/api/browse/link/plan",
+NOT_REFUSED_FOR_CHANGES = {"/api/imports/trash", "/api/albums/{album_id}/edit", "/api/edit", "/api/settings", "/api/paths/preview", "/api/browse/link/plan",
                            "/api/browse/link/apply", "/api/marks", "/api/browse/bulk/form", "/api/browse/decide", "/api/browse/bulk", "/api/browse/trash",
                            "/api/dupes/identical", "/api/jobs"}
 

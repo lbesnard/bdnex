@@ -10,12 +10,17 @@ import time
 from typing import Any
 
 from fastapi import HTTPException, Request
+from pydantic import BaseModel, Field
 
 from bdnex.importer import arrivals
 from bdnex.library import browse
 from bdnex.library import Library
 
 RUNS = 8  # the watch's latest runs shown
+
+
+class Paths(BaseModel):
+    paths: list[str] = Field(min_length=1, max_length=2000)
 
 
 LOOK_KEPT = 20  # seconds the folders' state is kept (a file that was just copied in shows at the next look: the watch settles files for longer than that)
@@ -52,6 +57,39 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
         if job is None or job.command not in ("watch", "import"):
             raise HTTPException(404, f"no import run {job_id}")
         return {"id": job_id, "items": _run_items(settings, job), "problems": _problems(job)}
+
+    @app.post("/api/imports/trash", dependencies=guarded,
+              summary="**Change:** move to the trash the ticked files of the import folders that an import found in the library already (restorable from the Trash page); a copy-only source is left alone")
+    def trash_duplicates(body: Paths, request: Request) -> dict[str, Any]:
+        from bdnex import trash
+        from bdnex.importer import unsorted
+
+        can_change(request)
+        if jobs.busy():
+            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
+        moved, left = 0, []
+        with Library.for_settings(settings) as lib:
+            for path in dict.fromkeys(body.paths):
+                name, source = os.path.basename(path), settings.source_for(path)
+                last = lib.last_import(path) if source is not None else None
+                if source is None:
+                    left.append(f"{name}: not in an import folder")
+                elif source.mode == "copy":
+                    left.append(f"{name}: in a source that is only copied from, it is never changed (`Clear the imported originals` is the way)")
+                elif not os.path.isfile(path):
+                    left.append(f"{name}: not there any more")
+                elif not last or last["outcome"] != "duplicate" or lib.get_file(path) is not None:
+                    left.append(f"{name}: not a file an import found in the library already")  # (only these: this is not a way to delete any file of a folder)
+                else:
+                    try:
+                        trash.move_to_trash(lib, settings, path, "already in the library: trashed from the Imports page")
+                        unsorted.prune(os.path.dirname(path), source.folder)
+                        moved += 1
+                    except OSError as err:
+                        left.append(f"{name}: could not be moved ({err})")
+        kept["key"] = None  # (the folders changed: the next look reads them again)
+        request.state.detail = {"files": moved, "left": len(left)}
+        return {"trashed": moved, "left": left[:20], "left_count": len(left)}
 
     @app.post("/api/imports/look", dependencies=guarded,
               summary="**Change:** look at the import folders now (the task the watch starts; it waits behind a running task)")

@@ -15,13 +15,13 @@ from bdnex.config import build_settings  # noqa: E402
 from bdnex.ui import import_cmd  # noqa: E402
 
 
-def watching(settings, tmp_path, enabled=True, sources=True, interval=15):
+def watching(settings, tmp_path, enabled=True, sources=True, interval=15, mode="copy"):
     inbox = tmp_path / "inbox"
     inbox.mkdir(exist_ok=True)
     user = {"config_version": 2, "collection_path": str(settings.collection_path), "library": str(settings.library_path),
             "watch": {"enabled": enabled, "interval": interval}}
     if sources:
-        user["import"] = {"sources": [{"path": str(inbox), "mode": "copy", "name": "inbox"}]}
+        user["import"] = {"sources": [{"path": str(inbox), "mode": mode, "name": "inbox"}]}
     return build_settings(user)[0]
 
 
@@ -405,3 +405,36 @@ def test_a_run_lists_every_file_its_output_names_not_only_what_was_logged(env, t
         id, lines = 7, text
     settings, book, album = env
     assert _summaries(settings, [Job()]) == {7: {"skipped": 1, "duplicate": 1, "imported": 1}}
+
+
+def test_files_found_in_the_library_can_be_trashed_from_the_imports_page(env, tmp_path):
+    from api.test_web_more import HEADERS, client
+    from bdnex.library import Library
+
+    settings, book, album = env
+    on = watching(settings, tmp_path, mode="move")
+    twin = _fresh_comic(tmp_path / "inbox", "twin.cbz")
+    other = _fresh_comic(tmp_path / "inbox", "other.cbz")  # never looked at by an import: not a duplicate
+    with Library.for_settings(on) as lib:
+        lib.log_import(str(twin), "duplicate")
+    ask = lambda web, *paths: web.post("/api/imports/trash", json={"paths": [str(p) for p in paths]}, headers=HEADERS)  # noqa: E731
+    assert ask(client(on), twin).status_code == 403  # (read only)
+    web = client(on, allow_changes=True)
+    got = ask(web, twin, other, tmp_path / "elsewhere.cbz").json()
+    assert got["trashed"] == 1 and got["left_count"] == 2 and not twin.exists()
+    assert other.exists()  # only what an import found in the library already
+    assert web.get("/api/trash").json()["count"] >= 1  # restorable
+    assert web.get("/api/imports").json()["counts"]["duplicate"] == 0  # (the look is read again, not kept)
+
+
+def test_a_copy_source_is_never_trashed_from_the_imports_page(env, tmp_path):
+    from api.test_web_more import HEADERS, client
+    from bdnex.library import Library
+
+    settings, book, album = env
+    on = watching(settings, tmp_path)  # a copy source
+    twin = _fresh_comic(tmp_path / "inbox", "twin.cbz")
+    with Library.for_settings(on) as lib:
+        lib.log_import(str(twin), "duplicate")
+    got = client(on, allow_changes=True).post("/api/imports/trash", json={"paths": [str(twin)]}, headers=HEADERS).json()
+    assert got["trashed"] == 0 and twin.exists() and "only copied from" in got["left"][0]
