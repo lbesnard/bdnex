@@ -543,7 +543,7 @@ is a task in the list of runs ("Watch the import sources"), and the setting can 
 A file is taken only once it has stood still for `watch.settle` seconds (60), so a file still being copied into the folder waits for the next look.
 The **Imports** page is the [Library](webapp.md#the-library) (the same list, filters, forms and actions) opened on the files added in the last 7 days, with the
 watch above it: on or off, when it looks next, its latest runs, what waits in the folders (new, still being copied, skipped) and **Look now**, which starts the
-same task at once. A file that cannot be matched with confidence is not moved anywhere: it stays in its folder, listed as skipped, until you settle it.
+same task at once. A file that cannot be matched with confidence is not moved anywhere: it stays in its folder, listed as skipped. Tick the files that have no metadata online and press **Record the N ticked as they are**: they go into the library where they are (no matching, no download, no file changed), with no album, and show in the list below to edit by hand.
 It needs a configured source and the album list (`bdnex init`).
 
 ### Files still being copied: `--settled`

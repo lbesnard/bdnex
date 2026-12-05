@@ -265,3 +265,33 @@ def test_a_file_the_library_has_or_copied_is_counted_as_imported_and_long_lists_
         got = arrivals.look(lib, on, settle=0)
         assert got["counts"]["new"] == 2 and len(got["files"]["new"]) == 1  # counted, not all named
 
+
+
+def test_a_skipped_file_can_be_recorded_as_it_is_from_the_page(env, tmp_path):
+    """No metadata online, or none wanted: the file goes in the library where it is (no album, nothing changed) and leaves the skipped list."""
+    import time
+
+    from api.test_web_more import HEADERS, client
+    from bdnex.library import Library
+
+    settings, book, album = env
+    on = watching(settings, tmp_path)
+    stuck = _fresh_comic(tmp_path / "inbox", "no-metadata.cbz")
+    before = stuck.read_bytes()
+    with Library.for_settings(on) as lib:
+        lib.log_import(str(stuck), "skipped")
+    web = client(on, allow_changes=True)
+    assert web.get("/api/imports").json()["counts"]["skipped"] == 1
+    job = web.post("/api/jobs", json={"command": "record", "queue": True, "preview": False, "paths": [str(stuck)]}, headers=HEADERS).json()["id"]
+    for _ in range(200):
+        if web.get(f"/api/jobs/{job}").json()["status"] not in ("queued", "running"):
+            break
+        time.sleep(0.05)
+    assert web.get(f"/api/jobs/{job}").json()["status"] == "done"
+    counts = web.get("/api/imports").json()["counts"]
+    assert counts["skipped"] == 0 and counts["imported"] == 1  # it is in the library now
+    assert stuck.read_bytes() == before and stuck.exists()  # and untouched, in its folder
+    with Library.for_settings(on, readonly=True) as lib:
+        assert lib.get_file(str(stuck))["album_id"] is None  # no album: it is edited by hand
+    outside = web.post("/api/jobs", json={"command": "record", "queue": True, "preview": False, "paths": ["/etc/hostname"]}, headers=HEADERS)
+    assert outside.status_code == 400  # only inside the collection or a source
