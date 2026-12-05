@@ -13,7 +13,7 @@
   const inMinutes = seconds => seconds < 60 ? "in under a minute" : seconds < 3600 ? `in ${Math.round(seconds / 60)} min` : `in ${Math.floor(seconds / 3600)} h ${Math.round(seconds % 3600 / 60)} min`;
   const outcomeText = o => Object.entries(o || {}).map(([k, n]) => `${n} ${k}`).join(", ") || "no file";
 
-  async function watchPanel() {
+  async function watchPanel(scope) {
     let data = await api("/api/imports");
     const ticked = new Set(), progress = el("div", {}), opened = new Set(), box = el("div", {});  // kept from one drawing to the next
     let nextSpan = null;
@@ -94,6 +94,7 @@
           followJob(job.id, progress, st => { if (st === "done") again(); });
         } }, `Clear the ${c.clearable} imported originals…`), el("span", { class: "hint" }, "to the trash: only files that are copied and unchanged since")) : null, data.sources.length && !waiting ? el("div", { class: "hint" }, "Nothing is waiting in the folders.") : null,
       runs.length ? el("details", { open: true }, el("summary", {}, "Latest automatic imports"), ...runs) : null,
+      scope.startsWith("run:") ? el("div", { class: "hint" }, "Below: what the run you picked put in the library: the albums it linked, and the files it put in the holding folder. A file it did not match, or found in the library already, is still in its folder: it is in the run's own list above.") : null,
       el("div", { class: "hint" }, `Below: the files taken from the import folders (${data.added.day} in the last day, ${data.added.week} in the last 7 days). The filters count only these files, not the whole library.`));
     };
     // The panel keeps itself up to date: the next import's time, the files waiting, a run that ends (then the list below is drawn again, unless you are in the middle of ticking files).
@@ -114,7 +115,7 @@
     return box;
   }
 
-  const draw = async params => drawLibrary(params || new URLSearchParams(), { id: "imports", title: "Imports", scoped: true, top: await watchPanel(),
+  const draw = async params => drawLibrary(params || new URLSearchParams(), { id: "imports", title: "Imports", scoped: true, top: await watchPanel((params || new URLSearchParams()).get("scope") || ""),
     subtitle: "What was imported lately, and what waits in the import folders. The list is the Library's (the same filters, forms and actions), limited to the files taken from the import folders in the time you choose." });
 
   const order = Object.entries(VIEWS);

@@ -52,10 +52,14 @@ def imported_where(scoped: str) -> str:
     """The files an import took from an import folder in a window (``"last 7 days"``, or ``"last 7 days|_unsorted"`` with the name of the holding folder): the albums the
     import log says were tagged from a path under a source (stored `@alias/...`), the copies made from one, and the files put in the holding folder (they have no album).
     Not the files that merely came into the library (a collection import, a rematch): the Imports page is about the inbox."""
-    if scoped.startswith("run:"):  # one run of the watch: `run:<start>:<end>` (seconds), a little wider each side; what its imports linked to an album
-        _, start, end = scoped.split(":")
-        return (f"f.album_id IN (SELECT album_id FROM import_log WHERE outcome IN ('tagged', 'partial') AND album_id IS NOT NULL "
-                f"AND at >= datetime({float(start) - 2}, 'unixepoch') AND at <= datetime({float(end) + 2}, 'unixepoch'))")
+    if scoped.startswith("run:"):  # one run of the watch: `run:<start>:<end>` (seconds), a little wider each side; what its imports linked to an album, and what it put in the holding folder
+        window, _, home = scoped.partition("|")
+        _, start, end = window.split(":")
+        since, until = f"datetime({float(start) - 2}, 'unixepoch')", f"datetime({float(end) + 2}, 'unixepoch')"
+        parts = [f"f.album_id IN (SELECT album_id FROM import_log WHERE outcome IN ('tagged', 'partial') AND album_id IS NOT NULL AND at >= {since} AND at <= {until})"]
+        if home.strip("/"):
+            parts.append(f"(substr(f.path, 1, {len(home.strip('/')) + 1}) = '{home.strip('/').replace(chr(39), chr(39) * 2)}/' AND f.added >= {since} AND f.added <= {until})")
+        return "(" + " OR ".join(parts) + ")"
     scope, _, home = scoped.partition("|")
     since = f"datetime('now', '-{DAYS[scope]} days')"
     parts = [f"f.album_id IN (SELECT album_id FROM import_log WHERE outcome IN ('tagged', 'partial') AND album_id IS NOT NULL AND path LIKE '@%' AND at >= {since})",

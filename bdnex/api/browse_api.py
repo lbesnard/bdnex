@@ -173,7 +173,7 @@ def parse_scope(scope: str, home: str = "") -> Optional[str]:
     if not scope or scope == "any time":
         return None
     if __import__("re").fullmatch(r"run:\d+(\.\d+)?:\d+(\.\d+)?", scope):
-        return scope  # (one run of the watch: the Imports page's click on a run)
+        return f"{scope}|{home}" if home else scope  # (one run of the watch: the Imports page's click on a run; what it put in the holding folder is part of it)
     if scope not in browse.ADDED_SQL:
         raise HTTPException(400, f"scope is one of: {', '.join(browse.ADDED_SQL)}, any time")
     return f"{scope}|{home}" if home else scope  # (with the holding folder: what was put there came from the inbox too)
