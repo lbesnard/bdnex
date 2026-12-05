@@ -7,7 +7,7 @@
     ["new", "Ready to import", "Imported at the next automatic import, or press “Import now”."],
     ["changing", "Still being copied", "Changed a moment ago, so it may not be complete. It is imported automatically once it has stopped changing."],
     ["skipped", "Not matched", "An import found no album it was sure of, so the file stayed in its folder. Tick the ones to put in the holding folder (no album, edit them by hand below), or ask about them again on the Tasks page (“import: only files skipped earlier”)."],
-    ["duplicate", "Already in the library", "An import found this album (or this very file) in the library, so the file stayed in its folder and is not looked at again. Tick the ones to trash (restorable), or `--retry-skipped` asks again."],
+    ["duplicate", "Already in the library", "An import found this very file in the library, so it stayed in its folder and is not looked at again. Tick the ones to trash (restorable) or compare them first. (Another file of an album that has one is taken as a spare version: the Duplicates page decides.)"],,
     ["corrupted", "Corrupted", "The archive is damaged (a page fails its check, or it does not open). It is left where it is and never put in the holding folder: download it again."]];
   const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const inMinutes = seconds => seconds < 60 ? "in under a minute" : seconds < 3600 ? `in ${Math.round(seconds / 60)} min` : `in ${Math.floor(seconds / 3600)} h ${Math.round(seconds % 3600 / 60)} min`;

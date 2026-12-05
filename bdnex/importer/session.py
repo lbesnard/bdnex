@@ -455,6 +455,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
     def _skipped_before(self, path: str) -> bool:
         """You (or the matching) skipped this file, and no new albums have been downloaded since."""
         last = self.library.last_import(path)
+        if self.park and last and last["outcome"] == DUPLICATE and last["score"] is not None:
+            return False  # (the watch takes another file of the same album as a spare version now: the ones set aside before are looked at again; identical files stay remembered)
         if self.retry_skipped or not last or last["outcome"] not in (SKIPPED, DUPLICATE):  # (a duplicate is as settled as a skip: asking again every 15 minutes finds the same thing)
             return False
         refreshed = self.library.get_meta("sitemaps_at")
@@ -815,6 +817,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         action = self.settings.duplicates.action
         if action != "ask":
             return action
+        if self.park and not self.pretend and what == "album already linked":
+            return "keep_both"  # the watch: another file of an album that has one (a CBR and a CBZ, two scans) is a spare version, which the Duplicates page decides; nothing is deleted
         if self.auto == "all" or self.prompter is None or self.pretend:
             return "skip"  # never silently create/replace duplicates; a preview does not ask
         chooser = getattr(self.prompter, "resolve_duplicate", None)

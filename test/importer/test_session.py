@@ -558,3 +558,36 @@ def test_a_missing_series_page_leaves_the_album_partial_and_a_later_fetch_comple
     assert again.results[0].outcome == TAGGED
     album = env.lib.get_album(env.lib.get_file(path)["album_id"])
     assert not album["extra"].get("partial") and album["series"] == "Nains"
+
+
+def test_the_watch_takes_another_file_of_the_same_album_as_a_spare_version(web, make_cbz):
+    """An unattended run cannot ask: a different file of an album that has one (a CBR and a CBZ, two scans) becomes a spare version for the Duplicates page, not a file left in the inbox.
+    A file with the very same bytes is still left alone (a spare of the same bytes helps nobody)."""
+    env = Env(web, make_settings(match={"strong_threshold": 80}), FakePrompter())  # (the odd file names score 88: strong enough here)
+    env.session.park = True  # (what `import --unattended` sets)
+    env.session.prompter = None
+    env.source.update_sitemaps()
+    env.source.album_info = lambda url, recache=False: Bedetheque.album_info(env.source, ALBUM_URL, recache)
+    first = make_cbz("a Nains - T01 - Redwin de la forge.cbz")
+    second = make_cbz("b Nains - T01 - Redwin de la forge.cbz", pages=4)
+    r1 = env.session.import_file(first)
+    r2 = env.session.import_file(second)
+    assert r1.outcome == TAGGED and r2.outcome == TAGGED and "spare version" in r2.note, (r1.note, r2.note)
+    assert env.lib.get_file(first)["spare"] == 0 and env.lib.get_file(second)["spare"] == 1
+    twin = str(os.path.join(os.path.dirname(first), "twin.cbz"))
+    with open(first, "rb") as src, open(twin, "wb") as dst:
+        dst.write(src.read())
+    assert env.session.import_file(twin).outcome == DUPLICATE and env.lib.get_file(twin) is None  # identical bytes: not kept
+    env.lib.close()
+
+
+def test_the_watch_looks_again_at_a_file_it_set_aside_as_another_file_of_a_known_album(web, make_cbz):
+    env = Env(web, make_settings(), FakePrompter())
+    env.session.park = True
+    env.source.update_sitemaps()
+    path = make_cbz("c Nains - T01 - Redwin de la forge.cbz")
+    env.lib.log_import(path, "duplicate", 95, None)  # (logged by an older version: the same album, a different file)
+    assert env.session._skipped_before(path) is False
+    env.lib.log_import(path, "duplicate", None)  # (the very same bytes)
+    assert env.session._skipped_before(path) is True
+    env.lib.close()

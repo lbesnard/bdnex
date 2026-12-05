@@ -519,6 +519,8 @@ by it (`bdnex ls --files embedded:nains`). Recorded files are not "skipped": the
 `bdnex import --album ADDRESS FILE --keep-both` links the file to the album even when another file already holds it; the new one
 becomes a spare version (see `bdnex duplicates`). Only the library changes, so it also works with `--database-only`.
 
+The folder watch (`import --unattended`) does this by itself: it cannot ask, so another file of an album that already has one (a CBZ and a CBR, two scans) is taken as a spare version, and the Duplicates page decides which to keep. A file with the very same bytes is left in its folder instead (the Imports page lists it under "Already in the library" and can send it to the trash). `duplicates.action` set to anything but `ask` wins.
+
 ### Filling the library without touching a file: `--database-only`
 
 `bdnex import --database-only ~/comics` matches, reads the album pages and records everything in the library, and
