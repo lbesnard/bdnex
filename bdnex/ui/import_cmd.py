@@ -165,6 +165,12 @@ def _link_bdtheque(args, settings, library, out) -> int:
     return 0
 
 
+def _where(settings, path: str) -> str:
+    """A file as the import lists it: its path below the import folder it is in (the folder is the same for all), else the whole path."""
+    source = settings.source_for(path)
+    return os.path.relpath(path, source.folder) if source is not None else path
+
+
 def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
     """``configure_logging=False``: a caller that owns the logging (the review screen's fetch thread) keeps its handlers."""
     # a bare `--auto` must not take the next word (a path) as its value: only `--auto=all` has one
@@ -289,21 +295,26 @@ def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
     if report.results:
         banner("Result", stream=out)
     reader = None  # opened at the first album to show, once for all the lines (not one library per line)
-    for r in report.results:
-        if r.outcome == ALREADY and not args.verbose and "not fetched yet" not in r.note:
-            continue  # thousands of "already imported" lines would hide the rest; the summary counts them
-        on = color.enabled(out)
-        score = color.paint_score(f"{r.score:5.1f}", r.score, on) if r.score is not None else "  -  "
-        label = OUTCOME_LABELS.get(r.outcome, r.outcome)
-        print(f"{color.paint(f'{label:<9}', results.style(r.outcome), on)} {score}  {r.path}", file=out)
-        if r.album_id is not None and r.outcome in ("tagged", "partial", "skipped", "duplicate"):
-            if reader is None:
-                reader = Library.for_settings(settings)
-            album = reader.get_album(r.album_id)
-            if album:
-                print(f"             -> {describe.short(album)}", file=out)
-        if r.note:
-            print(f"             {r.note}", file=out)
+    on = color.enabled(out)
+    for outcome in (TAGGED, PARTIAL, SKIPPED, DUPLICATE, FAILED, PRETEND, ALREADY):  # one block per outcome: what happened to each kind of file, and why, said once
+        group = [r for r in report.results if r.outcome == outcome and not (outcome == ALREADY and not args.verbose and "not fetched yet" not in r.note)]
+        if not group:
+            continue
+        notes = {r.note for r in group}
+        shared = next(iter(notes)) if len(notes) == 1 and notes != {""} else ""  # (the same reason for all: in the head, not on every line)
+        lines = []
+        for r in group:
+            line = _where(settings, r.path) + (f" ({r.score:.0f}%)" if r.score is not None and outcome in (TAGGED, PARTIAL, PRETEND) else "")
+            lines.append(line)
+            if r.album_id is not None and outcome in ("tagged", "partial", "skipped", "duplicate"):
+                if reader is None:
+                    reader = Library.for_settings(settings)
+                album = reader.get_album(r.album_id)
+                if album:
+                    lines.append(f"-> {describe.short(album)}")
+            if r.note and not shared:
+                lines.append(f"· {r.note}")
+        print(results.block(OUTCOME_LABELS.get(outcome, outcome), f"{len(group)} file(s)" + (f" - {shared}" if shared else ""), lines, on, kind=outcome), file=out)
     if reader is not None:
         reader.close()
     if report.results:

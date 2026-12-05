@@ -135,22 +135,32 @@ def _run_items(settings, job, limit: int = 5000) -> list[dict[str, Any]]:
                  "album": " ".join(x for x in (r["series"], f"T{r['volume']}" if r["volume"] else None, r["title"]) if x) or None} for r in rows]
 
 
-_LINE = __import__("re").compile(r"^(complete|matched|skipped|duplicate|failed|already|pretend)\s+(?:(\d+(?:\.\d+)?)|-)\s+(/.+)$")
+_HEAD = __import__("re").compile(r"^●\s+(complete|matched|skipped|duplicate|failed|already|pretend)\s+(\d+) file\(s\)(?: - (.*))?$")
+_SCORE = __import__("re").compile(r"^(.*) \((\d+)%\)$")
 _WORDS = {"complete": "imported", "matched": "partial", "skipped": "skipped", "duplicate": "duplicate", "failed": "failed", "already": "already", "pretend": "pretend"}
 
 
 def _from_output(text: list[str]) -> list[dict[str, Any]]:
-    """The files of an import's ``Result`` listing: ``<outcome> <score> <path>``, then (indented) ``-> album`` and the note."""
+    """The files of an import's ``Result`` blocks: ``● failed  6 file(s) - the reason`` then one line a file (``name`` or ``name (96%)``), its ``-> album`` and its own ``· note``."""
     items: list[dict[str, Any]] = []
+    word, shared = None, ""
     for line in (t.strip() for t in text):
-        got = _LINE.match(line)
-        if got:
-            word, score, path = got.groups()
-            items.append({"name": os.path.basename(path), "outcome": _WORDS[word], "score": float(score) if score else None, "why": "", "album": None})
-        elif items and line.startswith("->"):
+        head = _HEAD.match(line)
+        if head:
+            word, shared = head.group(1), head.group(3) or ""
+            continue
+        if word is None:
+            continue
+        if not line or line.startswith(("See ", "bdnex ", "(`")) or line[0].isdigit() and "file(s)" in line:
+            word = None  # (the closing lines are no file)
+        elif line.startswith("->") and items:
             items[-1]["album"] = line[2:].strip()
-        elif items and not items[-1]["why"] and not line.startswith(("See ", "(", "bdnex")) and line and not line[0].isdigit() and not _LINE.match(line):
-            items[-1]["why"] = line[:200]
+        elif line.startswith("· ") and items:
+            items[-1]["why"] = line[2:][:200]
+        else:
+            scored = _SCORE.match(line)
+            name, score = (scored.group(1), float(scored.group(2))) if scored else (line, None)
+            items.append({"name": os.path.basename(name), "outcome": _WORDS[word], "score": score, "why": shared[:200], "album": None})
     return items
 
 

@@ -39,6 +39,8 @@ def look(library, settings, settle: float) -> dict[str, Any]:
             last = library.last_import(path)
             state = "skipped" if last and last["outcome"] == "skipped" else "duplicate" if last and last["outcome"] == "duplicate" else "changing" if changing(path, settle) else "new"
             problem = None
+            if state == "duplicate":  # (the log keeps no note: the same bytes were logged with no score, the same album with the best guess's score)
+                problem = "the identical file is in the library" if last["score"] is None else "another file of the same album is in the library: compare them"
             if last and last["outcome"] in ("skipped", "failed") and state != "changing":  # (one an import looked at and could not link: is it damaged?)
                 known = unsorted.damage_known(path)
                 if known or reads:
