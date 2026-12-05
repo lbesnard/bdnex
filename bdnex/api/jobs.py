@@ -261,6 +261,10 @@ SPECS: dict[str, Spec] = {
     "init": Spec("Download the album list (init)", True, _simple("init_cmd", lambda o, s: []), preview=False, lane="site"),
     "record": Spec("Record files as they are", True,
                    _simple("import_cmd", lambda o, s: ["--as-is", *_preview(o), *_paths(o, s)]), fields=("paths",)),
+    "park": Spec("Put files in the holding folder (no matching)", True,
+                 _simple("import_cmd", lambda o, s: ["--park", *_preview(o), *_paths(o, s)]), fields=("paths",), exclusive=True),  # (moves or copies files)
+    "clear-sources": Spec("Clear the import folders of what was copied (to the trash)", True,
+                          _simple("import_cmd", lambda o, s: ["--clear-sources", *_preview(o)]), exclusive=True),  # (the one thing that removes anything from a `copy` source)
     "import": Spec("Match and read new files (import)", True, _import_command, fields=("paths", "import"), lane="site",
                    exclusive=lambda o: (o.get("files") or "") != "database_only"),  # `--database-only` changes no comic file; any other import may move or write them
     "watch": Spec("Watch the import sources (automatic import)", True, _import_command, listed=False, lane="site", exclusive=True),  # (copies or moves what arrives)

@@ -22,7 +22,7 @@ bar and a **Skip**, and the **Set up your library…** card on the Overview open
 |---|---|
 | **Overview** | the numbers (albums, series, files, to review, damaged files...), files by format, albums by decade. Click a tile to see its files |
 | **Library** | **the main view**: your whole collection, to look at, check, edit and act on. [Below](#the-library) |
-| **Imports** | the [Library](#the-library) opened on the files added in the last 7 days (the same list, filters, forms and actions), with the [folder watch](importing.md#watching-the-sources-watchenabled) above it: on or off, when it looks next, **Look now**, and what waits in the import folders (new, still being copied, skipped) |
+| **Imports** | the [Library](#the-library) opened on the files added in the last 7 days (the same list, filters, forms and actions), with the [folder watch](importing.md#watching-the-sources-watchenabled) above it: on or off, when it looks next, **Look now**, and what waits in the import folders (new, still being copied, skipped), **Put the ticked in the holding folder**, the "To sort" link to the files nothing was matched to, and **Clear the imported originals** (to the trash) |
 | **Series** | each series with a progress bar; open one to see every volume, filled when you have it, dashed when you miss it, with a ♡ to put a missing one on the [wishlist](#wishlist), and **Mark this series as complete** when nothing more is wanted (no integrale, say) |
 | **Wishlist** | albums you want and do not have yet: [add them from the album list](#wishlist) |
 | **People** | every credited name and their albums: [merge, rename, split](#people) |

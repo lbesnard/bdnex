@@ -25,6 +25,7 @@ import:
   workers: 0                            # processes that match names and read each file ahead (check + checksum, once); 0 = CPU cores - 1, 1 = none
   lookahead: 100                        # files matched ahead of the one you are reviewing
   outside: ask                          # files imported from outside `collection_path`: ask | move | copy | leave
+  unsorted: _unsorted                   # a folder of the collection for the files of a source that nothing could be matched to (the folder watch, `import --unattended`): they are put (moved or copied, as the source says) and recorded with no album; empty: they stay in the source
   sources: []                           # folders to copy or move comics from (see the docs)
   thumbnails: auto                      # a picture of the file's first page beside the match question: auto | kitty | iterm2 | never
   series: ask                           # several files in a folder: ask | always (assume a series) | never (match each file alone)

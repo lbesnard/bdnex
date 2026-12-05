@@ -13,6 +13,9 @@ from pathlib import Path
 from typing import Any, Optional
 
 
+CLEARED = "original of a copy in the library: cleared from the import folder"  # the reason of an original `import --clear-sources` trashed
+
+
 class TrashError(OSError):
     """A trashed file can not be restored or deleted, and why: the record is kept."""
 
@@ -108,7 +111,7 @@ def restore(library, entry_id: int, settings=None) -> Optional[str]:
         if not _inside(settings.trash_path, trashed):
             raise TrashError(f"{trashed} is not in the trash folder ({settings.trash_path}): the record is kept, the file is not touched")
         source = settings.source_for(entry["path"])
-        if source is not None and source.mode == "copy":
+        if source is not None and source.mode == "copy" and entry.get("reason") != CLEARED:  # (an original that was cleared from the source goes back to it: that is the point of the trash)
             raise TrashError(f"{entry['path']} is in the read-only source {source.alias!r}: bdnex never writes there")
     if not trashed.exists():
         if settings is not None and not Path(settings.trash_path).exists():
@@ -119,7 +122,8 @@ def restore(library, entry_id: int, settings=None) -> Optional[str]:
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(trashed), str(target))
     try:
-        library.add_file(str(target), entry["album_id"])
+        if entry.get("reason") != CLEARED:  # a cleared original is a file of the source again, not a file of the library (its copy is)
+            library.add_file(str(target), entry["album_id"])
     except BaseException:
         shutil.move(str(target), str(trashed))  # not registered: back in the trash, where its record still is
         raise

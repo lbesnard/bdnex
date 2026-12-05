@@ -118,6 +118,7 @@ class Import(_Section):
     lookahead: int = Field(ge=1)
     outside: Literal["ask", "move", "copy", "leave"]
     series: Literal["ask", "always", "never"]
+    unsorted: str = "_unsorted"  # a folder of the collection where the files of a source that nothing could be matched to are put (empty: they stay in the source)
     thumbnails: Literal["auto", "kitty", "iterm2", "never"]
     sources: list[Source]
 

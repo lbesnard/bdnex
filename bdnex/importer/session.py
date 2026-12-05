@@ -20,7 +20,7 @@ from typing import Callable, Optional
 
 from bdnex import trash
 from bdnex.config import Settings
-from bdnex.importer import covers, folders
+from bdnex.importer import covers, folders, unsorted
 from bdnex.importer.matching import Match, Recommendation, find_matches, recommend
 from bdnex.importer.pipeline import match_ahead, resolve_workers
 from bdnex.importer.source import Candidate, MetadataSource
@@ -60,8 +60,10 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                  cover_check: Optional[bool] = None, series: Optional[str] = None,
                  phase: Optional[Callable[[str, str], None]] = None, retry_skipped: bool = False,
                  files_untouched: bool = False, verbosity: int = 1,
-                 pinned: Optional[Candidate] = None, duplicates: Optional[str] = None, refetch: Optional[bool] = None, settled: float = 0):
+                 pinned: Optional[Candidate] = None, duplicates: Optional[str] = None, refetch: Optional[bool] = None, settled: float = 0, park: bool = False):
         self.library = library
+        self.park = park  # an unattended run: a file of a source that was skipped is put in the holding folder (`import.unsorted`)
+        self._unsettled: set[str] = set()  # files left for the next run because they are still being written
         self.settled = settled  # seconds a file must have stood still to be imported (`--settled`): one still being copied is left for the next run
         self._fresh: set[str] = set()  # album pages the queue has just downloaded
         self.refetch = refetch  # None: --force also asks the site again; False: match again but read the stored pages
@@ -121,7 +123,9 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         the page queue, the cover threads (they wait out a polite delay and would keep the program from exiting) and the matching."""
         self._stopped = False
         try:
-            return self._run(paths)
+            report = self._run(paths)
+            self._park_skipped(report)
+            return report
         except BaseException:
             stream = getattr(self, "_stream", None)
             if stream is not None:
@@ -606,12 +610,28 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         kept = []
         for path in files:
             if changing(path, self.settled, now):
+                self._unsettled.add(path)
                 report.results.append(ImportResult(path, SKIPPED, note=f"changed in the last {self.settled:g} s (still being copied?): left for the next run"))
             else:
                 kept.append(path)
         if len(kept) != len(files):
             self.progress(f"{len(files) - len(kept)} file(s) changed in the last {self.settled:g} s: left for the next run")
         return kept
+
+    def _park_skipped(self, report: ImportReport) -> None:
+        """An unattended run: what it skipped, in a source, goes to the holding folder (recorded with no album) so the import folder empties and the files that need you
+        are in one place. Not a file still being written, not a preview, not ``--database-only`` (no file moves)."""
+        if not self.park or self.pretend or self.files_untouched or unsorted.folder(self.settings) is None:
+            return
+        for result in report.results:
+            if result.outcome != SKIPPED or result.path in self._unsettled or self.settings.source_for(result.path) is None:
+                continue
+            try:
+                put = unsorted.park(self.library, self.settings, result.path)
+            except (unsorted.Refused, OSError) as err:
+                logger.info(f"{result.path}: not put in the holding folder: {err}")
+                continue
+            result.note = (result.note + "; " if result.note else "") + f"{put['how']} to the holding folder: {put['path']}"
 
     @staticmethod
     def _collect(paths: list[str]) -> list[str]:

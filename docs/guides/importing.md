@@ -543,7 +543,23 @@ is a task in the list of runs ("Watch the import sources"), and the setting can 
 A file is taken only once it has stood still for `watch.settle` seconds (60), so a file still being copied into the folder waits for the next look.
 The **Imports** page is the [Library](webapp.md#the-library) (the same list, filters, forms and actions) opened on the files added in the last 7 days, with the
 watch above it: on or off, when it looks next, its latest runs, what waits in the folders (new, still being copied, skipped) and **Look now**, which starts the
-same task at once. A file that cannot be matched with confidence is not moved anywhere: it stays in its folder, listed as skipped. Tick the files that have no metadata online and press **Record the N ticked as they are**: they go into the library where they are (no matching, no download, no file changed), with no album, and show in the list below to edit by hand.
+same task at once. A file that cannot be matched with confidence goes to the **holding folder** (see below). On the page you can also tick the waiting or skipped files and press **Put the N ticked in the holding folder**, and **Clear the N imported originals…** empties a `copy` source of what is already in the library.
+
+#### The holding folder: `import.unsorted`
+
+An unattended run (the watch, `import --unattended`) that cannot match a file of a source puts it in `import.unsorted` (default `_unsorted`, a folder of the collection,
+under the source's name and its sub-folders) and records it in the library with **no album**: a `move` source moves it, a `copy` source copies it (the original stays and the
+copy remembers it, so the source is not read again). Nothing is matched, fetched or written, and a file still being written waits. The import folder empties and what needs
+you is in one place: the **Imports** page's "To sort" link, or the folder `_unsorted` in the Library. Give a file its metadata (**Edit this file…**, or **Match with a
+different album…**), then place it like any other (Actions → move). Empty `import.unsorted` to leave skipped files in their source. Files you skip yourself in an
+interactive import stay where they are. By hand: `bdnex import --park FILE...` (`-n` previews).
+
+#### Clearing a copy source: `import --clear-sources`
+
+A `copy` source is read-only: bdnex never writes, moves or deletes there, with this one exception, which you ask for (`bdnex import --clear-sources`, or **Clear the N imported
+originals…** on the Imports page). An original goes **to the trash** (restorable, `bdnex trash restore`; the Trash page puts it back in its source) only when it is
+unchanged since its copy was made (the size and date the copy recorded) and its copy is in the library and on disk. New, skipped, changed and still-being-copied files are never
+touched, and the folders it leaves empty go. `-n` lists what would go.
 It needs a configured source and the album list (`bdnex init`).
 
 ### Files still being copied: `--settled`

@@ -198,7 +198,7 @@ def test_the_import_folders_say_what_is_new_still_changing_or_skipped(env, tmp_p
     os.utime(old, (time.time() - 7200, time.time() - 7200))
     with Library.for_settings(on) as lib:
         got = arrivals.look(lib, on, settle=0)
-        assert got["counts"] == {"imported": 0, "skipped": 0, "changing": 0, "new": 2}
+        assert got["counts"] == {"imported": 0, "skipped": 0, "changing": 0, "new": 2, "clearable": 0}
         got = arrivals.look(lib, on, settle=3600)  # (the change time of both is just now: neither has stood still for an hour)
         assert got["counts"]["changing"] == 2 and got["counts"]["new"] == 0
         assert {f["name"] for f in got["files"]["changing"]} == {"fresh.cbz", "old.cbz"} and got["sources"][0]["present"] is True
@@ -260,7 +260,7 @@ def test_a_file_the_library_has_or_copied_is_counted_as_imported_and_long_lists_
         lib.add_file(str(copy))
         lib.record_origin(str(copy), str(inbox / "copied.cbz"), 1, 1.0)
         got = arrivals.look(lib, on, settle=0)
-        assert got["counts"] == {"imported": 2, "skipped": 0, "changing": 0, "new": 2}
+        assert got["counts"] == {"imported": 2, "skipped": 0, "changing": 0, "new": 2, "clearable": 0}
         monkeypatch.setattr(arrivals, "LIST_MAX", 1)
         got = arrivals.look(lib, on, settle=0)
         assert got["counts"]["new"] == 2 and len(got["files"]["new"]) == 1  # counted, not all named

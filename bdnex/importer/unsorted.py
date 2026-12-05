@@ -1,0 +1,129 @@
+"""The holding folder, and clearing what an import folder no longer needs.
+
+A file of an import source that nothing could be matched to is *parked*: put in ``import.unsorted`` (a folder inside the collection) and recorded in the library with
+no album, so the import folder empties and the files that need you have one place, the Imports page. A ``move`` source moves it, a ``copy`` source copies it (the
+original stays, and the copy remembers it, so the source is not read again). Nothing is matched, fetched or written: the file is as it came.
+
+``clear_sources`` is the one place bdnex removes anything from a ``copy`` source: an original that is unchanged since its copy was made (the size and date the copy
+recorded) and whose copy is in the library and on disk goes to the trash, where ``bdnex trash`` restores it.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+from bdnex import trash
+from bdnex.library.scan import COMIC_EXTENSIONS, iter_comic_files
+
+logger = logging.getLogger(__name__)
+JUNK = {".DS_Store", "Thumbs.db", "desktop.ini"}
+
+
+class Refused(ValueError):
+    """The file is not parked, and why (nothing was changed)."""
+
+
+def folder(settings) -> Optional[Path]:
+    """The holding folder (inside the collection), or ``None`` when ``import.unsorted`` is empty."""
+    name = (settings.import_.unsorted or "").strip().strip("/")
+    if not name or ".." in Path(name).parts or os.path.isabs(name):
+        return None
+    return Path(settings.require_collection()) / name
+
+
+def park(library, settings, path: str) -> dict[str, Any]:
+    """Put a file of an import source in the holding folder and record it with no album. Returns ``{"path": where it is now, "how": "copied" | "moved"}``.
+    Raises :class:`Refused` (not under a source, no holding folder set, unreadable, not there)."""
+    home = folder(settings)
+    if home is None:
+        raise Refused("`import.unsorted` is empty: there is no holding folder")
+    source = settings.source_for(path)
+    if source is None:
+        raise Refused(f"{path} is not under an import source")
+    src = os.path.abspath(path)
+    if not os.path.isfile(src) or not src.lower().endswith(COMIC_EXTENSIONS):
+        raise Refused(f"{path} is not a comic file that is there")
+    if library.get_origin(src) is not None:
+        raise Refused(f"{path} was already copied into the collection")
+    dest = trash.unique(home / source.alias / os.path.relpath(src, source.folder))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    stat = os.stat(src)
+    if source.mode == "copy":
+        part = dest.with_name(dest.name + ".part")
+        shutil.copy2(src, part)  # (a half-written copy never has the name of a comic: nothing reads it)
+        os.replace(part, dest)
+    else:
+        shutil.move(src, str(dest))
+        prune(os.path.dirname(src), source.folder)
+    try:
+        library.add_file(str(dest))
+        if source.mode == "copy":
+            library.record_origin(str(dest), src, stat.st_size, stat.st_mtime)
+    except Exception as err:  # the file is where it should be: the next `check` finds it; do not undo a good placement
+        logger.warning(f"{dest}: put in the holding folder, but the library could not record it: {err}")
+    return {"path": str(dest), "how": "copied" if source.mode == "copy" else "moved"}
+
+
+def prune(start: str, root: str) -> None:
+    """Remove ``start`` and the folders above it that a file left empty (system leftovers ignored), up to but never including ``root``."""
+    folder_ = os.path.abspath(start)
+    root = os.path.abspath(root)
+    while folder_ != root and folder_.startswith(root + os.sep):
+        try:
+            names = os.listdir(folder_)
+            if any(name not in JUNK and not name.startswith("._") for name in names):
+                return
+            for name in names:
+                os.remove(os.path.join(folder_, name))
+            os.rmdir(folder_)
+        except OSError:
+            return
+        folder_ = os.path.dirname(folder_)
+
+
+def clearable(library, source, path: str) -> Optional[dict[str, Any]]:
+    """The copy that makes the original at ``path`` (in a ``copy`` source) unnecessary, or ``None``: it was never copied, it changed at the source since, or the copy is
+    not in the library and on disk any more."""
+    if source.mode != "copy":
+        return None
+    copied = library.get_origin(path)
+    if copied is None or not os.path.isfile(copied["path"]):
+        return None
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    if stat.st_size != copied["size"] or abs(stat.st_mtime - (copied["mtime"] or 0)) > 2:
+        return None  # edited at the source since: it is not what was copied
+    return copied
+
+
+def clear_sources(library, settings, say: Callable[[str], None] = print, pretend: bool = False) -> dict[str, int]:
+    """Move to the trash the originals, in the ``copy`` sources, that :func:`clearable` says are safe to remove; then the folders they leave empty. A file that is
+    new, skipped, still changing or changed since its copy is never touched. ``pretend``: only say what would go."""
+    done = {"cleared": 0, "kept": 0, "failed": 0}
+    for source in settings.import_.sources:
+        if not os.path.isdir(source.folder):
+            say(f"{source.alias}: the folder is not there")
+            continue
+        for path in iter_comic_files(source.folder):
+            copy = clearable(library, source, path)
+            if copy is None:
+                done["kept"] += 1
+                continue
+            say(f"{'would clear' if pretend else 'clearing'} {os.path.relpath(path, source.folder)}  (copy: {copy['path']})")
+            if pretend:
+                done["cleared"] += 1
+                continue
+            try:
+                trash.move_to_trash(library, settings, path, trash.CLEARED, forget=False)
+                prune(os.path.dirname(path), source.folder)
+                done["cleared"] += 1
+            except OSError as err:
+                say(f"    not cleared: {err}")
+                done["failed"] += 1
+    return done

@@ -1,0 +1,201 @@
+"""The holding folder (files of a source that nothing could be matched to) and clearing the import folders of what was copied."""
+
+import os
+import time
+from pathlib import Path
+import zipfile
+
+import pytest
+import yaml
+
+pytest.importorskip("fastapi")
+
+from api.test_web_features import env  # noqa: E402,F401
+from api.test_web_more import HEADERS, client  # noqa: E402
+from bdnex import trash  # noqa: E402
+from bdnex.config import build_settings  # noqa: E402
+from bdnex.importer import unsorted  # noqa: E402
+from bdnex.importer.session import ImportSession  # noqa: E402
+from bdnex.importer.session_types import SKIPPED, ImportReport, ImportResult  # noqa: E402
+from bdnex.library import Library  # noqa: E402
+
+
+def world(settings, tmp_path, mode, unsorted_name="_unsorted", monkeypatch=None):
+    inbox = tmp_path / "inbox"
+    inbox.mkdir(exist_ok=True)
+    user = {"config_version": 2, "collection_path": str(settings.collection_path), "library": str(settings.library_path),
+            "import": {"sources": [{"path": str(inbox), "mode": mode, "name": "nas"}], "unsorted": unsorted_name}}
+    if monkeypatch is not None:  # the tasks of the page run the command, which reads the configuration file
+        conf = tmp_path / "with-source.yaml"
+        conf.write_text(yaml.safe_dump(user))
+        monkeypatch.setenv("BDNEX_CONFIG", str(conf))
+    return build_settings(user)[0], inbox
+
+
+def comic(folder, name, text="page"):
+    folder.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(folder / name, "w") as z:
+        z.writestr("1.jpg", text.encode() * 20)
+    return folder / name
+
+
+def test_a_file_of_a_move_source_is_moved_to_the_holding_folder_and_recorded_without_an_album(env, tmp_path):
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "move")
+    stuck = comic(inbox / "Some series", "mystery.cbz")
+    with Library.for_settings(on) as lib:
+        put = unsorted.park(lib, on, str(stuck))
+        assert put["how"] == "moved" and put["path"] == str(Path(on.collection_path) / "_unsorted" / "nas" / "Some series" / "mystery.cbz")
+        assert os.path.exists(put["path"]) and not stuck.exists()
+        assert not (inbox / "Some series").exists()  # the folder it left empty goes, the source itself stays
+        assert inbox.exists()
+        row = lib.get_file(put["path"])
+        assert row is not None and row["album_id"] is None
+
+
+def test_a_file_of_a_copy_source_is_copied_and_the_original_stays_and_is_remembered(env, tmp_path):
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "copy")
+    stuck = comic(inbox, "mystery.cbz")
+    before = stuck.read_bytes()
+    with Library.for_settings(on) as lib:
+        put = unsorted.park(lib, on, str(stuck))
+        assert put["how"] == "copied" and stuck.read_bytes() == before  # the original is not touched
+        assert lib.get_origin(str(stuck))["path"] == put["path"]  # so the source is not read again
+        with pytest.raises(unsorted.Refused):
+            unsorted.park(lib, on, str(stuck))  # already copied
+
+
+def test_nothing_is_parked_without_a_holding_folder_outside_a_source_or_for_a_missing_file(env, tmp_path):
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "move", unsorted_name="")
+    stuck = comic(inbox, "a.cbz")
+    with Library.for_settings(on) as lib:
+        with pytest.raises(unsorted.Refused, match="no holding folder"):
+            unsorted.park(lib, on, str(stuck))
+    on, inbox = world(settings, tmp_path, "move")
+    elsewhere = comic(tmp_path / "elsewhere", "b.cbz")
+    with Library.for_settings(on) as lib:
+        with pytest.raises(unsorted.Refused, match="not under an import source"):
+            unsorted.park(lib, on, str(elsewhere))
+        with pytest.raises(unsorted.Refused, match="not a comic file"):
+            unsorted.park(lib, on, str(inbox / "missing.cbz"))
+    assert elsewhere.exists() and stuck.exists()
+    on, _ = world(settings, tmp_path, "move", unsorted_name="../outside")
+    assert unsorted.folder(on) is None  # a holding folder can not climb out of the collection
+
+
+def test_an_unattended_run_parks_what_it_skipped_but_not_what_is_still_being_written(env, tmp_path):
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "move")
+    skipped, writing, outside = comic(inbox, "skipped.cbz"), comic(inbox, "writing.cbz"), comic(tmp_path / "x", "o.cbz")
+    with Library.for_settings(on) as lib:
+        session = ImportSession(lib, source=None, settings=on, park=True)
+        session._unsettled.add(str(writing))
+        report = ImportReport(results=[ImportResult(str(p), SKIPPED) for p in (skipped, writing, outside)])
+        session._park_skipped(report)
+        assert not skipped.exists() and writing.exists() and outside.exists()
+        assert "moved to the holding folder" in report.results[0].note and report.results[1].note == ""
+        for kwargs in ({"park": False}, {"park": True, "pretend": True}, {"park": True, "files_untouched": True}):  # (a preview, --database-only, a run that asks)
+            again = comic(inbox, "again.cbz")
+            ImportSession(lib, source=None, settings=on, **kwargs)._park_skipped(ImportReport(results=[ImportResult(str(again), SKIPPED)]))
+            assert again.exists()
+
+
+def test_clearing_moves_only_the_originals_that_are_unchanged_since_their_copy_to_the_trash(env, tmp_path):
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "copy")
+    done, changed, fresh, lost = comic(inbox, "done.cbz", "a"), comic(inbox, "changed.cbz", "b"), comic(inbox / "sub", "fresh.cbz", "c"), comic(inbox, "lost.cbz", "d")
+    with Library.for_settings(on) as lib:
+        copies = {}
+        for original in (done, changed, lost):
+            copy = tmp_path / "comics" / original.name
+            copy.parent.mkdir(exist_ok=True)
+            copy.write_bytes(original.read_bytes())
+            lib.add_file(str(copy))
+            stat = os.stat(original)
+            lib.record_origin(str(copy), str(original), stat.st_size, stat.st_mtime)
+            copies[original.name] = copy
+        os.utime(changed, (time.time() + 100, time.time() + 100))  # edited at the source after it was copied
+        copies["lost.cbz"].unlink()  # the copy is not on disk any more
+        said = []
+        assert unsorted.clear_sources(lib, on, said.append, pretend=True) == {"cleared": 1, "kept": 3, "failed": 0}
+        assert done.exists() and any("would clear" in line for line in said)  # a preview moves nothing
+        assert unsorted.clear_sources(lib, on, said.append) == {"cleared": 1, "kept": 3, "failed": 0}
+        assert not done.exists() and changed.exists() and fresh.exists() and lost.exists()  # the others are never touched
+        entries = lib.trash_entries()
+        assert len(entries) == 1 and entries[0]["path"].endswith("done.cbz") and os.path.exists(entries[0]["trash_path"])
+        assert trash.restore(lib, entries[0]["id"], on) == str(done) and done.exists()  # and it comes back where it was
+        assert lib.get_file(str(done)) is None  # as a file of the source, not of the library
+
+
+def test_the_park_and_clear_tasks_of_the_page(env, tmp_path, monkeypatch):
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "copy", monkeypatch=monkeypatch)
+    stuck, imported = comic(inbox, "stuck.cbz", "s"), comic(inbox, "imported.cbz", "i")
+    with Library.for_settings(on) as lib:
+        copy = tmp_path / "comics" / "imported.cbz"
+        copy.parent.mkdir(exist_ok=True)
+        copy.write_bytes(imported.read_bytes())
+        lib.add_file(str(copy))
+        stat = os.stat(imported)
+        lib.record_origin(str(copy), str(imported), stat.st_size, stat.st_mtime)
+    web = client(on, allow_changes=True)
+
+    def run(command, **options):
+        job = web.post("/api/jobs", json={"command": command, "queue": True, "preview": False, **options}, headers=HEADERS)
+        assert job.status_code == 200, job.text
+        for _ in range(200):
+            status = web.get(f"/api/jobs/{job.json()['id']}").json()
+            if status["status"] not in ("queued", "running"):
+                return status
+            time.sleep(0.05)
+        raise AssertionError("did not finish")
+
+    first = run("park", paths=[str(stuck)])
+    assert first["status"] == "done", first["lines"]
+    assert stuck.exists() and (Path(on.collection_path) / "_unsorted" / "nas" / "stuck.cbz").exists()  # a copy source: copied, the original stays
+    got = web.get("/api/imports").json()["counts"]
+    assert got["clearable"] == 2  # both originals have a copy now
+    assert run("clear-sources")["status"] == "done"
+    assert not stuck.exists() and not imported.exists()
+    assert web.post("/api/jobs", json={"command": "park", "preview": False, "paths": ["/etc/hostname"]}, headers=HEADERS).status_code == 400
+
+
+def test_emptied_folders_go_up_to_but_never_including_the_source_and_a_real_file_stops_it(tmp_path):
+    root = tmp_path / "inbox"
+    deep = root / "a" / "b"
+    deep.mkdir(parents=True)
+    (deep / ".DS_Store").write_bytes(b"x")  # system leftovers do not keep a folder
+    (root / "a" / "._x").write_bytes(b"x")
+    unsorted.prune(str(deep), str(root))
+    assert root.exists() and not (root / "a").exists()
+    keep = root / "k" / "sub"
+    keep.mkdir(parents=True)
+    (root / "k" / "real.txt").write_bytes(b"x")  # a real file in a parent: it stays, and so does everything above it
+    unsorted.prune(str(keep), str(root))
+    assert not keep.exists() and (root / "k").exists()
+    outside = tmp_path / "other"
+    outside.mkdir()
+    unsorted.prune(str(outside), str(root))  # not under the root: left alone
+    assert outside.exists()
+
+
+def test_an_original_is_cleared_only_when_its_size_and_date_are_those_the_copy_recorded(env, tmp_path):
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "copy")
+    original = comic(inbox, "x.cbz", "x")
+    copy = tmp_path / "comics" / "x.cbz"
+    copy.parent.mkdir(exist_ok=True)
+    copy.write_bytes(original.read_bytes())
+    source = on.import_.sources[0]
+    with Library.for_settings(on) as lib:
+        lib.add_file(str(copy))
+        stat = os.stat(original)
+        lib.record_origin(str(copy), str(original), stat.st_size, stat.st_mtime + 1.5)  # a second and a half apart: the same file (clocks of two disks)
+        assert unsorted.clearable(lib, source, str(original)) is not None
+        lib.record_origin(str(copy), str(original), stat.st_size, stat.st_mtime + 5)  # five seconds: it changed
+        assert unsorted.clearable(lib, source, str(original)) is None
+        lib.record_origin(str(copy), str(original), stat.st_size + 1, stat.st_mtime)  # another size, the same date: it changed
+        assert unsorted.clearable(lib, source, str(original)) is None
+        assert unsorted.clearable(lib, on.import_.sources[0].__class__(path=str(inbox), mode="move", name="nas"), str(original)) is None  # a move source: nothing is cleared

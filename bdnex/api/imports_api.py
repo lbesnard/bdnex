@@ -20,7 +20,7 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
     @app.get("/api/imports", dependencies=guarded,
              summary="The folder watch (on or off, when it looks next, its latest runs) and what waits in the import folders: new, still being copied, skipped")
     def imports_state() -> dict[str, Any]:
-        found: dict[str, Any] = {"sources": [], "counts": {"imported": 0, "skipped": 0, "changing": 0, "new": 0}, "files": {"skipped": [], "changing": [], "new": []}, "max": arrivals.LIST_MAX}
+        found: dict[str, Any] = {"sources": [], "counts": {"imported": 0, "skipped": 0, "changing": 0, "new": 0, "clearable": 0}, "files": {"skipped": [], "changing": [], "new": []}, "max": arrivals.LIST_MAX}
         if settings.library_path.exists() and settings.import_.sources:
             with Library.for_settings(settings, readonly=True) as lib:
                 found = arrivals.look(lib, settings, settings.watch.settle)
@@ -30,7 +30,7 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
                           "last_at": watcher.last_at, "next_at": watcher.next_at if settings.watch.enabled else None, "now": time.time()},
                 "runs": [{"id": job.id, "status": job.status, "started": job.started, "finished": job.finished,
                           "tail": [line for line in job.lines if line.strip()][-3:]} for job in runs],
-                "added": {"day": _added(settings, "-1 day"), "week": _added(settings, "-7 days")}}
+                "added": {"day": _added(settings, "-1 day"), "week": _added(settings, "-7 days")}, "unsorted": _unsorted(settings)}
 
     @app.post("/api/imports/look", dependencies=guarded,
               summary="**Change:** look at the import folders now (the task the watch starts; it waits behind a running task)")
@@ -48,3 +48,17 @@ def _added(settings, ago: str) -> int:
     with Library.for_settings(settings, readonly=True) as lib:
         return lib.conn.execute("SELECT COUNT(*) FROM files WHERE added >= datetime('now', ?)", (ago,)).fetchone()[0]
 
+
+
+def _unsorted(settings) -> dict[str, Any]:
+    """The holding folder (``import.unsorted``): its name, and how many files of the library are in it (they are listed by the Library, on that folder)."""
+    name = (settings.import_.unsorted or "").strip().strip("/")
+    from bdnex.importer import unsorted
+
+    if not name or unsorted.folder(settings) is None:
+        return {"folder": None, "count": 0}
+    count = 0
+    if settings.library_path.exists():
+        with Library.for_settings(settings, readonly=True) as lib:
+            count = lib.conn.execute("SELECT COUNT(*) FROM files WHERE substr(path, 1, ?) = ?", (len(name) + 1, name + "/")).fetchone()[0]
+    return {"folder": name, "count": count}

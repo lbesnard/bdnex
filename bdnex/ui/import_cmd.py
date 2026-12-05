@@ -81,6 +81,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--database-only", action="store_true",
                         help="only fill the library: no comic file is moved, copied, written, converted, replaced or "
                              "deleted, whatever the configuration says (a duplicate is skipped, not replaced)")
+    parser.add_argument("--park", action="store_true",
+                        help="put the given files (of an import source) in the holding folder `import.unsorted` and record them with no album: nothing is matched or "
+                             "fetched. A `move` source moves them, a `copy` source copies them")
+    parser.add_argument("--clear-sources", action="store_true",
+                        help="move to the trash the originals, in the `copy` sources, that are unchanged since they were copied and whose copy is in the library "
+                             "(`bdnex trash` restores them); -n only lists them. New, skipped and changed files are never touched")
     parser.add_argument("--settled", type=float, default=0, metavar="SECONDS",
                         help="leave the files written to in the last SECONDS for the next run (a copy that is not over would be read truncated); "
                              "0, the default, takes every file. The folder watch uses `watch.settle`")
@@ -194,6 +200,8 @@ def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
     args.paths = [_under_collection(path, settings) for path in args.paths]
     if args.as_is:
         return _record_as_is(args, settings, out)
+    if args.park or args.clear_sources:
+        return _park_or_clear(args, settings, out)
     if args.skipped:
         code = _skipped_paths(args, settings)
         if code:
@@ -252,7 +260,7 @@ def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
         prompter = None if args.unattended else new_prompter(source=source, thumbnails=settings.import_.thumbnails)
         session = ImportSession(library, source, settings, prompter=prompter,
                                 pretend=args.pretend, force=args.force, auto=args.auto, steps=steps, retry_skipped=getattr(args, "retry_skipped", False),
-                                workers=args.workers, cover_check=args.cover_check, series=args.series, files_untouched=args.database_only, settled=max(0.0, args.settled), duplicates="keep_both" if args.keep_both else None, verbosity=args.verbose, pinned=pinned, refetch=(refetch if args.album else None), progress=progress, bar=lambda total, label: Bar(total, label),
+                                workers=args.workers, cover_check=args.cover_check, series=args.series, files_untouched=args.database_only, settled=max(0.0, args.settled), park=args.unattended, duplicates="keep_both" if args.keep_both else None, verbosity=args.verbose, pinned=pinned, refetch=(refetch if args.album else None), progress=progress, bar=lambda total, label: Bar(total, label),
                                 phase=lambda step, title: banner(title, steps_order.index(step) + 1, len(steps_order)))
         try:
             report = session.run(args.paths)
@@ -369,6 +377,47 @@ def _select_paths(args, settings) -> int:
     print(f"--select: {len(rows)} file(s) of the library", file=sys.stderr)
     args.paths = [*args.paths, *(row["path"] for row in rows)]
     return 0
+
+
+def _park_or_clear(args, settings, out) -> int:
+    """``--park FILES`` and ``--clear-sources``: the holding folder and the clean-up of the import folders (bdnex/importer/unsorted.py)."""
+    from bdnex.importer import unsorted
+    from bdnex.library.scan import iter_comic_files
+
+    if args.park and args.clear_sources:
+        print("--park and --clear-sources are two things: run them one at a time", file=sys.stderr)
+        return 2
+    if args.clear_sources:
+        if not settings.import_.sources:
+            print("No source is configured: list folders under `import.sources` in your configuration.", file=sys.stderr)
+            return 2
+        with Library.for_settings(settings, readonly=args.pretend) as library:
+            done = unsorted.clear_sources(library, settings, say=lambda line: print(line, file=out), pretend=args.pretend)
+        print(f"{done['cleared']} original(s) {'would go' if args.pretend else 'moved'} to the trash, {done['kept']} left where they are, {done['failed']} failed.", file=out)
+        return 1 if done["failed"] else 0
+    if not args.paths:
+        print("Give the files to put in the holding folder: `bdnex import --park FILE...`", file=sys.stderr)
+        return 2
+    if unsorted.folder(settings) is None:
+        print("`import.unsorted` is empty: there is no holding folder (`bdnex config --edit`).", file=sys.stderr)
+        return 2
+    files = []
+    for path in args.paths:
+        files.extend(iter_comic_files(path) if os.path.isdir(path) else [os.path.abspath(path)])
+    failed = 0
+    with Library.for_settings(settings, readonly=args.pretend) as library:
+        for path in files:
+            if args.pretend:
+                print(f"would put {path} in {unsorted.folder(settings)}", file=out)
+                continue
+            try:
+                put = unsorted.park(library, settings, path)
+                print(f"{put['how']}: {path} -> {put['path']}", file=out)
+            except (unsorted.Refused, OSError) as err:
+                print(f"left: {path}: {err}", file=out)
+                failed += 1
+    print(f"{len(files) - failed} file(s) {'would be ' if args.pretend else ''}put in the holding folder, {failed} left where they are. They have no album: edit them, or match them with a different album.", file=out)
+    return 1 if failed else 0
 
 
 def _record_as_is(args, settings, out) -> int:

@@ -19,17 +19,18 @@
       } }, "Look now");
     const runs = data.runs.map(r => el("div", { class: "row" }, el("a", { href: "#/tasks?job=" + r.id }, `run ${r.id}`),
       el("span", { class: "tag " + (r.status === "failed" ? "warn" : r.status === "done" ? "ok" : "") }, r.status), el("span", { class: "hint" }, when(r.started)), el("span", { class: "hint" }, r.tail.join(" · "))));
-    // A file that has no metadata on the site (or that you do not want matched) can be recorded as it is: in the library with no album, where it is, nothing
-    // changed (the task "Record files as they are"). It then shows in the list below, ready to edit by hand ("Edit this file…").
+    // A file that has no metadata on the site (or that you do not want matched) is put in the holding folder (`import.unsorted`) and recorded with no album, nothing
+    // changed (the task "park"; a move source moves it, a copy source copies it). It then shows in the list below, ready to edit by hand ("Edit this file…").
     const ticked = new Set(), progress = el("div", {});
     const recordBar = el("div", { class: "row" });
-    const drawBar = () => recordBar.replaceChildren(el("button", { type: "button", disabled: !ticked.size || !canChange(), busy: "Starting…",
-      title: canChange() ? "Put the ticked files in the library as they are: no matching, no download, no file changed. They have no album until you edit them." : "Read-only server: `api.allow_changes` lets you do this",
+    const again = () => draw(new URLSearchParams(location.hash.split("?")[1] || ""));  // (not route(): the Library would put its list back in place and keep this panel as it was)
+    const drawBar = () => recordBar.replaceChildren(el("button", { type: "button", disabled: !ticked.size || !canChange() || !data.unsorted.folder, busy: "Starting…",
+      title: !data.unsorted.folder ? "`import.unsorted` is empty: there is no holding folder (Settings)" : canChange() ? `Put the ticked files in the holding folder (${data.unsorted.folder}) and record them with no album: nothing is matched, downloaded or written. A move source moves them, a copy source copies them.` : "Read-only server: `api.allow_changes` lets you do this",
       onclick: async () => {
-        const job = await api("/api/jobs", { method: "POST", body: { command: "record", queue: true, preview: false, paths: [...ticked] } });
+        const job = await api("/api/jobs", { method: "POST", body: { command: "park", queue: true, preview: false, paths: [...ticked] } });
         ticked.clear(); drawBar();
-        followJob(job.id, progress, st => { if (st === "done") draw(new URLSearchParams(location.hash.split("?")[1] || "")); });  // (not route(): the Library would put its list back in place and keep this panel as it was)
-      } }, ticked.size ? `Record the ${ticked.size} ticked as they are` : "Record the ticked as they are"));
+        followJob(job.id, progress, st => { if (st === "done") again(); });
+      } }, ticked.size ? `Put the ${ticked.size} ticked in the holding folder` : "Put the ticked in the holding folder"));
     drawBar();
     const group = ([key, title, hint]) => {
       if (!c[key]) return null;
@@ -47,7 +48,16 @@
         el("span", { class: "hint" }, `a file is taken ${w.settle ? `once it has stood still for ${w.settle} s` : "at once"}`), status),
       data.sources.length ? el("div", { class: "hint" }, data.sources.map(s => `${s.name || s.path}: ${s.path} (${s.mode})${s.present ? "" : " — not there"}`).join(" · ") + ` · ${c.imported} file(s) already imported`)
         : el("div", { class: "hint" }, "No import folder yet: list one under `import.sources` (Settings)."),
-      ...STATES.map(group).filter(Boolean), (c.new || c.skipped) ? recordBar : null, progress, data.sources.length && !waiting ? el("div", { class: "hint" }, "Nothing is waiting in the folders.") : null,
+      data.unsorted.folder ? el("div", { class: "row" }, el("a", { href: "#/imports?folder=" + encodeURIComponent(data.unsorted.folder) }, `To sort: ${data.unsorted.count} file(s) in ${data.unsorted.folder}`),
+        el("span", { class: "hint" }, "files nothing could be matched to; edit them or match them with an album, then they are placed like the others (Actions → move)")) : null,
+      ...STATES.map(group).filter(Boolean), (c.new || c.skipped) ? recordBar : null, progress,
+      c.clearable ? el("div", { class: "row" }, el("button", { type: "button", disabled: !canChange(), busy: "Starting…",
+        title: "Move to the trash the originals in your copy sources that are unchanged since they were copied and whose copy is in the library. `bdnex trash` (the Trash page) restores them. New, skipped and changed files are not touched.",
+        onclick: async () => {
+          if (!(await askYes(`Move the originals of ${c.clearable} imported file(s) to the trash? Their copies stay in the library; the Trash page restores them.`, "Clear", true))) return;
+          const job = await api("/api/jobs", { method: "POST", body: { command: "clear-sources", queue: true, preview: false } });
+          followJob(job.id, progress, st => { if (st === "done") again(); });
+        } }, `Clear the ${c.clearable} imported originals…`), el("span", { class: "hint" }, "to the trash: only files that are copied and unchanged since")) : null, data.sources.length && !waiting ? el("div", { class: "hint" }, "Nothing is waiting in the folders.") : null,
       runs.length ? el("details", {}, el("summary", {}, "Latest automatic imports"), ...runs) : null,
       el("div", { class: "hint" }, `Below: the Library, on the files added in the last 7 days (${data.added.day} in the last day). Change the filter to see more; every filter, form and action of the Library is here.`));
   }
