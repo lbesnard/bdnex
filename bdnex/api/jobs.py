@@ -89,6 +89,8 @@ def _write_command(command: str):
             argv = ["-n", *argv]
         elif not options.get("interactive"):
             argv = ["--force", *argv]  # nobody to ask: the page did not offer to ask
+            if command in ("write", "move", "convert") and options.get("delete_originals"):
+                argv = ["--delete-originals", *argv]  # the converted original goes to the trash, as the page said
         if command == "move" and options.get("copy"):
             argv = ["--copy", *argv]
         if command == "convert":

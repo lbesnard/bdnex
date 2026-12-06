@@ -58,8 +58,10 @@ function actionDialog(action, ids, what, truncated) {
   const only = action.komga ? el("select", {}, [["", "books and series"], ["books", "books only"], ["series", "series only"]].map(([v, t]) => el("option", { value: v }, t))) : null;
   const withReview = action.command === "komga-push" ? el("input", { type: "checkbox" }) : null;
   const writes = !action.command.endsWith("show");
+  const asking = ["write", "move", "convert"].includes(action.command) ? el("input", { type: "checkbox" }) : null;
   const run = preview => {
-    const options = { query: ["fileid:" + ids.join(",")], preview, interactive: true };
+    // By default nothing is asked: a run of 58 files must not wait on 58 questions. The tick brings the questions back.
+    const options = { query: ["fileid:" + ids.join(",")], preview, interactive: !!(asking && asking.checked), delete_originals: true };
     if (formats) options.formats = formats.value.split(",");
     if (only && only.value) options.only = only.value;
     if (withReview) options.with_review = withReview.checked;
@@ -74,6 +76,8 @@ function actionDialog(action, ids, what, truncated) {
       el("p", {}, `For ${what}.`), el("p", { class: "hint" }, ...rich(action.help)),
       truncated ? el("p", { class: "hint warn" }, `Only the first ${ids.length} files of this selection are used: narrow it to do the rest.`) : null,
       action.komga ? el("p", { class: "hint" }, "Komga needs ", el("code", {}, "komga.url"), " and an API key: ", el("a", { href: "#/settings", onclick: () => dialog.close() }, "the settings"), ".") : null,
+      asking ? el("p", { class: "hint" }, "Nothing is asked: the database wins, name clashes get a number, a converted original goes to the trash. ",
+        el("label", { class: "tick" }, asking, " Ask me about each file instead")) : null,
       formats || only || withReview ? el("div", { class: "row" }, formats, only ? el("label", {}, "Send ", only) : null,
         withReview ? el("label", { class: "tick" }, withReview, " also the files whose match waits for a review") : null) : null,
       el("div", { class: "row d-actions" },

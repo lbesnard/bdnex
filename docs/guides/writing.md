@@ -12,7 +12,7 @@ The library database holds the metadata. Two commands push it into your files:
 
 `query` selects files with the same terms as [`bdnex ls --files`](queries.md); only files already
 matched to an album are processed (`bdnex import` first). Options: `-n/--pretend` shows what would
-happen and changes nothing, `--force` never asks.
+happen and changes nothing, `--force` never asks (the original of a converted file stays), `--delete-originals` with it sends that original to the trash. The web page's Write and Move use both unless you tick "Ask me about each file".
 
 ## What you see while it runs
 
