@@ -617,3 +617,9 @@ def test_a_push_that_finds_nothing_to_send_still_remembers_that_komga_is_as_the_
     komga_cmd.run(["push", "-y"], out=out, prompter=Answer(True), session=session)
     assert not [c for c in session.calls if c[0] == "PATCH"]  # nothing differs
     assert komga_at(cmd_env)
+
+
+def test_the_authors_sent_to_komga_are_first_name_first_like_the_comicinfo_says():
+    """`Rochette, Jean-Marc` as one author's name would show as "Rochette, Jean-Marc" next to the "Jean-Marc Rochette" Komga makes from the file."""
+    authors = komga.authors_of({"credits": {"Writer": ["Rochette, Jean-Marc", "Hergé"]}})
+    assert [(a["name"], a["role"]) for a in authors] == [("Jean-Marc Rochette", "writer"), ("Hergé", "writer")]

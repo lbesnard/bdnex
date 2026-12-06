@@ -15,8 +15,20 @@ SCHEMA_PATH = CONF_DIR / "ComicInfo.xsd"
 CREDIT_FIELDS = ("Writer", "Penciller", "Inker", "Colorist", "Letterer", "CoverArtist")
 
 
-def album_to_fields(album: dict[str, Any], page_count: Optional[int] = None) -> dict[str, str]:
+def person(name: str) -> str:
+    """A name as ComicInfo and Komga want it: ``First Last``. The library keeps the site's ``Last, First`` (``Rochette, Jean-Marc``), but a comma
+    is what separates two people in a ComicInfo field (the spec says so, and Komga splits on ``,`` only): ``Rochette, Jean-Marc`` is read as two
+    people, ``Rochette`` and ``Jean-Marc``. A name with no comma (``Hergé``, a studio) is left as it is."""
+    last, comma, first = name.partition(",")
+    if comma and last.strip() and first.strip() and "," not in first:
+        return f"{first.strip()} {last.strip()}"
+    return name.strip()
+
+
+def album_to_fields(album: dict[str, Any], page_count: Optional[int] = None, legacy: bool = False) -> dict[str, str]:
     """Map a library album (``Library.get_album``) to ComicInfo fields (all strings).
+
+    ``legacy``: the credits as bdnex wrote them before ``person`` (``Last, First`` joined with commas), to recognise a file written back then.
 
     One-shots use their title as ``Series`` so readers group them sensibly. A series
     album's volume goes to both ``Number`` (what readers sort on) and ``Volume``.
@@ -33,7 +45,7 @@ def album_to_fields(album: dict[str, Any], page_count: Optional[int] = None) -> 
             fields[name] = str(album[key])
     for role in CREDIT_FIELDS:
         if album["credits"].get(role):
-            fields[role] = ", ".join(album["credits"][role])
+            fields[role] = ", ".join(album["credits"][role] if legacy else (person(name) for name in album["credits"][role]))
     for key, name in (("summary", "Summary"), ("publisher", "Publisher"), ("url", "Web"),
                       ("language", "LanguageISO"), ("format", "Format")):
         if album.get(key):

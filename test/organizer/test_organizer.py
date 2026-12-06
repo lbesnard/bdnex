@@ -1546,3 +1546,21 @@ def test_a_run_nobody_watches_says_how_far_it_is(capsys):
     write_cmd._run_files(Fake(), rows, MOVE, out, "/x", "move", workers=2)
     said = [line for line in out.getvalue().splitlines() if line.startswith("…")]
     assert said == ["… 0 of 3 file(s) done", "… 2 of 3 file(s) done", "… 3 of 3 file(s) done"]
+
+
+def test_a_file_written_with_the_old_spelling_of_the_names_is_rewritten_without_a_question(lib, make_cbz, tmp_path):
+    """Before, credits were `Last, First`: Komga read two people. That file is not in conflict with the database: same people, new spelling."""
+    album_id = add_series_album(lib)
+    album = lib.get_album(album_id)
+    legacy = comicinfo.album_to_fields(album, 3, legacy=True)  # (3 pages: what make_cbz writes)
+    assert any("," in value for role, value in legacy.items() if role in comicinfo.CREDIT_FIELDS)  # the fixture has a "Last, First" credit
+    xml = comicinfo.build_xml(legacy)
+    path = existing_xml_cbz(make_cbz, tmp_path, xml)
+    prompter = FakePrompter(conflict="file")  # if it were asked, "file" would keep the old spelling
+    row = registered(lib, path, album_id)
+    result = Organizer(lib, settings_for(tmp_path), prompter).process(row, WRITE)
+    assert result.outcome == WRITTEN and not prompter.asked, (result.outcome, result.note, prompter.asked)
+    written = comicinfo_of(path)
+    for role in comicinfo.CREDIT_FIELDS:
+        if role in legacy:
+            assert written[role] == comicinfo.album_to_fields(album, 3)[role]

@@ -163,10 +163,16 @@ differences and asks which wins (`write.conflict: ask`). The differences are sho
 
 ```text
   ~ Writer
-      - Wilfrid Lupano          (red: in the file)
-      + Lupano, Wilfrid         (green: in the database)
+      - W. Lupano               (red: in the file)
+      + Wilfrid Lupano          (green: in the database)
   + CommunityRating  4.20       (only in the database)
 ```
+
+**People are written first name first.** The library keeps the site's `Last, First` (`Rochette, Jean-Marc`), but in a `ComicInfo.xml` a comma
+separates people (the ComicInfo documentation says "values are comma separated", and Komga splits `Writer`, `Penciller`, `Inker`, `Colorist`,
+`Letterer`, `CoverArtist`, `Editor` and `Translator` on `,`), so `Rochette, Jean-Marc` was read as two people. bdnex now writes
+`Jean-Marc Rochette`, and several people as `Pierre Christin, Enki Bilal`. A name with no comma (`Hergé`) is written as it is. A file written
+the old way is not a conflict: it is rewritten with the new spelling, without a question, the next time `write` or `move` handles it.
 
 The database wins where it has a value. A field it has no value for is **never erased**: if the
 file says `Format: One Shot` and the library has no format, the file keeps it, and it is not listed
