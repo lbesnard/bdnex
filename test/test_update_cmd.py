@@ -69,3 +69,13 @@ def test_it_says_how_many_are_valid_and_which_are_damaged(lib_path, tmp_path, ca
     assert "Reading" in capsys.readouterr().err  # the bar goes to the terminal, not to the report
     code, text = run("--all", "-n")
     assert "valid" not in text  # a preview reads nothing, so it counts nothing
+
+
+def test_the_bar_stays_on_the_screen_when_it_is_done(lib_path, monkeypatch, capsys):
+    """A short run drew the bar and wiped it at once: on a terminal the finished bar is kept, with the time it took."""
+    from bdnex.ui import output
+
+    monkeypatch.setattr(output.Bar, "__init__", (lambda orig: lambda self, *a, **k: orig(self, *a, **{**k, "tty": True}))(output.Bar.__init__))
+    run("--all")
+    err = capsys.readouterr().err
+    assert "100%" in err.rsplit("\r", 1)[-1] and "done in" in err.rsplit("\r", 1)[-1]

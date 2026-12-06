@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 
-from bdnex.formatting import human_size
+from bdnex.formatting import human_duration, human_size
 from bdnex.library import Library
 from bdnex.library.database import analyse_many
 from bdnex.library.query import QueryError
@@ -85,6 +86,7 @@ def run(argv: list[str], out=sys.stdout) -> int:
             by_path = {row["path"]: row for row, _ in todo}
             # a slow disk and a big RAR make this long: say what is being read, how far, and how long is left
             bar = Bar(len(todo), "Reading", stream=sys.stderr)
+            started = time.monotonic()
             print(f"Reading {len(todo)} file(s), {workers} at a time (every page is read back to test it)...", file=out, flush=True)
             for path, found in analyse_many([row["path"] for row, _ in todo], workers):
                 bar.update(os.path.basename(path))
@@ -106,7 +108,8 @@ def run(argv: list[str], out=sys.stdout) -> int:
                         bar.say(results.block("updated", path, what, on), stream=out)
                 else:
                     unchanged += 1
-            bar.finish()
+            # a short run draws the bar and wipes it before the eye can read it: keep the last state on the screen, with the time it took
+            bar.finish(bar.line(f"done in {human_duration(time.monotonic() - started)}") if bar.tty else "")
     for path in missing[:20]:
         print(results.head("missing", path, on), file=out)
     if len(missing) > 20:
