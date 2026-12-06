@@ -49,6 +49,28 @@ def _read_before(stamp, seconds: float) -> bool:
     return (datetime.datetime.now(datetime.timezone.utc) - when).total_seconds() > seconds
 
 
+STAT_THREADS = 16  # a stat waits on the disk: on a spinning or network drive many at once finish much sooner than one by one
+BAR_FROM = 200  # fewer files than this are looked at before the eye can follow
+
+
+def _looked_at(rows: list[dict], out) -> list[str]:
+    """``changed_on_disk`` of every row, in order. With thousands of files on a slow disk this alone takes a minute, and the
+    command used to say nothing until it was over: it says what it does and how far it is."""
+    if len(rows) < BAR_FROM:
+        return [changed_on_disk(row) for row in rows]
+    from concurrent.futures import ThreadPoolExecutor
+
+    print(f"Looking at {len(rows)} file(s) on the disk (size and date)...", file=out, flush=True)
+    bar = Bar(len(rows), "Looking", stream=sys.stderr)
+    started, found = time.monotonic(), []
+    with ThreadPoolExecutor(max_workers=STAT_THREADS) as pool:
+        for row, why in zip(rows, pool.map(changed_on_disk, rows)):
+            bar.update(os.path.basename(row["path"]))
+            found.append(why)
+    bar.finish(bar.line(f"done in {human_duration(time.monotonic() - started)}") if bar.tty else "")
+    return found
+
+
 def differences(before: dict, info, md5: str) -> list[str]:
     """What reading the file again found different, in words."""
     found = []
@@ -98,8 +120,7 @@ def run(argv: list[str], out=sys.stdout) -> int:
             rows = [row for row in rows if _read_before(stamps.get(row.get("file_id")), args.not_read_for)]
             print(f"{len(rows)} file(s) not read in the last {args.not_read_for_text}.", file=out, flush=True)
         todo, missing = [], []
-        for row in rows:
-            why = changed_on_disk(row)
+        for row, why in zip(rows, _looked_at(rows, out)):
             if why != "missing" and args.all:
                 why = why or "asked for"
             if why == "missing":

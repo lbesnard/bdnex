@@ -95,3 +95,12 @@ def test_not_read_for_skips_what_was_read_lately_so_a_stopped_run_can_go_on(lib_
     assert "0 file(s) not read" in text and "0 read" in text
     with pytest.raises(SystemExit):
         run("--not-read-for", "yesterday")
+
+
+def test_a_long_list_is_looked_at_with_a_bar_before_the_reading(lib_path, tmp_path, monkeypatch, capsys):
+    """With thousands of files on a slow disk the stat of each took a minute in silence: it says so and shows how far it is, results unchanged."""
+    monkeypatch.setattr(update_cmd, "BAR_FROM", 2)
+    os.remove(tmp_path / "bravo.cbz")
+    code, text = run("--all")
+    assert code == 0 and "Looking at 2 file(s)" in text and "1 missing" in text and "1 read" in text
+    assert "Looking" in capsys.readouterr().err
