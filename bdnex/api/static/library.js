@@ -629,7 +629,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     onclick: e => { e.stopPropagation(); readerDialog(item); } }, el("span", { class: "ro-icon", "aria-hidden": "true" }, "\u25B6"), el("span", { class: "ro-text" }, " Read"));
 
   // Compare covers: the file's own first page next to the cover Bédéthèque shows for its album (the cover of the edition you chose, when it is
-  // downloaded), so fifty matches are checked by eye in one screen. A click on a pair ticks it (shift-click: everything from the last tick),
+  // downloaded), so fifty matches are checked by eye in one screen. A click on a pair opens the file, as in the other views; Ctrl-click ticks it (Shift-click: everything from the last tick),
   // "Confirm the ticked" then confirms them all at once. The picture a pair shows is a help: a missing cover is said, never an error.
   function coverChain(paths, onUsed) {
     const box = el("div", { class: "cover" }), img = el("img", { alt: "", loading: "lazy" });
@@ -650,7 +650,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       const siteBox = site.length ? coverChain(site, used => { said.textContent = used < 0 ? "Bédéthèque: no cover saved" : (item.edition && used === 0 ? "Bédéthèque · the edition you chose" : "Bédéthèque"); }) : el("div", { class: "cover" }, el("span", { class: "ph" }, "—"));
       const on = state.ticked.has(item.file_id);
       return el("div", { class: "vs" + (on ? " ticked" : "") + (state.current === item ? " current" : ""), title: item.name,
-          onclick: e => tick(index, !state.ticked.has(item.file_id), e.shiftKey) },
+          onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
         el("div", { class: "vs-covers" },
           // your file's cover carries the same marks as in the small and large icons (tick, colour dot, heart, format, read), so a file is handled the same way in every view
           el("figure", {}, el("div", { class: "thumb" }, coverChain([`/api/files/${item.file_id}/cover?width=260`]),
@@ -673,7 +673,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   function drawGrid() {
     const width = state.view === "small" ? 200 : 360;
     const tiles = state.items.map((item, index) => el("div", { class: "tile" + (state.current === item ? " current" : ""), title: [item.name, item.album].filter(Boolean).join(" — "),
-        onclick: () => { openFile(item); } },
+        onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
           onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), readOver(item), heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
@@ -687,7 +687,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); drawBar(); return; }  // (the bar too: it still said "Tick all 25")
     if (state.view === "compare") { drawCompare(); return; }
     if (state.view !== "details") { drawGrid(); return; }
-    const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onclick: () => { openFile(item); } },
+    const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("td", { onclick: e => e.stopPropagation() }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
         onclick: e => tick(index, e.target.checked, e.shiftKey) })),
       el("td", {}, dot(item.level)),
@@ -706,6 +706,13 @@ async function drawLibrary(params, page = { id: "library" }) {
   }
 
   // ---------------------------------------------------------------- ticking files
+  // The same click in every view: it opens the file; Ctrl/Cmd-click ticks or unticks it; Shift-click ticks everything from the last tick to it.
+  const noTextSelect = e => { if (e.shiftKey) e.preventDefault(); };  // (a shift-click would select the text between the two)
+  function pick(e, index, item) {
+    if (e.shiftKey) tick(index, !state.ticked.has(item.file_id), true);
+    else if (e.ctrlKey || e.metaKey) tick(index, !state.ticked.has(item.file_id), false);
+    else openFile(item);
+  }
   function tick(index, on, shift) {
     const item = state.items[index];
     if (shift && state.last != null && state.items[state.last]) {  // shift-click: everything from the last tick to this one
