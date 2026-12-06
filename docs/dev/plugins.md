@@ -117,6 +117,27 @@ def create_source(library, settings):
 Try it without installing anything by putting `mysource.py` on the Python path and setting
 `source: "mysource:create_source"`.
 
+## Using bdnex's matcher from your own program
+
+A program that only wants to ask "which album is this file?" does not write a source: it calls {py:class}`bdnex.offline.OfflineSearch`.
+It is the importer's own matcher over the album list and the pages already stored. **No request is made** (the source is built with a fetcher that cannot reach the
+network), **nothing is written** (the library is opened read-only: it is not even upgraded) and the file asked about is only read for its ComicInfo tags, as hints.
+It needs `bdnex init` to have downloaded the album list once; without it, `NotReady` is raised.
+
+```python
+from bdnex.offline import OfflineSearch
+
+with OfflineSearch() as index:                      # the user's bdnex.yaml; or OfflineSearch(settings)
+    for match in index.identify("/inbox/Yoko Tsuno - T02.cbz", limit=3):
+        print(match.score, match.doubt, match.candidate.url, match.parts)
+    for candidate, score in index.search("batman dark victory"):
+        print(score, candidate.url)
+```
+
+`identify` gives `Match` objects, scored 0-100 like an import (`doubt` is why a strong score must still not be applied unasked, `parts` what moved the score).
+`search` is the free-text search of `bdnex ls --sitemap`. These two methods are the supported surface: `Bedetheque._load_index`, `_pool`, `_score` and the way `find_matches`
+reads the library change between versions.
+
 ## Distributing a plugin
 
 Put the factory in your own package and declare it:
