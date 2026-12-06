@@ -9,6 +9,17 @@ async function copyText(text) {
   catch (e) { const t = el("textarea", { style: "position:fixed;opacity:0" }); t.value = text; document.body.append(t); t.select(); try { document.execCommand("copy"); } catch (x) { /* nothing more to try */ } t.remove(); }
   toast("Copied: " + text);
 }
+  // The copy icon every site has (GitHub's two sheets); a tick shows for a moment once it is copied. SVG is built by hand: `el` makes HTML elements.
+  const COPY = "M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Zm5-5C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z";
+  const TICK = "M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z";
+  const icon = d => { const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
+    svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("width", "14"); svg.setAttribute("height", "14"); svg.setAttribute("aria-hidden", "true"); svg.style.fill = "currentColor";
+    path.setAttribute("d", d); svg.append(path); return svg; };
+  const copyButton = text => {
+    const b = el("button", { type: "button", class: "copy-title", title: "Copy the title", "aria-label": "copy the title" }, icon(COPY));
+    b.onclick = async () => { await copyText(text); b.replaceChildren(icon(TICK)); setTimeout(() => b.replaceChildren(icon(COPY)), 1500); };
+    return b;
+  };
   // the same window as "Choose the album of a file": search the album list, or give an address or a number. Each hit adds one album and stays open.
   function addDialog(redraw) {  // `redraw(jobId)`: the page again, following the task that reads the new albums
     const dialog = $("#dialog"), problem = el("p", { class: "err" }), done = el("p", { class: "hint ok" });
@@ -212,7 +223,7 @@ async function copyText(text) {
       el("a", { href: "#/albums/" + item.album_id, class: "thumb wish-cover", title: "Details", onclick: open(item) }, cover(item.has_cover ? `/api/albums/${item.album_id}/cover` : null, item.label)),
       el("div", { class: "wish-text" },
         el("a", { href: "#/albums/" + item.album_id, class: "wish-title", title: "Authors, genres, summary…", onclick: open(item) }, item.label),
-        el("button", { type: "button", class: "copy-title", title: "Copy the title", "aria-label": "copy the title of " + item.label, onclick: () => copyText(item.label) }, "\u29C9"),
+        copyButton(item.label),
         el("div", { class: "wish-facts" }, ...[item.authors, item.year, item.publisher].filter(Boolean).flatMap((f, n) => n ? [" · ", String(f)] : [String(f)])),
         el("div", { class: "wish-tags" }, ...item.genres.map(g => el("span", { class: "tag" }, g)), el("span", { class: "hint" }, `wished on ${item.added || "?"}`),
           item.read ? null : el("span", { class: "tag", title: "its page is read by a task: press “Fetch missing details”" }, "details not read yet"))),
