@@ -647,7 +647,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       return el("div", { class: "vs" + (on ? " ticked" : "") + (state.current === item ? " current" : ""), title: item.name,
           onclick: e => tick(index, !state.ticked.has(item.file_id), e.shiftKey) },
         el("div", { class: "vs-covers" },
-          el("figure", {}, coverChain([`/api/files/${item.file_id}/cover?width=260`]), el("figcaption", {}, "your file")),
+          el("figure", {}, coverChain([`/api/files/${item.file_id}/cover?width=260`]), heart(item, drawTable), el("figcaption", {}, "your file")),
           el("figure", {}, siteBox, said)),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: on,
           onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }),

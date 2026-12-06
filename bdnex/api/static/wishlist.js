@@ -77,8 +77,10 @@ async function copyText(text) {
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const ORIGINS = [["0", "All origins"], ["1", "Franco-Belge"], ["2", "Manga"], ["3", "Comics"]];
   const FIRST_YEAR = 2009;  // the oldest year the site offers
+  const monthsOf = year => { const now = new Date(); return Array.from({ length: year === now.getFullYear() ? now.getMonth() + 1 : 12 }, (_, i) => i + 1); };  // (a month to come has no page yet)
   const siteUrl = s => {  // the address the server will read (the server builds and checks it again: this one is only shown)
     if (s.mode === "month") return `https://www.bdgest.com/top?DL=${String(s.month).padStart(2, "0")}%2F${s.year}`;
+    if (s.mode === "months") return `the monthly pages of ${s.year}, one after the other (${monthsOf(s.year).length})`;
     if (s.mode === "year") return `https://www.bdgest.com/top/annuel?annee=${s.year}` + (s.origin !== "0" ? `&genre=${s.origin}` : "");
     return s.address.trim();
   };
@@ -86,7 +88,7 @@ async function copyText(text) {
   function topsDialog(redraw) {
     const dialog = $("#dialog"), now = new Date();
     const s = { mode: "month", year: now.getFullYear(), month: now.getMonth() + 1, origin: "0", address: "", refresh: false };
-    const problem = el("p", { class: "err" }), body = el("div", { class: "tops-form" });
+    const problem = el("p", { class: "err" }), progress = el("p", { class: "hint", role: "status" }), body = el("div", { class: "tops-form" });
     const close = el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×");
     const show = (...kids) => dialog.replaceChildren(el("div", { class: "tops-form", style: "padding:18px" }, close, ...kids));
     let added = 0, job = null;
@@ -103,21 +105,41 @@ async function copyText(text) {
       redraw1();
       show(el("h2", { style: "margin-top:0" }, "Add the albums of a BDGest Top 5"),
         el("p", { class: "hint" }, "The readers' favourites of a month (with the albums of that month the editors reviewed), or of a whole year. You see the covers first and untick what you do not want. Nothing is added yet."),
-        el("div", { class: "row" }, mode("month", "A month", "the Top 5 of one month, and the editors' picks"), mode("year", "A whole year", "the Top 100 of the year"), mode("address", "An address", "paste the address of a Top 5 page")),
+        el("div", { class: "row" }, mode("month", "A month", "the Top 5 of one month, and the editors' picks"), mode("months", "Every month of a year", "the twelve monthly pages of a year, read one after the other and shown together"), mode("year", "A whole year", "the Top 100 of the year"), mode("address", "An address", "paste the address of a Top 5 page")),
         s.mode === "address" ? address : el("div", { class: "row" },
           select(s.year, years, v => { s.year = Number(v); }),
           s.mode === "month" ? select(s.month, MONTHS.map((m, i) => [String(i + 1), m]), v => { s.month = Number(v); }) : select(s.origin, ORIGINS, v => { s.origin = v; })),
         will,
         el("label", { class: "tick" }, el("input", { type: "checkbox", checked: s.refresh, onchange: e => { s.refresh = e.target.checked; } }), " Download the page again, even if the library already keeps it ",
           el("span", { class: "hint" }, "(a kept page is read again offline, with the latest reader of bdnex)")),
-        problem, el("div", { class: "row d-actions" }, look, el("button", { type: "button", onclick: () => dialog.close() }, "Cancel")));
+        progress, problem, el("div", { class: "row d-actions" }, look, el("button", { type: "button", onclick: () => dialog.close() }, "Cancel")));
     }
 
     async function lookAt(refresh) {
-      problem.textContent = "";
+      problem.textContent = ""; progress.textContent = "";
+      if (s.mode === "months") return lookAtMonths(refresh);
       const request = s.mode === "address" ? { kind: "address", url: s.address } : s.mode === "month" ? { kind: "month", year: s.year, month: s.month } : { kind: "year", year: s.year, origin: Number(s.origin) };
       try { pick(await api("/api/bdgest/preview", { method: "POST", body: { ...request, refresh: refresh || s.refresh } })); }
       catch (e) { problem.textContent = e.message; return false; }
+    }
+
+    // Every monthly page of the year, one request after the other (each is the same preview a single month uses), shown as one list to pick from.
+    // A month the site has no page for is said and skipped; the others go on.
+    async function lookAtMonths(refresh) {
+      const lists = [], skipped = [], months = monthsOf(s.year);
+      for (const [n, month] of months.entries()) {
+        progress.textContent = `Reading ${MONTHS[month - 1]} ${s.year}… (${n + 1} of ${months.length})`;
+        try {
+          const got = await api("/api/bdgest/preview", { method: "POST", body: { kind: "month", year: s.year, month, refresh: refresh || s.refresh } });
+          got.lists.forEach(one => lists.push({ ...one, id: `${month}-${one.id}`, label: `${MONTHS[month - 1]}: ${one.label}` }));
+        } catch (e) {
+          if (!n && !skipped.length && /read-only|allow_changes/i.test(e.message)) { progress.textContent = ""; problem.textContent = e.message; return false; }
+          skipped.push(`${MONTHS[month - 1]} (${e.message})`);
+        }
+      }
+      progress.textContent = "";
+      if (!lists.length) { problem.textContent = "No monthly page could be read" + (skipped.length ? ": " + skipped.join("; ") : "."); return false; }
+      pick({ lists, title: `Every month of ${s.year}`, when: skipped.length ? `Not read: ${skipped.join("; ")}.` : "The monthly pages are kept in your library." });
     }
 
     // ------------------------------------------------ step 2: which albums
@@ -158,7 +180,7 @@ async function copyText(text) {
         if (messages.length) alert(messages.join("\n"));
       });
       dialog.addEventListener("close", () => { if (added) redraw(job); }, { once: true });
-      const when = page.from_library ? `Page kept in your library${page.fetched ? " since " + page.fetched.slice(0, 10) : ""}: read again offline.` : "Page just read from the site and kept in your library.";
+      const when = page.when ? page.when : page.from_library ? `Page kept in your library${page.fetched ? " since " + page.fetched.slice(0, 10) : ""}: read again offline.` : "Page just read from the site and kept in your library.";
       show(el("h2", { style: "margin-top:0" }, page.title || "BDGest Top 5"),
         el("p", { class: "hint" }, [page.voters ? `${page.voters} voters` : null, page.votes ? `${page.votes} votes` : null].filter(Boolean).join(" · "), page.voters || page.votes ? " · " : "", when, " ",
           safeUrl(page.url) ? el("a", { href: safeUrl(page.url), target: "_blank", rel: "noopener" }, "open the page ↗") : null),
