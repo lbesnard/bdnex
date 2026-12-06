@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import os
 import sys
 from typing import Optional
@@ -142,11 +143,25 @@ def _run_files(organizer, rows, mode, out, root, command: str, workers: int = 1,
         if organizer.prompter is not None:
             organizer.prompter = QuietPrompter(organizer.prompter, bar)
 
+    said = [-1]
+
+    def counted(finished: int, total: int) -> None:
+        """How far a run is, said as a line when it changes: for a run nobody watches on a terminal (the web page, a pipe), whose
+        results come in file order, so a slow first file would hide the others that are done. A terminal has its bar."""
+        if bar or organizer.pretend or finished <= said[0]:
+            return
+        said[0] = finished
+        print(f"\u2026 {finished} of {total} file(s) done", file=out, flush=True)
+
     def starting(text: str) -> None:  # "[n/N] name"
         if bar:
             bar.refresh(text.split("] ", 1)[-1])
+        found = re.match(r"\[(\d+)/(\d+)\]", text)
+        if found:
+            counted(int(found.group(1)) - 1, int(found.group(2)))
 
     def done(number: int, total: int, result) -> None:
+        counted(number, total)
         block = format_result(result, root, on, number, total)
         if bar:
             bar.say(block, stream=out)
@@ -162,7 +177,7 @@ def _run_files(organizer, rows, mode, out, root, command: str, workers: int = 1,
         print(f"Working on up to {workers} files at a time (`--workers`, `write.workers`). A file that needs your answer "
               "waits for its turn.", file=sys.stderr, flush=True)
     try:
-        return organizer.run(rows, mode, progress=starting, on_result=done, workers=workers, on_busy=busy, repair=repair)
+        return organizer.run(rows, mode, progress=starting, on_result=done, workers=workers, on_busy=busy, repair=repair, on_count=counted)
     finally:
         if bar:
             bar.finish()

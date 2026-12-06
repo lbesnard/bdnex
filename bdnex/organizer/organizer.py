@@ -198,15 +198,17 @@ class Organizer:
 
     # ------------------------------------------------------------------ run
     def run(self, rows: list[dict[str, Any]], mode: str, progress=None, on_result=None, workers: int = 1,
-            on_busy=None, repair: bool = False) -> list[FileResult]:
+            on_busy=None, repair: bool = False, on_count=None) -> list[FileResult]:
         """Process the files in order. ``progress(text)`` is told which file starts, ``on_result(number, total, result)``
         gets each result as soon as it is known (so a long run shows what it does, not only at the end).
 
         With ``workers`` > 1 files that need no answer from you are worked on in several processes at once, and
         ``on_busy(names)`` is told, about twice a second, which ones are being worked on. A file that needs a decision
-        (a conflict, a name clash, a missing value, a size change) is done here, in order, with the real questions."""
+        (a conflict, a name clash, a missing value, a size change) is done here, in order, with the real questions.
+        ``on_count(done, total)`` is told as often how many the workers have finished (the results come in order, so a slow first
+        file hides the others that are done: this is the real count, for a progress bar)."""
         if workers > 1 and len(rows) > 1 and not self.pretend and "fork" in multiprocessing.get_all_start_methods():
-            return self._run_parallel(rows, mode, progress, on_result, workers, on_busy, repair)
+            return self._run_parallel(rows, mode, progress, on_result, workers, on_busy, repair, on_count)
         results = []
         for number, row in enumerate(rows, start=1):
             if progress:
@@ -263,7 +265,7 @@ class Organizer:
         return {index for index, dest in planned.items()
                 if taken[same(dest)] == 1 and (dest == rows[index]["path"] or same(dest) not in leaving)}
 
-    def _run_parallel(self, rows, mode, progress, on_result, workers, on_busy, repair=False) -> list[FileResult]:
+    def _run_parallel(self, rows, mode, progress, on_result, workers, on_busy, repair=False, on_count=None) -> list[FileResult]:
         from concurrent.futures import ProcessPoolExecutor
         from concurrent.futures import TimeoutError as Waiting
         from concurrent.futures.process import BrokenProcessPool
@@ -292,6 +294,8 @@ class Organizer:
                             except Waiting:
                                 if on_busy:
                                     on_busy([os.path.basename(rows[i]["path"]) for i in futures if _STATE[i] == 1])
+                                if on_count:
+                                    on_count(sum(1 for i in futures if _STATE[i] == 2), len(rows))
                             except BrokenProcessPool:
                                 # a worker was killed (usually out of memory on a huge file) and the pool took every file after it
                                 # down too: the first is reported as the one that failed, the others are done here, in order

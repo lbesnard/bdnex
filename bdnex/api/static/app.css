@@ -681,3 +681,6 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 .wish-head { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
 
 .task-progress { display: block; width: 100%; height: 8px; margin-top: 4px; accent-color: var(--accent); }
+
+/* a window that is not tall enough for the whole menu: the menu scrolls, not the foot (the running task and its bar, the build) which would be cut off */
+@media (min-width: 801px) { #nav { min-height: 0; overflow-y: auto; flex: 0 1 auto; } .mode, .buildrow { flex: none; } }
