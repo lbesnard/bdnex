@@ -261,7 +261,7 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .vs:hover { background: var(--tile); } .vs.current { outline: 2px solid var(--accent); }
 .vs.ticked { outline: 3px solid var(--ok); background: var(--tile); }
 .vs-covers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.vs figure { margin: 0; } .vs figcaption { font-size: 11.5px; color: var(--muted); margin-top: 3px; text-align: center; }
+.vs figure { margin: 0; position: relative; } .vs figcaption { font-size: 11.5px; color: var(--muted); margin-top: 3px; text-align: center; }
 .vs .cover { border-radius: 6px; }
 .vs .tk { position: absolute; top: 12px; left: 12px; width: 20px; height: 20px; }
 .vs .lv-dot { position: absolute; top: 12px; right: 12px; box-shadow: 0 0 0 2px var(--panel); }
@@ -680,3 +680,5 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 .reason-group { margin: 8px 0 2px; font-weight: 600; font-size: 13px; }
 .imports-lead { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; }
 .copy-title { border: 0; background: none; padding: 0 6px; display: inline-flex; vertical-align: middle; cursor: pointer; opacity: .55; } .copy-title:hover { opacity: 1; }
+.vs figure > .heart { position: absolute; z-index: 3; top: 4px; right: 4px; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 1px 3px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; }
+.wish-head { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }

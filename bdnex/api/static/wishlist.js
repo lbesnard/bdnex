@@ -77,8 +77,10 @@ async function copyText(text) {
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const ORIGINS = [["0", "All origins"], ["1", "Franco-Belge"], ["2", "Manga"], ["3", "Comics"]];
   const FIRST_YEAR = 2009;  // the oldest year the site offers
+  const monthsOf = year => { const now = new Date(); return Array.from({ length: year === now.getFullYear() ? now.getMonth() + 1 : 12 }, (_, i) => i + 1); };  // (a month to come has no page yet)
   const siteUrl = s => {  // the address the server will read (the server builds and checks it again: this one is only shown)
     if (s.mode === "month") return `https://www.bdgest.com/top?DL=${String(s.month).padStart(2, "0")}%2F${s.year}`;
+    if (s.mode === "months") return `the monthly pages of ${s.year}, one after the other (${monthsOf(s.year).length})`;
     if (s.mode === "year") return `https://www.bdgest.com/top/annuel?annee=${s.year}` + (s.origin !== "0" ? `&genre=${s.origin}` : "");
     return s.address.trim();
   };
@@ -86,7 +88,7 @@ async function copyText(text) {
   function topsDialog(redraw) {
     const dialog = $("#dialog"), now = new Date();
     const s = { mode: "month", year: now.getFullYear(), month: now.getMonth() + 1, origin: "0", address: "", refresh: false };
-    const problem = el("p", { class: "err" }), body = el("div", { class: "tops-form" });
+    const problem = el("p", { class: "err" }), progress = el("p", { class: "hint", role: "status" }), body = el("div", { class: "tops-form" });
     const close = el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×");
     const show = (...kids) => dialog.replaceChildren(el("div", { class: "tops-form", style: "padding:18px" }, close, ...kids));
     let added = 0, job = null;
@@ -103,21 +105,41 @@ async function copyText(text) {
       redraw1();
       show(el("h2", { style: "margin-top:0" }, "Add the albums of a BDGest Top 5"),
         el("p", { class: "hint" }, "The readers' favourites of a month (with the albums of that month the editors reviewed), or of a whole year. You see the covers first and untick what you do not want. Nothing is added yet."),
-        el("div", { class: "row" }, mode("month", "A month", "the Top 5 of one month, and the editors' picks"), mode("year", "A whole year", "the Top 100 of the year"), mode("address", "An address", "paste the address of a Top 5 page")),
+        el("div", { class: "row" }, mode("month", "A month", "the Top 5 of one month, and the editors' picks"), mode("months", "Every month of a year", "the twelve monthly pages of a year, read one after the other and shown together"), mode("year", "A whole year", "the Top 100 of the year"), mode("address", "An address", "paste the address of a Top 5 page")),
         s.mode === "address" ? address : el("div", { class: "row" },
           select(s.year, years, v => { s.year = Number(v); }),
           s.mode === "month" ? select(s.month, MONTHS.map((m, i) => [String(i + 1), m]), v => { s.month = Number(v); }) : select(s.origin, ORIGINS, v => { s.origin = v; })),
         will,
         el("label", { class: "tick" }, el("input", { type: "checkbox", checked: s.refresh, onchange: e => { s.refresh = e.target.checked; } }), " Download the page again, even if the library already keeps it ",
           el("span", { class: "hint" }, "(a kept page is read again offline, with the latest reader of bdnex)")),
-        problem, el("div", { class: "row d-actions" }, look, el("button", { type: "button", onclick: () => dialog.close() }, "Cancel")));
+        progress, problem, el("div", { class: "row d-actions" }, look, el("button", { type: "button", onclick: () => dialog.close() }, "Cancel")));
     }
 
     async function lookAt(refresh) {
-      problem.textContent = "";
+      problem.textContent = ""; progress.textContent = "";
+      if (s.mode === "months") return lookAtMonths(refresh);
       const request = s.mode === "address" ? { kind: "address", url: s.address } : s.mode === "month" ? { kind: "month", year: s.year, month: s.month } : { kind: "year", year: s.year, origin: Number(s.origin) };
       try { pick(await api("/api/bdgest/preview", { method: "POST", body: { ...request, refresh: refresh || s.refresh } })); }
       catch (e) { problem.textContent = e.message; return false; }
+    }
+
+    // Every monthly page of the year, one request after the other (each is the same preview a single month uses), shown as one list to pick from.
+    // A month the site has no page for is said and skipped; the others go on.
+    async function lookAtMonths(refresh) {
+      const lists = [], skipped = [], months = monthsOf(s.year);
+      for (const [n, month] of months.entries()) {
+        progress.textContent = `Reading ${MONTHS[month - 1]} ${s.year}… (${n + 1} of ${months.length})`;
+        try {
+          const got = await api("/api/bdgest/preview", { method: "POST", body: { kind: "month", year: s.year, month, refresh: refresh || s.refresh } });
+          got.lists.forEach(one => lists.push({ ...one, id: `${month}-${one.id}`, label: `${MONTHS[month - 1]}: ${one.label}` }));
+        } catch (e) {
+          if (!n && !skipped.length && /read-only|allow_changes/i.test(e.message)) { progress.textContent = ""; problem.textContent = e.message; return false; }
+          skipped.push(`${MONTHS[month - 1]} (${e.message})`);
+        }
+      }
+      progress.textContent = "";
+      if (!lists.length) { problem.textContent = "No monthly page could be read" + (skipped.length ? ": " + skipped.join("; ") : "."); return false; }
+      pick({ lists, title: `Every month of ${s.year}`, when: skipped.length ? `Not read: ${skipped.join("; ")}.` : "The monthly pages are kept in your library." });
     }
 
     // ------------------------------------------------ step 2: which albums
@@ -125,7 +147,7 @@ async function copyText(text) {
       problem.textContent = "";
       const on = new Map();  // album id -> ticked (an album in several lists is one choice)
       const known = new Map();
-      page.lists.forEach(one => one.items.forEach(item => { known.set(item.album_id, item); if (!on.has(item.album_id)) on.set(item.album_id, item.state === "new"); }));
+      page.lists.forEach(one => one.items.forEach(item => { item.listOrigin = one.origin; known.set(item.album_id, item); if (!on.has(item.album_id)) on.set(item.album_id, item.state === "new"); }));
       const counter = el("span", { class: "hint" }), go = el("button", { type: "button", class: "primary", busy: "Adding…", disabled: !canChange() }, "Add");
       const sync = id => document.querySelectorAll(`dialog input[data-album="${id}"]`).forEach(b => { b.checked = on.get(id); });
       const count = () => { const n = [...on].filter(([id, v]) => v && known.get(id).state === "new").length; counter.textContent = `${n} album(s) ticked`; go.textContent = `Add ${n} to the wishlist`; go.disabled = !n || !canChange(); };
@@ -150,15 +172,17 @@ async function copyText(text) {
       go.addEventListener("click", async () => {
         const urls = [...on].filter(([id, v]) => v && known.get(id).state === "new").map(([id]) => known.get(id).url);
         let messages = [];
+        const origins = {};  // what the page said of each album (the site's origin), kept so that the wishlist can be filtered by it
+        [...on].filter(([id, v]) => v && known.get(id).state === "new").forEach(([id]) => { const i = known.get(id), o = ORIGINS.map(x => x[1]).slice(1).find(n => [i.origin, i.listOrigin].some(t => String(t || "").trim().toLowerCase() === n.toLowerCase())); if (o) origins[i.url] = o; });
         for (let i = 0; i < urls.length; i += 100) {  // the server takes a hundred at a time
-          const got = await api("/api/wishlist", { method: "POST", body: { albums: urls.slice(i, i + 100), fetch: true } });
+          const got = await api("/api/wishlist", { method: "POST", body: { albums: urls.slice(i, i + 100), fetch: true, origins } });
           added += got.added.length; if (got.job) job = got.job; messages = messages.concat(got.messages);
         }
         dialog.close();
         if (messages.length) alert(messages.join("\n"));
       });
       dialog.addEventListener("close", () => { if (added) redraw(job); }, { once: true });
-      const when = page.from_library ? `Page kept in your library${page.fetched ? " since " + page.fetched.slice(0, 10) : ""}: read again offline.` : "Page just read from the site and kept in your library.";
+      const when = page.when ? page.when : page.from_library ? `Page kept in your library${page.fetched ? " since " + page.fetched.slice(0, 10) : ""}: read again offline.` : "Page just read from the site and kept in your library.";
       show(el("h2", { style: "margin-top:0" }, page.title || "BDGest Top 5"),
         el("p", { class: "hint" }, [page.voters ? `${page.voters} voters` : null, page.votes ? `${page.votes} votes` : null].filter(Boolean).join(" · "), page.voters || page.votes ? " · " : "", when, " ",
           safeUrl(page.url) ? el("a", { href: safeUrl(page.url), target: "_blank", rel: "noopener" }, "open the page ↗") : null),
@@ -189,7 +213,7 @@ async function copyText(text) {
   // what you looked at last (kept across redraws and visits): how it is sorted and filtered. The sorting, the filters and the paging are the server's, on the
   // whole list, so the albums that load as you scroll go on from the same order.
   const SORTS = [["added", "Date added"], ["title", "Title"], ["series", "Series"], ["year", "Year"], ["authors", "Author"], ["publisher", "Publisher"]];
-  const ui = (() => { try { return { sort: "added", desc: true, ...JSON.parse(localStorage.getItem("bdnex.wishlist") || "{}"), q: "", genre: "", year: "", kind: "" }; } catch (e) { return { sort: "added", desc: true, q: "", genre: "", year: "", kind: "" }; } })();
+  const ui = (() => { try { return { sort: "added", desc: true, ...JSON.parse(localStorage.getItem("bdnex.wishlist") || "{}"), q: "", genre: "", year: "", kind: "", origin: "" }; } catch (e) { return { sort: "added", desc: true, q: "", genre: "", year: "", kind: "", origin: "" }; } })();
   const remember = () => { try { localStorage.setItem("bdnex.wishlist", JSON.stringify({ sort: ui.sort, desc: ui.desc })); } catch (e) {} };
   const PAGE = 60;
 
@@ -222,8 +246,9 @@ async function copyText(text) {
       el("input", { type: "checkbox", "data-wish": item.album_id, "aria-label": "tick " + item.label, checked: picked.has(item.album_id), onchange: e => { e.target.checked ? picked.add(item.album_id) : picked.delete(item.album_id); drawBar(); } }),
       el("a", { href: "#/albums/" + item.album_id, class: "thumb wish-cover", title: "Details", onclick: open(item) }, cover(item.has_cover ? `/api/albums/${item.album_id}/cover` : null, item.label)),
       el("div", { class: "wish-text" },
-        el("a", { href: "#/albums/" + item.album_id, class: "wish-title", title: "Authors, genres, summary…", onclick: open(item) }, item.label),
-        copyButton(item.label),
+        el("div", { class: "wish-head" },
+          el("a", { href: "#/albums/" + item.album_id, class: "wish-title", title: "Authors, genres, summary…", onclick: open(item) }, item.label),
+          copyButton(item.label)),
         el("div", { class: "wish-facts" }, ...[item.authors, item.year, item.publisher].filter(Boolean).flatMap((f, n) => n ? [" · ", String(f)] : [String(f)])),
         el("div", { class: "wish-tags" }, ...item.genres.map(g => el("span", { class: "tag" }, g)), el("span", { class: "hint" }, `wished on ${item.added || "?"}`),
           item.read ? null : el("span", { class: "tag", title: "its page is read by a task: press “Fetch missing details”" }, "details not read yet"))),
@@ -240,6 +265,7 @@ async function copyText(text) {
     const kindBox = el("select", { "aria-label": "series or one-shot", onchange: () => { ui.kind = kindBox.value; load(false); } },
       [["", "Series and one-shots"], ["series", "Series only"], ["oneshot", "One-shots only"]].map(([v, t]) => el("option", { value: v }, t)));
     kindBox.value = ui.kind;
+    const originBox = el("select", { "aria-label": "origin", onchange: () => { ui.origin = originBox.value; load(false); } }, el("option", { value: "" }, "All origins"));
     let typing = 0;
     search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { ui.q = search.value.trim(); load(false); }, 300); });
     const facets = (box, all, pairs, current) => { box.replaceChildren(el("option", { value: "" }, all), ...pairs.map(([v, n]) => el("option", { value: String(v) }, `${v} (${n})`))); if (current && !pairs.some(([v]) => String(v) === current)) box.append(el("option", { value: current }, current)); box.value = current; };
@@ -254,6 +280,7 @@ async function copyText(text) {
       if (ui.genre) params.genre = ui.genre;
       if (ui.year) params.year = ui.year;
       if (ui.kind) params.kind = ui.kind;
+      if (ui.origin) params.origin = ui.origin;
       if (!live) fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), " Loading the wishlist…");
       let got;
       try { got = await api("/api/wishlist", { params }); } catch (e) { loading = false; if (!live) { status.className = "hint err"; status.textContent = e.message; } return; }
@@ -263,7 +290,7 @@ async function copyText(text) {
       got.items.forEach(i => seen.set(i.album_id, i));
       total = got.total; count = got.count; unread = got.missing;
       for (const id of [...picked]) if (!loaded.some(i => i.album_id === id) && !append && count === total) picked.delete(id);  // (what left the list is no longer ticked)
-      if (!append && !live) { facets(genreBox, "All genres", got.genres, ui.genre); facets(yearBox, "All years", got.years, ui.year); }
+      if (!append && !live) { facets(genreBox, "All genres", got.genres, ui.genre); facets(yearBox, "All years", got.years, ui.year); facets(originBox, "All origins", got.origins, ui.origin); [...originBox.options].forEach(o => { if (o.value === "none") o.textContent = o.textContent.replace("none", "origin not known"); }); }
       listBox.replaceChildren(...(loaded.length ? loaded.map(card) : [el("p", { class: "hint", style: "margin:8px" }, total ? "No album matches these filters." : "")]));
       more.replaceChildren(...(count > loaded.length ? [el("button", { type: "button", onclick: () => load(true) }, `Show more (${count - loaded.length})`)] : []));
       status.className = "hint"; status.textContent = total ? `${count} album(s)` + (count !== total ? ` of ${total}` : "") + (count > loaded.length ? `, ${loaded.length} shown` : "") : "";
@@ -298,7 +325,7 @@ async function copyText(text) {
         el("button", { type: "button", class: "primary", disabled: !canChange(), title: canChange() ? "" : "Read-only server: `api.allow_changes` lets you add", onclick: () => addDialog(drawWishlist) }, "Add albums…"),
         el("button", { type: "button", disabled: !canChange(), title: canChange() ? "The readers' favourites of a month or a year on bdgest.com, and the albums the editors reviewed: you see the covers and untick" : "Read-only server: `api.allow_changes` lets you add",
           onclick: () => topsDialog(drawWishlist) }, "Add from BDGest tops…"), details),
-      el("div", { class: "row wish-filters" }, search, el("label", { class: "hint" }, "Sort "), sortBox, way, genreBox, yearBox, kindBox),
+      el("div", { class: "row wish-filters" }, search, el("label", { class: "hint" }, "Sort "), sortBox, way, genreBox, yearBox, originBox, kindBox),
       progress, coverLine, status, removeBar, listBox, empty, more);
     autoLoad(more);  // "Show more" presses itself when the end of the list comes near
     load(false);

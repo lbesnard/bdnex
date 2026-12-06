@@ -1,5 +1,7 @@
 """The wishlist: albums you want and have no file for. Wished for offline, read by a task, cleared by the file that arrives."""
 
+import os
+
 import pytest
 
 pytest.importorskip("fastapi")
@@ -431,3 +433,38 @@ def test_the_wishlist_can_be_cut_into_series_albums_and_one_shots(env):
             wishlist.listing(lib, kind="both")
     web = client(settings)
     assert web.get("/api/wishlist?kind=oneshot").json()["count"] == 1 and web.get("/api/wishlist?kind=nope").status_code == 400
+
+
+def test_the_origin_a_top_page_gave_is_kept_with_the_wish_and_filters_the_list(env):
+    settings, _, _ = env
+    web = client(settings, allow_changes=True)
+    got = web.post("/api/wishlist", json={"albums": [NAINS], "fetch": False, "origins": {NAINS: " manga "}}, headers=HEADERS)
+    assert got.status_code == 200 and got.json()["added"], got.text
+    listed = web.get("/api/wishlist").json()
+    assert listed["items"][0]["origin"] == "Manga" and listed["origins"] == [["Manga", 1]]
+    assert web.get("/api/wishlist?origin=Manga").json()["count"] == 1
+    assert web.get("/api/wishlist?origin=Comics").json()["count"] == 0 and web.get("/api/wishlist?origin=none").json()["count"] == 0
+    assert web.get("/api/wishlist?origin=Mangas").status_code == 400
+    # an origin that is not one of the three (the page's "Tout") is not kept
+    assert wishlist.origin_of("Tout") is None and wishlist.origin_of("Franco-Belge") == "Franco-Belge"
+
+
+def test_albums_wished_before_the_origin_was_noted_get_it_from_the_top_pages_the_library_keeps(env, monkeypatch):
+    from bdnex.importer import bdgest
+
+    settings, _, _ = env
+    web = client(settings, allow_changes=True)
+    wish(web, NAINS)
+    page = {"lists": [{"id": "readers-manga", "origin": "Manga", "items": [{"album_id": "7", "origin": None}, {"album_id": "8", "origin": "Comics"}, {"album_id": "9", "origin": "Tout"}]}]}
+    assert wishlist.origins_in(page) == {"7": "Manga", "8": "Comics", "9": "Manga"}  # the album's own origin first, else the list's (an item saying "Tout" has none of its own)
+    with Library.for_settings(settings) as lib:
+        number = lib.conn.execute("SELECT source_id FROM albums WHERE id = ?", (wishlist.rows(lib)[0]["album_id"],)).fetchone()[0]
+        here = os.path.dirname(__file__)
+        lib.cache_put(bdgest.SOURCE, bdgest.KIND, bdgest.month_url(2026, 9), open(os.path.join(here, "..", "bdgest_top_2026_09.html"), encoding="utf-8").read())
+        lib.cache_put(bdgest.SOURCE, bdgest.KIND, bdgest.month_url(2026, 8), "<html>not a top page</html>")  # ignored, never a failure
+        stored = wishlist.stored_origins(lib)
+        assert set(stored.values()) >= {"Franco-Belge", "Comics"}
+    assert web.get("/api/wishlist").json()["origins"] == [["none", 1]]  # (the stored pages do not name this album)
+    monkeypatch.setattr(wishlist, "stored_origins", lambda library: {number: "Comics"})  # now a stored page that does
+    got = web.get("/api/wishlist?origin=Comics").json()
+    assert got["count"] == 1 and got["items"][0]["origin"] == "Comics"
