@@ -39,6 +39,9 @@ def _parser(command: str) -> argparse.ArgumentParser:
     add_workers(parser, "files written", "write.workers", ", at most 4")
     parser.add_argument("--force", action="store_true",
                         help="never ask: the database wins, name clashes get a number, originals are kept")
+    parser.add_argument("--delete-originals", action="store_true",
+                        help="with --force: the original of a converted file goes to the trash (write.delete_original: yes) "
+                             "instead of staying; for a run nobody watches")
     if command == "convert":
         parser.add_argument("--from", dest="formats", action="append", choices=["pdf", "cbr"], metavar="FORMAT",
                             help="the format to convert: pdf (the default) or cbr; repeat it for both")
@@ -198,6 +201,8 @@ def run(command: str, argv: list[str], out=sys.stdout) -> int:
                                      else [*args.query, "tagged:true"], files=True)
         except QueryError as err:
             return context.bad_query(err)
+        if args.force and args.delete_originals:
+            settings.write.delete_original = "yes"
         organizer = Organizer(library, settings, prompter=None if args.force else new_prompter(),
                               pretend=args.pretend, force=args.force)
         workers = args.workers if args.workers is not None else settings.write.workers

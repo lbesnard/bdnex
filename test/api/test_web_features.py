@@ -544,3 +544,12 @@ def test_the_task_end_line_splits_malloc_into_big_blocks_and_says_which_kinds_of
     assert any("big blocks" in m and "Python blocks" in m for m in messages if m.startswith("task done"))
     assert any(m.startswith("  Python objects that grew since the task before:") and "list +" in m for m in messages)  # (the first task had nothing to compare with)
     assert malloc_in_big_blocks()[1] >= 0 and object_growth() is not None and kept
+
+
+def test_an_unattended_move_sends_the_converted_original_to_the_trash():
+    """The Library's write/move asks nothing by default; the flag makes 'ask' mean 'trash' for a converted original."""
+    from bdnex.api import jobs
+    build = lambda **o: jobs.SPECS["move"].build({"preview": False, "query": ["id:1"], **o}, None)[1]
+    assert build(delete_originals=True)[:2] == ["--delete-originals", "--force"]
+    assert "--delete-originals" not in build()  # not asked for: the original is kept, as before
+    assert "--delete-originals" not in build(delete_originals=True, interactive=True)  # asking: the question stays

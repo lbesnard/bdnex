@@ -58,6 +58,7 @@ class JobRequest(BaseModel):
     copy_files: bool = False    # `move` leaves the originals where they are
     batch: Optional[str] = None
     interactive: bool = False   # a real run asks its questions on the page (else it never asks)
+    delete_originals: bool = False  # write / move / convert, not asking: a converted original goes to the trash
     steps: list[str] = []       # import: match and / or fetch
     auto: str = ""              # import: how much to ask (`strong`, `all`)
     files: str = ""             # import: `database_only` (touch no file) or `no_move`
@@ -1127,7 +1128,8 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                        "batch": body.batch,
                        "interactive": body.interactive, "steps": body.steps, "auto": body.auto, "files": body.files, "force": body.force,
                        "formats": body.formats, "older_than": body.older_than, "id": body.id, "place": body.place, "old": body.old, "new": body.new,
-                       "album": body.album, "only": body.only, "fields": body.fields, "with_review": body.with_review}
+                       "album": body.album, "only": body.only, "fields": body.fields, "with_review": body.with_review,
+                       "delete_originals": body.delete_originals}
             job = jobs.start(body.command, options, allow_changes=allow_changes, queue=body.queue)
             request.state.detail = {"command": body.command, "arguments": job.argv, "preview": body.preview}
         except JobError as err:

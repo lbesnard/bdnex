@@ -772,27 +772,31 @@ Examples:
 Write ComicInfo.xml into files (converts CBR/PDF to CBZ).
 
 ```text
-usage: bdnex write [-h] [-n] [--workers N] [--force] [-v] [--log-file PATH]
+usage: bdnex write [-h] [-n] [--workers N] [--force] [--delete-originals] [-v]
+                   [--log-file PATH]
                    [query ...]
 
 Write ComicInfo.xml into the files where they are. CBR and PDF files are converted to
 CBZ next to the original (see write.cbr / write.pdf).
 
 positional arguments:
-  query            files to process, same terms as `bdnex ls --files`
+  query               files to process, same terms as `bdnex ls --files`
 
 options:
-  -h, --help       show this help message and exit
-  -n, --pretend    show what would be done; change nothing
-  --workers N      files written at once (0: the cores less one, at most 4; 1: one by
-                   one); default: `write.workers`
-  --force          never ask: the database wins, name clashes get a number, originals
-                   are kept
-  -v, --verbose    more detail: -v what is decided and why (every file), -vv how
-                   (reads, cache, requests, threads), -vvv everything, libraries and
-                   SQL included
-  --log-file PATH  also write everything, at the debug level and with the time, to
-                   this file (for a long run)
+  -h, --help          show this help message and exit
+  -n, --pretend       show what would be done; change nothing
+  --workers N         files written at once (0: the cores less one, at most 4; 1: one
+                      by one); default: `write.workers`
+  --force             never ask: the database wins, name clashes get a number,
+                      originals are kept
+  --delete-originals  with --force: the original of a converted file goes to the trash
+                      (write.delete_original: yes) instead of staying; for a run
+                      nobody watches
+  -v, --verbose       more detail: -v what is decided and why (every file), -vv how
+                      (reads, cache, requests, threads), -vvv everything, libraries
+                      and SQL included
+  --log-file PATH     also write everything, at the debug level and with the time, to
+                      this file (for a long run)
 
 Examples:
   bdnex write -n            preview: which files would get a ComicInfo.xml
@@ -804,29 +808,33 @@ Examples:
 Write tags and rename files into the library tree (--copy keeps the originals).
 
 ```text
-usage: bdnex move [-h] [-n] [--workers N] [--force] [--copy] [-v] [--log-file PATH]
+usage: bdnex move [-h] [-n] [--workers N] [--force] [--delete-originals] [--copy] [-v]
+                  [--log-file PATH]
                   [query ...]
 
 Write ComicInfo.xml and rename the files into the library tree (`collection_path`,
 `paths` in the config).
 
 positional arguments:
-  query            files to process, same terms as `bdnex ls --files`
+  query               files to process, same terms as `bdnex ls --files`
 
 options:
-  -h, --help       show this help message and exit
-  -n, --pretend    show what would be done; change nothing
-  --workers N      files written at once (0: the cores less one, at most 4; 1: one by
-                   one); default: `write.workers`
-  --force          never ask: the database wins, name clashes get a number, originals
-                   are kept
-  --copy           leave the source files untouched; the copy is what the database
-                   tracks
-  -v, --verbose    more detail: -v what is decided and why (every file), -vv how
-                   (reads, cache, requests, threads), -vvv everything, libraries and
-                   SQL included
-  --log-file PATH  also write everything, at the debug level and with the time, to
-                   this file (for a long run)
+  -h, --help          show this help message and exit
+  -n, --pretend       show what would be done; change nothing
+  --workers N         files written at once (0: the cores less one, at most 4; 1: one
+                      by one); default: `write.workers`
+  --force             never ask: the database wins, name clashes get a number,
+                      originals are kept
+  --delete-originals  with --force: the original of a converted file goes to the trash
+                      (write.delete_original: yes) instead of staying; for a run
+                      nobody watches
+  --copy              leave the source files untouched; the copy is what the database
+                      tracks
+  -v, --verbose       more detail: -v what is decided and why (every file), -vv how
+                      (reads, cache, requests, threads), -vvv everything, libraries
+                      and SQL included
+  --log-file PATH     also write everything, at the debug level and with the time, to
+                      this file (for a long run)
 
 Examples:
   bdnex move -n                   preview: where each file would go in the collection
@@ -839,7 +847,8 @@ Examples:
 Rebuild damaged archives (wrong page checksums) as clean CBZ files.
 
 ```text
-usage: bdnex repair [-h] [-n] [--workers N] [--force] [-v] [--log-file PATH]
+usage: bdnex repair [-h] [-n] [--workers N] [--force] [--delete-originals] [-v]
+                    [--log-file PATH]
                     [query ...]
 
 Rebuild damaged archives (a page whose checksum is wrong but whose data is intact) as
@@ -847,20 +856,23 @@ a clean CBZ. Only files marked corrupted are touched; ComicInfo.xml and pages ar
 as they are.
 
 positional arguments:
-  query            files to process, same terms as `bdnex ls --files`
+  query               files to process, same terms as `bdnex ls --files`
 
 options:
-  -h, --help       show this help message and exit
-  -n, --pretend    show what would be done; change nothing
-  --workers N      files written at once (0: the cores less one, at most 4; 1: one by
-                   one); default: `write.workers`
-  --force          never ask: the database wins, name clashes get a number, originals
-                   are kept
-  -v, --verbose    more detail: -v what is decided and why (every file), -vv how
-                   (reads, cache, requests, threads), -vvv everything, libraries and
-                   SQL included
-  --log-file PATH  also write everything, at the debug level and with the time, to
-                   this file (for a long run)
+  -h, --help          show this help message and exit
+  -n, --pretend       show what would be done; change nothing
+  --workers N         files written at once (0: the cores less one, at most 4; 1: one
+                      by one); default: `write.workers`
+  --force             never ask: the database wins, name clashes get a number,
+                      originals are kept
+  --delete-originals  with --force: the original of a converted file goes to the trash
+                      (write.delete_original: yes) instead of staying; for a run
+                      nobody watches
+  -v, --verbose       more detail: -v what is decided and why (every file), -vv how
+                      (reads, cache, requests, threads), -vvv everything, libraries
+                      and SQL included
+  --log-file PATH     also write everything, at the debug level and with the time, to
+                      this file (for a long run)
 
 Examples:
   bdnex repair -n  preview: which archives are damaged
@@ -872,8 +884,8 @@ Examples:
 Convert the PDF files of the library to CBZ (next to the original).
 
 ```text
-usage: bdnex convert [-h] [-n] [--workers N] [--force] [--from FORMAT] [-v]
-                     [--log-file PATH]
+usage: bdnex convert [-h] [-n] [--workers N] [--force] [--delete-originals]
+                     [--from FORMAT] [-v] [--log-file PATH]
                      [query ...]
 
 Convert PDF (or CBR) files that are in the library to CBZ, next to the original, with
@@ -881,21 +893,25 @@ the ComicInfo.xml. What happens to the original follows write.delete_original. O
 files matched to an album are converted.
 
 positional arguments:
-  query            files to process, same terms as `bdnex ls --files`
+  query               files to process, same terms as `bdnex ls --files`
 
 options:
-  -h, --help       show this help message and exit
-  -n, --pretend    show what would be done; change nothing
-  --workers N      files written at once (0: the cores less one, at most 4; 1: one by
-                   one); default: `write.workers`
-  --force          never ask: the database wins, name clashes get a number, originals
-                   are kept
-  --from FORMAT    the format to convert: pdf (the default) or cbr; repeat it for both
-  -v, --verbose    more detail: -v what is decided and why (every file), -vv how
-                   (reads, cache, requests, threads), -vvv everything, libraries and
-                   SQL included
-  --log-file PATH  also write everything, at the debug level and with the time, to
-                   this file (for a long run)
+  -h, --help          show this help message and exit
+  -n, --pretend       show what would be done; change nothing
+  --workers N         files written at once (0: the cores less one, at most 4; 1: one
+                      by one); default: `write.workers`
+  --force             never ask: the database wins, name clashes get a number,
+                      originals are kept
+  --delete-originals  with --force: the original of a converted file goes to the trash
+                      (write.delete_original: yes) instead of staying; for a run
+                      nobody watches
+  --from FORMAT       the format to convert: pdf (the default) or cbr; repeat it for
+                      both
+  -v, --verbose       more detail: -v what is decided and why (every file), -vv how
+                      (reads, cache, requests, threads), -vvv everything, libraries
+                      and SQL included
+  --log-file PATH     also write everything, at the debug level and with the time, to
+                      this file (for a long run)
 
 Examples:
   bdnex convert -n          preview: which PDF files would become CBZ

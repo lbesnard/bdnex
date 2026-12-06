@@ -1494,3 +1494,17 @@ def test_the_pdf_xmp_carries_every_field_the_site_gives():
         assert expected in xmp, expected
     bare = archive.pdf_xmp({"Title": "Redwin"})
     assert "dc:creator" not in bare and "dc:publisher" not in bare and "dc:language" not in bare and "calibre:series" not in bare
+
+
+def test_delete_originals_flag_trashes_the_converted_original_without_asking(lib, tmp_path):
+    from bdnex.ui import write_cmd
+    src = str(tmp_path / "old.cbr")
+    shutil.copy(BD_CBR, src)
+    registered(lib, src, add_oneshot(lib))
+    settings = settings_for(tmp_path, write={"delete_original": "ask"})
+    parser = write_cmd._parser("write")
+    assert parser.parse_args(["--force", "--delete-originals"]).delete_originals is True
+    organizer = Organizer(lib, settings, prompter=None, force=True)
+    assert organizer._delete_wanted(src, str(tmp_path / "old.cbz"), WRITE, True) is False  # --force alone keeps it
+    settings.write.delete_original = "yes"  # what the flag sets
+    assert organizer._delete_wanted(src, str(tmp_path / "old.cbz"), WRITE, True) is True
