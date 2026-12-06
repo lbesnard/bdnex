@@ -11,7 +11,7 @@ from bdnex.library import Library
 from bdnex.library.database import analyse_many
 from bdnex.library.query import QueryError
 from bdnex.ui import color, context, results
-from bdnex.ui.output import add_pretend, add_workers
+from bdnex.ui.output import Bar, add_pretend, add_workers
 
 
 def changed_on_disk(row: dict) -> str:
@@ -76,33 +76,45 @@ def run(argv: list[str], out=sys.stdout) -> int:
                 missing.append(row["path"])
             elif why:
                 todo.append((row, why))
-        updated = unchanged = failed = 0
+        updated = unchanged = failed = valid = damaged = 0
         if args.pretend:
             for row, why in todo:
                 print(results.head("would read", f"{row['path']}  ({why})", on), file=out)
         else:
             workers = resolve_workers(args.workers if args.workers is not None else settings.import_.workers)
             by_path = {row["path"]: row for row, _ in todo}
+            # a slow disk and a big RAR make this long: say what is being read, how far, and how long is left
+            bar = Bar(len(todo), "Reading", stream=sys.stderr)
+            print(f"Reading {len(todo)} file(s), {workers} at a time (every page is read back to test it)...", file=out, flush=True)
             for path, found in analyse_many([row["path"] for row, _ in todo], workers):
+                bar.update(os.path.basename(path))
                 if isinstance(found, Exception):
                     failed += 1
-                    print(results.block("failed", path, [str(found)], on), file=out)
+                    bar.say(results.block("failed", path, [str(found)], on), stream=out)
                     continue
                 info, md5 = found
                 library.add_analysed(info, md5)
+                if info.corrupted:
+                    damaged += 1
+                    bar.say(results.block("damaged", path, [info.problem or "damaged"], on, "failed"), stream=out)
+                else:
+                    valid += 1
                 what = differences(by_path[path], info, md5)
                 if what:
                     updated += 1
-                    print(results.block("updated", path, what, on), file=out)
+                    if not info.corrupted:  # a damaged file was just shown, with its reason
+                        bar.say(results.block("updated", path, what, on), stream=out)
                 else:
                     unchanged += 1
+            bar.finish()
     for path in missing[:20]:
         print(results.head("missing", path, on), file=out)
     if len(missing) > 20:
         print(f"... and {len(missing) - 20} more missing files", file=out)
     verb = "would be read" if args.pretend else "read"
     print(results.footer([(f"{len(todo) if args.pretend else updated + unchanged} {verb}", "updated"),
-                          *([(f"{updated} different", "updated")] if not args.pretend else []),
+                          *([(f"{valid} valid", "updated"), (f"{damaged} damaged", "failed" if damaged else "unchanged"),
+                             (f"{updated} different", "updated")] if not args.pretend else []),
                           *([(f"{len(missing)} missing", "failed")] if missing else []),
                           *([(f"{failed} failed", "failed")] if failed else [])], on, f"{len(rows)} file(s): "), file=out)
     if missing:
