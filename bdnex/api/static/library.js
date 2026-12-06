@@ -496,6 +496,20 @@ async function drawLibrary(params, page = { id: "library" }) {
   // Back and Forward inside the Library: the page puts the step back without drawing everything again (route() asks it first)
   const restore = p => {
     if (!shell || !shell.isConnected || location.hash.slice(2).split("?")[0] !== (page.id || "library")) return false;  // (another page that draws this list: drawn again)
+    // Closing (or opening) a file's card is a step of the history too: when the folders, filters, search and window of time are the same, only the card
+    // changes. The list stays as it is and so do the ticks (they were cleared with it before: you ticked files, looked at one, and lost your selection).
+    const same = (a, b) => a.size === b.size && [...a].every(x => b.has(x));
+    const search = (p.get("q") || "").trim(), file = Number(p.get("file")) || null;
+    const scope = !scoped ? state.scope : scopes.includes(p.get("scope")) || isRun(p.get("scope")) ? p.get("scope") : "to check";
+    if (state.items.length && same(new Set(p.getAll("folder")), state.folders) && same(new Set(p.getAll("facet")), state.facets) && search === state.search && scope === state.scope) {
+      const current = file ? state.items.find(i => i.file_id === file) || null : null;
+      if (!file || current) {
+        state.current = current;
+        shell.classList.toggle("panel-open", !!(history.state && history.state.drawer));
+        drawTable(); drawDetail();
+        return true;
+      }
+    }
     state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.search = (p.get("q") || "").trim(); state.ticked.clear();
     if (scoped) state.scope = scopes.includes(p.get("scope")) || isRun(p.get("scope")) ? p.get("scope") : "to check";
     for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }
