@@ -122,7 +122,7 @@ ambiguous. The summary also counts the files Komga does not know yet: start a sc
 | title, summary | the album's title and summary |
 | number | the volume |
 | release date | year, month and day (January and the 1st when unknown) |
-| authors | writer, penciller, inker, colorist, letterer, cover artist, editor, translator and other credits, each with its role |
+| authors | writer, penciller, inker, colorist, letterer, cover artist, editor, translator and other credits, each with its role; names first name first (`Jean-Marc Rochette`), as in the `ComicInfo.xml` |
 | ISBN, link | the ISBN, and the Bédéthèque page |
 | tags | the album's genres, **added** to the tags Komga already has (yours are never removed; one spelling, Komga's) |
 

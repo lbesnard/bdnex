@@ -240,7 +240,9 @@ def release_date(album: dict[str, Any]) -> Optional[str]:
 
 
 def authors_of(album: dict[str, Any]) -> list[dict[str, str]]:
-    return [{"name": name, "role": ROLES[role]} for role in ROLES for name in album["credits"].get(role, [])]
+    from bdnex.organizer.comicinfo import person  # the same names as the ComicInfo.xml says: `Jean-Marc Rochette`, not the site's `Rochette, Jean-Marc`
+
+    return [{"name": person(name), "role": ROLES[role]} for role in ROLES for name in album["credits"].get(role, [])]
 
 
 def link_label(url: str) -> str:

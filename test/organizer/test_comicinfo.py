@@ -18,7 +18,7 @@ ONESHOT = {"title": "La bibliomule de Cordoue", "series": None, "kind": "oneshot
 def test_series_album_fields():
     f = comicinfo.album_to_fields(SERIES_ALBUM, page_count=3)
     assert f["Series"] == "Nains" and f["Number"] == "1" and f["Volume"] == "1"
-    assert f["Writer"] == "Jarry, Nicolas" and f["Penciller"] == "Goux, Pierre-Denis, Autre"
+    assert f["Writer"] == "Nicolas Jarry" and f["Penciller"] == "Pierre-Denis Goux, Autre"  # (first name first: a comma separates people)
     assert (f["Year"], f["Month"], f["Day"]) == ("2015", "6", "3")
     assert f["PageCount"] == "3"  # the real count wins over the site's "planches"
     assert f["CommunityRating"] == "4.25" and f["Genre"] == "Fantasy, Aventure"
@@ -127,3 +127,20 @@ def test_fields_other_tools_wrote_are_kept_not_refused():
     assert root.find("Artist").text == "Enki Bilal" and root.find("Tags").text == "a, b" and root.find("Title").text == "New"
     with pytest.raises(Exception):
         comicinfo.build_xml({"Artist": "x", "CommunityRating": "12"})  # a known field is still validated
+
+
+# ComicInfo says several creators are separated by commas, and Komga splits a creator field on "," only: "Rochette, Jean-Marc" became two people.
+def test_a_person_is_written_first_name_first_so_a_comma_only_separates_people():
+    assert comicinfo.person("Rochette, Jean-Marc") == "Jean-Marc Rochette"
+    assert comicinfo.person("De Jongh, Aimée") == "Aimée De Jongh"
+    assert comicinfo.person("Hergé") == "Hergé" and comicinfo.person("  Zep ") == "Zep"  # no comma: as it is
+    assert comicinfo.person("A, B, C") == "A, B, C" and comicinfo.person(", Marc") == ", Marc"  # not a "Last, First": left alone
+
+
+def test_the_credits_of_an_album_split_into_the_same_people_as_the_library_has():
+    album = {**SERIES_ALBUM, "credits": {"Writer": ["Christin, Pierre", "Hergé"], "Colorist": ["Rochette, Jean-Marc"]}}
+    fields = comicinfo.album_to_fields(album)
+    assert fields["Writer"] == "Pierre Christin, Hergé" and fields["Colorist"] == "Jean-Marc Rochette"
+    komga_reads = lambda value: [p.strip() for p in value.split(",") if p.strip()]  # what Komga's ComicInfoProvider does
+    assert komga_reads(fields["Writer"]) == ["Pierre Christin", "Hergé"] and komga_reads(fields["Colorist"]) == ["Jean-Marc Rochette"]
+    assert comicinfo.album_to_fields(album, legacy=True)["Colorist"] == "Rochette, Jean-Marc"  # how bdnex wrote it before (two people to Komga)

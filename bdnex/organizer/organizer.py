@@ -375,7 +375,8 @@ class Organizer:
         entries, existing, pages = self._read(path, fmt, recovered)
         self._existing_xml = existing  # `bdnex undo` puts it back
         album = editions.album_for_file(self.library, row, self.library.get_album(album_id))  # reload (a prompt may have completed it), as its edition
-        xml = self._resolve_xml(path, existing, comicinfo.album_to_fields(album, pages or 0), album_id)
+        xml = self._resolve_xml(path, existing, comicinfo.album_to_fields(album, pages or 0), album_id,
+                                comicinfo.album_to_fields(album, pages or 0, legacy=True))
         if isinstance(xml, FileResult):
             return xml
 
@@ -426,8 +427,9 @@ class Organizer:
             existing, pages = archive.pdf_comicinfo(path)
         except archive.ArchiveError as err:
             return self._move_as_is(path, "pdf", album_id, mode, spare, f"this PDF can not be tagged ({err})")
-        fields = comicinfo.album_to_fields(editions.album_for_file(self.library, row, self.library.get_album(album_id)), pages or 0)
-        xml = self._resolve_xml(path, existing, fields, album_id)
+        album = editions.album_for_file(self.library, row, self.library.get_album(album_id))
+        fields = comicinfo.album_to_fields(album, pages or 0)
+        xml = self._resolve_xml(path, existing, fields, album_id, comicinfo.album_to_fields(album, pages or 0, legacy=True))
         if isinstance(xml, FileResult):
             return xml
         same_place = os.path.abspath(dest) == os.path.abspath(path)
@@ -907,16 +909,26 @@ class Organizer:
         elif field in CREDIT_ROLES:
             self.library.add_credit(album_id, CREDIT_ROLES[field], value)
 
-    def _resolve_xml(self, path: str, existing: Optional[bytes], new_fields: dict[str, str], album_id: int):
-        """Bytes of the ComicInfo.xml to write, or a FileResult when the file is to be skipped."""
+    def _resolve_xml(self, path: str, existing: Optional[bytes], new_fields: dict[str, str], album_id: int,
+                     legacy: Optional[dict[str, str]] = None):
+        """Bytes of the ComicInfo.xml to write, or a FileResult when the file is to be skipped.
+
+        ``legacy``: the credits as bdnex used to write them (``Rochette, Jean-Marc``). A file that has exactly that is not in conflict with the
+        database: it is the same people in the old spelling, rewritten without a question (Komga read that spelling as two people)."""
         if existing is None:
             return comicinfo.build_xml(new_fields)
         try:
             old_fields = comicinfo.parse_xml(existing)
         except Exception:
             return comicinfo.build_xml(new_fields)  # unreadable XML: nothing worth keeping
+        respelled = False
+        for role in comicinfo.CREDIT_FIELDS:
+            if legacy and old_fields.get(role) is not None and old_fields[role] == legacy.get(role) != new_fields.get(role):
+                old_fields[role], respelled = new_fields[role], True
         diff = comicinfo.diff_fields(old_fields, new_fields)
         if not diff:
+            if respelled:
+                return comicinfo.build_xml(comicinfo.merge_with_existing(old_fields, new_fields), keep=existing)
             return existing
         choice = self.settings.write.conflict
         if self.force or self._database_wins:
