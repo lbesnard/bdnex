@@ -438,6 +438,7 @@ function libraryDialogs(host) {
 let libraryRestore = null, libraryShellNode = null;
 const libraryShell = () => libraryShellNode;
 
+const CONFIRMED = "Review:confirmed";
 const NOT_CONFIRMED = "Review:not confirmed";  // the filter group and value of browse.GROUPS
 
 // `page`: the Library, or another page that is the same list with something of its own (the Imports page: its own title, a panel above, and the files added last
@@ -683,7 +684,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
   }
   function drawTable() {
-    if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); return; }
+    if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); drawBar(); return; }  // (the bar too: it still said "Tick all 25")
     if (state.view === "compare") { drawCompare(); return; }
     if (state.view !== "details") { drawGrid(); return; }
     const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onclick: () => { openFile(item); } },
@@ -756,8 +757,11 @@ async function drawLibrary(params, page = { id: "library" }) {
       // (these two were in Compare covers only: every view has them now)
       el("button", { disabled: !state.items.length, title: "Tick the files on screen (the ones loaded so far)",
         onclick: () => { state.items.forEach(i => state.ticked.add(i.file_id)); drawTable(); } }, `Tick the ${state.items.length} shown`),
-      el("label", { class: "tick", title: "List only the files you have not confirmed yet (the filter Review: not confirmed): the ones you confirm leave the list" },
-        el("input", { type: "checkbox", checked: state.facets.has(NOT_CONFIRMED), onchange: e => { e.target.checked ? state.facets.add(NOT_CONFIRMED) : state.facets.delete(NOT_CONFIRMED); changed(); } }), " only not confirmed"),
+      // the two are exclusive (both would list everything): ticking one unticks the other
+      ...[[NOT_CONFIRMED, CONFIRMED, " only not confirmed", "List only the files you have not confirmed yet (the filter Review: not confirmed): the ones you confirm leave the list"],
+          [CONFIRMED, NOT_CONFIRMED, " only confirmed", "List only the files you have confirmed (the filter Review: confirmed): the ones to tick and push to Komga, for example"]].map(([mine, other, label, title]) =>
+        el("label", { class: "tick", title },
+          el("input", { type: "checkbox", checked: state.facets.has(mine), onchange: e => { state.facets.delete(other); e.target.checked ? state.facets.add(mine) : state.facets.delete(mine); changed(); } }), label)),
       scoped && state.scope === "to check" ? el("button", { class: "primary", disabled: !n || !canChange(), title: canChange() ? "Accept the ticked files: their tags are written and they move from the holding folder into the collection, where the `paths` template puts them (`bdnex undo` takes it back)" : "Read-only server: `api.allow_changes` lets you do this",
         onclick: () => actionDialog(ACTIONS.find(a => a.command === "move"), [...state.ticked], `the ${n} ticked file(s)`, false) }, n ? `Accept the ${n} ticked` : "Accept the ticked") : null,
       n ? el("button", { onclick: () => { state.ticked.clear(); drawTable(); } }, "Clear ticks") : null,
