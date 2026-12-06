@@ -1147,11 +1147,11 @@ function questionCard(jobId, q) {
 let polling = null;
 let following = 0;           // the job being followed now: a follower of an older view (or job) ends itself
 let stopFollowKeys = null;   // takes its keyboard listener off the page
-async function startJob(command, options, box) {
+async function startJob(command, options, box, onDone) {
   try {
     const job = await api("/api/jobs", { method: "POST", body: { command, queue: true, ...options } });  // another task running: this one waits its turn
     if (!box) { location.hash = "#/tasks?job=" + job.id; return; }  // the Tasks page follows the job it is given
-    followJob(job.id, box);
+    followJob(job.id, box, onDone);
   } catch (e) { alert(e.message); }
 }
 

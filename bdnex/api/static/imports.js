@@ -228,6 +228,8 @@
     // The panel keeps itself up to date: the next import's time, the files waiting, a run that ends (then the list is drawn again, unless you are in the middle of something).
     const signature = d => JSON.stringify({ ...d, watch: { ...d.watch, now: 0 } });
     paint();
+    const onTaskEnded = () => { if (!top.isConnected) { document.removeEventListener("bdnex:task-ended", onTaskEnded); return; } reload().catch(() => {}); };  // (the list reloads itself: the Library's part)
+    document.addEventListener("bdnex:task-ended", onTaskEnded);
     const timer = setInterval(async () => {
       if (!top.isConnected) { clearInterval(timer); return; }
       if (document.hidden) return;
