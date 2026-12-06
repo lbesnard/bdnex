@@ -44,7 +44,7 @@ browser's back and forward (Alt+Left and Alt+Right too). The arrow on the edge o
 {orange}`orange` a medium match, {red}`red` doubtful or no album. A **≠** folder holds several series, or files that would not land in one folder: open it to see why.
 Tick folders or filters to list their files.
 
-**Search.** The box above the files takes the terms of [`bdnex ls`](queries.md) (`series:nains year:2010..2015 ^genre:humour`) and combines with the
+**Search.** The search box at the top of every page (press `/` to jump to it, Enter to search) opens the Library on that search, so you can search from anywhere; it is the same as the box above the files, which takes the terms of [`bdnex ls`](queries.md) (`series:nains year:2010..2015 ^genre:humour`) and combines with the
 folders and filters. The address keeps the selection, so you can
 bookmark it; `#/albums?q=…` links (a name in a credit, for instance) open the Library with that search.
 

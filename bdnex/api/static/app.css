@@ -388,6 +388,7 @@ button.primary.done::before { color: #fff; }
 .login .eye .i-hide, .login .eye[aria-pressed="true"] .i-show { display: none; }
 .login .eye[aria-pressed="true"] .i-hide { display: block; }
 .login .eye[aria-pressed="true"] { opacity: 1; }
+.gsearch { margin: 0; } .gsearch input { width: 300px; max-width: 34vw; height: 30px; box-sizing: border-box; padding: 0 12px; border-radius: 15px; }
 .topright { position: fixed; top: 10px; right: 14px; z-index: 21; display: flex; gap: 8px; align-items: center; }
 .logout-top { padding: 5px 12px; font-size: 13px; } .logout-top[hidden] { display: none; }
 .theme-toggle { width: 34px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; line-height: 1; }
