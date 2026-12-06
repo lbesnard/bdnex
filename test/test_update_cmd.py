@@ -54,3 +54,18 @@ def test_all_reads_every_file_and_a_missing_file_is_listed(lib_path, tmp_path):
     code, text = run("--all")
     assert code == 0 and "1 missing" in text and "bravo.cbz" in text and "bdnex relocate --find" in text
     assert "1 read" in text  # alpha only
+
+
+def test_it_says_how_many_are_valid_and_which_are_damaged(lib_path, tmp_path, capsys):
+    """`4 read, 0 different` said nothing about the archives: a damaged one is named with its reason, and the counts split valid from damaged."""
+    path = tmp_path / "bravo.cbz"
+    data = bytearray(path.read_bytes())
+    data[60] ^= 0xFF  # inside the first page's data: its checksum no longer matches
+    path.write_bytes(bytes(data))
+    code, text = run("--all")
+    assert code == 0
+    assert "1 valid" in text and "1 damaged" in text and "bravo.cbz" in text and "page" in text.split("damaged", 1)[1]
+    assert "Reading 2 file(s)" in text
+    assert "Reading" in capsys.readouterr().err  # the bar goes to the terminal, not to the report
+    code, text = run("--all", "-n")
+    assert "valid" not in text  # a preview reads nothing, so it counts nothing
