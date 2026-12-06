@@ -482,10 +482,15 @@ def read_entries_lenient(path: str, fmt: str) -> LenientRead:
     A member is *repaired* when it decompresses to its declared size and, for images, decodes. Anything
     else is *lost*. The caller decides what to do when something is lost; nothing is written here.
     """
-    if fmt == "cbz":
-        return _lenient_zip(path)
-    if fmt == "cbr":
-        return _lenient_rar(path)
+    if fmt in ("cbz", "cbr"):
+        try:
+            return _lenient_zip(path) if fmt == "cbz" else _lenient_rar(path)
+        except ArchiveError:
+            raise
+        except Exception as err:
+            # the archive's own list of pages is gone (a zip cut short loses its directory at the end): nothing says what it held,
+            # so nothing can be said to be complete. Not repaired: it has to be downloaded again.
+            return LenientRead([], None, [], [f"the list of pages can not be read ({err}): the file is cut short or damaged, download it again"])
     return LenientRead([], None, [], [f"{fmt}: nothing to repair here"])
 
 

@@ -1564,3 +1564,36 @@ def test_a_file_written_with_the_old_spelling_of_the_names_is_rewritten_without_
     for role in comicinfo.CREDIT_FIELDS:
         if role in legacy:
             assert written[role] == comicinfo.album_to_fields(album, 3)[role]
+
+
+def test_a_file_repair_would_lose_pages_of_is_marked_to_download_again(lib, make_damaged_cbz, tmp_path):
+    """A repair never drops a page: a page whose data is gone means a new copy, and the file says so (`attr:download_again`)."""
+    path, _ = make_damaged_cbz(damage="junk")
+    row = damaged_row(lib, path)
+    before = file_md5(path)
+    assert Organizer(lib, settings_for(tmp_path), pretend=True).repair(row).outcome == FAILED
+    assert "download_again" not in lib.attrs_of("file", lib.get_file(path)["id"])  # a preview marks nothing
+    result = Organizer(lib, settings_for(tmp_path)).repair(row)
+    assert result.outcome == FAILED and "can not be repaired" in result.note and file_md5(path) == before
+    assert "p01.jpg" in lib.attrs_of("file", lib.get_file(path)["id"])["download_again"]
+    assert [r["path"] for r in lib.query(["attr:download_again"], files=True)] == [path]
+
+
+def test_a_zip_cut_short_has_no_list_of_pages_so_it_is_not_repaired(lib, make_cbz, tmp_path):
+    """The directory of a zip is at its end: cut short, nothing says which pages it held, so nothing can be called complete."""
+    whole = make_cbz("whole.cbz")
+    cut = tmp_path / "cut.cbz"
+    cut.write_bytes(open(whole, "rb").read()[:-60])
+    row = damaged_row(lib, str(cut))
+    assert row["corrupted"] == 1
+    result = Organizer(lib, settings_for(tmp_path)).repair(row)
+    assert result.outcome == FAILED and "download it again" in result.note
+    assert "download_again" in lib.attrs_of("file", lib.get_file(str(cut))["id"])
+
+
+def test_a_repaired_file_loses_its_download_again_mark(lib, make_damaged_cbz, tmp_path):
+    path, _ = make_damaged_cbz()
+    row = damaged_row(lib, path)
+    lib.set_attr("file", lib.get_file(path)["id"], "download_again", "old")
+    assert Organizer(lib, settings_for(tmp_path)).repair(row).outcome == REPAIRED
+    assert "download_again" not in lib.attrs_of("file", lib.get_file(path)["id"])
