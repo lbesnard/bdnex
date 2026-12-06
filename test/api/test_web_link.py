@@ -267,3 +267,20 @@ def test_the_album_list_looks_at_the_sitemaps_only_now_and_then(env, monkeypatch
     assert link_api.album_list(settings) is first  # (looked at a moment ago: a search is not a reading of the library)
     monkeypatch.setattr(link_api, "SIGNATURE_EVERY", 0.0)
     assert link_api.album_list(settings) is not first
+
+
+def test_a_file_with_no_volume_against_a_series_page_offers_its_albums_instead_of_a_dead_end(env, monkeypatch, make_cbz):
+    """`Jamais: its page lists 2 album(s), with the volumes 1 and 2; the files ask for no volume` used to be a 409 with nothing to do."""
+    settings, path, _ = env
+    web = client(settings, allow_changes=True)
+    lone = make_cbz("Jamais.cbz", pages=2, directory=str(settings.collection_path))
+    with Library.for_settings(settings) as lib:
+        lib.add_file(lone)
+    one = types.SimpleNamespace(volume=1, url=NAINS, source_id="1", name="Jamais 1")
+    two = types.SimpleNamespace(volume=2, url="https://www.bedetheque.com/BD-Jamais-Tome-2-2.html", source_id="2", name="Jamais 2")
+    monkeypatch.setattr(batch, "read_series_address", lambda s, address: ("5", "Jamais", [one, two]))
+    plan = web.post("/api/browse/link/plan", json={"file_ids": [file_id(settings, lone)], "text": "https://www.bedetheque.com/serie-5-BD-Jamais.html"}, headers=HEADERS)
+    assert plan.status_code == 200, plan.text
+    body = plan.json()
+    assert body["rows"][0]["target"] is None and len(body["choices"]) == 2  # nothing chosen for it, both albums to pick from
+    assert "asks for no volume" in body["note"] and "Choose the album" in body["note"]
