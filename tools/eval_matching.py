@@ -7,8 +7,14 @@ choice is the album the file has, and what each safeguard (a margin to the secon
 contradicts the file) would keep and drop. Nothing is written to the library; no file is read (the tags come from the
 library).
 
-    BDNEX_CONFIG=my.yaml uv run python tools/eval_matching.py run results.json [--sample N]
+    BDNEX_CONFIG=my.yaml uv run python tools/eval_matching.py run results.json [--sample N] [--checked]
     uv run python tools/eval_matching.py report results.json
+    uv run python tools/eval_matching.py compare before.json after.json
+
+``--checked``: the answer key is what *you* confirmed by hand (``bdnex review``: the ``checked`` mark, `unlink` aside), not what the
+year or the tags agree with. ``compare`` is the guard for a change of the matcher: run before and after on the same files, then it
+lists the files that got worse (right first choice lost, or its score down by more than 3 points) and the ones that got better.
+Keep the results files out of the repository: they hold your file names.
 """
 import argparse
 import json
@@ -17,7 +23,7 @@ import random
 import sys
 
 
-def run(out_path: str, sample: int | None) -> None:
+def run(out_path: str, sample: int | None, checked: bool = False) -> None:
     from bdnex.importer import confirm, matching
     from bdnex.importer.registry import create_source
     from bdnex.library import Library
@@ -31,6 +37,8 @@ def run(out_path: str, sample: int | None) -> None:
         source = create_source(settings.source, library, offline)
         source.warm()
         files = [f for f in library.query([], files=True) if f["id"] is not None]
+        if checked:  # you confirmed the link yourself: that is the answer key
+            files = [f for f in files if library.attrs_of("file", library.get_file(f["path"])["id"]).get("checked") not in (None, "unlink")]
         if sample:
             random.seed(5)
             files = random.sample(files, min(sample, len(files)))
@@ -43,11 +51,41 @@ def run(out_path: str, sample: int | None) -> None:
             embedded[path] = file["embedded"] or {}
             found = matching.find_matches(source, path, limit=5)
             evidence = confirm.assess(path, album, file["embedded"] or None)
-            results.append({"path": path, "album": album["source_id"], "verdict": evidence.verdict,
+            results.append({"path": path, "album": album["source_id"], "verdict": "confirmed" if checked else evidence.verdict,
                             "reason": evidence.reason, "doubt": found[0].doubt if found else "", "matches": [[m.candidate.source_id, round(m.score, 1)] for m in found]})
             if number % 500 == 0:
                 print(f"{number}/{len(files)}", file=sys.stderr, flush=True)
     json.dump(results, open(out_path, "w"))
+
+
+def compare(before_path: str, after_path: str) -> None:
+    """The files a change made worse or better, against the same answer key."""
+    before = {e["path"]: e for e in json.load(open(before_path))}
+    after = {e["path"]: e for e in json.load(open(after_path))}
+    worse, better, drops = [], [], []
+    for path in before.keys() & after.keys():
+        b, a = before[path], after[path]
+        right_before = bool(b["matches"]) and b["matches"][0][0] == b["album"]
+        right_after = bool(a["matches"]) and a["matches"][0][0] == a["album"]
+        if right_before and not right_after:
+            worse.append((path, b, a))
+        elif right_after and not right_before:
+            better.append((path, b, a))
+        elif right_before and right_after and b["matches"][0][1] - a["matches"][0][1] > 3:
+            drops.append((path, b, a))
+
+    def line(path, b, a):
+        return f"  {os.path.basename(path)[:70]:<70} {b['matches'][:1]} -> {a['matches'][:1]}"
+
+    print(f"{len(before.keys() & after.keys())} files in both. right first choice lost: {len(worse)}; gained: {len(better)}; "
+          f"still right but its score fell by more than 3 points: {len(drops)}")
+    for title, rows in (("LOST (look at these first)", worse), ("score fell by more than 3", drops), ("gained", better)):
+        if rows:
+            print(f"\n{title}:")
+            for row in sorted(rows)[:25]:
+                print(line(*row))
+    strong = lambda data: sum(1 for e in data.values() if e["matches"] and e["matches"][0][1] >= 90 and e["matches"][0][0] != e["album"])
+    print(f"\nwrong first choices at 90 or more: {strong(before)} before, {strong(after)} after")
 
 
 def top(entry, skip_same=True):
@@ -104,8 +142,15 @@ def report(path: str) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=("run", "report"))
+    ap.add_argument("mode", choices=("run", "report", "compare"))
     ap.add_argument("file")
+    ap.add_argument("other", nargs="?", help="compare: the results after the change")
     ap.add_argument("--sample", type=int)
+    ap.add_argument("--checked", action="store_true", help="run: the answer key is the files you confirmed by hand")
     args = ap.parse_args()
-    run(args.file, args.sample) if args.mode == "run" else report(args.file)
+    if args.mode == "run":
+        run(args.file, args.sample, args.checked)
+    elif args.mode == "report":
+        report(args.file)
+    else:
+        compare(args.file, args.other)

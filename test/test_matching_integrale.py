@@ -65,3 +65,46 @@ def test_intégrale_2_is_the_second_collected_edition_and_a_plain_intégrale_the
     by_id = {m.candidate.source_id: m.score for m in plain}
     assert plain[0].candidate is INTEGRALE and by_id["9"] > by_id["11"] == by_id["12"]  # the whole one first; "one of several" gets less
     assert matching.integral_number(INT2) == 2 and matching.integral_number(INTEGRALE) is None
+
+
+# The site's own numbering: `INT3` (the third collected edition) and `HS2` (the second hors-série) have no volume, so a file
+# "… INT3 …" used to hit the "file has a volume, album has none: at most 85" cap and lose to anything that ties or has a volume.
+def blanche(slug, volume=None):
+    return Candidate(slug, BASE + f"BD-Blanche-Epiphanie-{slug}.html", "blanche epiphanie", volume)
+
+
+BE_INT1, BE_INT2, BE_INT3 = (blanche("INT1-Integrale-tome-1-1"), blanche("INT2-Integrale-tome-2-2"), blanche("INT3-Integrale-tome-3-3"))
+BE_T1, BE_T3 = blanche("Tome-1-1", 1), blanche("Tome-3-3", 3)
+DRUUNA_HS2 = Candidate("7", BASE + "BD-Druuna-HS2-X-7.html", "druuna x", None)
+OTHER_HS2 = Candidate("8", BASE + "BD-Druuna-en-anglais-HS2-Druuna-X-8.html", "druuna x", None)
+
+
+class NumberedSource:
+    name = "stub"
+    use_embedded = False
+
+    def __init__(self, cands):
+        self.cands = cands
+
+    def candidates(self, text, limit=5):
+        return [(c, 88.0) for c in self.cands][:limit]
+
+
+def test_intn_in_the_file_is_the_nth_collected_edition_not_a_tome():
+    for name in ("Blanche Épiphanie - INT3@BD_fr", "Blanche_Epiphanie_Intégrale_NB_03_La_croisière"):
+        best = matching.find_matches(NumberedSource([BE_T1, BE_T3, BE_INT1, BE_INT2, BE_INT3]), f"/x/{name}.cbz")[0]
+        assert best.candidate is BE_INT3 and any("intégrale 3 asked for and found" in p for p in best.parts), name
+    assert matching.find_matches(NumberedSource([BE_T1, BE_INT1, BE_INT2, BE_INT3]), "/x/Blanche_Epiphanie_Intégrale_NB_01_x.cbz")[0].candidate is BE_INT1
+
+
+def test_underscores_do_not_hide_the_word_integrale():
+    assert matching.asks_for_integral("Blanche_Epiphanie_Intégrale_NB_02_La_croisière")
+    assert not matching.asks_for_integral("Disintegrale_2") and not matching.asks_for_integral("Pint3")
+
+
+def test_hsn_in_the_file_is_found_by_the_address_and_is_no_longer_capped():
+    matches = matching.find_matches(NumberedSource([OTHER_HS2, DRUUNA_HS2]), "/x/Druuna - HS2 - X - (Serpieri).cbz")
+    assert all(any("hors-série 2 asked for and found" in p for p in m.parts) for m in matches)
+    assert matches[0].score > 85  # the cap of an album with no volume does not apply
+    other = matching.find_matches(NumberedSource([DRUUNA_HS2]), "/x/Druuna - HS3 - X.cbz")[0]
+    assert not any("asked for and found" in p for p in other.parts) and other.score <= 85  # another number: still capped

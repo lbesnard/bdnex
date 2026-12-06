@@ -178,9 +178,30 @@ INTEGRAL_ADDRESS = re.compile(r"-INT\d*(?:-|\.html)")  # Bédéthèque's address
 INTEGRAL_NUMBER = re.compile(r"-INT(\d+)(?:-|\.html)")  # ... of the second of several: ...-INT2-...
 
 
+INTEGRAL_TOKEN = re.compile(r"(?<![a-z])int(?=\d)", re.I)  # the file's own `INT3` (the site's way of writing "intégrale 3")
+HS_TOKEN = re.compile(r"(?<![a-z])hs(?=\d)", re.I)  # `HS2`: the second hors-série
+HS_NUMBER = re.compile(r"-HS(\d+)(?:-|\.html)")  # the site's address of a hors-série: ...-HS2-...
+
+
+def _spaced(text: str) -> str:
+    """``_`` and ``.`` are letters to a regex word boundary: ``Blanche_Epiphanie_Intégrale_NB_02`` has no word "Intégrale" until they are spaces."""
+    return text.replace("_", " ").replace(".", " ")
+
+
 def asks_for_integral(query: str) -> bool:
-    """The file name says it is an intégrale (a collected edition)."""
-    return bool(INTEGRAL_WORD.search(query))
+    """The file name says it is an intégrale (a collected edition): the word, or the site's own ``INT3``."""
+    query = _spaced(query)
+    return bool(INTEGRAL_WORD.search(query) or INTEGRAL_TOKEN.search(query))
+
+
+def asks_for_hors_serie(query: str) -> bool:
+    """The file name carries ``HS2`` (a numbered hors-série)."""
+    return bool(HS_TOKEN.search(_spaced(query)))
+
+
+def hors_serie_number(cand: Candidate) -> Optional[int]:
+    found = HS_NUMBER.search(cand.url or "")
+    return int(found.group(1)) if found else None
 
 
 def is_integral(cand: Candidate) -> bool:
@@ -210,6 +231,7 @@ def rerank(query: str, hits: list[tuple[Candidate, float]], wanted: Optional[lis
     if integral is None:
         integral = asks_for_integral(query)  # (a word in parentheses is gone from the query: `find_matches` reads it in the whole name)
     integral_exists = bool(integral) and any(is_integral(cand) for cand, _ in hits)
+    hors_serie = asks_for_hors_serie(query)
     matches = []
     for cand, base in hits:
         score, parts, ceiling = base, [], 100.0
@@ -230,6 +252,9 @@ def rerank(query: str, hits: list[tuple[Candidate, float]], wanted: Optional[lis
         elif wanted and cand.volume is None and integral and is_integral(cand) and integral_number(cand) in wanted:
             score += bonus  # "Intégrale 2" and the album is `INT2`
             parts.append(f"intégrale {integral_number(cand)} asked for and found: +{bonus:g}")
+        elif wanted and cand.volume is None and hors_serie and hors_serie_number(cand) in wanted:
+            score += bonus  # `HS2` in the file and `-HS2-` in the album's address
+            parts.append(f"hors-série {hors_serie_number(cand)} asked for and found: +{bonus:g}")
         elif wanted and cand.volume is None:
             if score > NO_VOLUME_CAP:
                 parts.append(f"the file has a volume, the album has none: at most {NO_VOLUME_CAP:g}")
