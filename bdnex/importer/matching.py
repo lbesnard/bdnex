@@ -23,6 +23,7 @@ MIN_MARGIN = 10.0  # a first choice with another album this close behind is not 
 SERIES_QUERY_CAP = 89.0  # matched on series + volume only: always ask, never apply silently
 NO_VOLUME_CAP = 85.0  # the file has a volume but the album has none (e.g. an album named like the series)
 VOLUME_MISMATCH_CAP = 85.0  # a wrong volume is never a strong match, whatever the title says
+FOREIGN_EDITION_CAP = 85.0  # the album is a foreign-language edition (`...-en-anglais-...`) and the file does not say that language
 INTEGRAL_BONUS = 8.0  # the file says "intégrale" (and gives no volume) and the album is one
 INTEGRAL_NUMBERED_PENALTY = 8.0  # ... and the album is a single tome of the series: not the collected edition
 INTEGRAL_VOLUME_BONUS = 3.0  # ... and the album is one volume of several collected ones (`INT2`) while the file does not say which
@@ -215,13 +216,36 @@ def integral_number(cand: Candidate) -> Optional[int]:
     return int(found.group(1)) if found else None
 
 
+# Bédéthèque lists foreign editions of an album under their own address: `Kenya-en-anglais-Tome-1-...`. A French file is not that one.
+FOREIGN_EDITION = re.compile(r"-en-(anglais|allemand|espagnol|italien|portugais|neerlandais|japonais|chinois|polonais|breton)-")
+LANGUAGE_WORDS = {  # what a file name says when it is that edition
+    "anglais": {"eng", "english", "anglais"}, "allemand": {"ger", "german", "allemand", "deutsch"},
+    "espagnol": {"spa", "spanish", "espagnol", "castellano"}, "italien": {"ita", "italian", "italiano", "italien"},
+    "portugais": {"portuguese", "portugais", "ptbr"}, "neerlandais": {"dutch", "nederlands", "neerlandais"},
+    "japonais": {"jap", "japanese", "japonais"}, "chinois": {"chinese", "chinois"}, "polonais": {"polish", "polonais"},
+    "breton": {"breton", "brezhoneg"}}
+
+
+def foreign_edition(cand: Candidate) -> Optional[str]:
+    """The language of a foreign edition (``anglais``), from the album's address; ``None`` for the French one."""
+    found = FOREIGN_EDITION.search(cand.url or "")
+    return found.group(1) if found else None
+
+
+def languages_named(name: str) -> frozenset:
+    """The foreign languages the file name says (``[GER]``, ``(English)``, ``en anglais``)."""
+    words = set(re.split(r"[^a-z0-9]+", name.lower()))
+    return frozenset(lang for lang, names in LANGUAGE_WORDS.items() if words & names)
+
+
 def weight(source, name: str) -> float:
     """What an adjustment is worth: the ``match.*_bonus`` and ``*_penalty`` options of the configuration, else :data:`DEFAULT_WEIGHTS`."""
     return float((getattr(source, "weights", None) or {}).get(name, DEFAULT_WEIGHTS[name]))
 
 
 def rerank(query: str, hits: list[tuple[Candidate, float]], wanted: Optional[list[int]] = None,
-           source=None, integral: Optional[bool] = None, integral_numbered: bool = False) -> list[Match]:
+           source=None, integral: Optional[bool] = None, integral_numbered: bool = False,
+           languages: frozenset = frozenset()) -> list[Match]:
     """Adjust title scores with the volume number found in the file name (``wanted``: the volumes already worked out).
 
     ``integral_numbered``: the name is an intégrale WITHOUT a ``T``/``Tome`` marker (``Intégrale 2``), so its number is the
@@ -260,6 +284,11 @@ def rerank(query: str, hits: list[tuple[Candidate, float]], wanted: Optional[lis
                 parts.append(f"the file has a volume, the album has none: at most {NO_VOLUME_CAP:g}")
             score = min(score, NO_VOLUME_CAP)
             ceiling = NO_VOLUME_CAP
+        edition = foreign_edition(cand)
+        if edition and edition not in languages:  # `Kenya-en-anglais-Tome-1` for a file that does not say English: not that album
+            score = min(score, FOREIGN_EDITION_CAP)
+            ceiling = min(ceiling, FOREIGN_EDITION_CAP)
+            parts.append(f"the album is the {edition} edition and the file does not say so: at most {FOREIGN_EDITION_CAP:g}")
         if integral and not wanted:  # "Universal War One (Intégrale).cbz": the collected edition, not tome 5 that has the same title words
             if is_integral(cand):
                 points = INTEGRAL_BONUS if integral_number(cand) is None else INTEGRAL_VOLUME_BONUS  # the whole one, or one of several
@@ -330,7 +359,8 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     ranked = sorted(((c, sc) for c, sc, _ in best.values()), key=lambda hit: hit[1], reverse=True)
     hits = ranked[:limit + 3]
     matches = rerank(query_from_filename(path), hits, volumes_for(path), source,  # volumes are read from the file name only
-                     integral=integral_file, integral_numbered=integral_file and explicit_volume(path) is None)
+                     integral=integral_file, integral_numbered=integral_file and explicit_volume(path) is None,
+                     languages=languages_named(os.path.splitext(os.path.basename(path))[0]))
     matches = [replace(m, score=min(m.score, SERIES_QUERY_CAP), ceiling=min(m.ceiling, SERIES_QUERY_CAP),
                        parts=(*m.parts, f"found by series and volume only: at most {SERIES_QUERY_CAP:g}") if m.score > SERIES_QUERY_CAP else m.parts)
                if m.candidate.source_id in series_only else m for m in matches]

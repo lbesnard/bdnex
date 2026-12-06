@@ -108,3 +108,22 @@ def test_hsn_in_the_file_is_found_by_the_address_and_is_no_longer_capped():
     assert matches[0].score > 85  # the cap of an album with no volume does not apply
     other = matching.find_matches(NumberedSource([DRUUNA_HS2]), "/x/Druuna - HS3 - X.cbz")[0]
     assert not any("asked for and found" in p for p in other.parts) and other.score <= 85  # another number: still capped
+
+
+# A foreign edition has its own address (`-en-anglais-`): a French file that does not say English is not that album.
+KENYA_FR = Candidate("1", BASE + "BD-Kenya-Saison-1-Tome-1-Apparitions-1.html", "kenya saison 1 apparitions", 1)
+KENYA_EN = Candidate("2", BASE + "BD-Kenya-en-anglais-Tome-1-Apparitions-2.html", "kenya apparitions", 1)
+
+
+def test_a_foreign_edition_is_not_applied_for_a_file_that_does_not_say_its_language():
+    best = matching.find_matches(NumberedSource([KENYA_EN]), "/x/Kenya (Cycle 1) - T01 - Apparitions.cbr")[0]
+    assert best.score <= 85 and any("the anglais edition and the file does not say so" in p for p in best.parts)
+    both = matching.find_matches(NumberedSource([KENYA_EN, KENYA_FR]), "/x/Kenya (Cycle 1) - T01 - Apparitions.cbr")
+    assert both[0].candidate is KENYA_FR
+
+
+def test_a_file_that_says_its_language_keeps_the_foreign_edition():
+    for name in ("Kenya - T01 - Apparitions [ENG]", "Kenya (English) T01 Apparitions", "Kenya T01 Apparitions en anglais"):
+        best = matching.find_matches(NumberedSource([KENYA_EN]), f"/x/{name}.cbz")[0]
+        assert not any("does not say so" in p for p in best.parts), name
+    assert matching.languages_named("Nevada 02 [GER] Route 99") == {"allemand"} and not matching.languages_named("Nevada 02 Route 99")
