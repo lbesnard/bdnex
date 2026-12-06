@@ -1162,7 +1162,10 @@ async function followJob(id, box, onDone) {  // `onDone(status)`: called once th
   const me = ++following;
   const status = el("span", { class: "tag warn" }, el("span", { class: "spin small", "aria-hidden": "true" }), " running"), log = el("pre", { class: "log" }), cancel = el("button", { disabled: !canChange() }, "Cancel");
   const asking = el("div", {});
-  box.replaceChildren(el("div", { class: "row", style: "margin-top:14px" }, el("b", {}, `Job #${id}`), status, cancel), asking, log);
+  const inDialog = !!(box.closest && box.closest("dialog"));  // closing a window never stops a task: say so, and where to follow it
+  box.replaceChildren(el("div", { class: "row", style: "margin-top:14px" }, el("b", {}, `Job #${id}`), status, cancel),
+    inDialog ? el("p", { class: "hint" }, "You can close this window: the task keeps running on the server. Follow it any time on ",
+      el("a", { href: "#/tasks?job=" + id, onclick: () => box.closest("dialog").close() }, "the Tasks page"), ".") : null, asking, log);
   let shown = 0, onkey = null;
   const stopKeys = () => { if (onkey) document.removeEventListener("keydown", onkey); onkey = null; };
   stopFollowKeys = stopKeys;
@@ -1207,7 +1210,7 @@ async function refreshBadge() {
   badgeBusy = true;
   let overview;
   try { overview = await api("/api/overview"); } catch (e) { return; } finally { badgeBusy = false; }
-  const key = o => o && JSON.stringify([o.review, o.busy, o.allow_changes, o.watch && o.watch.enabled, o.undo && o.undo.id, o.redo && o.redo.id]);
+  const key = o => o && JSON.stringify([o.review, o.busy, (o.running || []).map(j => j.progress), o.allow_changes, o.watch && o.watch.enabled, o.undo && o.undo.id, o.redo && o.redo.id]);
   const before = key(app.overview);
   app.overview = overview;
   if (before !== key(overview)) { drawNav(); drawMode(); }
@@ -1421,7 +1424,7 @@ function drawMode() {
   $("#mode").replaceChildren(...[o ? el("b", { class: o.allow_changes ? "on" : "" }, o.allow_changes ? "changes allowed" : "read-only") : null,
     o && o.busy ? el("div", { class: "busy-note" }, "a job is running" + (o.queued ? `, ${o.queued} waiting` : ""),
       ...(o.running || []).map(j => el("div", { class: "hint" }, el("a", { href: "#/tasks?job=" + j.id }, `#${j.id} ${j.label}`), ` · running for ${lastedFor(j.started)}`, j.asking ? " · waiting for your answer" : "",
-        j.last ? " · " + j.last.slice(0, 90) : ""))) : null,
+        j.progress ? ` · file ${j.progress.replace("/", " of ")}` : j.last ? " · " + j.last.slice(0, 90) : ""))) : null,
     o && o.watch && o.watch.enabled ? el("div", { title: "Settings: watch.enabled" }, `watching the sources every ${o.watch.every} min`) : null,
     o && "Notification" in window && window.isSecureContext && Notification.permission === "default"
       ? el("div", {}, el("button", { onclick: () => Notification.requestPermission().then(drawMode) }, "Notify me when a question waits")) : null,
