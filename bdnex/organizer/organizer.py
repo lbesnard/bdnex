@@ -627,6 +627,7 @@ class Organizer:
             self._stage("reading the damaged archive, page by page")
         recovered = archive.read_entries_lenient(path, fmt)
         if not recovered.ok:
+            self._mark_download_again(path, recovered.lost)
             return FileResult(path, FAILED, note="can not be repaired: " + "; ".join(recovered.lost))
         dest = path if fmt == "cbz" else os.path.splitext(path)[0] + ".cbz"
         note = f"{len(recovered.repaired)} page(s) with a wrong checksum rebuilt: {', '.join(recovered.repaired)}"
@@ -724,9 +725,21 @@ class Organizer:
         self._stage("putting it in place")
         os.replace(tmp, dest)
 
+    DOWNLOAD_AGAIN = "download_again"  # the mark (`attr:download_again`, the "download again" filter): repair would lose pages
+
+    def _mark_download_again(self, path: str, lost: list[str]) -> None:
+        """A damaged file that repair can not make whole is marked, with why: the only fix is a new copy.
+        (A repair never drops a page: it rebuilds what is complete, or it does nothing.) A preview marks nothing."""
+        if self.pretend:
+            return
+        row = self.library.get_file(path)
+        if row:
+            self.library.set_attr("file", row["id"], self.DOWNLOAD_AGAIN, lost[0][:200] if lost else "")
+
     def _unrepairable(self, row, album_id, fmt, mode, recovered) -> FileResult:
         path = row["path"]
         problems = recovered.lost
+        self._mark_download_again(path, problems)
         note = "can not be repaired: " + "; ".join(problems)
         can_move = mode != WRITE
         choice = self.settings.write.corrupted
@@ -1098,3 +1111,6 @@ class Organizer:
             self.library.refresh_file(dest)
         else:
             self.library.move_file(src, dest)
+        row = self.library.get_file(dest)  # a file that was rebuilt whole needs no new copy
+        if row:
+            self.library.remove_attr("file", row["id"], self.DOWNLOAD_AGAIN)

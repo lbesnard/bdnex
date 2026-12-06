@@ -33,7 +33,7 @@ LINKS = (("auto matched", "a strong match with nothing against it"), ("medium ma
 COLOURS = (("green", "confirmed: you decided (kept, linked, or no album online)"), ("cyan", "auto matched, not confirmed yet"),
            ("orange", "medium match, not confirmed yet"), ("red", "doubtful, or no album, not confirmed: look here first"))
 REVIEWS = (("confirmed", "you decided"), ("not confirmed", "not yet"), ("no album online", "confirmed with no album: nothing exists online for it"))
-OTHERS = (("duplicates", "several files for one album"), ("versions", "a version or child of another album"), ("damaged", "the file is damaged"),
+OTHERS = (("duplicates", "several files for one album"), ("versions", "a version or child of another album"), ("damaged", "the file is damaged"), ("download again", "damaged, and a repair would lose pages (a repair never drops one): get a new copy"),
           ("to inherit", "an album of a series whose other albums share a collection, cycle or category you set by hand, and it has none"),
           ("values differ", "a series whose albums hold several hand-set collections, cycles or categories: check them by hand"),
           ("tags to write", "the album changed since the file's tags were written (`write`, `move`, an import): write them again"),
@@ -80,6 +80,7 @@ LATEST_CHANGE = ("(CASE WHEN a.changed_at IS NULL THEN f.changed_at WHEN f.chang
                  "WHEN a.changed_at > f.changed_at THEN a.changed_at ELSE f.changed_at END)")  # when the album or the file last changed (NULL: not since schema v23)
 OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM files WHERE album_id IS NOT NULL GROUP BY album_id HAVING COUNT(*) > 1))",
              "versions": "a.relation IS NOT NULL", "damaged": "f.corrupted = 1",
+             "download again": "EXISTS (SELECT 1 FROM file_attrs x WHERE x.file_id = f.id AND x.key = 'download_again')",
              "to inherit": inherit.TO_INHERIT_SQL, "values differ": inherit.DIFFER_SQL,
              "tags to write": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.written_at IS NULL OR {LATEST_CHANGE} > f.written_at))",
              "Komga to update": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.komga_at IS NULL OR {LATEST_CHANGE} > f.komga_at))"}

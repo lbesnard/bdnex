@@ -149,6 +149,15 @@ bdnex asks what to do: **leave** the file as it is, or **move it anyway**, as it
 tags (`move` and `--copy` only). `write.corrupted: ask | leave | move` decides in advance; `--force`
 and `--pretend` never ask (`--force` leaves it, `--pretend` says you would be asked).
 
+**A repair never drops a page.** It works only when every page the archive lists can be recovered. The pages are
+read from the archive's own list (a ZIP keeps each page's size and CRC-32 in a directory at its end, a RAR in the
+header of each page; neither keeps an MD5), so a page is *good* when its data matches that CRC, *repairable* when
+only the CRC is off but the data is complete and decodes, and *lost* otherwise. A page missing from the list itself
+(a zip cut short loses its directory) cannot be seen at all, so such a file is never called complete. Whatever
+repair cannot make whole is marked **download again**: the filter of that name in the review screen (group *Other*),
+`bdnex ls --files attr:download_again` (the mark's value says why). The mark goes when a repair rebuilds the file.
+A page someone took out of an archive on purpose (an advert) is not a damage: nothing is looked for in the names.
+
 ## Stopping a run
 
 Every question of `bdnex write`, `move` and `repair` ends with **[A]bort the run** (press `A`). What was
