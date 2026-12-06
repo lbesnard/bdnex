@@ -127,7 +127,7 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | `/api/stats?q=` | what `bdnex stats --json` prints: albums (read or only matched), files (linked, damaged, flagged, by format), stored pages; `q` limits it to a query. **Breaking:** the old flat counts are gone (`/api/overview` has the front page's) |
 | `/api/fields` | the fields a query can use, each with its kind and a line of help (`bdnex fields`) |
 | `/api/health` | version, schema, whether a token or a login is required |
-| `/api/overview` | the counts and state the front page shows, whether changes are allowed, and `album_list` (the albums of the downloaded list: 0 until `init` ran; the first-run window reads it) |
+| `/api/overview` | the counts and state the front page shows, the running tasks (`running`: id, label, last line, and `progress` such as `12/38` when the task counts its files), whether changes are allowed, and `album_list` (the albums of the downloaded list: 0 until `init` ran; the first-run window reads it) |
 | `/api/series/{id}` | one series, volume by volume: owned or missing |
 | `/api/files/{id}/cover?width=` | the first page of a file, as a small picture (`width` 60 to 800, 320 by default; the icon views ask for the size they draw) |
 | `/api/files/{id}/page/{n}?width=` | page `n` (from 1) of a file, as a picture at most `width` pixels wide (100 to 1600); `X-Page-Count` says how many pages it has |

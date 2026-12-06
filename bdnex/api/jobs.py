@@ -658,3 +658,12 @@ class JobManager:
         """A job runs that a change of the library must not meet: one of the library lane, or one that runs alone. A task that only reads pages from the
         site does not count (the change and the read go on side by side). ``lane=None``: any job."""
         return any(job.status == "running" and (lane is None or job.lane == lane or job.exclusive) for job in self.jobs.values())
+
+
+def progress_of(job) -> str:
+    """``12/38`` from the last ``[12/38]`` line a task wrote ("" when it counts nothing): what the page shows while a long run goes on."""
+    for line in reversed(job.lines):
+        found = re.match(r"\s*\[(\d+)/(\d+)\]", line)
+        if found:
+            return f"{found.group(1)}/{found.group(2)}"
+    return ""

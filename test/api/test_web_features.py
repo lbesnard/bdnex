@@ -553,3 +553,11 @@ def test_an_unattended_move_sends_the_converted_original_to_the_trash():
     assert build(delete_originals=True)[:2] == ["--delete-originals", "--force"]
     assert "--delete-originals" not in build()  # not asked for: the original is kept, as before
     assert "--delete-originals" not in build(delete_originals=True, interactive=True)  # asking: the question stays
+
+
+def test_progress_of_a_task_is_the_last_counted_file():
+    from types import SimpleNamespace
+    from bdnex.api import jobs
+    job = SimpleNamespace(lines=["Moving 38 file(s)", "[11/38] ● moved  a.cbz", "    from  x", "    139.8 s", "[12/38] ● moved  b.cbz", "    63 s"])
+    assert jobs.progress_of(job) == "12/38"
+    assert jobs.progress_of(SimpleNamespace(lines=["Reading", "done"])) == ""

@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from bdnex.api import auth, settings_api
 from bdnex.api.history import History
 from bdnex.api.watch import Watcher
-from bdnex.api.jobs import SPECS, Busy, JobError, JobManager
+from bdnex.api.jobs import SPECS, Busy, JobError, JobManager, progress_of
 from bdnex.formatting import mebibytes, process_bytes, process_memory, trim_heap
 from bdnex.config import Settings, user_config_path
 from bdnex.api.browse_api import details_of
@@ -801,7 +801,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             "collection": settings.collection_path,
             "album_list": int(lib.get_meta("sitemap_albums") or 0),  # albums in the downloaded list (`init`): 0 = not downloaded yet; read every time, a download does not change the library
             "sources": [{"name": src.alias, "path": src.folder, "mode": src.mode} for src in settings.import_.sources],
-            "allow_changes": allow_changes, "busy": jobs.busy(None), "queued": jobs.queued(None), "running": [{"id": j.id, "label": j.label, "started": j.started, "last": next((ln.strip() for ln in reversed(j.lines) if ln.strip()), ""), "asking": bool(j.question)} for j in jobs.jobs.values() if j.status == "running"][:3], "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
+            "allow_changes": allow_changes, "busy": jobs.busy(None), "queued": jobs.queued(None), "running": [{"id": j.id, "label": j.label, "started": j.started, "last": next((ln.strip() for ln in reversed(j.lines) if ln.strip()), ""), "progress": progress_of(j), "asking": bool(j.question)} for j in jobs.jobs.values() if j.status == "running"][:3], "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
             "watch": {"enabled": settings.watch.enabled, "every": settings.watch.interval, "last": watcher.last_job,
                       "sources": len(settings.import_.sources)},
         }
