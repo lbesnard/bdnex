@@ -773,6 +773,7 @@ async function drawLibrary(params, page = { id: "library" }) {
           onclick: async () => { await api("/api/favorites", { method: "POST", body: { file_ids: target, favorite: !every } }); files.forEach(f => { f.favorite = !every; }); drawTable(); drawBar(); if (state.current) drawDetail(); } },
           every ? "♥ Not favorite" : "♡ Mark as favorite");
       })(),
+      el("a", { class: "btn", href: "#/dupes?staged=1", title: "The Duplicates page, only the pairs with a file the watch imported that waits in the holding folder" }, "⧉ Duplicates of the imported"),
       el("span", { class: "viewmode", role: "group", "aria-label": "how the files are shown" }, [["details", "☰", "Details"], ["small", "▦", "Small icons"], ["large", "▩", "Large icons"], ["compare", "▥", "Compare covers with Bédéthèque"]].map(([id, icon, text]) =>
         el("button", { type: "button", title: text, "aria-pressed": String(state.view === id), class: state.view === id ? "on" : "",
           onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),

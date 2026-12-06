@@ -574,7 +574,7 @@ What the watch does with each file it takes:
    `bdnex import --sources --unattended`. Valid, matched files go to the holding folder (`_unsorted`); damaged ones and exact copies stay in the inbox.
 3. **Check the matches.** Imports page, or `bdnex review staged:true` (the terminal screen: `bdnex review --batch 50 staged:true`). Fix a wrong album, or unlink it.
 4. **Resolve the duplicates.** The Imports page has a link to the Duplicates page showing only the pairs with a file you just imported; in a terminal, `bdnex duplicates`.
-5. **Accept.** Back in the Library view, select all (or the ones you trust) and write and move them: the **Accept** button of the Imports page, or `bdnex move staged:true`.
+5. **Accept.** In the list (Imports page, or the Library with the filter above), tick the files you trust (**Tick all** ticks the whole selection) and choose **Actions ▾ → Write the tags and move the files into place**; on the Imports page the **Accept the N ticked** button next to it does the same. In a terminal: `bdnex move staged:true`.
    Their tags are written and they go where the `paths` template puts them.
 
 Importing a folder that is **not** an import folder (not in the yaml) is unchanged: `bdnex import ~/comics/new` asks its questions in the terminal and works in place or moves, as `import.outside` says.

@@ -119,7 +119,7 @@
         el("li", {}, el("b", {}, "Import. "), "Press Import now (or wait for the watch): what arrives in the import folder is matched and put in the holding folder, linked to its album."),
         el("li", {}, el("b", {}, "Check the matches "), "in the list below (it shows what waits in the holding folder): open a file to fix a wrong album."),
         el("li", {}, el("b", {}, "Resolve the duplicates. "), el("a", { href: "#/dupes?staged=1" }, "Open the Duplicates page, only for the files you just imported"), "."),
-        el("li", {}, el("b", {}, "Accept. "), "Back here, tick the files (or select all) and press Accept: their tags are written and they move into the collection.")));
+        el("li", {}, el("b", {}, "Accept. "), "Back in the list below, tick the files (Tick all), then press the Accept button, or Actions ▾ → Write the tags and move the files into place: their tags are written and they move into the collection.")));
     // ---------------------------------------------------------------- 1. to check: the Library's list below is this
     const checkPanel = () => {
       const u = data.unsorted;
