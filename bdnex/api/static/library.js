@@ -65,7 +65,8 @@ function actionDialog(action, ids, what, truncated) {
     if (formats) options.formats = formats.value.split(",");
     if (only && only.value) options.only = only.value;
     if (withReview) options.with_review = withReview.checked;
-    startJob(action.command, options, out);
+    // a real run that ends tells the page behind the window (the Library, the Imports page): the files it moved are gone from the list at once
+    startJob(action.command, options, out, preview ? undefined : status => document.dispatchEvent(new CustomEvent("bdnex:task-ended", { detail: { command: action.command, ids, status } })));
     if (preview) { previewed = true; real.disabled = !canChange(); }
   };
   let previewed = false;
@@ -579,6 +580,20 @@ async function drawLibrary(params, page = { id: "library" }) {
       return;
     }
   }
+  // A task started from the window of an action ended (a move, a write…): the list and the counts are read again, and a file that left the list is no longer ticked.
+  const MOVES = ["write", "move", "convert", "repair"];
+  const onTaskEnded = async e => {
+    if (!table.isConnected) { document.removeEventListener("bdnex:task-ended", onTaskEnded); return; }  // another page was drawn since
+    try {
+      await reloadAll(); refreshBadge();
+      if (MOVES.includes(e.detail.command)) {
+        const here = new Set(state.items.map(i => i.file_id));
+        (e.detail.ids || []).forEach(id => { if (!here.has(id)) state.ticked.delete(id); });
+        drawTable(); drawBar();
+      }
+    } catch (err) { console.error("task-ended refresh", err); }
+  };
+  document.addEventListener("bdnex:task-ended", onTaskEnded);
   const reloadAll = async () => {  // after a decision: the counts of the tree and the page again
     tree = await readTree();  // kept: the next redraw (opening a folder, choosing another) must not bring the old colours back
     drawTree(tree);
