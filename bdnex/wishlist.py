@@ -32,6 +32,44 @@ def origin_of(name: Optional[str]) -> Optional[str]:
     return next((o for o in ORIGINS if fold(o) == wanted), None)
 
 
+_STORED: dict[Any, dict[str, str]] = {}  # (library file, the stored Top pages and when they were fetched) -> album number on the site -> origin
+
+
+def origins_in(page: dict[str, Any]) -> dict[str, str]:
+    """The origin each album of a parsed Top 5 page has: its own (the page says it beside the title) or else the list's (the Manga podium)."""
+    found: dict[str, str] = {}
+    for one in page.get("lists", []):
+        for item in one.get("items", []):
+            name = origin_of(item.get("origin")) or origin_of(one.get("origin"))
+            if name and item.get("album_id") and str(item["album_id"]) not in found:
+                found[str(item["album_id"])] = name
+    return found
+
+
+def stored_origins(library: Library) -> dict[str, str]:
+    """What every Top 5 page the library keeps says of its albums (offline: the pages were read before), so that the albums wished for before the
+    origin was noted get theirs too. Parsed once per change of the stored pages."""
+    from bdnex.importer import bdgest
+
+    pages = library.conn.execute("SELECT url, fetched FROM source_cache WHERE source = ? AND kind = ? ORDER BY url", (bdgest.SOURCE, bdgest.KIND)).fetchall()
+    key = (str(getattr(library, "path", "")), tuple((r[0], r[1]) for r in pages))
+    if key not in _STORED:
+        found: dict[str, str] = {}
+        for url, _ in pages:
+            kind = (bdgest.recognise(url) or {}).get("kind")
+            stored = library.cache_get(bdgest.SOURCE, bdgest.KIND, url)
+            if not kind or stored is None:
+                continue
+            try:
+                for album, name in origins_in(bdgest.parse(stored.decode("utf-8", errors="replace"), kind)).items():
+                    found.setdefault(album, name)
+            except bdgest.NotATopPage:
+                continue
+        _STORED.clear()  # (one library at a time is plenty)
+        _STORED[key] = found
+    return _STORED[key]
+
+
 def add(library: Library, source, text: str, today: Optional[str] = None, origin: Optional[str] = None) -> dict[str, Any]:
     """Wish for the album at ``text`` (its page address or its number on the site). The record is made from what the album list says, without
     reading the page (``fetch`` does that, later). ``already``: it was wished for before. ``origin``: Franco-Belge, Manga or Comics, when a Top 5 page said it (kept as a mark, shown as a filter). Raises :class:`Refused`."""
@@ -91,6 +129,10 @@ def _all(library: Library) -> list[dict[str, Any]]:
     uncovered = {r[0] for r in conn.execute("SELECT id FROM albums WHERE cover_url IS NOT NULL AND cover_url != '' AND cover_file IS NULL "
                                             "AND id IN (SELECT album_id FROM album_attrs WHERE key = ?)", (MARK,))}  # its page names a cover that was never downloaded
     origins = {r[0]: r[1] for r in conn.execute("SELECT album_id, value FROM album_attrs WHERE key = ? AND album_id IN (SELECT album_id FROM album_attrs WHERE key = ?)", (ORIGIN_MARK, MARK))}
+    pages = stored_origins(library)  # the albums wished before their origin was noted: the Top pages the library keeps say it
+    for album_id, number in conn.execute("SELECT id, source_id FROM albums WHERE source = 'bedetheque' AND id IN (SELECT album_id FROM album_attrs WHERE key = ?)", (MARK,)):
+        if album_id not in origins and str(number) in pages:
+            origins[album_id] = pages[str(number)]
     genres: dict[int, list[str]] = {}
     for album_id, name in conn.execute("SELECT ag.album_id, g.name FROM album_genres ag JOIN genres g ON g.id = ag.genre_id "
                                        "WHERE ag.album_id IN (SELECT album_id FROM album_attrs WHERE key = ?) ORDER BY g.name", (MARK,)):
