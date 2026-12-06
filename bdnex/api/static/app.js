@@ -1422,10 +1422,12 @@ function drawMode() {
   const top = $("#logout-top");
   if (top) { top.hidden = !(o && o.login_required); top.onclick = logout; }
   $("#mode").replaceChildren(...[o ? el("b", { class: o.allow_changes ? "on" : "" }, o.allow_changes ? "changes allowed" : "read-only") : null,
+    o && o.watch && o.watch.enabled ? el("div", { title: "Settings: watch.enabled" }, `watching the sources every ${o.watch.every} min`) : null,
     o && o.busy ? el("div", { class: "busy-note" }, "a job is running" + (o.queued ? `, ${o.queued} waiting` : ""),
       ...(o.running || []).map(j => el("div", { class: "hint" }, el("a", { href: "#/tasks?job=" + j.id }, `#${j.id} ${j.label}`), ` · running for ${lastedFor(j.started)}`, j.asking ? " · waiting for your answer" : "",
-        j.progress ? ` · file ${j.progress.replace("/", " of ")}` : j.last ? " · " + j.last.slice(0, 90) : ""))) : null,
-    o && o.watch && o.watch.enabled ? el("div", { title: "Settings: watch.enabled" }, `watching the sources every ${o.watch.every} min`) : null,
+        j.progress ? ` · file ${j.progress.replace("/", " of ")}` : j.last ? " · " + j.last.slice(0, 90) : "",
+        j.progress ? el("progress", { class: "task-progress", max: Number(j.progress.split("/")[1]), value: Number(j.progress.split("/")[0]),
+          "aria-label": `file ${j.progress.replace("/", " of ")}` }) : null))) : null,
     o && "Notification" in window && window.isSecureContext && Notification.permission === "default"
       ? el("div", {}, el("button", { onclick: () => Notification.requestPermission().then(drawMode) }, "Notify me when a question waits")) : null,
     null].filter(Boolean));
