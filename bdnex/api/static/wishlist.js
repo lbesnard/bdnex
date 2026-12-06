@@ -3,6 +3,12 @@
 // Adding is offline (the record comes from the album list); a task then reads the pages and covers. A file linked to the album grants the wish and
 // the server takes it off the list, so there is nothing to tick off here. Everything from the server goes through textContent.
 (() => {
+// Copy a text to the clipboard (a plain page on http has no navigator.clipboard: a hidden field and the old command do it)
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { const t = el("textarea", { style: "position:fixed;opacity:0" }); t.value = text; document.body.append(t); t.select(); try { document.execCommand("copy"); } catch (x) { /* nothing more to try */ } t.remove(); }
+  toast("Copied: " + text);
+}
   // the same window as "Choose the album of a file": search the album list, or give an address or a number. Each hit adds one album and stays open.
   function addDialog(redraw) {  // `redraw(jobId)`: the page again, following the task that reads the new albums
     const dialog = $("#dialog"), problem = el("p", { class: "err" }), done = el("p", { class: "hint ok" });
@@ -206,6 +212,7 @@
       el("a", { href: "#/albums/" + item.album_id, class: "thumb wish-cover", title: "Details", onclick: open(item) }, cover(item.has_cover ? `/api/albums/${item.album_id}/cover` : null, item.label)),
       el("div", { class: "wish-text" },
         el("a", { href: "#/albums/" + item.album_id, class: "wish-title", title: "Authors, genres, summary…", onclick: open(item) }, item.label),
+        el("button", { type: "button", class: "copy-title", title: "Copy the title", "aria-label": "copy the title of " + item.label, onclick: () => copyText(item.label) }, "\u29C9"),
         el("div", { class: "wish-facts" }, ...[item.authors, item.year, item.publisher].filter(Boolean).flatMap((f, n) => n ? [" · ", String(f)] : [String(f)])),
         el("div", { class: "wish-tags" }, ...item.genres.map(g => el("span", { class: "tag" }, g)), el("span", { class: "hint" }, `wished on ${item.added || "?"}`),
           item.read ? null : el("span", { class: "tag", title: "its page is read by a task: press “Fetch missing details”" }, "details not read yet"))),

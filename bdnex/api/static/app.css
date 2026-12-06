@@ -679,3 +679,4 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 .run-line { display: inline-flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .reason-group { margin: 8px 0 2px; font-weight: 600; font-size: 13px; }
 .imports-lead { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; }
+.copy-title { border: 0; background: none; padding: 0 6px; cursor: pointer; opacity: .55; } .copy-title:hover { opacity: 1; }
