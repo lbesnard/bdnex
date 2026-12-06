@@ -1460,6 +1460,27 @@ async function route() {
     else await entry.draw();
   } catch (e) { failure(e); }
   window.scrollTo(0, 0);
+  syncSearch(id, params);
+}
+// The search box at the top of every page is the Library's search: Enter opens the Library on that query (`#/library?q=…`), and the box shows the query
+// the Library has now (empty on another page). `/` jumps to it, outside a field.
+function syncSearch(id, params) {
+  const box = $("#global-q");
+  if (box && document.activeElement !== box) box.value = (id === "library" || id === "albums") ? (params.get("q") || "") : "";
+}
+{
+  const form = $("#global-search"), box = $("#global-q");
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    const q = box.value.trim();
+    location.hash = "#/library" + (q ? "?q=" + encodeURIComponent(q) : "");
+    box.blur();
+  });
+  box.addEventListener("keydown", e => { if (e.key === "Escape") box.blur(); });
+  document.addEventListener("keydown", e => {
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
+    e.preventDefault(); box.focus(); box.select();
+  });
 }
 window.addEventListener("hashchange", route);
 // the browser's own history: the same as its back and forward buttons, for a page opened as an app or on a phone
