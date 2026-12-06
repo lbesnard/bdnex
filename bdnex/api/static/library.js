@@ -651,14 +651,15 @@ async function drawLibrary(params, page = { id: "library" }) {
       return el("div", { class: "vs" + (on ? " ticked" : "") + (state.current === item ? " current" : ""), title: item.name,
           onclick: e => tick(index, !state.ticked.has(item.file_id), e.shiftKey) },
         el("div", { class: "vs-covers" },
-          el("figure", {}, coverChain([`/api/files/${item.file_id}/cover?width=260`]), heart(item, drawTable), el("figcaption", {}, "your file")),
+          // your file's cover carries the same marks as in the small and large icons (tick, colour dot, heart, format, read), so a file is handled the same way in every view
+          el("figure", {}, el("div", { class: "thumb" }, coverChain([`/api/files/${item.file_id}/cover?width=260`]),
+            el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: on,
+              onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }),
+            dot(item.level), readOver(item), heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))), el("figcaption", {}, "your file")),
           el("figure", {}, siteBox, said)),
-        el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: on,
-          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }),
-        dot(item.level),
         el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
         el("div", { class: "cap2" }, item.album || "no album"),
-        el("div", { class: "vs-foot" }, formatBadge(item.format),
+        el("div", { class: "vs-foot" },
           item.cover != null ? el("span", { class: "tag " + (item.cover >= 60 ? "ok" : item.cover >= 30 ? "warn" : "bad"), title: "How much the two covers look alike (0-100)" }, `covers ${Math.round(item.cover)}%`) : el("span", { class: "hint" }, "not compared"),
           el("button", { type: "button", class: "linkish", onclick: e => { e.stopPropagation(); openFile(item); } }, "details")));
     });
