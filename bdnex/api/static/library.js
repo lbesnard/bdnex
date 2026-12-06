@@ -438,6 +438,7 @@ function libraryDialogs(host) {
 let libraryRestore = null, libraryShellNode = null;
 const libraryShell = () => libraryShellNode;
 
+const CONFIRMED = "Review:confirmed";
 const NOT_CONFIRMED = "Review:not confirmed";  // the filter group and value of browse.GROUPS
 
 // `page`: the Library, or another page that is the same list with something of its own (the Imports page: its own title, a panel above, and the files added last
@@ -628,7 +629,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     onclick: e => { e.stopPropagation(); readerDialog(item); } }, el("span", { class: "ro-icon", "aria-hidden": "true" }, "\u25B6"), el("span", { class: "ro-text" }, " Read"));
 
   // Compare covers: the file's own first page next to the cover Bédéthèque shows for its album (the cover of the edition you chose, when it is
-  // downloaded), so fifty matches are checked by eye in one screen. A click on a pair ticks it (shift-click: everything from the last tick),
+  // downloaded), so fifty matches are checked by eye in one screen. A click on a pair opens the file, as in the other views; Ctrl-click ticks it (Shift-click: everything from the last tick),
   // "Confirm the ticked" then confirms them all at once. The picture a pair shows is a help: a missing cover is said, never an error.
   function coverChain(paths, onUsed) {
     const box = el("div", { class: "cover" }), img = el("img", { alt: "", loading: "lazy" });
@@ -649,16 +650,17 @@ async function drawLibrary(params, page = { id: "library" }) {
       const siteBox = site.length ? coverChain(site, used => { said.textContent = used < 0 ? "Bédéthèque: no cover saved" : (item.edition && used === 0 ? "Bédéthèque · the edition you chose" : "Bédéthèque"); }) : el("div", { class: "cover" }, el("span", { class: "ph" }, "—"));
       const on = state.ticked.has(item.file_id);
       return el("div", { class: "vs" + (on ? " ticked" : "") + (state.current === item ? " current" : ""), title: item.name,
-          onclick: e => tick(index, !state.ticked.has(item.file_id), e.shiftKey) },
+          onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
         el("div", { class: "vs-covers" },
-          el("figure", {}, coverChain([`/api/files/${item.file_id}/cover?width=260`]), heart(item, drawTable), el("figcaption", {}, "your file")),
+          // your file's cover carries the same marks as in the small and large icons (tick, colour dot, heart, format, read), so a file is handled the same way in every view
+          el("figure", {}, el("div", { class: "thumb" }, coverChain([`/api/files/${item.file_id}/cover?width=260`]),
+            el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: on,
+              onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }),
+            dot(item.level), readOver(item), heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))), el("figcaption", {}, "your file")),
           el("figure", {}, siteBox, said)),
-        el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: on,
-          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }),
-        dot(item.level),
         el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
         el("div", { class: "cap2" }, item.album || "no album"),
-        el("div", { class: "vs-foot" }, formatBadge(item.format),
+        el("div", { class: "vs-foot" },
           item.cover != null ? el("span", { class: "tag " + (item.cover >= 60 ? "ok" : item.cover >= 30 ? "warn" : "bad"), title: "How much the two covers look alike (0-100)" }, `covers ${Math.round(item.cover)}%`) : el("span", { class: "hint" }, "not compared"),
           el("button", { type: "button", class: "linkish", onclick: e => { e.stopPropagation(); openFile(item); } }, "details")));
     });
@@ -671,7 +673,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   function drawGrid() {
     const width = state.view === "small" ? 200 : 360;
     const tiles = state.items.map((item, index) => el("div", { class: "tile" + (state.current === item ? " current" : ""), title: [item.name, item.album].filter(Boolean).join(" — "),
-        onclick: () => { openFile(item); } },
+        onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
           onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), readOver(item), heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
@@ -682,10 +684,10 @@ async function drawLibrary(params, page = { id: "library" }) {
     more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
   }
   function drawTable() {
-    if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); return; }
+    if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); drawBar(); return; }  // (the bar too: it still said "Tick all 25")
     if (state.view === "compare") { drawCompare(); return; }
     if (state.view !== "details") { drawGrid(); return; }
-    const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onclick: () => { openFile(item); } },
+    const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("td", { onclick: e => e.stopPropagation() }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
         onclick: e => tick(index, e.target.checked, e.shiftKey) })),
       el("td", {}, dot(item.level)),
@@ -704,6 +706,13 @@ async function drawLibrary(params, page = { id: "library" }) {
   }
 
   // ---------------------------------------------------------------- ticking files
+  // The same click in every view: it opens the file; Ctrl/Cmd-click ticks or unticks it; Shift-click ticks everything from the last tick to it.
+  const noTextSelect = e => { if (e.shiftKey) e.preventDefault(); };  // (a shift-click would select the text between the two)
+  function pick(e, index, item) {
+    if (e.shiftKey) tick(index, !state.ticked.has(item.file_id), true);
+    else if (e.ctrlKey || e.metaKey) tick(index, !state.ticked.has(item.file_id), false);
+    else openFile(item);
+  }
   function tick(index, on, shift) {
     const item = state.items[index];
     if (shift && state.last != null && state.items[state.last]) {  // shift-click: everything from the last tick to this one
@@ -752,10 +761,14 @@ async function drawLibrary(params, page = { id: "library" }) {
       el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, not only the ones shown" }, `Tick all ${state.count}`),
       state.search ? el("button", { disabled: !state.count || !canChange(), title: "Open the form for every file of this search at once: set the series, the collection, the publisher… on all of them",
         onclick: async () => { state.ticked.clear(); await tickAll(); if (state.ticked.size) bulkDialog([...state.ticked]); } }, `Edit all ${state.count} of this search…`) : null,
-      state.view === "compare" ? el("button", { disabled: !state.items.length, title: "Tick the files on screen (the ones loaded so far)",
-        onclick: () => { state.items.forEach(i => state.ticked.add(i.file_id)); drawTable(); } }, `Tick the ${state.items.length} shown`) : null,
-      state.view === "compare" ? el("label", { class: "tick", title: "List only the files you have not confirmed yet (the filter Review: not confirmed): the ones you confirm leave the list" },
-        el("input", { type: "checkbox", checked: state.facets.has(NOT_CONFIRMED), onchange: e => { e.target.checked ? state.facets.add(NOT_CONFIRMED) : state.facets.delete(NOT_CONFIRMED); changed(); } }), " only not confirmed") : null,
+      // (these two were in Compare covers only: every view has them now)
+      el("button", { disabled: !state.items.length, title: "Tick the files on screen (the ones loaded so far)",
+        onclick: () => { state.items.forEach(i => state.ticked.add(i.file_id)); drawTable(); } }, `Tick the ${state.items.length} shown`),
+      // the two are exclusive (both would list everything): ticking one unticks the other
+      ...[[NOT_CONFIRMED, CONFIRMED, " only not confirmed", "List only the files you have not confirmed yet (the filter Review: not confirmed): the ones you confirm leave the list"],
+          [CONFIRMED, NOT_CONFIRMED, " only confirmed", "List only the files you have confirmed (the filter Review: confirmed): the ones to tick and push to Komga, for example"]].map(([mine, other, label, title]) =>
+        el("label", { class: "tick", title },
+          el("input", { type: "checkbox", checked: state.facets.has(mine), onchange: e => { state.facets.delete(other); e.target.checked ? state.facets.add(mine) : state.facets.delete(mine); changed(); } }), label)),
       scoped && state.scope === "to check" ? el("button", { class: "primary", disabled: !n || !canChange(), title: canChange() ? "Accept the ticked files: their tags are written and they move from the holding folder into the collection, where the `paths` template puts them (`bdnex undo` takes it back)" : "Read-only server: `api.allow_changes` lets you do this",
         onclick: () => actionDialog(ACTIONS.find(a => a.command === "move"), [...state.ticked], `the ${n} ticked file(s)`, false) }, n ? `Accept the ${n} ticked` : "Accept the ticked") : null,
       n ? el("button", { onclick: () => { state.ticked.clear(); drawTable(); } }, "Clear ticks") : null,

@@ -59,12 +59,12 @@ flagged, where a move would put it, and the buttons: **Confirm the match**, **Un
 ### Confirm many matches at once: compare covers
 
 The fourth view button shows every file as a **pair**: its own first page on the left, the cover Bédéthèque shows for its album on the right
-(the cover of the edition you chose, when you chose one), with a "covers 87%" mark. Click a pair to tick it (shift-click for a run), untick the ones that
-differ, then **Confirm the N ticked**. With "only not confirmed" ticked, the confirmed pairs leave the list, so you can go through a letter in pages of a hundred.
+(the cover of the edition you chose, when you chose one), with a "covers 87%" mark. Tick the pairs that look right with the box on the cover, or Ctrl-click a pair (Shift-click for a run); a plain click opens the file, as in every view. Untick the ones that
+differ, then **Confirm the N ticked**. With "only not confirmed" ticked (in every view; "only confirmed" lists the others, to push them to Komga for example), the confirmed pairs leave the list, so you can go through a letter in pages of a hundred.
 
 ### Edit many albums quickly
 
-Tick files (a box on each row, shift-click for a run, **Tick all**), or search and press **Edit all N of this search…**, then **Edit the N ticked…**: one form for all of them.
+Tick files (a box on each row or cover; Ctrl-click an item to tick it, Shift-click for a run; **Tick the N shown**, **Tick all**), or search and press **Edit all N of this search…**, then **Edit the N ticked…**: one form for all of them.
 What they share is shown grey, where they differ orange. Type a value to set it on all (`-` or **Clear** empties it, **Restore** puts back what the site says).
 Say who made them: the writer, penciller, inker, colorist, letterer and cover artist fields suggest the people already in your library as you type
 (`;` between people, a name is `Last, First`); a name that is not in the list becomes a new person. Give each file its volume (or `HS 1`, `INT`).
