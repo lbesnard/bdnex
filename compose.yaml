@@ -41,7 +41,7 @@ services:
       - "${CONFIG_DIR:-./config}:/config"        # bdnex.yaml
       - "${DATA_DIR:-./data}:/data"              # the library (SQLite)
       - "${COVERS_DIR:-./covers}:/covers"        # downloaded covers
-      # - "${INBOX_DIR}:/inbox"                  # a folder of new downloads: add it to `import.sources` as /inbox
+      # - "${INBOX_DIR}:/inbox"                  # a folder of new downloads: add it to `import.sources` as /inbox (an example: examples/docker/bdnex.yaml, with the folder watch on)
     # Behind Traefik, drop `ports` and use labels like these (HTTPS makes the login safe beyond your LAN):
     # labels:
     #   - traefik.enable=true

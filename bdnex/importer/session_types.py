@@ -10,6 +10,7 @@ from bdnex.importer.source import Candidate
 
 TAGGED, PARTIAL, SKIPPED, DUPLICATE, FAILED, PRETEND, ALREADY = (
     "tagged", "partial", "skipped", "duplicate", "failed", "pretend", "already")
+REJECTED = "rejected"  # logged, never a result: an unattended run refused a damaged or foreign file, and does not read it again until it changes
 # What a user reads for the outcomes that were named after the database (stored values do not change).
 OUTCOME_LABELS = {TAGGED: "complete", PARTIAL: "matched"}
 STEPS = ("match", "fetch")

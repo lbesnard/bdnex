@@ -151,12 +151,12 @@ def tree(library: Library, strong: float, checks: Optional[dict[str, dict]] = No
     return {**node_json(root, marked), "to_check": count, "checking": not ready}
 
 
-def facet_groups(library: Library, strong: float, group: Optional[str] = None, q: str = "") -> list[dict[str, Any]]:
-    found = browse.facets(library, strong)
+def facet_groups(library: Library, strong: float, group: Optional[str] = None, q: str = "", scope: Optional[str] = None) -> list[dict[str, Any]]:
+    found = browse.facets(library, strong, scope)
     needle = q.strip().casefold()
     out = []
     for name in browse.GROUPS:
-        if group and name != group:
+        if (group and name != group) or (scope and name == "Added"):
             continue
         values = found.get(name, [])
         if needle:
@@ -168,8 +168,21 @@ def facet_groups(library: Library, strong: float, group: Optional[str] = None, q
     return out
 
 
-def parse_facets(raw: list[str]) -> list[tuple[str, tuple[str, str]]]:
-    selections = []
+def parse_scope(scope: str, home: str = "") -> Optional[str]:
+    """A window of ``Added`` ('last 7 days'), or ``None`` for no window (empty, or 'any time'): the files that came in it are the whole view."""
+    if not scope or scope == "any time":
+        return None
+    if scope == "to check":
+        return f"to check|{home}"  # (the holding folder's files: what waits for the user's check)
+    if __import__("re").fullmatch(r"run:\d+(\.\d+)?:\d+(\.\d+)?", scope):
+        return f"{scope}|{home}" if home else scope  # (one run of the watch: the Imports page's click on a run; what it put in the holding folder is part of it)
+    if scope not in browse.ADDED_SQL:
+        raise HTTPException(400, f"scope is one of: to check, {', '.join(browse.ADDED_SQL)}, any time")
+    return f"{scope}|{home}" if home else scope  # (with the holding folder: what was put there came from the inbox too)
+
+
+def parse_facets(raw: list[str], scope: Optional[str] = None) -> list[tuple[str, tuple[str, str]]]:
+    selections = [("facet", ("Imported", scope))] if scope else []
     for item in raw:
         group, sep, value = item.partition(":")
         if not sep or group not in browse.GROUPS:
@@ -322,18 +335,20 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
     @app.get("/api/browse/facets", dependencies=guarded,
              summary="The filters of the library browser: groups of values with the number of files for each")
     def browse_facets(group: str = Query("", description="one group only, all its values"), q: str = Query("", description="with `group`: values containing this text"),
+                      scope: str = Query("", description="only the files added in this window (`last day`, `last 7 days`, `last 30 days`): the counts are of those files"),
                       lib: Library = Depends(library_dep)):
         if group and group not in browse.GROUPS:
             raise HTTPException(400, f"no filter group {group!r}")
-        return {"groups": facet_groups(lib, strong, group or None, q)}
+        return {"groups": facet_groups(lib, strong, group or None, q, parse_scope(scope, settings.import_.unsorted or ""))}
 
     @app.get("/api/browse/files", dependencies=guarded,
              summary="The files of a selection: some folders, and filters `Group:value` (folders are alternatives, values of one group too, groups go together)")
     def browse_files(folder: list[str] = Query([], description="a stored folder, repeat for several"),
                      facet: list[str] = Query([], description="`Group:value`, repeat for several"),
                      q: str = Query("", description="a search in the language of `bdnex ls` (`series:nains year:2010..2015`): only the files of the albums it finds"),
+                     scope: str = Query("", description="only the files added in this window (`last day`, `last 7 days`, `last 30 days`)"),
                      limit: int = Query(100, ge=1, le=max_limit), offset: int = Query(0, ge=0), lib: Library = Depends(library_dep)):
-        selections = [("folder", value) for value in folder] + parse_facets(facet) + search_of(q)
+        selections = [("folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
         try:
             rows = browse.rows_for_many(lib, settings, selections, None, limit, offset)
         except ValueError as err:
@@ -363,8 +378,8 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
 
     @app.get("/api/browse/ids", dependencies=guarded,
              summary="The ids of every file of a selection (to tick them all), at most 2000")
-    def browse_ids(folder: list[str] = Query([]), facet: list[str] = Query([]), q: str = Query(""), lib: Library = Depends(library_dep)):
-        selections = [("folder", value) for value in folder] + parse_facets(facet) + search_of(q)
+    def browse_ids(folder: list[str] = Query([]), facet: list[str] = Query([]), q: str = Query(""), scope: str = Query(""), lib: Library = Depends(library_dep)):
+        selections = [("folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
         try:
             rows = browse.rows_for_many(lib, settings, selections, None, MAX_TICKED, 0)
         except ValueError as err:
@@ -419,6 +434,36 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         result = decide_all()
         request.state.detail = {"files": result["done"], "answer": body.action}
         return result
+
+    @app.post("/api/browse/trash", dependencies=guarded,
+              summary="**Change:** move every ticked file to the trash (restorable from the Trash page); a file of a copy-only source, or not on the disk, is left and named")
+    def bulk_trash(body: Files, request: Request):
+        from bdnex import trash
+
+        can_change(request)
+        if jobs.busy():
+            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
+        moved, left = 0, []
+        with Library.for_settings(settings) as lib:
+            for file_id in dict.fromkeys(body.file_ids):
+                row = lib.file_by_id(file_id)
+                if row is None:
+                    left.append(f"{file_id}: no such file")
+                    continue
+                name = _name_of(row["path"])
+                source = settings.source_for(row["path"])
+                if source is not None and source.mode == "copy":
+                    left.append(f"{name}: under a source that is only copied from, it is never changed")
+                elif not os.path.exists(row["path"]):
+                    left.append(f"{name}: not on the disk (any more)")
+                else:
+                    try:
+                        trash.move_to_trash(lib, settings, row["path"], "moved to the trash from the Library page", row=row)
+                        moved += 1
+                    except OSError as err:
+                        left.append(f"{name}: could not be moved ({err})")
+        request.state.detail = {"files": moved, "left": len(left)}
+        return {"trashed": moved, "left": left[:20], "left_count": len(left)}
 
     @app.post("/api/browse/bulk", dependencies=guarded,
               summary="**Change:** set what the form changed on every ticked file, as the review screen's `E` (everything is checked first: one refusal writes nothing)")

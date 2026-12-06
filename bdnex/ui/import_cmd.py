@@ -81,6 +81,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--database-only", action="store_true",
                         help="only fill the library: no comic file is moved, copied, written, converted, replaced or "
                              "deleted, whatever the configuration says (a duplicate is skipped, not replaced)")
+    parser.add_argument("--park", action="store_true",
+                        help="put the given files (of an import source) in the holding folder `import.unsorted` and record them with no album: nothing is matched or "
+                             "fetched. A `move` source moves them, a `copy` source copies them")
+    parser.add_argument("--clear-sources", action="store_true",
+                        help="move to the trash the originals, in the `copy` sources, that are unchanged since they were copied and whose copy is in the library "
+                             "(`bdnex trash` restores them); -n only lists them. New, skipped and changed files are never touched")
+    parser.add_argument("--settled", type=float, default=0, metavar="SECONDS",
+                        help="leave the files written to in the last SECONDS for the next run (a copy that is not over would be read truncated); "
+                             "0, the default, takes every file. The folder watch uses `watch.settle`")
     parser.add_argument("--cover-check", action=argparse.BooleanOptionalAction, default=None,
                         help="compare each file's cover with its album's (one request per album; needs "
                              "`pip install opencv-python-headless`); default: `cover.check`")
@@ -156,6 +165,12 @@ def _link_bdtheque(args, settings, library, out) -> int:
     return 0
 
 
+def _where(settings, path: str) -> str:
+    """A file as the import lists it: its path below the import folder it is in (the folder is the same for all), else the whole path."""
+    source = settings.source_for(path)
+    return os.path.relpath(path, source.folder) if source is not None else path
+
+
 def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
     """``configure_logging=False``: a caller that owns the logging (the review screen's fetch thread) keeps its handlers."""
     # a bare `--auto` must not take the next word (a path) as its value: only `--auto=all` has one
@@ -191,6 +206,8 @@ def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
     args.paths = [_under_collection(path, settings) for path in args.paths]
     if args.as_is:
         return _record_as_is(args, settings, out)
+    if args.park or args.clear_sources:
+        return _park_or_clear(args, settings, out)
     if args.skipped:
         code = _skipped_paths(args, settings)
         if code:
@@ -249,7 +266,7 @@ def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
         prompter = None if args.unattended else new_prompter(source=source, thumbnails=settings.import_.thumbnails)
         session = ImportSession(library, source, settings, prompter=prompter,
                                 pretend=args.pretend, force=args.force, auto=args.auto, steps=steps, retry_skipped=getattr(args, "retry_skipped", False),
-                                workers=args.workers, cover_check=args.cover_check, series=args.series, files_untouched=args.database_only, duplicates="keep_both" if args.keep_both else None, verbosity=args.verbose, pinned=pinned, refetch=(refetch if args.album else None), progress=progress, bar=lambda total, label: Bar(total, label),
+                                workers=args.workers, cover_check=args.cover_check, series=args.series, files_untouched=args.database_only, settled=max(0.0, args.settled), park=args.unattended, duplicates="keep_both" if args.keep_both else None, verbosity=args.verbose, pinned=pinned, refetch=(refetch if args.album else None), progress=progress, bar=lambda total, label: Bar(total, label),
                                 phase=lambda step, title: banner(title, steps_order.index(step) + 1, len(steps_order)))
         try:
             report = session.run(args.paths)
@@ -278,21 +295,26 @@ def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
     if report.results:
         banner("Result", stream=out)
     reader = None  # opened at the first album to show, once for all the lines (not one library per line)
-    for r in report.results:
-        if r.outcome == ALREADY and not args.verbose and "not fetched yet" not in r.note:
-            continue  # thousands of "already imported" lines would hide the rest; the summary counts them
-        on = color.enabled(out)
-        score = color.paint_score(f"{r.score:5.1f}", r.score, on) if r.score is not None else "  -  "
-        label = OUTCOME_LABELS.get(r.outcome, r.outcome)
-        print(f"{color.paint(f'{label:<9}', results.style(r.outcome), on)} {score}  {r.path}", file=out)
-        if r.album_id is not None and r.outcome in ("tagged", "partial", "skipped", "duplicate"):
-            if reader is None:
-                reader = Library.for_settings(settings)
-            album = reader.get_album(r.album_id)
-            if album:
-                print(f"             -> {describe.short(album)}", file=out)
-        if r.note:
-            print(f"             {r.note}", file=out)
+    on = color.enabled(out)
+    for outcome in (TAGGED, PARTIAL, SKIPPED, DUPLICATE, FAILED, PRETEND, ALREADY):  # one block per outcome: what happened to each kind of file, and why, said once
+        group = [r for r in report.results if r.outcome == outcome and not (outcome == ALREADY and not args.verbose and "not fetched yet" not in r.note)]
+        if not group:
+            continue
+        notes = {r.note for r in group}
+        shared = next(iter(notes)) if len(notes) == 1 and notes != {""} else ""  # (the same reason for all: in the head, not on every line)
+        lines = []
+        for r in group:
+            line = _where(settings, r.path) + (f" ({color.paint_score(f'{r.score:.0f}%', r.score, on)})" if r.score is not None and outcome in (TAGGED, PARTIAL, PRETEND) else "")  # (the score on its gradient)
+            lines.append(line)
+            if r.album_id is not None and outcome in ("tagged", "partial", "skipped", "duplicate"):
+                if reader is None:
+                    reader = Library.for_settings(settings)
+                album = reader.get_album(r.album_id)
+                if album:
+                    lines.append(f"-> {describe.short(album)}")
+            if r.note and not shared:
+                lines.append(f"· {r.note}")
+        print(results.block(OUTCOME_LABELS.get(outcome, outcome), f"{len(group)} file(s)" + (f" - {shared}" if shared else ""), lines, on, kind=outcome), file=out)
     if reader is not None:
         reader.close()
     if report.results:
@@ -366,6 +388,47 @@ def _select_paths(args, settings) -> int:
     print(f"--select: {len(rows)} file(s) of the library", file=sys.stderr)
     args.paths = [*args.paths, *(row["path"] for row in rows)]
     return 0
+
+
+def _park_or_clear(args, settings, out) -> int:
+    """``--park FILES`` and ``--clear-sources``: the holding folder and the clean-up of the import folders (bdnex/importer/unsorted.py)."""
+    from bdnex.importer import unsorted
+    from bdnex.library.scan import iter_comic_files
+
+    if args.park and args.clear_sources:
+        print("--park and --clear-sources are two things: run them one at a time", file=sys.stderr)
+        return 2
+    if args.clear_sources:
+        if not settings.import_.sources:
+            print("No source is configured: list folders under `import.sources` in your configuration.", file=sys.stderr)
+            return 2
+        with Library.for_settings(settings, readonly=args.pretend) as library:
+            done = unsorted.clear_sources(library, settings, say=lambda line: print(line, file=out), pretend=args.pretend)
+        print(f"{done['cleared']} original(s) {'would go' if args.pretend else 'moved'} to the trash, {done['kept']} left where they are, {done['failed']} failed.", file=out)
+        return 1 if done["failed"] else 0
+    if not args.paths:
+        print("Give the files to put in the holding folder: `bdnex import --park FILE...`", file=sys.stderr)
+        return 2
+    if unsorted.folder(settings) is None:
+        print("`import.unsorted` is empty: there is no holding folder (`bdnex config --edit`).", file=sys.stderr)
+        return 2
+    files = []
+    for path in args.paths:
+        files.extend(iter_comic_files(path) if os.path.isdir(path) else [os.path.abspath(path)])
+    failed = 0
+    with Library.for_settings(settings, readonly=args.pretend) as library:
+        for path in files:
+            if args.pretend:
+                print(f"would put {path} in {unsorted.folder(settings)}", file=out)
+                continue
+            try:
+                put = unsorted.park(library, settings, path)
+                print(f"{put['how']}: {path} -> {put['path']}", file=out)
+            except (unsorted.Refused, OSError) as err:
+                print(f"left: {path}: {err}", file=out)
+                failed += 1
+    print(f"{len(files) - failed} file(s) {'would be ' if args.pretend else ''}put in the holding folder, {failed} left where they are. They have no album: edit them, or match them with a different album.", file=out)
+    return 1 if failed else 0
 
 
 def _record_as_is(args, settings, out) -> int:
@@ -463,6 +526,37 @@ def _inherit(args, library, report, prompter, out) -> None:
         inheriting.offer(library, ids, prompter, out, color.enabled(out))
 
 
+def _stage(settings, library, report):
+    """What an unattended run imported goes to the holding folder (``import.unsorted``) instead of the collection: the user checks the matches there and accepts them
+    (the Imports page: ``bdnex move``). Returns ``([], notes)`` like ``_place``."""
+    from bdnex.formatting import human_size
+    from bdnex.importer import unsorted
+    from bdnex.importer.session_types import ImportResult
+
+    staged, left = 0, []
+    todo = [r for r in report.results if r.outcome in ("tagged", "partial") and settings.source_for(r.path) is not None]
+    seen = {r.path for r in todo}
+    todo += [ImportResult(path, "tagged", note="was left in the import folder by an earlier import") for path in unsorted.leftovers(library, settings) if path not in seen]  # (registered where they were: put with the others)
+    for number, result in enumerate(todo, 1):
+        try:
+            size = human_size(os.path.getsize(result.path))
+        except OSError:
+            size = "?"
+        progress(f"[{number}/{len(todo)}] moving to the holding folder: {os.path.basename(result.path)} ({size})")  # (a big file over a network mount takes minutes: the run says where it is)
+        try:
+            put = unsorted.stage(library, settings, result.path)
+        except (unsorted.Refused, OSError) as err:
+            left.append(f"{os.path.basename(result.path)}: {err}")
+            continue
+        staged += 1
+        result.note = (result.note + "; " if result.note else "") + f"{put['how']} to the holding folder, to check"
+    notes = []
+    if staged:
+        notes.append(f"{staged} file(s) are in the holding folder ({settings.import_.unsorted}), linked to their albums: check them, then accept them (the Imports page, or `bdnex move staged:true`).")
+    notes += [f"left where it was: {line}" for line in left[:10]]
+    return [], notes
+
+
 def _place(args, settings, library, report, prompter=None):
     """File operations after the import. Returns (results, notes).
 
@@ -473,6 +567,11 @@ def _place(args, settings, library, report, prompter=None):
     """
     from bdnex.organizer.organizer import COPY, MOVE, WRITE, Organizer
 
+    if args.unattended and settings.watch.stage and not (args.move or args.copy or args.no_move):
+        from bdnex.importer import unsorted
+
+        if unsorted.folder(settings) is not None:
+            return _stage(settings, library, report)  # (the watch: what it imported waits in the holding folder, for you to check and accept)
     rows = [row for row in (library.get_file(r.path) for r in report.results if r.outcome in ("tagged", "partial")) if row]
     flagged = [row for row in rows if row.get("review")]  # the match check says it looks wrong: its album's tags must not be written into it
     rows = [row for row in rows if not row.get("review")]  # and it must not be filed under that album's series

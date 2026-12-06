@@ -297,10 +297,14 @@ def planned_for(library, settings, ids: list[int]) -> dict[int, str]:
         return {}
 
 
-def listing(library, settings, state: str = "open", why: str = "", offset: int = 0, limit: int = 20, include_editions: bool = False) -> dict[str, Any]:
-    """The groups to show: ``state`` ``open`` (not decided yet), ``resolved`` or ``all``; ``why`` narrows to one reason. Only the page asked for is worked out in full."""
+def listing(library, settings, state: str = "open", why: str = "", offset: int = 0, limit: int = 20, include_editions: bool = False, staged_only: bool = False) -> dict[str, Any]:
+    """The groups to show: ``state`` ``open`` (not decided yet), ``resolved`` or ``all``; ``why`` narrows to one reason; ``staged_only`` keeps the groups with a file
+    that waits in the holding folder (what the watch imported and nobody accepted). Only the page asked for is worked out in full."""
     marks = resolved_marks(library)
     everything = [(g, key_of(g["files"])) for g in raw_groups(library, include_editions)]
+    if staged_only:
+        staged = {row[0] for row in library.conn.execute("SELECT file_id FROM staged_files")}
+        everything = [(g, k) for g, k in everything if any(row["id"] in staged for row in g["files"])]
     # the safest first: identical bytes, then the same album, then the covers that only look alike
     everything.sort(key=lambda pair: (WHY.index(pair[0]["why"]) if pair[0]["why"] in WHY else len(WHY), pair[1]))
     counts = {"open": sum(1 for _, k in everything if k not in marks), "resolved": sum(1 for _, k in everything if k in marks)}
@@ -367,7 +371,11 @@ def apply(library, settings, rows: list[dict[str, Any]], choices: dict[int, dict
             done["versions"] += 1
     for row in rows:
         if choices[row["id"]]["action"] == "trash":
-            trash.move_to_trash(library, settings, path_of[row["id"]], "a duplicate (the duplicates page)", row=library.file_by_id(row["id"]))
+            if not os.path.exists(path_of[row["id"]]):
+                library.remove_file(path_of[row["id"]])  # the file is not on the disk (moved by hand, or an import that never moved it): only its record is left to remove
+                done["missing"] = done.get("missing", 0) + 1
+            else:
+                trash.move_to_trash(library, settings, path_of[row["id"]], "a duplicate (the duplicates page)", row=library.file_by_id(row["id"]))
             done["trashed"] += 1
     for row in rows:
         choice = choices[row["id"]]

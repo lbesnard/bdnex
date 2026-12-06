@@ -88,6 +88,10 @@ class MarksChange(BaseModel):
     preview: bool = False
 
 
+class TrashDelete(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=5000)
+
+
 class FileSpare(BaseModel):
     spare: bool = True
 
@@ -296,7 +300,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         """index.html with a version on its script and style addresses: a browser keeping an old `app.css` beside a newer
         page (or the reverse) draws it broken, so a changed file is a new address."""
         page = (STATIC / "index.html").read_text(encoding="utf-8")
-        for name in ("app.css", "app.js", "library.js", "dupes.js", "editions.js", "paths.js", "wishlist.js", "theme.js"):
+        for name in ("app.css", "app.js", "library.js", "dupes.js", "editions.js", "paths.js", "wishlist.js", "imports.js", "theme.js"):
             stamp = f"{(STATIC / name).stat().st_mtime_ns:x}"
             page = page.replace(f'/static/{name}"', f'/static/{name}?v={stamp}"')
         return page
@@ -739,6 +743,20 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         volumes.sort(key=lambda v: (v["volume"] is None, v["volume"] or 0, v["title"] or ""))
         return {"id": row["id"], "name": row["name"], "url": row["url"], "list_known": known is not None, "complete": bool(row["complete"]), "volumes": volumes}
 
+    @app.post("/api/trash/delete", dependencies=guarded,
+              summary="**Change:** delete for good the ticked entries of the trash (`ids`); a record that points outside the trash is only forgotten, a file that cannot be deleted keeps its record")
+    def trash_delete(body: TrashDelete, request: Request):
+        from bdnex import trash
+
+        can_change(request)
+        if jobs.busy():
+            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
+        wanted, problems = set(body.ids), []
+        with Library.for_settings(settings) as lib:
+            count, freed = trash.empty(lib, [e for e in lib.trash_entries() if e["id"] in wanted], settings, problems)
+        request.state.detail = {"deleted": count, "freed": freed}
+        return {"deleted": count, "freed": freed, "problems": problems[:10]}
+
     @app.get("/api/trash", dependencies=guarded, summary="Files waiting in the trash")
     def trash(lib: Library = Depends(library)):
         rows = lib.trash_entries()
@@ -782,7 +800,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             "collection": settings.collection_path,
             "album_list": int(lib.get_meta("sitemap_albums") or 0),  # albums in the downloaded list (`init`): 0 = not downloaded yet; read every time, a download does not change the library
             "sources": [{"name": src.alias, "path": src.folder, "mode": src.mode} for src in settings.import_.sources],
-            "allow_changes": allow_changes, "busy": jobs.busy(None), "queued": jobs.queued(None), "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
+            "allow_changes": allow_changes, "busy": jobs.busy(None), "queued": jobs.queued(None), "running": [{"id": j.id, "label": j.label, "started": j.started, "last": next((ln.strip() for ln in reversed(j.lines) if ln.strip()), ""), "asking": bool(j.question)} for j in jobs.jobs.values() if j.status == "running"][:3], "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
             "watch": {"enabled": settings.watch.enabled, "every": settings.watch.interval, "last": watcher.last_job,
                       "sources": len(settings.import_.sources)},
         }
@@ -913,6 +931,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     from bdnex.api import link_api
 
     link_api.register(app, settings, guarded, library, can_change, jobs, allow_changes)
+
+    from bdnex.api import imports_api
+
+    imports_api.register(app, settings, guarded, can_change, jobs, watcher)
 
     from bdnex.api import wish_api
 

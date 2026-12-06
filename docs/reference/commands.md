@@ -66,7 +66,8 @@ Match comic files to Bédéthèque albums and record them in the library.
 usage: bdnex import [-h] [-m] [-f] [--skipped] [--sources] [-s TERM] [--as-is]
                     [--unattended] [--force] [--auto [=all]] [--no-auto] [--reparse]
                     [-n] [-W] [--move | --copy | --no-move] [--album ADDRESS|NUMBER]
-                    [--keep-both] [--database-only] [--cover-check | --no-cover-check]
+                    [--keep-both] [--database-only] [--park] [--clear-sources]
+                    [--settled SECONDS] [--cover-check | --no-cover-check]
                     [--series | --no-series] [--workers N] [-v] [--log-file PATH]
                     [paths ...]
 
@@ -133,6 +134,18 @@ options:
   --database-only       only fill the library: no comic file is moved, copied,
                         written, converted, replaced or deleted, whatever the
                         configuration says (a duplicate is skipped, not replaced)
+  --park                put the given files (of an import source) in the holding
+                        folder `import.unsorted` and record them with no album:
+                        nothing is matched or fetched. A `move` source moves them, a
+                        `copy` source copies them
+  --clear-sources       move to the trash the originals, in the `copy` sources, that
+                        are unchanged since they were copied and whose copy is in the
+                        library (`bdnex trash` restores them); -n only lists them.
+                        New, skipped and changed files are never touched
+  --settled SECONDS     leave the files written to in the last SECONDS for the next
+                        run (a copy that is not over would be read truncated); 0, the
+                        default, takes every file. The folder watch uses
+                        `watch.settle`
   --cover-check, --no-cover-check
                         compare each file's cover with its album's (one request per
                         album; needs `pip install opencv-python-headless`); default:

@@ -104,7 +104,7 @@ const dupAlbumLabel = a => [a.series, a.volume != null ? "T" + String(a.volume).
 async function drawDupes() {
   const mine = ++drawToken;
   if (typeof komgaStatus === "function") komgaStatus();  // starts the background reading of Komga's books, so each file's button answers at once
-  const state = { show: "open", why: "", editions: false, items: [], total: 0, counts: { open: 0, resolved: 0 }, labels: [], remembered: [], scanned: true, loading: false };
+  const state = { show: "open", why: "", staged: /[?&]staged=1/.test(location.hash), editions: false, items: [], total: 0, counts: { open: 0, resolved: 0 }, labels: [], remembered: [], scanned: true, loading: false, pending: new Set() };
   const list = el("div", { class: "dup-list" });
   const bar = el("div", { class: "dup-bar" });
   const more = el("div", { class: "more" });
@@ -154,13 +154,15 @@ async function drawDupes() {
     if (state.loading) return;
     state.loading = true;
     try {
-      const got = await api("/api/dupes", { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", offset: reset ? 0 : state.items.length, limit: DUP_PAGE } });
+      const got = await api("/api/dupes", { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", staged: state.staged ? "true" : "", offset: reset ? 0 : state.items.length, limit: DUP_PAGE } });
       if (mine !== drawToken) return;
       const before = state.items.length;
-      state.items = reset ? got.items : [...state.items, ...got.items];
-      Object.assign(state, { total: got.total, counts: got.counts, labels: got.version_labels, remembered: got.version_labels_remembered || [], scanned: got.covers_scanned, reasons: got.reasons });
+      // (a decision queued behind a running task is not done yet: the server still lists its group, which must not come back to be decided a second time)
+      const fresh = got.items.filter(i => !state.pending.has(i.key) && (reset || !state.items.some(x => x.key === i.key)));
+      state.items = reset ? fresh : [...state.items, ...fresh];
+      Object.assign(state, { total: Math.max(0, got.total - state.pending.size), counts: got.counts, labels: got.version_labels, remembered: got.version_labels_remembered || [], scanned: got.covers_scanned, reasons: got.reasons });
       if (!reset && before) {  // "show more": the new cards are added, the answers staged on the ones above stay
-        got.items.forEach((item, i) => list.append(groupCard(item, before + i)));
+        fresh.forEach((item, i) => list.append(groupCard(item, before + i)));
         drawBar();
         fill(more, state.items.length < state.total ? el("button", { type: "button", onclick: () => load(false) }, `Show more (${state.total - state.items.length})`) : null);
         return;
@@ -176,6 +178,8 @@ async function drawDupes() {
     fill(bar,
       el("span", { class: "dup-count" }, `${state.counts.open} to decide`, state.counts.resolved ? ` · ${state.counts.resolved} resolved` : ""),
       reasons,
+      el("label", { class: "dup-tick", for: "dup-staged", title: "Only the pairs with a file the watch imported that waits in the holding folder" },
+        el("input", { type: "checkbox", id: "dup-staged", checked: state.staged, onchange: e => { state.staged = e.target.checked; load(true); } }), " Only the imported files waiting for your check"),
       el("label", { class: "dup-tick", for: "dup-resolved" }, resolved, " Show the resolved ones"),
       el("label", { class: "dup-tick", for: "dup-editions", title: "Two files you chose different editions for (the original and a reprint) are two books: they are not listed unless you tick this" },
         el("input", { type: "checkbox", id: "dup-editions", checked: !!state.editions, onchange: e => { state.editions = e.target.checked; load(true); } }), " Include different editions"),
@@ -320,7 +324,7 @@ async function drawDupes() {
   // ---------------------------------------------------------------- a card changes alone
   async function recount() {  // the numbers of the bar (a group may have appeared or gone elsewhere)
     try {
-      const got = await api("/api/dupes", { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", offset: 0, limit: 1 } });
+      const got = await api("/api/dupes", { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", staged: state.staged ? "true" : "", offset: 0, limit: 1 } });
       Object.assign(state, { total: got.total, counts: got.counts, scanned: got.covers_scanned });
       drawBar();
       fill(more, state.items.length < state.total ? el("button", { type: "button", onclick: () => load(false) }, `Show more (${state.total - state.items.length})`) : null);
@@ -353,12 +357,14 @@ async function drawDupes() {
   // While a task runs the server queues a decision behind it (it answers `queued: <job>`). The group leaves the list as if decided; this follows the
   // job and says when it is done, or why it was not (then the list is read again and the group is back, still to decide).
   async function queuedDecision(item, job, what) {
+    state.pending.add(item.key);  // (hidden until its turn has come: see `load`)
     toast(`${what} queued: it is done when the running task ends (see the Tasks page).`);
     await finish(item, `${what} queued behind the running task`);
     for (let waited = 0; waited < 7200; waited += 2) {
       let info;
-      try { info = await api(`/api/jobs/${job}`, { params: { after: "0" } }); } catch (e) { return; }
+      try { info = await api(`/api/jobs/${job}`, { params: { after: "0" } }); } catch (e) { state.pending.delete(item.key); return; }
       if (info.status === "queued" || info.status === "running") { await new Promise(r => setTimeout(r, 2000)); continue; }
+      state.pending.delete(item.key);
       if (!list.isConnected) return;  // (the page was left)
       if (info.status === "done") toast(`\u2713 ${what} done.`);
       else toast(`${what} was not made: ${(info.lines.slice(-1)[0] || info.status)}`);
