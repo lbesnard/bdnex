@@ -561,3 +561,13 @@ def test_progress_of_a_task_is_the_last_counted_file():
     job = SimpleNamespace(lines=["Moving 38 file(s)", "[11/38] ● moved  a.cbz", "    from  x", "    139.8 s", "[12/38] ● moved  b.cbz", "    63 s"])
     assert jobs.progress_of(job) == "12/38"
     assert jobs.progress_of(SimpleNamespace(lines=["Reading", "done"])) == ""
+
+
+def test_progress_of_a_task_takes_the_real_count_when_files_are_worked_on_side_by_side():
+    from types import SimpleNamespace
+    from bdnex.api import jobs
+    lines = ["\u2026 0 of 4 file(s) done", "\u2026 2 of 4 file(s) done", "\u2026 3 of 4 file(s) done"]
+    assert jobs.progress_of(SimpleNamespace(lines=lines)) == "3/4"
+    # the results come in file order, after the real count: the bar never goes back
+    assert jobs.progress_of(SimpleNamespace(lines=[*lines, "[1/4] \u25cf moved  a.cbz", "    45 s"])) == "3/4"
+    assert jobs.progress_of(SimpleNamespace(lines=[*lines, "\u2026 4 of 4 file(s) done", "[4/4] \u25cf moved  d.cbz"])) == "4/4"

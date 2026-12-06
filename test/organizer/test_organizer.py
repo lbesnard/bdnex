@@ -1079,6 +1079,19 @@ def test_the_busy_callback_names_the_files_being_worked_on(shared, monkeypatch):
     assert names and max(len(n) for n in names) == 3 and all(x.endswith(".cbz") for n in names for x in n)
 
 
+def test_the_count_callback_tells_how_many_the_workers_finished(shared, monkeypatch):
+    """The results come in file order, so a progress bar fed by them would sit still behind a slow first file: the real count is told as it goes."""
+    import time
+    from bdnex.organizer import archive as arch
+    settings, lib, rows = shared
+    real = arch.write_cbz
+    monkeypatch.setattr(arch, "write_cbz", lambda *a, **k: (time.sleep(0.7), real(*a, **k))[1])
+    counts = []
+    Organizer(lib, settings, force=True).run(rows, MOVE, workers=3, on_count=lambda done, total: counts.append((done, total)))
+    assert counts and {total for _, total in counts} == {len(rows)}
+    assert [d for d, _ in counts] == sorted(d for d, _ in counts) and max(d for d, _ in counts) >= 3  # it only goes up, and reached the first batch
+
+
 def test_one_worker_or_a_preview_is_the_plain_serial_run(shared):
     settings, lib, rows = shared
     preview = Organizer(lib, settings, pretend=True).run(rows, MOVE, workers=4)
@@ -1508,3 +1521,28 @@ def test_delete_originals_flag_trashes_the_converted_original_without_asking(lib
     assert organizer._delete_wanted(src, str(tmp_path / "old.cbz"), WRITE, True) is False  # --force alone keeps it
     settings.write.delete_original = "yes"  # what the flag sets
     assert organizer._delete_wanted(src, str(tmp_path / "old.cbz"), WRITE, True) is True
+
+
+def test_a_run_nobody_watches_says_how_far_it_is(capsys):
+    """The web page and a pipe have no bar: `… n of N file(s) done` lines (only when the number grows) are what a progress bar reads."""
+    import io
+    from bdnex.organizer.organizer import FileResult
+    from bdnex.ui import write_cmd
+
+    rows = [{"path": f"/x/{n}.cbz"} for n in "abc"]
+
+    class Fake:
+        pretend, prompter = False, None
+
+        def run(self, rows, mode, progress=None, on_result=None, workers=1, on_busy=None, repair=False, on_count=None):
+            progress("[1/3] a.cbz")
+            on_count(0, 3); on_count(2, 3); on_count(2, 3)  # (the same number twice: said once)
+            for number, row in enumerate(rows, start=1):
+                progress(f"[{number}/3] {row['path']}")
+                on_result(number, 3, FileResult(row["path"], "moved", dest=row["path"]))
+            return []
+
+    out = io.StringIO()
+    write_cmd._run_files(Fake(), rows, MOVE, out, "/x", "move", workers=2)
+    said = [line for line in out.getvalue().splitlines() if line.startswith("…")]
+    assert said == ["… 0 of 3 file(s) done", "… 2 of 3 file(s) done", "… 3 of 3 file(s) done"]

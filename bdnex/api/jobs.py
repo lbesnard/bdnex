@@ -661,9 +661,14 @@ class JobManager:
 
 
 def progress_of(job) -> str:
-    """``12/38`` from the last ``[12/38]`` line a task wrote ("" when it counts nothing): what the page shows while a long run goes on."""
-    for line in reversed(job.lines):
-        found = re.match(r"\s*\[(\d+)/(\d+)\]", line)
+    """``12/38``: how far a task is, from the lines it wrote ("" when it counts nothing): ``[12/38] name`` when a file is done (in file
+    order) and ``… 14 of 38 file(s) done`` (the real count, when files are worked on side by side). The page shows it as a bar."""
+    seen = []
+    for line in job.lines:
+        found = re.match(r"\s*(?:\[(\d+)/(\d+)\]|\u2026 (\d+) of (\d+) file\(s\) done)", line)
         if found:
-            return f"{found.group(1)}/{found.group(2)}"
-    return ""
+            seen.append((int(found.group(1) or found.group(3)), int(found.group(2) or found.group(4))))
+    if not seen:
+        return ""
+    total = seen[-1][1]  # the count of the last line, and the furthest any line of that count got (the two kinds come in either order)
+    return f"{max(n for n, t in seen if t == total)}/{total}"
