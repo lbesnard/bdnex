@@ -75,8 +75,18 @@ def build_xml(fields: dict[str, str], keep: Optional[bytes] = None) -> bytes:
             pass  # unreadable: nothing to carry over
     ET.indent(root)
     data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-    xmlschema.XMLSchema(str(SCHEMA_PATH)).validate(data.decode("utf-8"))
+    _validate(root)
     return data
+
+
+def _validate(root: ET.Element) -> None:
+    """Check the fields the packaged schema knows. Fields it does not know (``Artist``, ``Tags``: other tools write them) are
+    kept in the file but not checked: refusing them made a file that has one impossible to write."""
+    schema = xmlschema.XMLSchema(str(SCHEMA_PATH))
+    known = {e.local_name for e in schema.elements["ComicInfo"].type.content.iter_elements()}
+    checked = ET.Element(root.tag)
+    checked.extend(child for child in root if child.tag in known)
+    schema.validate(ET.tostring(checked, encoding="unicode"))
 
 
 def parse_xml(data: bytes) -> dict[str, str]:

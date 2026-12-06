@@ -1,3 +1,4 @@
+import xml.etree.ElementTree as ET
 import pytest
 import xmlschema
 
@@ -116,3 +117,13 @@ def test_a_rewrite_keeps_the_pages_element_an_existing_file_had():
     assert [p.get("Type") for p in root.find("Pages")] == ["FrontCover", "Story"]  # the page types ComicTagger or Komga wrote
     assert ET.fromstring(comicinfo.build_xml({"Title": "x"})).find("Pages") is None  # nothing to keep: nothing added
     assert ET.fromstring(comicinfo.build_xml({"Title": "x"}, keep=b"not xml")).find("Title").text == "x"  # unreadable: ignored
+
+
+def test_fields_other_tools_wrote_are_kept_not_refused():
+    """A file tagged by another tool has Artist / Tags, which the packaged schema does not list: they stay, the rest is still checked."""
+    existing = b"<ComicInfo><Artist>Enki Bilal</Artist><Tags>a, b</Tags><Title>Old</Title></ComicInfo>"
+    fields = comicinfo.merge_with_existing(comicinfo.parse_xml(existing), {"Title": "New"})
+    root = ET.fromstring(comicinfo.build_xml(fields, keep=existing))
+    assert root.find("Artist").text == "Enki Bilal" and root.find("Tags").text == "a, b" and root.find("Title").text == "New"
+    with pytest.raises(Exception):
+        comicinfo.build_xml({"Artist": "x", "CommunityRating": "12"})  # a known field is still validated
