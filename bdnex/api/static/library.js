@@ -769,8 +769,8 @@ async function drawLibrary(params, page = { id: "library" }) {
           [CONFIRMED, NOT_CONFIRMED, " only confirmed", "List only the files you have confirmed (the filter Review: confirmed): the ones to tick and push to Komga, for example"]].map(([mine, other, label, title]) =>
         el("label", { class: "tick", title },
           el("input", { type: "checkbox", checked: state.facets.has(mine), onchange: e => { state.facets.delete(other); e.target.checked ? state.facets.add(mine) : state.facets.delete(mine); changed(); } }), label)),
-      scoped && state.scope === "to check" ? el("button", { class: "primary", disabled: !n || !canChange(), title: canChange() ? "Accept the ticked files: their tags are written and they move from the holding folder into the collection, where the `paths` template puts them (`bdnex undo` takes it back)" : "Read-only server: `api.allow_changes` lets you do this",
-        onclick: () => actionDialog(ACTIONS.find(a => a.command === "move"), [...state.ticked], `the ${n} ticked file(s)`, false) }, n ? `Accept the ${n} ticked` : "Accept the ticked") : null,
+      scoped && state.scope === "to check" ? el("button", { class: "primary", disabled: !n || !canChange(), title: canChange() ? "Write the tags and move the ticked files: their tags are written and they move from the holding folder into the collection, where the `paths` template puts them (`bdnex undo` takes it back)" : "Read-only server: `api.allow_changes` lets you do this",
+        onclick: () => actionDialog(ACTIONS.find(a => a.command === "move"), [...state.ticked], `the ${n} ticked file(s)`, false) }, n ? `Write and move the ${n} ticked` : "Write and move the ticked") : null,
       n ? el("button", { onclick: () => { state.ticked.clear(); drawTable(); } }, "Clear ticks") : null,
       el("span", { class: "hint" }, n ? `${n} ticked` : "none ticked"),
       el("button", { disabled: !target.length || !canChange(), title: "Choose the album of the ticked files (or of the file you are looking at): search, an address, a whole series by volume, Comic Vine",

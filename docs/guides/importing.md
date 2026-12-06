@@ -574,7 +574,7 @@ What the watch does with each file it takes:
    `bdnex import --sources --unattended`. Valid, matched files go to the holding folder (`_unsorted`); damaged ones and exact copies stay in the inbox.
 3. **Check the matches.** Imports page, or `bdnex review staged:true` (the terminal screen: `bdnex review --batch 50 staged:true`). Fix a wrong album, or unlink it.
 4. **Resolve the duplicates.** The Imports page has a link to the Duplicates page showing only the pairs with a file you just imported; in a terminal, `bdnex duplicates`.
-5. **Accept.** In the list (Imports page, or the Library with the filter above), tick the files you trust (**Tick all** ticks the whole selection) and choose **Actions ▾ → Write the tags and move the files into place**; on the Imports page the **Accept the N ticked** button next to it does the same. In a terminal: `bdnex move staged:true`.
+5. **Write and move.** In the list (Imports page, or the Library with the filter above), tick the files you trust (**Tick all** ticks the whole selection) and choose **Actions ▾ → Write the tags and move the files into place**; on the Imports page the **Write and move the N ticked** button next to it does the same. In a terminal: `bdnex move staged:true`.
    Their tags are written and they go where the `paths` template puts them.
 
 Importing a folder that is **not** an import folder (not in the yaml) is unchanged: `bdnex import ~/comics/new` asks its questions in the terminal and works in place or moves, as `import.outside` says.
@@ -586,7 +586,7 @@ The **Imports** page is where the flow is read and finished:
 
 - **The status**: the watch on or off, the time of the next automatic import (the page refreshes itself, with a spinner and "12 of 51" while an import runs), and **Import now**.
 - **To check**: the [Library](webapp.md#the-library)'s own list (its filters, forms and actions) of what waits in the holding folder: each file with its match, its score and its cover.
-  Fix what is wrong, tick the good ones and press **Accept the N ticked**: their tags are written and they move into the collection (`bdnex undo` takes it back).
+  Fix what is wrong, tick the good ones and press **Write and move the N ticked**: their tags are written and they move into the collection (`bdnex undo` takes it back).
 - **Left in the inbox**: what was not imported, and why: *rejected* files with the reason, files *already in the library* (**compare** shows both side by side, with their covers,
   format, size, pages and sharpness; one click trashes the inbox copy, and the arrows go to the next), and *failed* ones. **Clear the N imported originals…** empties a `copy` source
   of what is already in the library.
@@ -597,7 +597,7 @@ The **Imports** page is where the flow is read and finished:
 
 `import.unsorted` (default `_unsorted`) is a folder of the collection. The watch puts what it imported there, under the source's name and its sub-folders: a `move` source moves
 the file, a `copy` source copies it (the original stays and the copy remembers it, so the source is not read again). A matched file keeps its album; one nothing could be matched
-to is recorded with **no album**. Accepting a file places it like `bdnex move` does. `watch.stage: false` brings back the old behaviour (a matched file is placed at once, as the source's mode says; only
+to is recorded with **no album**. Writing and moving a file places it like `bdnex move` does. `watch.stage: false` brings back the old behaviour (a matched file is placed at once, as the source's mode says; only
 the unmatched ones are held). Empty `import.unsorted` to leave everything in the inbox. Files you skip yourself in an interactive import stay where they are. By hand: `bdnex import --park FILE...` (`-n` previews).
 
 #### Clearing a copy source: `import --clear-sources`
