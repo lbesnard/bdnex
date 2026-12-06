@@ -673,19 +673,22 @@ Examples:
 Read the files again after another tool changed them (the opposite of write).
 
 ```text
-usage: bdnex update [-h] [--all] [-n] [--workers N] [query ...]
+usage: bdnex update [-h] [--all] [--not-read-for AGE] [-n] [--workers N] [query ...]
 
 ``bdnex update``: read the files again, for what was changed outside bdnex.
 
 positional arguments:
-  query          only these files, same terms as `bdnex ls --files`
+  query               only these files, same terms as `bdnex ls --files`
 
 options:
-  -h, --help     show this help message and exit
-  --all          read every file of the query, not only the ones that changed
-  -n, --pretend  show what would be read again; change nothing
-  --workers N    files read at once (0: the cores less one; 1: one by one); default:
-                 `import.workers`
+  -h, --help          show this help message and exit
+  --all               read every file of the query, not only the ones that changed
+  --not-read-for AGE  skip the files read in the last AGE (`30m`, `10h`, `2d`): to go
+                      on with a long `--all` that was stopped (every file read is
+                      recorded as it is read, so a Ctrl-C loses nothing)
+  -n, --pretend       show what would be read again; change nothing
+  --workers N         files read at once (0: the cores less one; 1: one by one);
+                      default: `import.workers`
 
 The opposite of `bdnex write`: where `write` puts the library's metadata into the
 files, `update` records what the files are now (size, checksum, pages, damage, their

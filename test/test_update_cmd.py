@@ -79,3 +79,19 @@ def test_the_bar_stays_on_the_screen_when_it_is_done(lib_path, monkeypatch, caps
     run("--all")
     err = capsys.readouterr().err
     assert "100%" in err.rsplit("\r", 1)[-1] and "done in" in err.rsplit("\r", 1)[-1]
+
+
+def test_not_read_for_skips_what_was_read_lately_so_a_stopped_run_can_go_on(lib_path, tmp_path):
+    """`--all` on thousands of files takes hours: what it already read (recorded one by one) is not read again after a Ctrl-C."""
+    with Library(lib_path) as lib:
+        lib.conn.execute("UPDATE files SET checked = datetime('now', '-11 hours') WHERE path LIKE '%alpha.cbz'")
+        lib.conn.execute("UPDATE files SET checked = datetime('now', '-2 hours') WHERE path LIKE '%bravo.cbz'")
+        lib.conn.commit()
+    code, text = run("--all", "--not-read-for", "10h", "-n")
+    assert code == 0 and "1 file(s) not read in the last 10h" in text and "alpha.cbz" in text and "bravo.cbz" not in text
+    code, text = run("--all", "--not-read-for", "1h")
+    assert "2 file(s) not read" in text and "2 read" in text
+    code, text = run("--all", "--not-read-for", "1h")  # both were just read
+    assert "0 file(s) not read" in text and "0 read" in text
+    with pytest.raises(SystemExit):
+        run("--not-read-for", "yesterday")

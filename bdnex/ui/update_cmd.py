@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import os
+import re
 import sys
 import time
 
@@ -26,6 +28,25 @@ def changed_on_disk(row: dict) -> str:
     if row.get("mtime") is not None and abs(stat.st_mtime - row["mtime"]) > 1:
         return "modified"
     return ""
+
+
+def _age(text: str) -> float:
+    """``30m``, ``10h``, ``2d`` as seconds."""
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)([mhd])", text.strip().lower())
+    if not match:
+        raise argparse.ArgumentTypeError(f"{text!r} is not an age: use minutes, hours or days, like 30m, 10h, 2d")
+    return float(match.group(1)) * {"m": 60, "h": 3600, "d": 86400}[match.group(2)]
+
+
+def _read_before(stamp, seconds: float) -> bool:
+    """True when the file was last read more than ``seconds`` ago (or never: no date). The library's date is UTC."""
+    if not stamp:
+        return True
+    try:
+        when = datetime.datetime.strptime(str(stamp)[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+    except ValueError:
+        return True
+    return (datetime.datetime.now(datetime.timezone.utc) - when).total_seconds() > seconds
 
 
 def differences(before: dict, info, md5: str) -> list[str]:
@@ -54,9 +75,13 @@ def run(argv: list[str], out=sys.stdout) -> int:
                "gone is listed (`bdnex relocate --find` finds moved files).")
     parser.add_argument("query", nargs="*", help="only these files, same terms as `bdnex ls --files`")
     parser.add_argument("--all", action="store_true", help="read every file of the query, not only the ones that changed")
+    parser.add_argument("--not-read-for", metavar="AGE", type=_age, help="skip the files read in the last AGE (`30m`, `10h`, `2d`): to go on with a long "
+                        "`--all` that was stopped (every file read is recorded as it is read, so a Ctrl-C loses nothing)")
     add_pretend(parser, "be read again")
     add_workers(parser, "files read")
     args = parser.parse_args(argv)
+    args.not_read_for_text = next((a for i, a in enumerate(argv) if i and argv[i - 1] == "--not-read-for"), "") or \
+        next((a.split("=", 1)[1] for a in argv if a.startswith("--not-read-for=")), "")
     settings = context.settings()
     if settings is None:
         return 1
@@ -68,6 +93,10 @@ def run(argv: list[str], out=sys.stdout) -> int:
             rows = library.query(args.query, files=True)
         except QueryError as err:
             return context.bad_query(err)
+        if args.not_read_for is not None:
+            stamps = {r[0]: r[1] for r in library.conn.execute("SELECT id, checked FROM files")}  # when each file was last read (UTC)
+            rows = [row for row in rows if _read_before(stamps.get(row.get("file_id")), args.not_read_for)]
+            print(f"{len(rows)} file(s) not read in the last {args.not_read_for_text}.", file=out, flush=True)
         todo, missing = [], []
         for row in rows:
             why = changed_on_disk(row)

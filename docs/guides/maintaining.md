@@ -312,6 +312,7 @@ files are now.
 bdnex update -n                 # which files changed (size or date differ from the record); reads nothing
 bdnex update                    # read those, and say what is different
 bdnex update --all series:nains # read every file of a query, changed or not
+bdnex update --all --not-read-for 10h   # go on with a long --all that was stopped: skip what was read in the last 10 hours
 ```
 
 The albums are never touched and no file is changed; a file that is gone is listed (`bdnex relocate --find` finds moved files).
