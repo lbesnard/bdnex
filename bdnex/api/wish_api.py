@@ -24,18 +24,19 @@ class Remove(BaseModel):
 class Wish(BaseModel):
     albums: list[str] = Field(max_length=MAX_ALBUMS)  # album page addresses or numbers (an empty list is refused by the handler, after the guard: every writing route answers 403 first)
     fetch: bool = True  # read their pages afterwards (a task)
+    origins: dict[str, str] = Field(default_factory=dict, max_length=MAX_ALBUMS)  # album (as in `albums`) -> its origin, when a Top 5 page said it: Franco-Belge, Manga or Comics
 
 
 def register(app, settings, guarded, can_change, jobs, allow_changes, source_of) -> None:
     @app.get("/api/wishlist", dependencies=guarded,
-             summary="The albums you want and have no file for: searched (`q`), filtered by `genre`, `year` and `kind` (series or oneshot), sorted (`sort`: added, title, series, year, authors, publisher; `desc`) and paged (`limit`, `offset`)")
-    def wishlist_items(q: str = Query("", max_length=200), genre: str = Query("", max_length=100), year: Optional[int] = None, kind: str = Query("", max_length=10),
+             summary="The albums you want and have no file for: searched (`q`), filtered by `genre`, `year`, `kind` (series or oneshot) and `origin` (Franco-Belge, Manga, Comics or none), sorted (`sort`: added, title, series, year, authors, publisher; `desc`) and paged (`limit`, `offset`)")
+    def wishlist_items(q: str = Query("", max_length=200), genre: str = Query("", max_length=100), year: Optional[int] = None, kind: str = Query("", max_length=10), origin: str = Query("", max_length=20),
                        sort: str = Query("added"), desc: bool = False, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)):
         if not settings.library_path.exists():
             return {"items": [], "total": 0, "count": 0, "unread": 0, "genres": [], "years": [], "offset": 0, "limit": limit}
         with Library.for_settings(settings, readonly=True) as lib:
             try:
-                return wishlist.listing(lib, sort, desc, q, genre, year, limit, offset, kind)
+                return wishlist.listing(lib, sort, desc, q, genre, year, limit, offset, kind, origin)
             except ValueError as err:
                 raise HTTPException(400, str(err)) from err
 
@@ -52,7 +53,7 @@ def register(app, settings, guarded, can_change, jobs, allow_changes, source_of)
                 source = source_of(settings, lib)
                 for text in body.albums:
                     try:
-                        added.append(wishlist.add(lib, source, text))
+                        added.append(wishlist.add(lib, source, text, origin=body.origins.get(text)))
                     except wishlist.Refused as err:
                         messages.append(str(err))
             return {"added": added, "messages": messages}

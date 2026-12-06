@@ -17,6 +17,8 @@ from bdnex.library import Library
 from bdnex.library.query import fold
 
 MARK = "wanted"
+ORIGIN_MARK = "origin"  # the site's origin of a wished album (a Top 5 page says it), a mark of the album: no schema
+ORIGINS = ("Franco-Belge", "Manga", "Comics")
 logger = logging.getLogger(__name__)
 
 
@@ -24,9 +26,15 @@ class Refused(ValueError):
     """The album cannot be wished for (not an album of the list, or one you already have)."""
 
 
-def add(library: Library, source, text: str, today: Optional[str] = None) -> dict[str, Any]:
+def origin_of(name: Optional[str]) -> Optional[str]:
+    """``Manga`` for ``manga`` or `` Manga ``; ``None`` for what is not one of the three origins (``Tout``, nothing)."""
+    wanted = fold(name or "").strip()
+    return next((o for o in ORIGINS if fold(o) == wanted), None)
+
+
+def add(library: Library, source, text: str, today: Optional[str] = None, origin: Optional[str] = None) -> dict[str, Any]:
     """Wish for the album at ``text`` (its page address or its number on the site). The record is made from what the album list says, without
-    reading the page (``fetch`` does that, later). ``already``: it was wished for before. Raises :class:`Refused`."""
+    reading the page (``fetch`` does that, later). ``already``: it was wished for before. ``origin``: Franco-Belge, Manga or Comics, when a Top 5 page said it (kept as a mark, shown as a filter). Raises :class:`Refused`."""
     from bdnex.importer.bedetheque import parser
 
     candidate = source.candidate_for(text)
@@ -41,6 +49,8 @@ def add(library: Library, source, text: str, today: Optional[str] = None) -> dic
     already = MARK in library.attrs_of("album", album_id)
     if not already:
         library.set_attr("album", album_id, MARK, today or datetime.date.today().isoformat())
+    if origin_of(origin):
+        library.set_attr("album", album_id, ORIGIN_MARK, origin_of(origin))
     return {"album_id": album_id, "label": label(library, album_id), "already": already}
 
 
@@ -80,6 +90,7 @@ def _all(library: Library) -> list[dict[str, Any]]:
     covered = {r[0] for r in conn.execute("SELECT id FROM albums WHERE cover_file IS NOT NULL AND id IN (SELECT album_id FROM album_attrs WHERE key = ?)", (MARK,))}
     uncovered = {r[0] for r in conn.execute("SELECT id FROM albums WHERE cover_url IS NOT NULL AND cover_url != '' AND cover_file IS NULL "
                                             "AND id IN (SELECT album_id FROM album_attrs WHERE key = ?)", (MARK,))}  # its page names a cover that was never downloaded
+    origins = {r[0]: r[1] for r in conn.execute("SELECT album_id, value FROM album_attrs WHERE key = ? AND album_id IN (SELECT album_id FROM album_attrs WHERE key = ?)", (ORIGIN_MARK, MARK))}
     genres: dict[int, list[str]] = {}
     for album_id, name in conn.execute("SELECT ag.album_id, g.name FROM album_genres ag JOIN genres g ON g.id = ag.genre_id "
                                        "WHERE ag.album_id IN (SELECT album_id FROM album_attrs WHERE key = ?) ORDER BY g.name", (MARK,)):
@@ -89,7 +100,7 @@ def _all(library: Library) -> list[dict[str, Any]]:
         album_id = row["id"]
         found.append({"album_id": album_id, "label": describe(row), "series": row.get("series"), "volume": row.get("volume"), "year": row.get("year"),
                       "publisher": row.get("publisher"), "authors": row.get("authors") or None, "genres": genres.get(album_id, []), "url": row.get("url"),
-                      "has_cover": album_id in covered, "added": added.get(album_id, ""), "read": not row.get("partial"),
+                      "origin": origins.get(album_id), "has_cover": album_id in covered, "added": added.get(album_id, ""), "read": not row.get("partial"),
                       "to_fetch": bool(row.get("partial")) or album_id in uncovered})
     return found
 
@@ -108,25 +119,31 @@ SORTS = {"added": lambda r: (r["added"], r["album_id"]),
 
 
 def listing(library: Library, sort: str = "added", desc: bool = False, q: str = "", genre: str = "", year: Optional[int] = None,
-            limit: int = 100, offset: int = 0, kind: str = "") -> dict[str, Any]:
+            limit: int = 100, offset: int = 0, kind: str = "", origin: str = "") -> dict[str, Any]:
     """The wishlist as the page shows it: filtered (words of the title, series, authors or publisher, one genre, one year), sorted, and cut into a
     page. The sort and the filters are done here, on the whole list, so that a page loaded later (the list loads as you scroll) goes on from the same
     order. ``genres`` and ``years`` count what the whole wishlist holds, for the page's filters. ``kind``: ``series`` (an album of a series) or ``oneshot`` (an album
-    with no series), empty for both. Raises ``ValueError`` for an unknown sort or kind."""
+    with no series), empty for both. ``origin``: Franco-Belge, Manga or Comics (what a Top 5 page said when the album was wished for), ``none`` for the albums with none
+    known, empty for all. Raises ``ValueError`` for an unknown sort, kind or origin."""
     if sort not in SORTS:
         raise ValueError(f"sort by {', '.join(SORTS)}")
     if kind not in ("", "series", "oneshot"):
         raise ValueError("kind is series or oneshot")
+    if origin not in ("", "none", *ORIGINS):
+        raise ValueError(f"origin is {', '.join(ORIGINS)} or none")
     every = _all(library)
     words = [fold(w) for w in q.split()]
     shown = [r for r in every
              if all(w in fold(" ".join(filter(None, [r["label"], r["series"], r["authors"], r["publisher"]]))) for w in words)
              and (not genre or genre in r["genres"]) and (year is None or r["year"] == year)
-             and (not kind or bool(r["series"]) == (kind == "series"))]
+             and (not kind or bool(r["series"]) == (kind == "series"))
+             and (not origin or (r["origin"] is None if origin == "none" else r["origin"] == origin))]
     shown.sort(key=SORTS[sort], reverse=desc)
     genres: dict[str, int] = {}
     years: dict[int, int] = {}
+    origins: dict[str, int] = {}
     for r in every:
+        origins[r["origin"] or "none"] = origins.get(r["origin"] or "none", 0) + 1
         for name in r["genres"]:
             genres[name] = genres.get(name, 0) + 1
         if r["year"]:
@@ -134,7 +151,7 @@ def listing(library: Library, sort: str = "added", desc: bool = False, q: str = 
     return {"total": len(every), "count": len(shown), "unread": sum(1 for r in every if not r["read"]),
             "missing": sum(1 for r in every if r["to_fetch"]), "offset": offset, "limit": limit,
             "items": shown[offset:offset + limit], "genres": sorted(genres.items(), key=lambda kv: (-kv[1], fold(kv[0]))),
-            "years": sorted(years.items(), reverse=True)}
+            "years": sorted(years.items(), reverse=True), "origins": [[o, origins[o]] for o in (*ORIGINS, "none") if o in origins]}
 
 
 ROUNDS = 3  # how many times a page that failed is asked for again in one run (a fetcher fails now and then: busy, a challenge page, a timeout)

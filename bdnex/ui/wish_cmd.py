@@ -161,7 +161,7 @@ def _top(library, settings, source, args, out) -> int:
             if args.add and state == "new" and item["album_id"] not in seen:
                 seen.add(item["album_id"])
                 try:
-                    wishlist.add(library, source, item["url"])
+                    wishlist.add(library, source, item["url"], origin=item.get("origin") or one.get("origin"))
                 except wishlist.Refused as err:
                     print(f"      not added: {err}", file=sys.stderr)
                     code = 1
