@@ -104,6 +104,37 @@ def _pdf_embedded(doc) -> Optional[dict]:
         return None
 
 
+UNRAR_TEST_TIMEOUT = 3600  # seconds: a very big archive on a slow disk; past this the answer is "do not know"
+
+
+def _unrar_test(path: str) -> Optional[str]:
+    """What ``unrar t`` says about a RAR: ``""`` (all good), the reason it is damaged, or ``None`` (no ``unrar``, or no clear answer).
+
+    One process reads the whole archive, where reading it page by page through ``rarfile`` starts one per page: several times
+    faster, and it also sees a header that was cut short, which the listing does not show. Its exit codes: 0 good, 1 a warning
+    (not a damage), 2 a fatal error, 3 a wrong checksum; 10 (nothing to test), 11 (a password) and the rest say nothing."""
+    import shutil
+    import subprocess
+
+    import rarfile
+
+    tool = shutil.which(rarfile.UNRAR_TOOL)
+    if not tool or os.path.basename(tool).lower().removesuffix(".exe") != "unrar":
+        return None
+    try:
+        done = subprocess.run([tool, "t", "-idq", "-p-", "-y", "--", path], capture_output=True, text=True, errors="replace",
+                              timeout=UNRAR_TEST_TIMEOUT, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as err:
+        logger.debug(f"unrar t failed to run on {path}: {err}")
+        return None
+    if done.returncode in (0, 1):
+        return ""
+    if done.returncode in (2, 3):
+        lines = [line.strip() for line in (done.stderr or done.stdout).splitlines() if line.strip()]
+        return "; ".join(lines[-2:])[:200] or "unrar found a damage"
+    return None
+
+
 def _first_unreadable(rf) -> Optional[str]:
     """The first member of a RAR that does not read back whole (``None``: all do), like ``ZipFile.testzip``.
 
@@ -149,9 +180,12 @@ def inspect_file(path) -> FileInfo:
                 embedded = _embedded(zf, names)
         elif fmt == "cbr":
             with rartool.RarFile(path) as rf:
-                bad = _first_unreadable(rf)
-                if bad is not None:
-                    corrupted, problem = True, f"page {bad} can not be read"
+                tested = _unrar_test(path)
+                if tested is None:  # no `unrar` to ask: read every page back ourselves
+                    bad = _first_unreadable(rf)
+                    tested = f"page {bad} can not be read" if bad is not None else ""
+                if tested:
+                    corrupted, problem = True, tested
                 names = rf.namelist()
                 page_count = _count_images(names)
                 has_metadata = any(os.path.basename(n) == "ComicInfo.xml" for n in names)

@@ -4,6 +4,8 @@ import io
 import zipfile
 
 import pymupdf
+import shutil
+
 import pytest
 
 from bdnex import quality
@@ -219,8 +221,44 @@ def test_a_cbr_cut_short_is_damaged_though_it_lists_every_page(tmp_path, monkeyp
 
     path = tmp_path / "a.cbr"
     path.write_bytes(b"Rar!\x1a\x07\x00 x")
+    monkeypatch.setattr(scan, "_unrar_test", lambda p: None)  # no unrar to ask: the pages are read back one by one
     for ok in (True, False):
         monkeypatch.setattr(scan.rartool, "RarFile", lambda p, ok=ok: Rar(ok))
         info = scan.inspect_file(str(path))
         assert info.corrupted is (not ok) and info.page_count == 2
         assert (info.problem is None) == ok and (ok or "02.jpg" in info.problem)
+
+
+def rar4(members):
+    """A RAR 4 archive of stored (not packed) files, byte by byte: a test needs no `rar` program to make a real one."""
+    import struct
+    import zlib
+
+    def block(body):
+        return struct.pack("<H", zlib.crc32(body) & 0xFFFF) + body
+
+    out = b"Rar!\x1a\x07\x00" + block(struct.pack("<BHHHI", 0x73, 0, 13, 0, 0))
+    for name, data in members:
+        raw = name.encode()
+        head = struct.pack("<BHH", 0x74, 0x8000, 32 + len(raw)) + struct.pack(
+            "<IIBIIBBHI", len(data), len(data), 3, zlib.crc32(data), 0, 20, 0x30, len(raw), 0x20) + raw
+        out += block(head) + data
+    return out + b"\xc4\x3d\x7b\x00\x40\x07\x00"
+
+
+@pytest.mark.skipif(shutil.which("unrar") is None, reason="needs the unrar program")
+def test_unrar_t_tells_a_whole_cbr_from_a_damaged_one(tmp_path):
+    """One `unrar t` reads the whole archive (the page by page way starts a process per page) and sees what the listing does not."""
+    pages = [("01.jpg", b"a" * 5000), ("02.jpg", b"b" * 7000), ("03.jpg", b"c" * 3000)]
+    whole = rar4(pages)
+    flipped = bytearray(whole)
+    flipped[len(whole) - 3000 - 7 - 500] ^= 0xFF  # inside the second page: its checksum fails
+    cases = {"whole": (whole, False), "cut in a page": (whole[:len(whole) - 3000 - 7 - 100], True), "flipped byte": (bytes(flipped), True),
+             "no end block": (whole[:-7], False),  # that block is optional in RAR 4: nothing is missing
+             "end block cut": (whole[:-3], True)}  # half a block is a damage the listing does not show
+    for name, (blob, damaged) in cases.items():
+        path = tmp_path / f"{name.replace(' ', '_')}.cbr"
+        path.write_bytes(blob)
+        info = inspect_file(str(path))
+        assert info.corrupted is damaged, (name, info.problem)
+        assert (info.problem is not None) is damaged
