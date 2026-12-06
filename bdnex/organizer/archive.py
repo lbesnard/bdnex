@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import posixpath
+import re
 import zipfile
 import zlib
 from dataclasses import dataclass
@@ -476,16 +477,41 @@ def _read_ignoring_crc(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
         return handle.read()
 
 
+def missing_pages(entries: list[Entry]) -> list[str]:
+    """Pages that are not in the archive at all, seen as gaps in the numbering (``01 02 04``: the third is gone).
+
+    A cut-short archive may not list the pages it lost, so reading what is there succeeds: rebuilding it would make a
+    book with holes look finished. Only a numbering that is plain (one name pattern, numbers all different) is judged;
+    anything else is left alone, as no gap can be told from the way the pages are named."""
+    numbered = {}
+    for entry in entries:
+        if not entry.is_image:
+            continue
+        match = re.fullmatch(r"(.*?)(\d+)", os.path.splitext(os.path.basename(entry.name))[0])
+        if not match:
+            return []
+        numbered.setdefault(match.group(1), []).append(int(match.group(2)))
+    if len(numbered) != 1:
+        return []
+    numbers = sorted(next(iter(numbered.values())))
+    if len(set(numbers)) != len(numbers):
+        return []
+    gone = sorted(set(range(numbers[0], numbers[-1] + 1)) - set(numbers))
+    return [f"page {n} is missing (the pages are numbered {numbers[0]} to {numbers[-1]})" for n in gone[:5]] + (
+        [f"and {len(gone) - 5} more"] if len(gone) > 5 else [])
+
+
 def read_entries_lenient(path: str, fmt: str) -> LenientRead:
     """Read an archive, keeping members whose only fault is a wrong checksum.
 
     A member is *repaired* when it decompresses to its declared size and, for images, decodes. Anything
     else is *lost*. The caller decides what to do when something is lost; nothing is written here.
     """
-    if fmt == "cbz":
-        return _lenient_zip(path)
-    if fmt == "cbr":
-        return _lenient_rar(path)
+    if fmt in ("cbz", "cbr"):
+        result = _lenient_zip(path) if fmt == "cbz" else _lenient_rar(path)
+        if not result.lost:
+            result.lost.extend(missing_pages(result.entries))
+        return result
     return LenientRead([], None, [], [f"{fmt}: nothing to repair here"])
 
 

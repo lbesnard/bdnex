@@ -1564,3 +1564,22 @@ def test_a_file_written_with_the_old_spelling_of_the_names_is_rewritten_without_
     for role in comicinfo.CREDIT_FIELDS:
         if role in legacy:
             assert written[role] == comicinfo.album_to_fields(album, 3)[role]
+
+
+def _zip_of(path, names):
+    import zipfile
+
+    with zipfile.ZipFile(path, "w") as zf:
+        for name in names:
+            zf.writestr(name, b"x" * 10)
+    return str(path)
+
+
+def test_repair_refuses_an_archive_with_a_page_missing(tmp_path):
+    """A cut-short archive may not list the pages it lost: what is left reads fine, and rebuilding it would hide the holes."""
+    from bdnex.organizer import archive
+
+    gap = archive.read_entries_lenient(_zip_of(tmp_path / "gap.cbz", ["01.jpg", "02.jpg", "04.jpg"]), "cbz")
+    assert not gap.ok and "page 3 is missing" in gap.lost[0]
+    for names in (["01.jpg", "02.jpg", "03.jpg"], ["cover.jpg", "p1.jpg", "p3.jpg"], ["a/01.jpg", "b/01.jpg", "b/03.jpg"], ["001.jpg", "002.png", "ComicInfo.xml"]):
+        assert archive.read_entries_lenient(_zip_of(tmp_path / "ok.cbz", names), "cbz").ok, names
