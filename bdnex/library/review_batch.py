@@ -423,11 +423,15 @@ def propose_for_series_address(source, address: str, paths: list[str], found=Non
             raise NoVolumeFound(
                 f"{name}: the page lists volume(s) {span(listed)}; these {len(paths)} file(s) ask for {span(asked)}. They look like "
                 "another series than this page's, or one the site does not have.", name=name, none_matched=True)
-        raise NoVolumeFound(
-            f"{name}: its page lists {len(albums)} album(s), " + (f"with the volumes {span(listed)}" if listed else
-            "none with a volume number (collected editions, `INT`, or one-shots?)")
-            + "; the files ask for " + (span(asked) if asked else "no volume") + ".", name=name,
-            none_matched=bool(asked) and not listed and len(paths) > 1)
+        what = (f"{name}: its page lists {len(albums)} album(s), " + (f"with the volumes {span(listed)}" if listed else
+                "none with a volume number (collected editions, `INT`, or one-shots?)"))
+        if not asked and albums:
+            # the file names no volume, so nothing tells the albums apart: this is not "no match", it is a choice only the person can make.
+            # The page's albums are in `proposal.albums`: the plan offers each file all of them, nothing is linked unless one is picked.
+            proposal.warning = what + "; the file name asks for no volume. Choose the album of each file yourself, or leave it."
+            return proposal
+        raise NoVolumeFound(what + "; the files ask for " + (span(asked) if asked else "no volume") + ".", name=name,
+                            none_matched=bool(asked) and not listed and len(paths) > 1)
     return proposal
 
 

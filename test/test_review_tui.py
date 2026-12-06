@@ -1359,8 +1359,8 @@ def test_a_one_shot_series_page_gives_its_only_album_to_the_one_file_without_a_v
     source._series_details = {address: parser.parse_series_details(html, "Scalp")}
     found = batch.propose_for_series_address(source, address, ["/x/Scalp.cbz"])
     assert list(found.mapping) == ["/x/Scalp.cbz"]
-    with pytest.raises(batch.NoVolumeFound):  # two files: which one is it? still refused
-        batch.propose_for_series_address(source, address, ["/x/Scalp.cbz", "/x/Scalp bis.cbz"])
+    two = batch.propose_for_series_address(source, address, ["/x/Scalp.cbz", "/x/Scalp bis.cbz"])  # two files: which one is it? nothing is chosen for them...
+    assert not two.mapping and "asks for no volume" in two.warning and len(two.albums) == 1  # ...but each can be given the album by hand
 
 
 def test_a_number_that_only_looks_like_a_digit_is_kept_as_text_not_a_crash(env):
@@ -2178,8 +2178,17 @@ def test_a_file_with_no_number_takes_the_one_unnumbered_album_of_a_series_page_t
     assert list(got.mapping.values()) == [integral]
     with pytest.raises(batch.NoVolumeFound):  # a file that names a volume the page does not have is not the integral
         batch.propose_for_series_address(None, address, ["/x/Domu - T05.cbr"], found=("593", "Domu", [*volumes, integral]))
-    with pytest.raises(batch.NoVolumeFound):  # two files cannot both be it
-        batch.propose_for_series_address(None, address, ["/x/Domu a.cbr", "/x/Domu b.cbr"], found=("593", "Domu", [*volumes, integral]))
+    two = batch.propose_for_series_address(None, address, ["/x/Domu a.cbr", "/x/Domu b.cbr"], found=("593", "Domu", [*volumes, integral]))
+    assert not two.mapping and len(two.albums) == 4  # two files cannot both be it: nothing is chosen, each can be given any album by hand
     special = Candidate("77", "https://www.bedetheque.com/BD-Domu-Reves-d-enfants-HS-Special-77.html", "domu", None)
-    with pytest.raises(batch.NoVolumeFound):  # an integral AND a special: it cannot tell which
-        batch.propose_for_series_address(None, address, ["/x/Domu.cbr"], found=("593", "Domu", [*volumes, integral, special]))
+    both = batch.propose_for_series_address(None, address, ["/x/Domu.cbr"], found=("593", "Domu", [*volumes, integral, special]))
+    assert not both.mapping and len(both.albums) == 5 and "asks for no volume" in both.warning  # an integral AND a special: it cannot tell which, the person picks
+
+
+def test_a_file_without_a_volume_against_a_page_of_numbered_albums_offers_the_albums_by_hand():
+    """Reported: `Jamais: its page lists 2 album(s), with the volumes 1 and 2; the files ask for no volume.` was a dead end. Nothing tells
+    the albums apart, so none is chosen for the file, but the person must be able to pick one: the proposal carries both."""
+    albums = [Candidate(str(n), f"https://www.bedetheque.com/BD-Jamais-Tome-{n}-{n}.html", "jamais", n) for n in (1, 2)]
+    got = batch.propose_for_series_address(None, "https://www.bedetheque.com/serie-5-BD-Jamais.html", ["/x/Jamais.cbz"], found=("5", "Jamais", albums))
+    assert got.mapping == {} and got.albums == albums  # (the volumes are said "1 and 2")
+    assert "Jamais: its page lists 2 album(s), with the volumes 1 and 2" in got.warning and "Choose the album of each file yourself" in got.warning
