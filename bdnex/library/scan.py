@@ -104,6 +104,24 @@ def _pdf_embedded(doc) -> Optional[dict]:
         return None
 
 
+def _first_unreadable(rf) -> Optional[str]:
+    """The first member of a RAR that does not read back whole (``None``: all do), like ``ZipFile.testzip``.
+
+    A RAR lists its members from headers, so a file cut short still opens and names every page: only reading the
+    data shows it (``Failed the read enough data``). Read in pieces, so a big page is never held whole."""
+    for info in rf.infolist():
+        if info.is_dir():
+            continue
+        try:
+            with rf.open(info) as member:
+                while member.read(1 << 20):
+                    pass
+        except Exception as err:
+            logger.debug(f"{info.filename}: {err}")
+            return info.filename
+    return None
+
+
 def inspect_file(path) -> FileInfo:
     """Return format, size, page count and integrity of a comic file.
 
@@ -131,6 +149,9 @@ def inspect_file(path) -> FileInfo:
                 embedded = _embedded(zf, names)
         elif fmt == "cbr":
             with rartool.RarFile(path) as rf:
+                bad = _first_unreadable(rf)
+                if bad is not None:
+                    corrupted, problem = True, f"page {bad} can not be read"
                 names = rf.namelist()
                 page_count = _count_images(names)
                 has_metadata = any(os.path.basename(n) == "ComicInfo.xml" for n in names)

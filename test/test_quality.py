@@ -181,3 +181,46 @@ def test_on_a_terminal_the_bar_shows_the_files_being_read():
     now[0] = 2.0
     tick(10, 10, [])  # the last: the files lines go, the bar stays
     assert "10/10 (100%)" in out.getvalue()
+
+
+def test_a_cbr_cut_short_is_damaged_though_it_lists_every_page(tmp_path, monkeypatch):
+    """A RAR names its pages from headers, so a cut-short file opens fine: only reading the data shows it (`bdnex check` said nothing until a write)."""
+    import io
+
+    from bdnex.library import scan
+
+    class Member:
+        def __init__(self, name, ok):
+            self.filename, self.ok = name, ok
+
+        def is_dir(self):
+            return False
+
+    class Rar:
+        def __init__(self, ok):
+            self.members = [Member("01.jpg", True), Member("02.jpg", ok)]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def infolist(self):
+            return self.members
+
+        def namelist(self):
+            return [m.filename for m in self.members]
+
+        def open(self, info):
+            if not info.ok:
+                raise OSError("Failed the read enough data")
+            return io.BytesIO(b"x" * 10)
+
+    path = tmp_path / "a.cbr"
+    path.write_bytes(b"Rar!\x1a\x07\x00 x")
+    for ok in (True, False):
+        monkeypatch.setattr(scan.rartool, "RarFile", lambda p, ok=ok: Rar(ok))
+        info = scan.inspect_file(str(path))
+        assert info.corrupted is (not ok) and info.page_count == 2
+        assert (info.problem is None) == ok and (ok or "02.jpg" in info.problem)
