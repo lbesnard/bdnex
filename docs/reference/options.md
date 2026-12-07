@@ -15,6 +15,8 @@ match:
   volume_penalty: 15                     # ... and when it is another volume
   year_bonus: 2                          # ... when the album's page has the year of the file
   author_bonus: 3                        # ... when it has an author of the file name
+  text_model: ""                         # a folder with the small language model (`model.onnx`, `tokenizer.json`: see docs/guides/matching.md) that reads the whole file name and lowers the score of the albums it finds unlike it; empty: the word match alone. Needs `pip install "bdnex[text-model]"`
+  text_model_penalty: 100               # points taken off an album for a whole point (1.0) of similarity it is behind the closest one (0: the model is read and does nothing)
   min_margin: 10                         # a first choice with another album fewer points behind is asked about, not applied unasked (0: off)
   strong_threshold: 90                   # applied without asking when import.auto is true
   medium_threshold: 70                   # between medium and strong: ask

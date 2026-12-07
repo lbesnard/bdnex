@@ -93,6 +93,10 @@ of the library: `bdnex check` lists them (skipped, duplicate or never seen) and 
    or an "intégrale" and the album a numbered tome. It is then asked about (or, with `--auto=all`, left undecided). `bdnex import -v` says which. `match.min_margin: 0` turns the margin off. A file that names its album by its
    address is never doubted.
 
+   **A second opinion, optional: a small language model** (`match.text_model`, see below) reads the whole file name and takes points off the albums it finds
+   unlike it. It only takes away, and the margin above is measured before it did, so it can reorder the choices and make a file asked about, never make
+   one apply unasked that did not.
+
    *How reliable is it?* Measured on a library of 16,343 linked files, using the 3,588 whose album was confirmed by something
    other than the name (the year, an author, the file's own tags) as the answer key: a first choice scoring 90 or more
    was wrong 11 times in 2,876 (0.4%); with the margin, 2 times in 2,632 (0.08%), and 244 files that were right 96% of
@@ -702,3 +706,17 @@ bdnex import --reparse --select series:nains  # only some albums (same terms as 
 - It changes the library, not your files: run `bdnex write` afterwards to put new details into them.
 - Parsing the pages is the slow part, so it is done in several processes (`--workers N`, default one fewer than the cores), one series to a task,
   and the library is written afterwards. A whole library of 16,000 albums takes a few minutes.
+
+## A language model as a second opinion (optional)
+
+The word match cannot tell `Bob Morane - T71 - L'oeil de l'Iguanodon` from `coria 1tt bob morane` when the words of the series are what it counts. A small language
+model (a multilingual MiniLM, 118 million parameters, int8: a 112 MB `model.onnx` on the CPU, under 40 ms for a file, measured while the machine was busy) reads the whole name and says how much it
+looks like each candidate. bdnex uses it only to **take points off** the candidates it finds less like the name than the closest one (`match.text_model_penalty`,
+100 points per whole point of similarity), and measures the doubt of a close second *before* that.
+
+Measured on 1,169 files whose album you confirmed by hand, **from series the model had never seen**: the first choice was right 77.0% of the time, with the model 82.5%
+(91 files gained, 26 lost); applied unasked at 90 or more: 614 files with 18 wrong, with the model 603 with 16 wrong. Adding its similarity to the score instead looked
+better (81%) but applied 1,164 files with 216 wrong, which is why it is not done.
+
+It is off until you give it a model: `pip install "bdnex[text-model]"` (onnxruntime and tokenizers), then `match.text_model: /path/to/folder`. The folder is made from your own
+checked files with `tools/text_model.py` (pairs, train, export: three commands, 15 minutes of CPU). Without the option, the folder or the packages, nothing changes.

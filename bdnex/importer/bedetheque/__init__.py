@@ -22,6 +22,8 @@ def create_source(library, settings):
                         delay=tuple(settings.fetch.delay), sitemap_delay=tuple(section.sitemap_delay))
     source.use_embedded = settings.match.use_embedded
     source.min_margin = settings.match.min_margin
+    source.text_model_folder = settings.match.text_model
+    source.text_model_penalty = settings.match.text_model_penalty
     from bdnex.config import MATCH_WEIGHTS
 
     source.weights = {name: getattr(settings.match, option) for option, name in MATCH_WEIGHTS.items()}

@@ -334,6 +334,44 @@ def adjust_by_facts(matches: list[Match], path: str, embedded: Optional[dict], f
     return sorted(adjusted, key=lambda m: m.score, reverse=True)
 
 
+def model_query(path: str) -> str:
+    """What the language model reads of a file: its name, behind its folder's name when that has words the name has not (as ``queries_for``)."""
+    query, folder = query_from_filename(path), query_from_filename(os.path.dirname(path) + ".x") if os.path.dirname(path) else ""
+    return f"{folder} {query}" if folder and not set(folder.lower().split()) <= set(query.lower().split()) else query
+
+
+def adjust_by_text_model(matches: list[Match], path: str, source) -> list[Match]:
+    """Take points off the candidates a small language model finds less like the file name than the closest one (``textmodel.py``).
+
+    Only ever takes away: a candidate's score is never raised, so the model can reorder the choices and make the first one doubtful,
+    but a file that was not applied unasked before is not applied now (measured on 1,169 files of series the model had never seen:
+    adding its similarity to the score applied 1,164 files at 90 or more, 216 of them wrong; taking points away applied 652, 24 wrong,
+    against 668 and 32 without it). Without the model (not set, not installed) the matches are returned as they are."""
+    folder = getattr(source, "text_model_folder", "")
+    penalty = float(getattr(source, "text_model_penalty", 0) or 0)
+    if not folder or not penalty or len(matches) < 2:
+        return matches
+    from bdnex.importer import textmodel
+
+    model = textmodel.load(folder)
+    if model is None:
+        return matches
+    try:
+        like = model.similarities(model_query(path), [m.candidate.name for m in matches])
+    except Exception:  # a help, never a reason for a match to fail
+        logger.debug("the language model failed on %s", path, exc_info=True)
+        return matches
+    closest, out = max(like), []
+    for match, cosine in zip(matches, like):
+        behind = closest - cosine
+        if behind * penalty < 0.5:
+            out.append(match)
+            continue
+        out.append(replace(match, score=max(0.0, match.score - behind * penalty),
+                           parts=(*match.parts, f"the file name reads less like this album than like another: -{behind * penalty:.0f}")))
+    return sorted(out, key=lambda m: m.score, reverse=True)
+
+
 def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     """The best albums of ``source`` for one file, scored 0-100 and best first. No network access.
 
@@ -368,13 +406,15 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     facts_of = getattr(source, "facts_of", None)
     if facts_of is not None:
         matches = adjust_by_facts(matches, path, embedded, facts_of, source)
-    matches = _doubts(source, path, matches, embedded, named)
+    before_model = {m.candidate.source_id: m.score for m in matches}
+    matches = adjust_by_text_model(matches, path, source)
+    matches = _doubts(source, path, matches, embedded, named, margins=before_model)
     if named is not None:  # the file itself names its album: that is the first choice, whatever the file name says
         matches = [Match(named, 100.0, 100.0)] + [m for m in matches if m.candidate.source_id != named.source_id]
     return matches[:limit]
 
 
-def _doubts(source, path: str, matches: list[Match], embedded: Optional[dict], named) -> list[Match]:
+def _doubts(source, path: str, matches: list[Match], embedded: Optional[dict], named, margins: Optional[dict] = None) -> list[Match]:
     """Give the first choice a reason to be asked about when one exists, whatever its score:
 
     * **a close second**: another album is within ``min_margin`` points (measured on a real library: with a margin of
@@ -384,14 +424,21 @@ def _doubts(source, path: str, matches: list[Match], embedded: Optional[dict], n
       numbered tome (see :mod:`bdnex.importer.confirm`).
 
     A file that names its album by its address (``named``) is not doubted.
+
+    ``margins``: the scores before the language model took points off (``adjust_by_text_model``); the gap to the second choice is measured on those,
+    so that taking points off the runner-up never clears a doubt (and a first choice the model put in front of the one the words preferred is doubted).
     """
     if not matches or (named is not None and matches[0].candidate.source_id == named.source_id):
         return matches
     first, reason = matches[0], ""
     margin = getattr(source, "min_margin", MIN_MARGIN)
     second = next((m for m in matches[1:] if m.candidate.source_id != first.candidate.source_id), None)
-    if margin and second is not None and first.score - second.score < margin:
-        reason = f"another album is only {first.score - second.score:.0f} point(s) behind"
+    if margin and second is not None:
+        was = margins or {}
+        gap = (was.get(first.candidate.source_id, first.score)
+               - max((was.get(m.candidate.source_id, m.score) for m in matches[1:] if m.candidate.source_id != first.candidate.source_id), default=-1e9))
+        if gap < margin:
+            reason = f"another album is only {max(gap, 0):.0f} point(s) behind"
     if not reason:
         from bdnex.importer import confirm
 

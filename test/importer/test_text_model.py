@@ -1,0 +1,72 @@
+"""The optional language model only takes points away: it can reorder the choices and make a file doubtful, never make one apply that did not."""
+import types
+
+from bdnex.importer import matching, textmodel
+from bdnex.importer.matching import Match
+from bdnex.importer.source import Candidate
+
+
+def match(sid, name, score):
+    return Match(Candidate(sid, f"https://x/{sid}", name, 1), score, score)
+
+
+class FakeModel:
+    """Similarity = the words of the album's name that are in the file name (a stand-in for the real thing)."""
+    def similarities(self, query, names):
+        words = set(query.lower().split())
+        return [len(words & set(n.split())) / max(1, len(set(n.split()))) for n in names]
+
+
+def source(folder="/model", penalty=100.0):
+    return types.SimpleNamespace(text_model_folder=folder, text_model_penalty=penalty)
+
+
+def test_it_takes_points_off_the_album_that_reads_less_like_the_file_and_never_adds_any(monkeypatch):
+    monkeypatch.setattr(textmodel, "load", lambda folder: FakeModel())
+    matches = [match("1", "coria bob morane", 84), match("2", "bob morane oeil iguanodon", 80)]
+    out = matching.adjust_by_text_model(matches, "/x/Bob Morane - T71 - L'oeil Iguanodon.pdf", source())
+    assert [m.candidate.source_id for m in out] == ["2", "1"]  # the album that reads like the name is now first
+    assert out[0].score == 80 and out[1].score < 84  # nobody gained a point
+    assert any("reads less like" in part for part in out[1].parts) and not out[0].parts
+    assert all(new.score <= old.score for new in out for old in matches if old.candidate.source_id == new.candidate.source_id)
+
+
+def test_nothing_changes_without_a_model_a_penalty_or_a_second_choice(monkeypatch):
+    matches = [match("1", "a b", 90), match("2", "a c", 70)]
+    monkeypatch.setattr(textmodel, "load", lambda folder: FakeModel())
+    assert matching.adjust_by_text_model(matches, "/x/a b.cbz", source(folder="")) is matches  # option not set
+    assert matching.adjust_by_text_model(matches, "/x/a b.cbz", source(penalty=0)) is matches
+    alone = matches[:1]
+    assert matching.adjust_by_text_model(alone, "/x/a b.cbz", source()) is alone
+    monkeypatch.setattr(textmodel, "load", lambda folder: None)  # not installed, no such folder
+    assert matching.adjust_by_text_model(matches, "/x/a b.cbz", source()) is matches
+
+
+def test_a_model_that_fails_is_a_help_not_an_error(monkeypatch):
+    class Broken:
+        def similarities(self, *args):
+            raise RuntimeError("onnx")
+
+    monkeypatch.setattr(textmodel, "load", lambda folder: Broken())
+    matches = [match("1", "a b", 90), match("2", "a c", 70)]
+    assert matching.adjust_by_text_model(matches, "/x/a b.cbz", source()) is matches
+
+
+def test_the_gap_to_the_second_choice_is_measured_before_the_model_took_points_off():
+    # the second choice was 4 points behind and the model took 28 more off it: the file is still asked about
+    after = [match("1", "a", 92), match("2", "b", 60)]
+    src = types.SimpleNamespace(min_margin=10)
+    plain = matching._doubts(src, "/x/a.cbz", after, {}, None)
+    assert plain[0].doubt == ""
+    kept = matching._doubts(src, "/x/a.cbz", after, {}, None, margins={"1": 92, "2": 88})
+    assert "4 point(s) behind" in kept[0].doubt
+    promoted = matching._doubts(src, "/x/a.cbz", [match("2", "b", 80), match("1", "a", 60)], {}, None, margins={"1": 92, "2": 80})
+    assert promoted[0].doubt  # the model put in front an album the words ranked second: asked, not applied
+
+
+def test_loading_never_raises(tmp_path):
+    assert textmodel.load("") is None
+    assert textmodel.load(str(tmp_path / "nothing")) is None
+    (tmp_path / "model.onnx").write_bytes(b"not a model")
+    (tmp_path / "tokenizer.json").write_text("{}")
+    assert textmodel.load(str(tmp_path)) is None

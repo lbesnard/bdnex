@@ -76,6 +76,8 @@ class Match(_Section):
     volume_penalty: float = Field(ge=0, le=50)  # it is another volume
     year_bonus: float = Field(ge=0, le=50)  # the album's page has the year of the file
     author_bonus: float = Field(ge=0, le=50)  # ... an author of the file name
+    text_model: str = ""  # folder of the optional language model (`importer/textmodel.py`)
+    text_model_penalty: float = Field(default=100, ge=0, le=300)  # points off per whole point of similarity behind the closest candidate
     min_margin: float = Field(ge=0, le=100)  # a first choice this close to another album is not applied unasked
     strong_threshold: float = Field(ge=0, le=100)
     medium_threshold: float = Field(ge=0, le=100)
