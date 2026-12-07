@@ -918,11 +918,14 @@ function albumAddress(id, dialog) {
 }
 
 // The heart of a file (the mark `favorite`): transparent until you press it. `redraw` draws the list again once the server has answered.
+// Ctrl / Cmd / Shift held on a click: the click is a selection (the tile or row under the pointer takes it), whatever small button it landed on
+const modified = e => e.ctrlKey || e.metaKey || e.shiftKey;
 function heart(item, redraw) {
   const on = !!item.favorite;
   return el("button", { type: "button", class: "heart" + (on ? " on" : ""), "aria-pressed": String(on), disabled: !canChange(),
     title: !canChange() ? "Read-only server: `api.allow_changes` lets you mark favorites" : on ? "A favorite: click to take the heart off" : "Mark as a favorite",
     onclick: async e => {
+      if (modified(e)) return;
       e.stopPropagation();
       try { await api(`/api/files/${item.file_id}/favorite`, { method: "POST", body: { favorite: !on } }); item.favorite = !on; redraw(); } catch (err) { alert(err.message); }
     } }, on ? "♥" : "♡");
