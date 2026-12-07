@@ -135,9 +135,11 @@ by itself; **Remove** takes a wish back. Each change is a step that Undo takes b
 
 **Tasks** runs the commands of the command line: `init`, import, `reparse`, write, move, convert, repair, undo, relocate, `update`, Komga, the trash, `reset`.
 
+**Run a task** (`#/tasks`) is where a task is started; a task's **own page** (`#/tasks?job=973`) is where it is followed.
+
 1. **Which files?** (optional): search by series, author, title, publisher, year, file name, folder or format, or use the filters (no album, damaged, to review...). With no search, a task takes the whole collection.
-2. **Which task?** and **Preview**, then **Run for real**.
-3. **Output**: the report, and the questions the task asks (which album is right, which side wins). A banner, the tab title and **Notify me** tell you when one waits, even from a phone.
+2. **Which task?**: each task is a closed card, open the one you want. **Preview**, then **Run for real**: the page of the new task opens.
+3. **The task's page**: its status, the output, and the questions it asks (which album is right, which side wins). A banner, the tab title and **Notify me** tell you when one waits, even from a phone. The list of runs is beside the output (and under the forms, with the ones running now first); **+ New task** goes back to the forms. Every "see the output" link opens the task's page.
 
 Tasks wait in **three queues that go side by side**, one task at a time in each: what **reaches the site** through the page fetcher (the album list, the pages an import, a rematch or the [wishlist](#wishlist) read), **downloading covers** (plain requests, no fetcher), and the rest (what updates the library: confirming, linking, editing...). So a long read of pages never holds up confirming files. A task that **acts on what the library holds** (writing tags, moving files, sending to Komga, converting, repairing, undoing, an import that may move files, emptying the library) waits until **every queue is done**, those queued before it included, and nothing starts beside it, so the library is in its final shape when it runs. What you ask meanwhile waits its turn (**Cancel** takes it out of the queue). Anything else (`missing`, `stats --by`, `review --auto`, `mark`, `init --mirror`) is the command line:
 [Features by tool](features.md). The safety rules are in [the API guide](api.md#tasks-and-what-allow-changes-means).

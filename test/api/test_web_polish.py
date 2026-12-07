@@ -21,15 +21,27 @@ def test_the_folder_tree_keeps_what_was_read_again_so_a_redraw_does_not_bring_th
     assert "drawTree(root);" not in lib  # a redraw takes the current tree, never one captured when the page opened
 
 
-def test_the_tasks_page_is_which_files_then_which_task_then_the_output_and_never_asks_to_ask():
+def test_the_tasks_page_is_which_files_then_which_task_and_never_asks_to_ask():
     app = read("app.js")
-    for step in ("1 · Which files?", "2 · Which task?", '"Output"', "Earlier runs"):
+    for step in ("1 · Which files?", "2 · Which task?", "Earlier runs", "Running now"):
         assert step in app
+    assert '"Output"' not in app  # the output has a page of its own (see the next test)
     assert "ask me my questions" not in app and "interactive: true" in app
     assert '"fileid:" + [...pick.ids].join(",")' in app
     for field in ("series", "author", "title", "publisher", "genre", "year", "filename", "path", "format"):  # the search says where to look: nobody has to know these
         assert f'["{field}", ' in app
     assert "const toQuery" in app and "tagged:false" in app and "corrupted:true" in app  # a task on files takes the ticked ones (or the whole collection when nothing was searched)
+
+
+def test_a_task_has_a_page_of_its_own_with_its_output_and_the_launcher_starts_nothing_there():
+    app, css = read("app.js"), read("app.css")
+    draw = app[app.index("tasks: { name"):app.index("files: { name")]
+    assert "if (jobId) return taskPage(Number(jobId)" in draw  # `#/tasks?job=N`, the link every "see the output" opens, shows the task only
+    page = app[app.index("function taskPage"):app.index("const VIEWS") if app.index("const VIEWS") > app.index("function taskPage") else None]
+    assert "followJob(id, box)" in page and "+ New task" in page and "task-runs" in page and "details.job" not in page
+    assert "startJob(command, options);" in draw and "logBox" not in draw  # Run goes to the page of the new task
+    assert '"details", { class: "panel job" }' in draw  # a task's form is closed until it is chosen
+    assert ".task-view" in css and "details.job[open]" in css
 
 
 def test_the_album_search_has_series_and_albums_boxes_and_a_status_strip():
