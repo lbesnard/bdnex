@@ -44,6 +44,15 @@ def test_a_task_has_a_page_of_its_own_with_its_output_and_the_launcher_starts_no
     assert ".task-view" in css and "details.job[open]" in css
 
 
+def test_a_tasks_output_has_a_copy_icon_and_shows_the_files_that_failed():
+    app, css, wish = read("app.js"), read("app.css"), read("wishlist.js")
+    follow = app[app.index("async function followJob"):app.index("// ---- navigation") if "// ---- navigation" in app else None]
+    assert "copyLog" in follow and "log.textContent" in follow  # the copy icon is beside the job number, and copies the whole output
+    assert "failed|lost|missing|damaged|problem" in follow and "log-problems" in follow and "scrollIntoView" in follow
+    assert ".log .log-bad" in css and ".log-problems" in css
+    assert "async function copyText" in app and "copyText" not in wish.split("const copyButton")[0]  # one copy helper, app.js's, for the wishlist and the log
+
+
 def test_the_album_search_has_series_and_albums_boxes_and_a_status_strip():
     lib = read("library.js")
     assert "showSeries" in lib and "showAlbums" in lib and '"Link by volume"' in lib and "const working = text =>" in lib
