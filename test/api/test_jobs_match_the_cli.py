@@ -20,7 +20,7 @@ EVERYTHING = {
     "preview": True, "interactive": False, "query": ["series:nains"], "steps": ["match", "fetch"], "auto": "strong",
     "unattended": True, "sources": True, "skipped": True, "files": "database_only", "force": True,
     "formats": ["pdf", "cbr"], "copy": True, "older_than": 30, "id": 3, "place": True, "batch": "last",
-    "old": "/old", "new": "/new", "album": "245127", "only": "books", "fields": ["title", "summary"], "with_review": True,
+    "old": "/old", "new": "/new", "all": True, "check_formats": ["cbz", "cbr"], "not_read_for": "2d", "album": "245127", "only": "books", "fields": ["title", "summary"], "with_review": True,
 }
 
 

@@ -45,7 +45,7 @@ class Spec:
     label: str
     writes: bool            # changes files or the library (needs `api.allow_changes`)
     build: Callable[..., tuple[Callable, list[str]]]  # (options, settings) -> (function(out), argv)
-    fields: tuple = ()      # what the page asks for: query, paths, import (its three choices), formats, older_than
+    fields: tuple = ()      # what the page asks for: query, paths, import (its three choices), formats, older_than, update (all, check_formats, not_read_for)
     preview: bool = True    # has a preview (`-n`); else only "Run for real"
     asks: bool = False      # a real run needs the page to ask for a confirmation (it can not go ahead unasked)
     listed: bool = True     # a card on the Tasks page (else started from another view, such as the trash)
@@ -195,6 +195,24 @@ def _batch(options: dict) -> list[str]:
     return [batch]
 
 
+def _update_args(options: dict) -> list[str]:
+    """`bdnex update`: ``all`` reads every file (not only the changed ones: the way to check that archives are whole), ``check_formats`` limits it
+    to CBZ and / or CBR (a comma is *or* in a query, and each side keeps the chosen files), ``not_read_for`` skips what was read lately
+    (`2d`: a long run that was stopped goes on where it was)."""
+    argv = [*_preview(options), *(["--all"] if options.get("all") or options.get("force") else [])]
+    age = options.get("not_read_for") or ""
+    if age:
+        if not isinstance(age, str) or not re.fullmatch(r"\d{1,4}[mhd]", age):
+            raise JobError("`not_read_for` is a number and m, h or d: `30m`, `10h`, `2d`")
+        argv += ["--not-read-for", age]
+    terms, kinds = _terms(options), options.get("check_formats") or []
+    if not isinstance(kinds, list) or any(kind not in ("cbz", "cbr") for kind in kinds):
+        raise JobError("`check_formats` is a list of `cbz` and `cbr`")
+    for index, kind in enumerate(dict.fromkeys(kinds)):
+        argv += ([","] if index else []) + [*terms, f"format:{kind}"]
+    return argv if kinds else [*argv, *terms]
+
+
 def _preview(options: dict) -> list[str]:
     return ["-n"] if options.get("preview", True) else []
 
@@ -294,9 +312,9 @@ SPECS: dict[str, Spec] = {
     "editions": Spec("Choose the edition of each file by its cover", True,
                      _simple("check_cmd", lambda o, s: ["--editions", *([] if o.get("preview", True) else ["--fix", "--fetch"]), *_terms(o)]),
                      fields=("query",), lane="covers"),
-    "update": Spec("Read again the files that changed on the disk (update)", True,
-                   _simple("update_cmd", lambda o, s: [*_preview(o), *(["--all"] if o.get("force") else []), *_terms(o)]),
-                   fields=("query",)),
+    "update": Spec("Read again the files on the disk, and check their archives (update)", True,
+                   _simple("update_cmd", lambda o, s: _update_args(o)),
+                   fields=("query", "update")),
     "rematch": Spec("Match one file again (rematch)", True,
                     lambda o, s: _import_args(["--match", "--force", "--database-only", *_preview(o),
                                                *([] if o.get("interactive") else ["--auto=strong"])], _one_path(o, s)),
