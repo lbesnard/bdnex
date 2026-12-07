@@ -92,7 +92,7 @@ api:
   allowed_hosts: []                      # names the server answers to (the `Host` header): empty = localhost names while it listens on 127.0.0.1, any name otherwise; a DNS-rebinding page is refused
   password: null                         # when set, the web page asks for `username` and this password (HTTP Basic: use HTTPS beyond your LAN)
   allow_changes: false                   # true: the web page can run jobs and change the library (see the docs)
-  check_updates: true                    # the web page asks GitHub (one plain request, at most every 12 h) whether a newer release exists and says so under the version; false: no request
+  check_updates: true                    # the web page asks GitHub (one plain request, at most every hour) whether a newer release exists and says so under the version; false: no request
 
 comicvine:
   api_key: null                          # your key (https://comicvine.gamespot.com/api/): or set BDNEX_COMICVINE_API_KEY, which wins. Comic Vine allows 200 requests an hour

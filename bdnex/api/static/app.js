@@ -1472,6 +1472,47 @@ async function logout() {
   try { await fetch("/api/logout", { method: "POST", headers: { "X-Requested-With": "bdnex" } }); } catch (e) { /* the page reloads anyway */ }
   location.reload();
 }
+async function checkUpdate() {
+  try {
+    const u = await api("/api/update");
+    app.update = u;
+    const link = $("#update");
+    if (link && u && u.newer) { link.textContent = `v${u.newer.version} available`; link.href = u.newer.url; link.title = `A newer bdnex release: v${u.newer.version} (click for what is new)`; link.hidden = false; }
+    else if (link) link.hidden = true;
+  } catch (e) { /* no answer: the note keeps what it said */ }
+}
+
+function notesOf(text) {  // GitHub's release notes (markdown) as plain paragraphs: shown with textContent, never as HTML
+  return text.split("\n").map(line => {
+    const head = /^#{1,6}\s+(.*)$/.exec(line), plain = line.replace(/\*\*/g, "").replace(/`/g, "");
+    return head ? el("h4", {}, head[1].replace(/\*\*/g, "")) : plain.trim() ? el("p", {}, plain.replace(/^\s*[-*]\s+/, "• ")) : null;
+  }).filter(Boolean);
+}
+
+async function releasesDialog() {
+  const dialog = el("dialog", { class: "ask releases", "aria-label": "bdnex releases" });
+  const body = el("div", {}, el("p", { class: "hint" }, "Asking GitHub..."));
+  dialog.append(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"), el("h2", {}, "bdnex releases"), body);
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  let u = null;
+  try { u = await api("/api/update"); app.update = u; } catch (e) { /* said below */ }
+  const here = (u && u.current) || (app.overview && app.overview.build && app.overview.build.version) || "";
+  const all = "https://github.com/lbesnard/bdnex/releases";
+  const links = el("p", { class: "row" }, el("a", { href: all, target: "_blank", rel: "noopener noreferrer" }, "All releases on GitHub"), el("a", { href: "https://github.com/lbesnard/bdnex/blob/main/CHANGELOG.md", target: "_blank", rel: "noopener noreferrer" }, "Full changelog"));
+  if (!u || !u.enabled || !u.releases.length) {
+    body.replaceChildren(el("p", {}, `This is bdnex ${here}.`),
+      el("p", { class: "hint" }, !u ? "The server did not answer." : !u.enabled ? "Looking for new releases is off (api.check_updates in the settings)." : "GitHub did not list any release (no network, or a limit): it is asked again within the hour."), links);
+    return;
+  }
+  const status = u.newer ? el("p", {}, el("strong", {}, `v${u.newer.version} is available`), ` (this is ${here}). `, el("a", { href: u.newer.url, target: "_blank", rel: "noopener noreferrer" }, "Open it on GitHub"))
+    : el("p", {}, `This is bdnex ${here}: the latest release.`);
+  body.replaceChildren(status, ...u.releases.map(r => el("details", { class: "release", open: r.newer },
+    el("summary", {}, el("strong", {}, "v" + r.version), r.date ? el("span", { class: "hint" }, " · " + r.date) : null, r.current ? el("span", { class: "tag" }, "you are here") : null, r.newer ? el("span", { class: "tag new" }, "new") : null),
+    el("div", { class: "notes" }, ...(r.notes.trim() ? notesOf(r.notes) : [el("p", { class: "hint" }, "No notes.")]), el("p", {}, el("a", { href: r.url, target: "_blank", rel: "noopener noreferrer" }, "On GitHub"))))), links);
+}
+
 function drawMode() {
   const o = app.overview;
   if (o && !app.firstRunAsked) {  // an empty library, once per page load, unless it was closed before: the Overview's card opens it again
@@ -1480,12 +1521,11 @@ function drawMode() {
     try { skipped = localStorage.getItem(FIRST_RUN_KEY) === "1"; } catch (e) { /* storage may be blocked */ }
     if (o.files === 0 && !o.busy && !skipped) firstRun();
   }
-  if (o && !app.updateAsked) {  // once per page load, and after the page is drawn: a slow or missing answer changes nothing
+  if (o && !app.updateAsked) {  // after the page is drawn: a slow or missing answer changes nothing; then again every 10 minutes (the server looks at GitHub once an hour)
     app.updateAsked = true;
-    api("/api/update").then(u => {
-      const link = $("#update");
-      if (link && u && u.newer) { link.textContent = `v${u.newer.version} available`; link.href = u.newer.url; link.title = `A newer bdnex release: v${u.newer.version}`; link.hidden = false; }
-    }).catch(() => {});
+    checkUpdate();
+    setInterval(checkUpdate, 10 * 60 * 1000);
+    for (const id of ["#update", "#build"]) { const a = $(id); if (a) a.addEventListener("click", e => { e.preventDefault(); releasesDialog(); }); }
   }
   const stamp = $("#build");
   if (stamp && o && o.build) { stamp.textContent = o.build.label; stamp.title = o.build.commit ? `bdnex ${o.build.version}, ${o.build.ahead ? o.build.ahead + " commit(s) after it, " : ""}commit ${o.build.commit}${o.build.dirty ? " (with changes not committed)" : ""}` : `bdnex ${o.build.version}`; }
