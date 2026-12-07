@@ -11,9 +11,13 @@ It runs on the CPU through ONNX (``pip install "bdnex[text-model]"``: onnxruntim
 """
 from __future__ import annotations
 
+import hashlib
+import io
 import logging
 import os
+import tarfile
 import threading
+import time
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -60,6 +64,79 @@ class TextModel:
             wanted = self._cache
             q = self.vectors([query])[0]
             return [float(q @ wanted[n]) for n in names]
+
+
+FILES = ("model.onnx", "tokenizer.json")
+DOWNLOAD_MAX = 400 * 1024 * 1024   # bytes: the model is about 130 MB; a larger answer is not it
+RETRY_AFTER = 3600                 # seconds between two tries after a failed download (a down server must not be asked at every command)
+
+
+def _complete(folder: str) -> bool:
+    return all(os.path.isfile(os.path.join(folder, name)) for name in FILES)
+
+
+def resolve(match, library_path: str, say=None) -> str:
+    """The folder of the model for ``match.text_model``: a path as it is, or ``auto``: ``text-model`` beside the library (a Docker volume keeps it),
+    downloaded once from ``match.text_model_url`` when it is not there, and only if the file is the one ``match.text_model_sha256`` names.
+    "" when there is no model (not set, nowhere to get it from, the download failed): the matcher goes on without. Never raises."""
+    chosen = (match.text_model or "").strip()
+    if chosen != "auto":
+        return os.path.expanduser(chosen)
+    folder = os.path.join(os.path.dirname(os.path.abspath(os.path.expanduser(str(library_path)))), "text-model")
+    if _complete(folder):
+        return folder
+    url, digest = (match.text_model_url or "").strip(), (match.text_model_sha256 or "").strip().lower()
+    if not url or not digest:
+        return ""
+    marker = os.path.join(folder, ".failed")
+    try:
+        if os.path.exists(marker) and time.time() - os.path.getmtime(marker) < RETRY_AFTER:
+            return ""
+        if say:
+            say("bdnex: downloading the language model that helps the matcher (about 130 MB, once)...")
+        download(url, digest, folder)
+        return folder
+    except Exception as err:  # optional: the matcher goes on without it, and asks again in an hour
+        logger.warning("the language model could not be downloaded (%s): the word match is used alone", err)
+        try:
+            os.makedirs(folder, exist_ok=True)
+            open(marker, "w").close()
+            os.utime(marker)
+        except OSError:
+            pass
+        return ""
+
+
+def download(url: str, sha256: str, folder: str) -> None:
+    """Fetch the archive (``.tar.gz`` with ``model.onnx`` and ``tokenizer.json``), check its checksum, and keep only those two files. Raises when anything is wrong."""
+    import requests
+
+    if not url.startswith("https://"):
+        raise ValueError("the address of the model must be https")
+    digest, data = hashlib.sha256(), io.BytesIO()
+    with requests.get(url, stream=True, timeout=(10, 60), headers={"User-Agent": "bdnex-text-model"}) as answer:
+        answer.raise_for_status()
+        for chunk in answer.iter_content(1024 * 1024):
+            digest.update(chunk)
+            data.write(chunk)
+            if data.tell() > DOWNLOAD_MAX:
+                raise ValueError("the answer is larger than a model can be")
+    if digest.hexdigest() != sha256:
+        raise ValueError("the downloaded file is not the one expected (checksum)")
+    data.seek(0)
+    os.makedirs(folder, exist_ok=True)
+    with tarfile.open(fileobj=data, mode="r:gz") as archive:
+        for name in FILES:  # by name, never by the paths the archive holds
+            member = next((m for m in archive.getmembers() if m.isfile() and os.path.basename(m.name) == name), None)
+            if member is None:
+                raise ValueError(f"{name} is not in the archive")
+            part = os.path.join(folder, name + ".part")
+            with open(part, "wb") as out:
+                out.write(archive.extractfile(member).read())
+            os.replace(part, os.path.join(folder, name))
+    marker = os.path.join(folder, ".failed")
+    if os.path.exists(marker):
+        os.remove(marker)
 
 
 _LOADED: dict[tuple[str, int], Optional[TextModel]] = {}  # (folder, process): a session made before a fork is not used by the child

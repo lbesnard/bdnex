@@ -70,3 +70,85 @@ def test_loading_never_raises(tmp_path):
     (tmp_path / "model.onnx").write_bytes(b"not a model")
     (tmp_path / "tokenizer.json").write_text("{}")
     assert textmodel.load(str(tmp_path)) is None
+
+
+# ---- the model that downloads itself (match.text_model: auto)
+import hashlib
+import io
+import tarfile
+
+import pytest
+import requests
+
+
+def archive(files):
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w:gz") as tar:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return raw.getvalue()
+
+
+class Answer:
+    def __init__(self, data, status=200):
+        self.data, self.status = data, status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def raise_for_status(self):
+        if self.status != 200:
+            raise requests.HTTPError(str(self.status))
+
+    def iter_content(self, size):
+        yield self.data
+
+
+def settings(tmp_path, data, **more):
+    return types.SimpleNamespace(text_model="auto", text_model_url="https://example.org/m.tar.gz", text_model_sha256=hashlib.sha256(data).hexdigest(), **more), str(tmp_path / "lib" / "bdnex.sqlite")
+
+
+def test_auto_downloads_once_beside_the_library_and_keeps_only_the_two_files(tmp_path, monkeypatch):
+    data = archive({"x/model.onnx": b"m", "x/tokenizer.json": b"t", "../../evil.txt": b"no"})
+    calls = []
+    monkeypatch.setattr(requests, "get", lambda *a, **k: calls.append(1) or Answer(data))
+    match, lib = settings(tmp_path, data)
+    folder = textmodel.resolve(match, lib)
+    assert folder == str(tmp_path / "lib" / "text-model") and sorted(p.name for p in (tmp_path / "lib" / "text-model").iterdir()) == ["model.onnx", "tokenizer.json"]
+    assert not (tmp_path / "evil.txt").exists()
+    assert textmodel.resolve(match, lib) == folder and calls == [1]  # there already: nothing is asked again
+
+
+def test_auto_refuses_a_file_with_another_checksum_and_waits_an_hour_after_a_failure(tmp_path, monkeypatch):
+    data = archive({"model.onnx": b"m", "tokenizer.json": b"t"})
+    calls = []
+    monkeypatch.setattr(requests, "get", lambda *a, **k: calls.append(1) or Answer(data))
+    match, lib = settings(tmp_path, b"something else")
+    assert textmodel.resolve(match, lib) == "" and not (tmp_path / "lib" / "text-model" / "model.onnx").exists()
+    assert textmodel.resolve(match, lib) == "" and calls == [1]  # an hour between two tries
+    for marker in (tmp_path / "lib" / "text-model").glob(".failed"):
+        import os
+        os.utime(marker, (0, 0))
+    assert textmodel.resolve(match, lib) == "" and calls == [1, 1]
+
+
+def test_auto_does_nothing_without_an_address_and_a_checksum_and_a_path_is_taken_as_it_is(tmp_path, monkeypatch):
+    monkeypatch.setattr(requests, "get", lambda *a, **k: pytest.fail("must not ask"))
+    lib = str(tmp_path / "bdnex.sqlite")
+    assert textmodel.resolve(types.SimpleNamespace(text_model="auto", text_model_url="", text_model_sha256=""), lib) == ""
+    assert textmodel.resolve(types.SimpleNamespace(text_model="auto", text_model_url="https://x/m.tar.gz", text_model_sha256=""), lib) == ""
+    assert textmodel.resolve(types.SimpleNamespace(text_model="/some/folder", text_model_url="", text_model_sha256=""), lib) == "/some/folder"
+    assert textmodel.resolve(types.SimpleNamespace(text_model="", text_model_url="", text_model_sha256=""), lib) == ""
+
+
+def test_auto_only_follows_https(tmp_path, monkeypatch):
+    data = archive({"model.onnx": b"m", "tokenizer.json": b"t"})
+    monkeypatch.setattr(requests, "get", lambda *a, **k: pytest.fail("must not ask"))
+    match, lib = settings(tmp_path, data)
+    match.text_model_url = "http://example.org/m.tar.gz"
+    assert textmodel.resolve(match, lib) == ""

@@ -720,3 +720,8 @@ better (81%) but applied 1,164 files with 216 wrong, which is why it is not done
 
 It is off until you give it a model: `pip install "bdnex[text-model]"` (onnxruntime and tokenizers), then `match.text_model: /path/to/folder`. The folder is made from your own
 checked files with `tools/text_model.py` (pairs, train, export: three commands, 15 minutes of CPU). Without the option, the folder or the packages, nothing changes.
+
+**Automatically (Docker).** `match.text_model: auto` uses the folder `text-model` beside the library (in the image: the `/data` volume, so it is kept), and downloads it there once
+from `match.text_model_url` (https, a `.tar.gz` holding `model.onnx` and `tokenizer.json`) when it is missing, if the file has the checksum in `match.text_model_sha256`
+(a file with another checksum is thrown away). A failed download is not tried again for an hour, and never stops a command. The Docker image has the packages (`text-model` extra).
+
