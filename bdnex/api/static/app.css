@@ -442,7 +442,18 @@ details.link-sec .link-body { padding: 4px 14px 12px; }
 .build { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; user-select: all; }
 .update { display: block; font-size: 12px; margin-top: 2px; color: var(--accent, #1d4f91); font-weight: 600; }
 .update[hidden] { display: none; }
+.build, .update { cursor: pointer; }
 @media (max-width: 800px) { .update { display: none; } }
+dialog.releases { width: min(680px, 94vw); max-height: 85dvh; }
+dialog.releases h2 { margin: 0 0 10px; }
+dialog.releases details.release { border-top: 1px solid var(--line); padding: 8px 0; }
+dialog.releases summary { cursor: pointer; }
+dialog.releases .tag { margin-left: 8px; font-size: 11px; padding: 1px 7px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); }
+dialog.releases .tag.new { color: var(--accent, #1d4f91); border-color: currentColor; font-weight: 600; }
+dialog.releases .notes { padding: 4px 0 4px 14px; overflow-wrap: anywhere; }
+dialog.releases .notes p { margin: 3px 0; }
+dialog.releases .notes h4 { margin: 10px 0 2px; }
+
 .buildrow { display: flex; align-items: center; gap: 8px; }
 .ghicon { color: var(--muted); display: inline-flex; line-height: 0; }
 .ghicon:hover { color: var(--text, inherit); }
