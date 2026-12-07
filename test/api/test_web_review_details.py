@@ -66,3 +66,19 @@ def test_ticks_are_cleared_when_the_selection_changes():
     script = (Path(__file__).resolve().parents[2] / "bdnex" / "api" / "static" / "library.js").read_text()
     body = script[script.index("function changed(keepFilters)"):][:260]
     assert "state.ticked.clear()" in body  # a tick in another folder must not reach an edit or an action that is not on screen
+
+
+def test_the_card_gives_each_name_of_the_credits_apart_for_the_links(shelf):
+    """A name holds a comma (`Arleston, Scotch`), so the line `Writer: Arleston, Scotch · …` cannot be split back into people: the names come as a list."""
+    from bdnex.library import AlbumInfo, SeriesInfo
+
+    settings, book, a, b = shelf
+    with Library.for_settings(settings) as lib:
+        album = lib.add_album(AlbumInfo("bedetheque", "31", "Le glyphe du bouffon", series=SeriesInfo("bedetheque", "3", "Les maîtres cartographes"), volume=2,
+                                        language="fr", credits={"Writer": ["Arleston, Scotch"], "Colorist": ["Morel, Nathaly", "Sirvent, Alain"]}))
+        lib.add_file(b, album)
+    web = client(settings)
+    file_id = next(i["file_id"] for i in web.get("/api/files", params={"q": "Blueberry"}).json()["items"] if i["path"] == b)
+    got = web.get(f"/api/browse/file/{file_id}").json()["album"]
+    assert got["credits"] == [["Writer", ["Arleston, Scotch"]], ["Colorist", ["Morel, Nathaly", "Sirvent, Alain"]]]
+    assert got["series"] == "Les maîtres cartographes"

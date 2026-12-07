@@ -571,3 +571,12 @@ def test_progress_of_a_task_takes_the_real_count_when_files_are_worked_on_side_b
     # the results come in file order, after the real count: the bar never goes back
     assert jobs.progress_of(SimpleNamespace(lines=[*lines, "[1/4] \u25cf moved  a.cbz", "    45 s"])) == "3/4"
     assert jobs.progress_of(SimpleNamespace(lines=[*lines, "\u2026 4 of 4 file(s) done", "[4/4] \u25cf moved  d.cbz"])) == "4/4"
+
+
+def test_the_editions_task_previews_then_downloads_and_records_for_the_ticked_files():
+    """The Library's action on the ticked files: the preview is read only; a real run fetches the missing edition covers and records the clear ones."""
+    from bdnex.api import jobs
+    spec = jobs.SPECS["editions"]
+    assert spec.writes and spec.lane == "covers" and not spec.exclusive
+    assert spec.build({"preview": True, "query": ["fileid:3,7"]}, None)[1] == ["--editions", "fileid:3,7"]
+    assert spec.build({"preview": False, "query": ["fileid:3,7"]}, None)[1] == ["--editions", "--fix", "--fetch", "fileid:3,7"]

@@ -52,7 +52,7 @@ bookmark it; `#/albums?q=…` links (a name in a credit, for instance) open the 
 
 **Three ways to look at the files** (buttons at the right of the toolbar; the page remembers your choice): the table, small or large icons.
 
-**A file's card** (click a file): its cover beside the album's, what the file says next to what the album says (a different value in red), why it is
+**A file's card** (click a file; the series, each name of the credits and the folder in its path are links: they open the Library on every file of that series, of that person in any role, or of that folder): its cover beside the album's, what the file says next to what the album says (a different value in red), why it is
 flagged, where a move would put it, and the buttons: **Confirm the match**, **Unlink**, **Match with a different album…**, **Edit…**,
 **Read** (the pages one at a time, or as a grid to check the credits), **Komga**.
 
@@ -80,7 +80,9 @@ A card's **Same album** section lists the other files of the album, main or spar
 
 An album with several editions (the original and its reprints) shows, on each file's card, which edition it is and **Choose the edition…**: the file's cover
 beside each edition's, with the publisher, date and pages, **Match by cover** and **This is it**. Nothing is written until you press **Save**.
-See [Editions](checking-matches.md#editions).
+For many files at once, tick them and choose **Actions ▾ → Choose the edition by the cover (automatic)**: the preview lists the edition each one would
+get, and a real run (a task, in the background) downloads the covers of the editions that are not on disk and records the ones that clearly stand out.
+A file that already has an edition is left alone. See [Editions](checking-matches.md#editions).
 
 ### Choose the album of a file
 

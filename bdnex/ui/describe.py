@@ -23,6 +23,12 @@ def credits_line(album: dict[str, Any]) -> str:
     return " · ".join(f"{role}: {', '.join(credits[role])}" for role in ROLE_ORDER if credits.get(role))
 
 
+def credit_list(album: dict[str, Any]) -> list[list]:
+    """``[[role, [names]]]`` in the order of :func:`credits_line`: each name apart (a name can hold a comma, so the line cannot be split back)."""
+    credits = album.get("credits") or {}
+    return [[role, list(credits[role])] for role in ROLE_ORDER if credits.get(role)]
+
+
 def completeness(album: dict[str, Any]) -> str:
     return "matched, details not fetched (`bdnex import --fetch`)" if (album.get("extra") or {}).get("partial") else "complete"
 

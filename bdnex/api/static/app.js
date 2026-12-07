@@ -963,19 +963,27 @@ async function seriesVolumes(id, redraw) {
 
 // What the file says next to what the album says: the fields a wrong match shows in, a different value marked. The file's side is its own tags
 // (ComicInfo) and its name; the album's is the stored record.
+// The Library on a search in the language of `bdnex ls` (`#/library?q=…`), and a value quoted so that a space or a comma stays in it
+const libraryHref = q => "#/library?q=" + encodeURIComponent(q);
+const quoted = v => '"' + String(v).replace(/(["\\])/g, "\\$1") + '"';
 function factsTable(item) {
   const a = item.album, f = item.file || {}, says = f.says || {};
   const plain = v => String(v ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
   const base = item.path.split("/").pop().replace(/\.[^.]+$/, "");
   // (the file's name stands in for a missing Title tag, but is not compared: "Nains - T01" is never the album's title)
-  const rows = [["Series", says.Series, a.series], ["Title", says.Title || base, a.title, !says.Title], ["Volume", says.Number, a.volume], ["Year", says.Year, a.year],
-    ["Publisher", says.Publisher, a.publisher], ["Authors", says.Writer, a.authors], ["Pages", f.pages, a.pages, true], ["Size", size(f.size), null, true]]
+  // the album's series and each name of its credits open the Library on every file of that series / that person, in any role (a name can be a writer in
+  // one album and a penciller in another: the search is on the name alone)
+  const seriesLink = a.series ? el("a", { href: libraryHref(`series:=${quoted(a.series)}`), title: "Every file of this series, in the Library" }, a.series) : null;
+  const authorLinks = (a.credits && a.credits.length) ? a.credits.map(([role, names], i) => el("span", { class: "credit-role" }, i ? " · " : "", role + ": ",
+    ...names.flatMap((name, j) => [j ? ", " : "", el("a", { href: libraryHref(`author:=${quoted(name)}`), title: `Every file with ${name} in its credits, whatever the role` }, name)]))) : null;
+  const rows = [["Series", says.Series, a.series, false, seriesLink], ["Title", says.Title || base, a.title, !says.Title], ["Volume", says.Number, a.volume], ["Year", says.Year, a.year],
+    ["Publisher", says.Publisher, a.publisher], ["Authors", says.Writer, a.authors, false, authorLinks], ["Pages", f.pages, a.pages, true], ["Size", size(f.size), null, true]]
     .filter(([, mine, theirs]) => mine != null && mine !== "" || theirs != null && theirs !== "");
   const differ = (mine, theirs, skip) => !skip && mine != null && mine !== "" && theirs != null && theirs !== "" && plain(mine) !== plain(theirs) && !plain(theirs).includes(plain(mine)) && !plain(mine).includes(plain(theirs));
   return el("div", { class: "facts" },
     el("table", {}, el("thead", {}, el("tr", {}, el("th", {}), el("th", {}, "The file says"), el("th", {}, "The album says"))),
-      el("tbody", {}, rows.map(([name, mine, theirs, skip]) => el("tr", { class: differ(mine, theirs, skip) ? "differs" : null },
-        el("th", {}, name), el("td", {}, mine ?? "·"), el("td", {}, theirs ?? "·"))))),
+      el("tbody", {}, rows.map(([name, mine, theirs, skip, node]) => el("tr", { class: differ(mine, theirs, skip) ? "differs" : null },
+        el("th", {}, name), el("td", {}, mine ?? "·"), el("td", {}, node || (theirs ?? "·")))))),
     a.summary ? el("p", { class: "hint summary" }, a.summary, a.summary.length >= 400 ? "…" : "") : null,
     f.written !== undefined ? syncLine(f) : null);
 }

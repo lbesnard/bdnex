@@ -20,7 +20,7 @@ What each view does is in [The web page](webapp.md).
 
 Everything that changes your library or your files is a **task**: `check --fix`, download the album list (`init`), record
 files as they are, `park` (put files in the holding folder), `clear-sources` (move the originals of what was copied to the trash), **import** (match and read the pages of new files), `reparse`, write tags, move into the collection,
-`convert` PDFs, repair, undo a move, `relink` (the task of `bdnex relocate --find`: files moved by hand), `relocate`, `update` (read again the files that changed on the disk), empty the trash (and restore a file from the Trash page), `wish-fetch` (read the pages of the wished albums) and `wish-covers` (their covers: a queue of its own), `komga-show` / `komga-push` (compare with and send to [Komga](komga.md)), and `reset`. A task is
+`convert` PDFs, repair, undo a move, `relink` (the task of `bdnex relocate --find`: files moved by hand), `relocate`, `update` (read again the files that changed on the disk), `editions` (choose the edition of each file by its cover: `check --editions`), empty the trash (and restore a file from the Trash page), `wish-fetch` (read the pages of the wished albums) and `wish-covers` (their covers: a queue of its own), `komga-show` / `komga-push` (compare with and send to [Komga](komga.md)), and `reset`. A task is
 one of these commands run in the background, with the same code as the terminal. Each has a **Preview** (changes
 nothing: `-n`) and **Run for real**. Only one task runs at a time; the next ones wait in a queue (status `queued`) and start by themselves, in the order they were asked. You can watch the output, and cancel a running or a queued task.
 
