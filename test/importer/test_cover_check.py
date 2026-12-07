@@ -200,14 +200,45 @@ def test_a_file_with_a_reprints_cover_is_that_edition_and_nothing_is_asked(tmp_p
     assert "a2016" in result.note and "the cover differs" not in result.note
 
 
+def cover_arrives_late(monkeypatch):
+    """The download of a cover is a thread: finished before the matching ends, it is weighed at once and a difference is only flagged
+    (nothing is asked in the middle of the matching); finished later, it is weighed at the end and asked about. Which one happens depends on
+    the speed of the machine, so a test of either pins it: here the end of the run is the one that weighs."""
+    from bdnex.importer.session import ImportSession
+
+    real = ImportSession._take_covers
+    monkeypatch.setattr(ImportSession, "_take_covers", lambda self, final=False, tick=lambda r: None: real(self, final, tick) if final else None)
+
+
 def test_a_cover_that_is_no_edition_still_asks_as_before(tmp_path, monkeypatch):
     with_editions(monkeypatch)
+    cover_arrives_late(monkeypatch)
     web = web_with_cover(1)
     web.pages[REPRINT_URL] = jpeg(art(3))
     env = env_for(web, Prompter("keep"), download=True)
     path = cbz_with_cover(tmp_path, FILE, 2)
     result = env.session.run([path]).results[0]
     assert len(env.session.prompter.asked) == 1 and env.lib.get_file(path)["edition"] is None and "the cover differs" in result.note
+
+
+def test_a_cover_weighed_before_the_end_is_flagged_and_nothing_is_asked(tmp_path, monkeypatch):
+    from bdnex.importer.session import ImportSession
+
+    with_editions(monkeypatch)
+    real = ImportSession._take_covers
+
+    def at_once(self, final=False, tick=lambda r: None):  # the download is already done whenever it is looked at
+        for _, future in self._cover_jobs:
+            future.result()
+        real(self, final, tick)
+
+    monkeypatch.setattr(ImportSession, "_take_covers", at_once)
+    web = web_with_cover(1)
+    web.pages[REPRINT_URL] = jpeg(art(3))
+    env = env_for(web, Prompter("keep"), download=True)
+    path = cbz_with_cover(tmp_path, FILE, 2)
+    result = env.session.run([path]).results[0]
+    assert env.session.prompter.asked == [] and env.lib.get_file(path)["review"] and "the cover differs" in result.note
 
 
 def test_the_original_cover_matching_never_looks_at_the_other_editions(tmp_path, monkeypatch):
