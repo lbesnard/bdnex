@@ -298,6 +298,41 @@ whole; if it cannot be made (not enough room: it needs about the size of the lib
 and bdnex says so. A copy left by an earlier bdnex that does not open, or says another schema, is set aside as `.bak-vN.unusable` and
 made again. Delete the copies when you no longer need them.
 
+## Backups
+
+```{how} cli web
+```
+
+The library is one SQLite file: if it is damaged (a disk fault, a copy made while it was in use, a mount that cannot lock files), the whole
+library is. So bdnex keeps copies, apart from the ones it makes when the schema is upgraded (those stop at the day of the upgrade):
+
+- `bdnex serve` (the Docker container too) makes a copy every `backup.every_hours` (8), **only when the library changed** since the last one,
+  and keeps the last `backup.keep_days` (4) days (the newest two always stay, however old).
+- A command that changes the library makes the first copy when there is none (a minute, once).
+- `bdnex backup` makes one now, `bdnex backup --list` lists them. `bdnex check` says when there is none, when the newest is old, or when the
+  last try failed.
+
+A copy is taken with SQLite's own online backup, so nothing is stopped and nothing waits; it is **checked** (`PRAGMA quick_check`) before it is
+kept, and gzipped (`bdnex-YYYYmmdd-HHMMSS.sqlite.gz`, in `backups/` beside the library; `/data/backups` in Docker; `backup.folder` moves it to
+another disk, which is better). A copy that fails the check, or a library that cannot be copied whole, is **said** (`bdnex check`, the server's log)
+and never replaces or removes a good copy: a backup that starts failing is often the first sign of a damage. With less than `backup.min_free_space`
+MiB left after the copy, none is made, and that is said too.
+
+**Going back to a copy** (stop the container and every `bdnex` first):
+
+```bash
+cd ~/.local/share/bdnex                       # the folder of bdnex.sqlite
+mkdir -p ~/bdnex-damaged && mv bdnex.sqlite bdnex.sqlite-wal bdnex.sqlite-shm ~/bdnex-damaged/ 2>/dev/null
+gunzip -c backups/bdnex-20261207-013005.sqlite.gz > bdnex.sqlite
+bdnex ls -c                                    # the album count; then start the container
+```
+
+Move the `-wal` and `-shm` files away with the old file: a new file beside an old `-shm` is how a library gets damaged again. To save as much
+as possible of a damaged file instead of going back, work on a copy: `sqlite3 bdnex.sqlite ".recover" | sqlite3 recovered.sqlite`, then
+`PRAGMA integrity_check` and `PRAGMA user_version` on it (`.recover` may leave the version at 0: set it to the value of your latest copy before
+bdnex opens it), `PRAGMA foreign_key_check` for links that point nowhere (rows lost with the damage: delete them, and link the files again).
+To copy the library by hand while bdnex runs, use `sqlite3 bdnex.sqlite ".backup copy.sqlite"`, never a plain `cp` of the `.sqlite` file alone.
+
 ## Reading the files again: `bdnex update`
 
 ```{how} cli web

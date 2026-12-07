@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 
 from bdnex.api import auth, settings_api
 from bdnex.api.history import History
+from bdnex.api.backup_keeper import BackupKeeper
 from bdnex.api.watch import Watcher
 from bdnex.api.jobs import SPECS, Busy, JobError, JobManager, progress_of
 from bdnex.formatting import mebibytes, process_bytes, process_memory, trim_heap
@@ -181,6 +182,9 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     app.router.on_startup.append(lambda: _link_api.warm(settings))  # the album list is built in the background: the first "Match with an album…" is as quick as the next (not for a test client)
     app.router.on_startup.append(watcher.start)  # looks at the import sources when `watch.enabled` (not for a test client)
     app.router.on_shutdown.append(watcher.stop)
+    keeper = BackupKeeper(settings)
+    app.router.on_startup.append(keeper.start)  # copies of the library file now and then (`backup.*`; not for a test client)
+    app.router.on_shutdown.append(keeper.stop)
 
     throttle, sessions = auth.Throttle(), auth.Sessions(settings.api.session_hours, path=Path(str(settings.library_path) + ".sessions.json") if password else None)  # beside the library (a volume in Docker): a restart keeps the logins
 

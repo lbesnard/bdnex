@@ -49,6 +49,30 @@ def doubtful_matches(library: Library, terms: list[str] | None = None) -> list[t
     return [entry for entry in judged if confirm.worth_a_look(entry[2])]
 
 
+def _backup_findings(settings) -> list[Finding]:
+    """The copies of the library file: none yet, the last try failed (a library that cannot be copied whole may be damaged), or the newest is old."""
+    from bdnex.library import backup
+
+    try:
+        if not settings.backup.enabled or os.environ.get(backup.DISABLE_ENV) or not os.path.exists(str(settings.library_path)):
+            return []
+        info = backup.summary(settings)
+    except Exception:  # a help, never a reason for `check` to stop
+        return []
+    if info["error"]:
+        return [Finding("backup", "the last backup of the library failed", [info["error"]],
+                        "the copies already kept are untouched. If it says the library cannot be copied whole, stop what writes to it and read "
+                        "the guide (maintaining, Backups) before anything else")]
+    if not info["count"]:
+        return [Finding("backup", "the library has no backup", [info["folder"]],
+                        "`bdnex backup` makes one now; `bdnex serve` and the first command that changes the library make them by themselves "
+                        "(`backup.enabled`)")]
+    if info["age_hours"] > settings.backup.keep_days * 24:
+        return [Finding("backup", f"the newest backup of the library is {info['age_hours'] / 24:.0f} days old", [str(info["newest"])],
+                        "`bdnex serve` makes a copy every `backup.every_hours` when the library changed; `bdnex backup` makes one now")]
+    return []
+
+
 def check(library: Library, settings, matches: bool = False, terms: list[str] | None = None) -> list[Finding]:
     """Everything that looks wrong, most serious first. Reads the library and looks at the disk; changes nothing.
 
@@ -73,6 +97,8 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
     broken = [f"{row[0]}: row {row[1]} points to a missing row of {row[2]}" for row in conn.execute("PRAGMA foreign_key_check")]
     if broken:
         found.append(Finding("references", f"{len(broken)} link(s) between tables point nowhere", broken[:SHOWN]))
+
+    found.extend(_backup_findings(settings))
 
     orphans = library.orphan_spares()
     if orphans:

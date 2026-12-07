@@ -79,6 +79,10 @@ class Library:
         if settings.import_.sources and not readonly and sync_sources:  # files under a source are stored as @alias/…
             for problem in library.sync_sources([(source.alias, source.folder) for source in settings.import_.sources]):
                 print(f"warning: {problem}", file=sys.stderr)
+        if not readonly and not ephemeral:  # a real library with no backup at all gets one, whichever command opened it first
+            from bdnex.library import backup
+
+            backup.ensure_first(settings, lambda text: print(text, file=sys.stderr))
         return library
 
     def __init__(self, path=":memory:", root=None, readonly=False, wal=True):

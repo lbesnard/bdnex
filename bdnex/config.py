@@ -164,6 +164,15 @@ class Watch(_Section):
     stage: bool = True  # what the watch imports waits in the holding folder to be checked and accepted (False: placed at once)
 
 
+class Backup(_Section):
+    """Copies of the library file (``bdnex/library/backup.py``)."""
+    enabled: bool = True
+    every_hours: int = Field(default=8, ge=1, le=168)    # a copy at most this often, and only if the library changed
+    keep_days: int = Field(default=4, ge=1, le=365)      # older copies are removed (the newest two always stay)
+    min_free_space: int = Field(default=500, ge=0)       # MiB that must stay free on the disk after a copy
+    folder: str = ""                                     # empty: `backups` beside the library file
+
+
 class Hooks(_Section):
     """Commands run after bdnex has done something (``bdnex/ui/hooks.py``)."""
     after_import: list[str]
@@ -376,6 +385,7 @@ class Settings(_Section):
     comicvine: Comicvine
     quality: Quality
     watch: Watch
+    backup: Backup
     hooks: Hooks
     cover: Cover
     api: Api

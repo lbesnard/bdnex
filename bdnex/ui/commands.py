@@ -35,6 +35,7 @@ GROUPS: tuple[tuple[str, tuple[Command, ...]], ...] = (
         Command("edit", "edit_cmd", "change the metadata of albums or series by hand (kept across re-imports)"),
         Command("mark", "mark_cmd", "put your own marks on files or albums (checked=keep), to find them again with attr:"),
         Command("reset", "reset_cmd", "empty the library (albums, files, edits), keep the downloaded sitemaps and pages"),
+        Command("backup", "backup_cmd", "make a copy of the library file now (`bdnex serve` makes them by itself), or list them (--list)"),
         Command("update", "update_cmd", "read the files again after another tool changed them (the opposite of write)"),
         Command("check", "check_cmd",
                 "is the library consistent with itself and the disk? (--matches: do the matches look right?)"),
