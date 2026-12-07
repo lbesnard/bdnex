@@ -668,6 +668,31 @@ Examples:
   bdnex reset     empty the library, after copying it to `<library>.before-reset-<date>`
 ```
 
+### `bdnex backup`
+
+Make a copy of the library file now (`bdnex serve` makes them by itself), or list them (--list).
+
+```text
+usage: bdnex backup [-h] [--list]
+
+``bdnex backup``: a copy of the library file, kept in ``backups/`` beside it (gzipped,
+checked before it is kept).
+
+options:
+  -h, --help  show this help message and exit
+  --list      list the copies and say when the next one is due; make none
+
+`bdnex serve` makes a copy by itself every `backup.every_hours` when the library
+changed, and a command makes the first one when there is none; this makes one now
+(also when nothing changed). To go back to one: stop everything that uses the library,
+`gunzip -k` the copy, and put it in place of `bdnex.sqlite` (the guide, Backups, has
+the steps). The settings are `backup.*`.
+
+Examples:
+  bdnex backup         make a copy of the library file now (gzipped, in backups/ beside it)
+  bdnex backup --list  the copies kept, and when the next one is due
+```
+
 ### `bdnex update`
 
 Read the files again after another tool changed them (the opposite of write).

@@ -39,7 +39,7 @@ CPU and memory limits, and what to check when the page stops answering, are comm
 The library (`/data/bdnex.sqlite`) is kept in SQLite's write-ahead-log mode (`library_wal: true`): the page's reads and a task's writes do not
 wait for each other, and you will see `bdnex.sqlite-wal` and `bdnex.sqlite-shm` beside the file while bdnex runs (they go when the last
 connection closes). It needs `/data` on a **local disk**. On a network share (NFS, SMB) set `library_wal: false` in `/config/bdnex.yaml`: the
-file is then switched back at the next start. To copy the library while bdnex runs, use `sqlite3 bdnex.sqlite ".backup copy.sqlite"`
+file is then switched back at the next start. The container also keeps compressed copies of the library in `/data/backups` (`backup.*`: every 8 hours when it changed, the last 4 days; see [Backups](maintaining.md#backups)). To copy the library while bdnex runs, use `sqlite3 bdnex.sqlite ".backup copy.sqlite"`
 or stop the container first; copying only the `.sqlite` file of a running bdnex can miss what is still in the `-wal` file.
 
 ## Host folders, volumes and the configuration file

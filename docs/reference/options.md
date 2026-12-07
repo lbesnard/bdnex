@@ -54,6 +54,13 @@ watch:
   settle: 60                             # seconds a file must stand still before it is imported: one still being copied waits for the next look (0: no wait)
   stage: true                            # a file the watch imports is put in the holding folder (`import.unsorted`) for you to check, then accepted into the collection on the Imports page (false: placed at once, as `import.mode` / the source's mode say)
 
+backup:
+  enabled: true                          # copies of the library file (compressed, in `backups/` beside it; `bdnex serve` makes them by itself, a command makes the first when there is none)
+  every_hours: 8                        # a copy at most this often, and only when the library changed since the last one
+  keep_days: 4                          # copies older than this are removed (the newest two always stay)
+  min_free_space: 500                   # MiB that must stay free on the disk after a copy; with less room no copy is made, and `bdnex check` says so
+  folder: ""                            # where the copies go (empty: `backups` beside the library file; put it on another disk when you can)
+
 hooks:                                   # commands of your own, run (not through a shell) after bdnex changed something
   after_import: []                       # e.g. ["bdnex komga push -y"]: after an import that linked files
   after_write: []                        # after `bdnex write` wrote files

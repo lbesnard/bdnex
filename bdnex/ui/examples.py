@@ -101,6 +101,10 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex reset -n", "preview: what would be deleted (the albums, files and edits; sitemaps and pages are kept)"),
         ("bdnex reset", "empty the library, after copying it to `<library>.before-reset-<date>`"),
     ],
+    "backup": [
+        ("bdnex backup", "make a copy of the library file now (gzipped, in backups/ beside it)"),
+        ("bdnex backup --list", "the copies kept, and when the next one is due"),
+    ],
     "update": [
         ("bdnex update -n", "which files changed since they were read (after another tool changed them)"),
         ("bdnex update --all series:nains", "read every file of a series again, changed or not"),
