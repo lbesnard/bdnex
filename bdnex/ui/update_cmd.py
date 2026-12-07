@@ -137,7 +137,7 @@ def run(argv: list[str], out=sys.stdout) -> int:
             # a slow disk and a big RAR make this long: say what is being read, how far, and how long is left
             bar = Bar(len(todo), "Reading", stream=sys.stderr)
             started = time.monotonic()
-            print(f"Reading {len(todo)} file(s), {workers} at a time (every page is read back to test it)...", file=out, flush=True)
+            print(f"Reading {len(todo)} file(s), {workers} at a time (each archive is tested whole: a CBR with `unrar t`, a CBZ page by page)...", file=out, flush=True)
             for path, found in analyse_many([row["path"] for row, _ in todo], workers):
                 bar.update(os.path.basename(path))
                 if isinstance(found, Exception):
