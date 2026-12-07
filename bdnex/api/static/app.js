@@ -215,6 +215,20 @@ function filterLink(field, value, text, hint) {
 }
 
 const REVIEW_CHUNK = 20;
+// One run in a list: a link to its page.
+const runLine = (j, current) => el("a", { class: "task-run", href: "#/tasks?job=" + j.id, "aria-current": j.id === current ? "page" : null },
+  el("b", {}, `#${j.id}`), " ", j.label, " ", el("span", { class: "tag " + (j.status === "done" ? "ok" : j.status === "running" || j.status === "queued" ? "warn" : "bad") }, j.status));
+
+// The page of one task: what it is, its output (and its question), the other runs beside it. Nothing here starts a task.
+function taskPage(id, runs) {
+  const box = el("div", { class: "task-log" });
+  const mine = runs.find(j => j.id === id);
+  render(...header(mine ? `#${id} ${mine.label}` : `Task #${id}`, ""),
+    el("div", { class: "row" }, el("a", { class: "btn", href: "#/tasks" }, "+ New task")),
+    el("div", { class: "task-view" }, box, el("div", { class: "panel task-runs" }, el("h3", {}, "Runs"), runs.length ? runs.map(j => runLine(j, id)) : el("span", { class: "hint" }, "No other run."))));
+  followJob(id, box);
+}
+
 const VIEWS = {
   overview: { name: "Overview", icon: "◧", async draw() {
     const mine = ++drawToken;
@@ -375,11 +389,13 @@ const VIEWS = {
 
   tasks: { name: "Tasks", icon: "▶", async draw(jobId) {
     const mine = ++drawToken;
-    const available = await api("/api/jobs/available");
     const history = await api("/api/jobs");
     if (mine !== drawToken) return;
+    // one task is one page (`#/tasks?job=973`: what every "see the output" link opens): its log and nothing to start; the forms are `#/tasks`
+    if (jobId) return taskPage(Number(jobId), history.items);
+    const available = await api("/api/jobs/available");
+    if (mine !== drawToken) return;
     app.overview = app.overview || await api("/api/overview");
-    const logBox = el("div", { class: "task-log" });
     const pick = { ids: null };  // the files ticked below; null: nothing searched, so a task on files takes the whole collection
     const watchers = [];         // what changes when the choice of files does (the scope lines, the buttons that need a file)
     const scopeText = () => pick.ids === null ? "the whole collection" : pick.ids.size ? `the ${pick.ids.size} ticked file(s)` : "no file: tick some above";
@@ -452,7 +468,7 @@ const VIEWS = {
 
     // ---------------------------------------------------------------- 2. which task
     const choose = (...options) => el("select", {}, options.map(([value, text]) => el("option", { value }, text)));
-    const run = (command, options) => { startJob(command, options, logBox); logBox.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+    const run = (command, options) => startJob(command, options);  // no box: the page of the new task opens
     const card = j => {
       const has = name => j.fields.includes(name);
       const onFiles = has("query");
@@ -489,7 +505,8 @@ const VIEWS = {
         if (preview) preview.disabled = none;
         if (real) real.disabled = none || !available.allow_changes;
       });
-      return el("div", { class: "panel job" }, el("h3", {}, j.label), scope, ...extras.flat().filter(Boolean).map(x => el("div", { class: "row" }, x)),
+      // closed until it is chosen: twenty open forms hid what the page is for
+      return el("details", { class: "panel job" }, el("summary", {}, el("b", {}, j.label)), scope, ...extras.flat().filter(Boolean).map(x => el("div", { class: "row" }, x)),
         el("div", { class: "row" }, preview, real));
     };
     const fileJobs = available.items.filter(j => j.fields.includes("query")), rest = available.items.filter(j => !j.fields.includes("query"));
@@ -500,14 +517,11 @@ const VIEWS = {
       el("h3", { class: "task-group" }, "On the library and the collection"), el("p", { class: "hint" }, "Reading new files, checks, the trash, moving the collection."),
       el("div", { class: "jobs" }, rest.map(card)));
     showScope();
-    render(...header("Tasks", "The operations of the command line. Choose the files, pick a task, preview it (a preview changes nothing), then run it for real."),
-      filesPanel, tasksPanel, el("h2", {}, "Output"), logBox,
-      el("h2", {}, "Earlier runs"), el("div", { class: "panel" }, history.items.length ? history.items.map(j =>
-        el("div", { class: "row" }, el("b", {}, `#${j.id}`), j.label, el("span", { class: "tag " + (j.status === "done" ? "ok" : j.status === "running" || j.status === "queued" ? "warn" : "bad") }, j.status),
-          el("button", { onclick: () => followJob(j.id, logBox) }, "Show"))) : el("span", { class: "hint" }, "Nothing has run yet.")));
-    const running = history.items.find(j => j.status === "running");
-    if (jobId) { followJob(Number(jobId), logBox); logBox.scrollIntoView({ block: "start" }); }  // (a link to a run: its output is the point, not the forms above it)
-    else if (running) followJob(running.id, logBox);
+    const live = history.items.filter(j => j.status === "running" || j.status === "queued");
+    render(...header("Run a task", "The operations of the command line. Choose the files, pick a task, preview it (a preview changes nothing), then run it for real: its page shows the output."),
+      live.length ? el("div", { class: "panel task-step" }, el("h2", {}, "Running now"), ...live.map(runLine)) : null,
+      filesPanel, tasksPanel,
+      el("h2", {}, "Earlier runs"), el("div", { class: "panel" }, history.items.length ? history.items.map(runLine) : el("span", { class: "hint" }, "Nothing has run yet.")));
   } },
   files: { name: "Files", icon: "▤", async draw(q = "", offset = 0) {
     const mine = ++drawToken;
@@ -1176,7 +1190,7 @@ async function followJob(id, box, onDone) {  // `onDone(status)`: called once th
   const inDialog = !!(box.closest && box.closest("dialog"));  // closing a window never stops a task: say so, and where to follow it
   box.replaceChildren(el("div", { class: "row", style: "margin-top:14px" }, el("b", {}, `Job #${id}`), status, cancel),
     inDialog ? el("p", { class: "hint" }, "You can close this window: the task keeps running on the server. Follow it any time on ",
-      el("a", { href: "#/tasks?job=" + id, onclick: () => box.closest("dialog").close() }, "the Tasks page"), ".") : null, asking, log);
+      el("a", { href: "#/tasks?job=" + id, onclick: () => box.closest("dialog").close() }, "the Tasks page"), ".") : "", asking, log);  // ("" not null: replaceChildren prints null)
   let shown = 0, onkey = null;
   const stopKeys = () => { if (onkey) document.removeEventListener("keydown", onkey); onkey = null; };
   stopFollowKeys = stopKeys;
