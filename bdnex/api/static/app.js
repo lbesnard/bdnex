@@ -215,6 +215,19 @@ function filterLink(field, value, text, hint) {
 }
 
 const REVIEW_CHUNK = 20;
+// Copy a text to the clipboard (a plain page on http has no navigator.clipboard: a hidden field and the old command do it)
+async function copyText(text, said) {  // `said`: what the toast says (a long text is not repeated)
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { const t = el("textarea", { style: "position:fixed;opacity:0" }); t.value = text; document.body.append(t); t.select(); try { document.execCommand("copy"); } catch (x) { /* nothing more to try */ } t.remove(); }
+  toast(said || "Copied: " + text);
+}
+// The copy icon every site has (GitHub's two sheets); a tick shows for a moment once it is copied. SVG is built by hand: `el` makes HTML elements.
+const COPY_PATH = "M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Zm5-5C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z";
+const TICK_PATH = "M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z";
+const svgIcon = d => { const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
+  svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("width", "14"); svg.setAttribute("height", "14"); svg.setAttribute("aria-hidden", "true"); svg.style.fill = "currentColor";
+  path.setAttribute("d", d); svg.append(path); return svg; };
+
 // One run in a list: a link to its page.
 const runLine = (j, current) => el("a", { class: "task-run", href: "#/tasks?job=" + j.id, "aria-current": j.id === current ? "page" : null },
   el("b", {}, `#${j.id}`), " ", j.label, " ", el("span", { class: "tag " + (j.status === "done" ? "ok" : j.status === "running" || j.status === "queued" ? "warn" : "bad") }, j.status));
@@ -1186,11 +1199,38 @@ async function followJob(id, box, onDone) {  // `onDone(status)`: called once th
   if (stopFollowKeys) stopFollowKeys();
   const me = ++following;
   const status = el("span", { class: "tag warn" }, el("span", { class: "spin small", "aria-hidden": "true" }), " running"), log = el("pre", { class: "log" }), cancel = el("button", { disabled: !canChange() }, "Cancel");
+  const copied = (button, text, said) => { button.onclick = async () => { await copyText(text(), said); button.replaceChildren(svgIcon(TICK_PATH)); setTimeout(() => button.replaceChildren(svgIcon(COPY_PATH)), 1500); }; return button; };
+  const copyLog = copied(el("button", { type: "button", class: "copy-title", title: "Copy the whole output", "aria-label": "copy the output" }, svgIcon(COPY_PATH)), () => log.textContent, "The output is copied");
+  // The files that went wrong, above the output: a long run buries one failed file among hundreds of lines. A block that opens with `● failed`
+  // (or damaged, lost, missing, problem) is drawn red and listed here; a click goes to it.
+  const problems = el("div", { class: "log-problems" }), found = [];
+  let block = null, entry = null;  // the kind of block the lines are in now (until a blank line), and its entry in `found`
+  const drawProblems = () => {
+    if (!found.length) { problems.replaceChildren(); return; }
+    const copyThem = copied(el("button", { type: "button", class: "copy-title", title: "Copy the list of problems", "aria-label": "copy the problems" }, svgIcon(COPY_PATH)),
+      () => found.map(f => f.name + (f.reason ? ": " + f.reason : "")).join("\n"), "The problems are copied");
+    problems.replaceChildren(el("div", { class: "row" }, el("b", {}, `${found.length} problem${found.length > 1 ? "s" : ""}`), copyThem),
+      ...found.map(f => el("button", { type: "button", class: "log-problem " + f.kind, onclick: () => {
+        f.line.scrollIntoView({ block: "center" }); f.line.classList.add("flash"); setTimeout(() => f.line.classList.remove("flash"), 1500); } },
+        el("b", {}, f.name), f.reason ? el("span", { class: "hint" }, " " + f.reason) : "")));
+  };
+  const addLines = lines => {
+    for (const text of lines) {
+      const head = /^(?:\[\d+\/\d+\] )?● (failed|lost|missing|damaged|problem)\b\s*(.*)$/.exec(text);
+      if (head) { block = head[1] === "problem" ? "warn" : "bad"; }
+      else if (text.trim() === "" || /^(?:\[\d+\/\d+\] )?●|^… /.test(text)) block = null;
+      if (!block) { log.append(text + "\n"); entry = null; continue; }
+      const line = el("span", { class: "log-" + block + (head ? " head" : "") }, text + "\n");
+      log.append(line);
+      if (head) { entry = { kind: block, name: head[2], reason: "", line }; found.push(entry); drawProblems(); }
+      else if (entry && !entry.reason && text.trim()) { entry.reason = text.trim().replace(/^[•·]\s*/, "").replace(entry.name + ": ", ""); drawProblems(); }  // (the file is named already: not repeated in the reason)
+    }
+  };
   const asking = el("div", {});
   const inDialog = !!(box.closest && box.closest("dialog"));  // closing a window never stops a task: say so, and where to follow it
-  box.replaceChildren(el("div", { class: "row", style: "margin-top:14px" }, el("b", {}, `Job #${id}`), status, cancel),
+  box.replaceChildren(el("div", { class: "row", style: "margin-top:14px" }, el("b", {}, `Job #${id}`), copyLog, status, cancel),
     inDialog ? el("p", { class: "hint" }, "You can close this window: the task keeps running on the server. Follow it any time on ",
-      el("a", { href: "#/tasks?job=" + id, onclick: () => box.closest("dialog").close() }, "the Tasks page"), ".") : "", asking, log);  // ("" not null: replaceChildren prints null)
+      el("a", { href: "#/tasks?job=" + id, onclick: () => box.closest("dialog").close() }, "the Tasks page"), ".") : "", asking, problems, log);  // ("" not null: replaceChildren prints null)
   let shown = 0, onkey = null;
   const stopKeys = () => { if (onkey) document.removeEventListener("keydown", onkey); onkey = null; };
   stopFollowKeys = stopKeys;
@@ -1209,7 +1249,7 @@ async function followJob(id, box, onDone) {  // `onDone(status)`: called once th
     }
     failures = 0;
     if (me !== following) { stopKeys(); return; }
-    if (job.lines.length) { log.append(job.lines.join("\n") + "\n"); log.scrollTop = log.scrollHeight; }
+    if (job.lines.length) { addLines(job.lines); log.scrollTop = log.scrollHeight; }
     after = job.next;
     const live = job.status === "running" || job.status === "queued";
     const waitingFor = job.status === "running" && job.question ? job.question : null;
