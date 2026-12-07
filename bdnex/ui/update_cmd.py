@@ -38,6 +38,15 @@ def _age(text: str) -> float:
     return float(match.group(1)) * {"m": 60, "h": 3600, "d": 86400}[match.group(2)]
 
 
+def _started(results):
+    """The same results, with the workers already started: the first one is waited for (a pool forks its processes when it is first
+    used), so whatever is closed before this call is closed when they are born."""
+    import itertools
+
+    first = list(itertools.islice(results, 1))
+    return itertools.chain(first, results)
+
+
 def _read_before(stamp, seconds: float) -> bool:
     """True when the file was last read more than ``seconds`` ago (or never: no date). The library's date is UTC."""
     if not stamp:
@@ -127,18 +136,23 @@ def run(argv: list[str], out=sys.stdout) -> int:
                 missing.append(row["path"])
             elif why:
                 todo.append((row, why))
-        updated = unchanged = failed = valid = damaged = 0
-        if args.pretend:
-            for row, why in todo:
-                print(results.head("would read", f"{row['path']}  ({why})", on), file=out)
-        else:
-            workers = resolve_workers(args.workers if args.workers is not None else settings.import_.workers)
-            by_path = {row["path"]: row for row, _ in todo}
-            # a slow disk and a big RAR make this long: say what is being read, how far, and how long is left
-            bar = Bar(len(todo), "Reading", stream=sys.stderr)
-            started = time.monotonic()
-            print(f"Reading {len(todo)} file(s), {workers} at a time (each archive is tested whole: a CBR with `unrar t`, a CBZ page by page)...", file=out, flush=True)
-            for path, found in analyse_many([row["path"] for row, _ in todo], workers):
+    updated = unchanged = failed = valid = damaged = 0
+    if args.pretend:
+        for row, why in todo:
+            print(results.head("would read", f"{row['path']}  ({why})", on), file=out)
+    else:
+        workers = resolve_workers(args.workers if args.workers is not None else settings.import_.workers)
+        by_path = {row["path"]: row for row, _ in todo}
+        # a slow disk and a big RAR make this long: say what is being read, how far, and how long is left
+        bar = Bar(len(todo), "Reading", stream=sys.stderr)
+        started = time.monotonic()
+        print(f"Reading {len(todo)} file(s), {workers} at a time (each archive is tested whole: a CBR with `unrar t`, a CBZ page by page)...", file=out, flush=True)
+        # The workers are forked here, with the library closed: a forked process that inherits an open SQLite connection is what SQLite's
+        # documentation warns against (the child's copy of the file locks and of the write-ahead log is not the parent's), and these
+        # workers never needed it. The library is opened again to record what they read.
+        found_all = _started(analyse_many([row["path"] for row, _ in todo], workers))
+        with Library.for_settings(settings, sync_sources=False) as library:
+            for path, found in found_all:
                 bar.update(os.path.basename(path))
                 if isinstance(found, Exception):
                     failed += 1
@@ -158,8 +172,8 @@ def run(argv: list[str], out=sys.stdout) -> int:
                         bar.say(results.block("updated", path, what, on), stream=out)
                 else:
                     unchanged += 1
-            # a short run draws the bar and wipes it before the eye can read it: keep the last state on the screen, with the time it took
-            bar.finish(bar.line(f"done in {human_duration(time.monotonic() - started)}") if bar.tty else "")
+        # a short run draws the bar and wipes it before the eye can read it: keep the last state on the screen, with the time it took
+        bar.finish(bar.line(f"done in {human_duration(time.monotonic() - started)}") if bar.tty else "")
     for path in missing[:20]:
         print(results.head("missing", path, on), file=out)
     if len(missing) > 20:
