@@ -74,6 +74,9 @@ class JobRequest(BaseModel):
     only: Optional[str] = None   # komga-push / komga-show: `books` or `series`
     fields: list[str] = []       # komga-push / komga-show: only these fields
     with_review: bool = False    # komga-push: also the files whose match waits for a review
+    all: bool = False            # update: read every file again, not only the changed ones
+    check_formats: list[str] = []  # update: only `cbz` and / or `cbr` files
+    not_read_for: str = ""       # update: skip the files read in the last `30m` / `10h` / `2d`
     queue: bool = False          # another job runs: wait for it (status `queued`) instead of being refused
 
 
@@ -1133,7 +1136,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                        "interactive": body.interactive, "steps": body.steps, "auto": body.auto, "files": body.files, "force": body.force,
                        "formats": body.formats, "older_than": body.older_than, "id": body.id, "place": body.place, "old": body.old, "new": body.new,
                        "album": body.album, "only": body.only, "fields": body.fields, "with_review": body.with_review,
-                       "delete_originals": body.delete_originals}
+                       "delete_originals": body.delete_originals, "all": body.all, "check_formats": body.check_formats, "not_read_for": body.not_read_for}
             job = jobs.start(body.command, options, allow_changes=allow_changes, queue=body.queue)
             request.state.detail = {"command": body.command, "arguments": job.argv, "preview": body.preview}
         except JobError as err:

@@ -135,3 +135,10 @@ def test_the_workers_are_started_with_the_library_closed(lib_path, monkeypatch):
     assert code == 0 and "2 read" in text and open_when_started == [0] and opened == []
     with Library(lib_path) as lib:  # and what was read is recorded
         assert lib.conn.execute("SELECT COUNT(*) FROM files WHERE checked IS NOT NULL").fetchone()[0] == 2
+
+
+def test_a_comma_between_formats_is_or_so_the_task_can_check_cbz_and_cbr_together(lib_path):
+    code, text = run("-n", "--all", "format:cbr", ",", "format:cbz")  # what the Tasks page builds for "CBZ and CBR files"
+    assert code == 0 and "alpha.cbz" in text and "bravo.cbz" in text
+    code, text = run("-n", "--all", "format:cbr")
+    assert code == 0 and "alpha.cbz" not in text

@@ -239,3 +239,22 @@ def test_the_batch_lists_unmatched_files_and_a_decision_marks_them_checked(env):
     assert other in [i["path"] for i in web.get("/api/review/batch", params={"unmatched": True, "again": True}).json()["items"]]
     assert web.post(f"/api/review/{row['file_id']}/decide", json={"action": "delete"}, headers=HEADERS).status_code == 400
     assert web.post("/api/review/99999/decide", json={"action": "keep"}, headers=HEADERS).status_code == 404
+
+
+def test_update_can_check_every_cbz_and_cbr_and_go_on_where_it_stopped(env):
+    """`bdnex update --all` over the archives, as a task: the options are checked, and a comma is *or* (each side keeps the chosen files)."""
+    settings, _, _ = env
+    web = client(settings, allow_changes=True)
+
+    def args(**options):
+        job = web.post("/api/jobs", json={"command": "update", "queue": True, **options})
+        assert job.status_code == 200, job.text
+        wait(web, job.json()["id"])
+        return job.json()["arguments"]
+
+    assert args(all=True, check_formats=["cbz", "cbr"], not_read_for="2d") == ["-n", "--all", "--not-read-for", "2d", "format:cbz", ",", "format:cbr"]
+    assert args(check_formats=["cbr"], query=["fileid:1,2"]) == ["-n", "fileid:1,2", "format:cbr"]
+    assert args(check_formats=["cbz", "cbr"], query=["series:nains"]) == ["-n", "series:nains", "format:cbz", ",", "series:nains", "format:cbr"]
+    assert args() == ["-n"]
+    for bad in ({"check_formats": ["pdf"]}, {"not_read_for": "soon"}, {"not_read_for": "2d --force"}):
+        assert web.post("/api/jobs", json={"command": "update", "queue": True, **bad}).status_code == 400
