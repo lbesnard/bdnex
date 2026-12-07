@@ -104,3 +104,34 @@ def test_a_long_list_is_looked_at_with_a_bar_before_the_reading(lib_path, tmp_pa
     code, text = run("--all")
     assert code == 0 and "Looking at 2 file(s)" in text and "1 missing" in text and "1 read" in text
     assert "Looking" in capsys.readouterr().err
+
+
+def test_the_workers_are_started_with_the_library_closed(lib_path, monkeypatch):
+    """A forked process must not inherit an open SQLite connection: the library is closed when the reading starts and open again to record it."""
+    opened = []
+    real_init, real_close = Library.__init__, Library.close
+
+    def init(self, *a, **k):
+        real_init(self, *a, **k)
+        opened.append(self)
+
+    def close(self):
+        real_close(self)
+        opened.remove(self)
+
+    monkeypatch.setattr(Library, "__init__", init)
+    monkeypatch.setattr(Library, "close", close)
+    open_when_started = []
+    real_analyse = update_cmd.analyse_many
+
+    def analyse(paths, workers):
+        for item in real_analyse(paths, workers):
+            if not open_when_started:
+                open_when_started.append(len(opened))  # the first result is there: the workers exist
+            yield item
+
+    monkeypatch.setattr(update_cmd, "analyse_many", analyse)
+    code, text = run("--all", "--workers", "2")
+    assert code == 0 and "2 read" in text and open_when_started == [0] and opened == []
+    with Library(lib_path) as lib:  # and what was read is recorded
+        assert lib.conn.execute("SELECT COUNT(*) FROM files WHERE checked IS NOT NULL").fetchone()[0] == 2

@@ -12,6 +12,7 @@ import re
 import shutil
 import sqlite3
 import sys
+import weakref
 import zlib
 from typing import Any, Iterable, Optional
 from urllib.parse import quote
@@ -38,6 +39,38 @@ class BackupError(RuntimeError):
 
 class LibraryRootError(RuntimeError):
     """The database holds paths relative to the library folder, but no folder is configured."""
+
+
+class _Inherited:
+    """What a library's connection becomes in a process that was forked from the one that opened it (see :func:`_in_the_child`)."""
+
+    def close(self):
+        pass
+
+    def __getattr__(self, name):
+        raise sqlite3.ProgrammingError("this library was opened before the process was forked: a worker opens its own (Library.for_settings)")
+
+
+_OPEN = weakref.WeakSet()  # the libraries of this process
+_INHERITED: list = []  # connections of the parent, kept (never closed) in a child
+
+
+def _in_the_child() -> None:
+    """After a fork, the child must never use *or close* a connection of its parent. SQLite says so: a connection carried across
+    a fork shares the file's locks and its write-ahead log with the parent without knowing it, and closing it in the child (which
+    believes it is the last user) can checkpoint and delete the log while the parent still writes. The workers of ``write``, ``move``,
+    ``update``, the import and the web page's tasks are forked from a process that holds libraries: here each of them is set aside
+    (kept alive, so nothing closes it) and replaced by one that refuses to be used, so a slip is an error, not a corrupted file."""
+    for library in list(_OPEN):
+        connection = library.__dict__.get("conn")
+        if connection is not None and not isinstance(connection, _Inherited):
+            _INHERITED.append(connection)
+            library.conn = _Inherited()
+    _OPEN.clear()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_in_the_child)
 
 
 def analyse_file(path):
@@ -101,6 +134,7 @@ class Library:
             self.conn = sqlite3.connect(f"file:{quote(os.path.abspath(path))}?mode=ro", uri=True, check_same_thread=False, timeout=30)
         else:
             self.conn = sqlite3.connect(path, timeout=30)  # several processes may write (see `Organizer.run(workers=)`)
+        _OPEN.add(self)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         register_functions(self.conn)
