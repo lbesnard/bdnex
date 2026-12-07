@@ -60,6 +60,14 @@ About 1900 tests; the whole suite takes ~6 minutes, so run the tests of what you
   (`covers.opencv_installed()`). Anything optional must degrade, never crash. Anything drawn is a help, never a reason for an import to fail.
 
 ## Concurrency (import and organizer)
+- **A damaged library is the worst thing that can happen: treat the database file as sacred.** Never carry a SQLite connection across a
+  `fork` (SQLite's own advice: the child shares the file's locks and the write-ahead log without knowing it, and closing the inherited handle
+  can checkpoint and delete the log under the parent's writes). So: a process that forks workers (`Organizer.run(workers=)`, `parallel.map_ordered`,
+  `import` pool, the web page's tasks) has the workers open **their own** `Library.for_settings(...)` and never touch the parent's; where
+  it is easy, close the parent's library before the pool starts (see `update_cmd._started`). `database._in_the_child` enforces it: after a fork
+  every inherited `Library.conn` is set aside and replaced by one that raises (`test/library/test_fork_safety.py`); never work around it.
+  Also: never copy the `.sqlite` alone while it is in use (use `Connection.backup`, see `library/backup.py`), never put it on a network
+  mount, never open it from two machines, and a new writer of the file (a thread, a process, a job) is a design question, not a detail.
 - **Import fetches while it matches** (`Bedetheque.page_queue` / `PageQueue`, `ImportSession._handle_arrivals`): album then series page
   are downloaded in worker threads; **only the main thread touches SQLite**. A failed page is left to the sequential phase. `--force` and
   `-n` skip the queue. Ctrl-C / abort run `_finish_stored`; never leave the executor open (its threads would hold the exit).
