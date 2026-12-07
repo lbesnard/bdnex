@@ -67,7 +67,7 @@ class TextModel:
 
 
 FILES = ("model.onnx", "tokenizer.json")
-DOWNLOAD_MAX = 400 * 1024 * 1024   # bytes: the model is about 130 MB; a larger answer is not it
+DOWNLOAD_MAX = 400 * 1024 * 1024   # bytes: the model is about 130 MB unpacked, 80 MB packed; a larger answer is not it
 RETRY_AFTER = 3600                 # seconds between two tries after a failed download (a down server must not be asked at every command)
 
 
@@ -93,7 +93,7 @@ def resolve(match, library_path: str, say=None) -> str:
         if os.path.exists(marker) and time.time() - os.path.getmtime(marker) < RETRY_AFTER:
             return ""
         if say:
-            say("bdnex: downloading the language model that helps the matcher (about 130 MB, once)...")
+            say("bdnex: downloading the language model that helps the matcher (about 80 MB, once)...")
         download(url, digest, folder)
         return folder
     except Exception as err:  # optional: the matcher goes on without it, and asks again in an hour

@@ -723,5 +723,5 @@ checked files with `tools/text_model.py` (pairs, train, export: three commands, 
 
 **Automatically (Docker).** `match.text_model: auto` uses the folder `text-model` beside the library (in the image: the `/data` volume, so it is kept), and downloads it there once
 from `match.text_model_url` (https, a `.tar.gz` holding `model.onnx` and `tokenizer.json`) when it is missing, if the file has the checksum in `match.text_model_sha256`
-(a file with another checksum is thrown away). A failed download is not tried again for an hour, and never stops a command. The Docker image has the packages (`text-model` extra).
+(a file with another checksum is thrown away). A failed download is not tried again for an hour, and never stops a command. The Docker image has the packages (`text-model` extra), and the configuration a *new* container starts with already has the three lines (an existing `/config/bdnex.yaml` is never rewritten: add them with `bdnex config --update`, or by hand). The model is not part of the image, so a new image version does not download it again.
 
