@@ -64,7 +64,7 @@ differ, then **Confirm the N ticked**. With "only not confirmed" ticked (in ever
 
 ### Edit many albums quickly
 
-Tick files (a box on each row or cover; Ctrl-click an item to tick it, Shift-click for a run; **Tick the N shown**, **Tick all**), or search and press **Edit all N of this search…**, then **Edit the N ticked…**: one form for all of them.
+Tick files (a box on each row or cover; Ctrl-click an item to tick it, Shift-click for a run; **Tick all N** ticks every file of the selection, also the ones not loaded yet; **Clear ticks** is next to it; with Ctrl or Shift held, a click anywhere on a file (its cover, its Read or heart button too) ticks it instead of opening it), or search and press **Edit all N of this search…**, then **Edit the N ticked…**: one form for all of them.
 What they share is shown grey, where they differ orange. Type a value to set it on all (`-` or **Clear** empties it, **Restore** puts back what the site says).
 Say who made them: the writer, penciller, inker, colorist, letterer and cover artist fields suggest the people already in your library as you type
 (`;` between people, a name is `Last, First`); a name that is not in the list becomes a new person. Give each file its volume (or `HS 1`, `INT`).

@@ -655,7 +655,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   // a "Read" button over a cover, as Komga does: it shows when the mouse is over the cover; a touch screen has no hover, so there it is a small
   // round badge that is always visible (a tap on the cover itself still opens the card)
   const readOver = item => el("button", { type: "button", class: "read-over", title: "Read this file", "aria-label": "Read " + item.name,
-    onclick: e => { e.stopPropagation(); readerDialog(item); } }, el("span", { class: "ro-icon", "aria-hidden": "true" }, "\u25B6"), el("span", { class: "ro-text" }, " Read"));
+    onclick: e => { if (modified(e)) return; e.stopPropagation(); readerDialog(item); } }, el("span", { class: "ro-icon", "aria-hidden": "true" }, "\u25B6"), el("span", { class: "ro-text" }, " Read"));
 
   // Compare covers: the file's own first page next to the cover Bédéthèque shows for its album (the cover of the edition you chose, when it is
   // downloaded), so fifty matches are checked by eye in one screen. A click on a pair opens the file, as in the other views; Ctrl-click ticks it (Shift-click: everything from the last tick),
@@ -691,7 +691,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         el("div", { class: "cap2" }, item.album || "no album"),
         el("div", { class: "vs-foot" },
           item.cover != null ? el("span", { class: "tag " + (item.cover >= 60 ? "ok" : item.cover >= 30 ? "warn" : "bad"), title: "How much the two covers look alike (0-100)" }, `covers ${Math.round(item.cover)}%`) : el("span", { class: "hint" }, "not compared"),
-          el("button", { type: "button", class: "linkish", onclick: e => { e.stopPropagation(); openFile(item); } }, "details")));
+          el("button", { type: "button", class: "linkish", onclick: e => { if (modified(e)) return; e.stopPropagation(); openFile(item); } }, "details")));
     });
     table.replaceChildren(el("div", { class: "lib-grid compare" }, tiles));
     drawBar();
@@ -717,7 +717,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     if (state.view === "compare") { drawCompare(); return; }
     if (state.view !== "details") { drawGrid(); return; }
     const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
-      el("td", { onclick: e => e.stopPropagation() }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
+      el("td", { onclick: e => { if (!modified(e)) e.stopPropagation(); } }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
         onclick: e => tick(index, e.target.checked, e.shiftKey) })),
       el("td", {}, dot(item.level)),
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
@@ -787,12 +787,10 @@ async function drawLibrary(params, page = { id: "library" }) {
   function drawBar() {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
     fill(bar, panelButton,
-      el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, not only the ones shown" }, `Tick all ${state.count}`),
+      el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, also the ones not loaded yet" }, `Tick all ${state.count}`),
+      el("button", { disabled: !n, onclick: () => { state.ticked.clear(); drawTable(); }, title: "Untick every file" }, "Clear ticks"),
       state.search ? el("button", { disabled: !state.count || !canChange(), title: "Open the form for every file of this search at once: set the series, the collection, the publisher… on all of them",
         onclick: async () => { state.ticked.clear(); await tickAll(); if (state.ticked.size) bulkDialog([...state.ticked]); } }, `Edit all ${state.count} of this search…`) : null,
-      // (these two were in Compare covers only: every view has them now)
-      el("button", { disabled: !state.items.length, title: "Tick the files on screen (the ones loaded so far)",
-        onclick: () => { state.items.forEach(i => state.ticked.add(i.file_id)); drawTable(); } }, `Tick the ${state.items.length} shown`),
       // the two are exclusive (both would list everything): ticking one unticks the other
       ...[[NOT_CONFIRMED, CONFIRMED, " only not confirmed", "List only the files you have not confirmed yet (the filter Review: not confirmed): the ones you confirm leave the list"],
           [CONFIRMED, NOT_CONFIRMED, " only confirmed", "List only the files you have confirmed (the filter Review: confirmed): the ones to tick and push to Komga, for example"]].map(([mine, other, label, title]) =>
@@ -800,14 +798,13 @@ async function drawLibrary(params, page = { id: "library" }) {
           el("input", { type: "checkbox", checked: state.facets.has(mine), onchange: e => { state.facets.delete(other); e.target.checked ? state.facets.add(mine) : state.facets.delete(mine); changed(); } }), label)),
       scoped && state.scope === "to check" ? el("button", { class: "primary", disabled: !n || !canChange(), title: canChange() ? "Write the tags and move the ticked files: their tags are written and they move from the holding folder into the collection, where the `paths` template puts them (`bdnex undo` takes it back)" : "Read-only server: `api.allow_changes` lets you do this",
         onclick: () => actionDialog(ACTIONS.find(a => a.command === "move"), [...state.ticked], `the ${n} ticked file(s)`, false) }, n ? `Write and move the ${n} ticked` : "Write and move the ticked") : null,
-      n ? el("button", { onclick: () => { state.ticked.clear(); drawTable(); } }, "Clear ticks") : null,
       el("span", { class: "hint" }, n ? `${n} ticked` : "none ticked"),
       el("button", { disabled: !target.length || !canChange(), title: "Choose the album of the ticked files (or of the file you are looking at): search, an address, a whole series by volume, Comic Vine",
         onclick: () => linkDialog(target) }, n > 1 ? `Match the ${n} ticked with an album…` : "Match with an album…"),
       n ? el("button", { disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green, as the review screen's k on marked files",
         onclick: () => decideTicked("keep") }, `Confirm the ${n} ticked`) : null,
-      n ? el("button", { disabled: !canChange(), title: "Unlink the ticked files from their albums (they stay on disk)",
-        onclick: async () => (await askYes(`Unlink the ${n} ticked file(s) from their albums? They stay on disk.`, "Unlink", true)) && decideTicked("unlink") }, `Unlink the ${n} ticked`) : null,
+      n ? el("button", { disabled: !canChange(), title: "Remove the match with the online album (Bédéthèque): for a file that was matched to the wrong book. It stays on disk and in the library, with no album, and is not matched again by itself",
+        onclick: async () => (await askYes(`Remove the match of the ${n} ticked file(s) with their online albums (they were the wrong books)? The files stay on disk, with no album.`, "Unlink", true)) && decideTicked("unlink") }, `Unlink the ${n} ticked`) : null,
       el("button", { class: "primary", disabled: !target.length || !canChange(),
         title: canChange() ? "Set fields on the ticked files together (or on the file you are looking at, when none is ticked)" : "Read-only server: `api.allow_changes` lets you edit here",
         onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"),
@@ -896,7 +893,7 @@ async function drawLibrary(params, page = { id: "library" }) {
           safeUrl(item.album_url) ? [" · ", el("a", { href: safeUrl(item.album_url), target: "_blank", rel: "noopener" }, "its page ↗")] : null) : null,
         el("div", { class: "row" },
           el("button", { class: "primary", disabled: !allowed, onclick: () => decide("keep") }, item.album_id ? "Confirm the match" : "Confirm: no album online"),
-          item.album_id ? el("button", { disabled: !allowed, onclick: async () => (await askYes("Unlink this file from its album? It stays on disk.", "Unlink", true)) && decide("unlink") }, "Unlink") : null,
+          item.album_id ? el("button", { disabled: !allowed, title: "Remove the match with the online album (Bédéthèque): for a file that was matched to the wrong book. It stays on disk and in the library, with no album, and is not matched again by itself", onclick: async () => (await askYes("Remove this file's match with its online album (it was the wrong book)? The file stays on disk, with no album.", "Unlink", true)) && decide("unlink") }, "Unlink") : null,
           el("button", { disabled: !allowed, onclick: () => linkDialog([item.file_id]) }, item.album_id ? "Match with a different album…" : "Search for its album…"),
           el("button", { title: "Read the file's pages here (it only reads)", onclick: () => readerDialog(item) }, "Read"),
           el("button", { class: "danger", disabled: !allowed, title: "Move this file to the trash: it leaves the library and its folder, and the Trash page restores it",
@@ -1036,7 +1033,8 @@ async function drawLibrary(params, page = { id: "library" }) {
   };
   let findTimer = 0, findSeq = 0, findBusy = false, findAgain = false;
   const openFound = item => {
-    state.folders = new Set([item.folder]); state.facets.clear(); state.ticked.clear();
+    // the file you pick is shown whatever was set before: the folders, the filters and the search above the list (an author, a year...) would hide it
+    state.folders = new Set([item.folder]); state.facets.clear(); state.ticked.clear(); state.search = ""; searchInput.value = "";
     state.tab = "folders"; pickHint.hidden = false; treeBox.hidden = false; filterBox.hidden = true; tabs.replaceChildren(...tabButtons());
     const parts = item.folder.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|");
     wanted = item.file_id; endFind();
@@ -1067,7 +1065,11 @@ async function drawLibrary(params, page = { id: "library" }) {
   findBox.addEventListener("input", () => { clearFind.hidden = !findBox.value; clearTimeout(findTimer); findTimer = setTimeout(runFind, 200); });
   findBox.addEventListener("keydown", e => {
     const buttons = [...findList.querySelectorAll("button.found")];
-    if (e.key === "Enter" && buttons.length) { e.preventDefault(); buttons[0].click(); }
+    if (e.key === "Enter") {  // as the search at the top of every page: the Library lists every file that matches (a pick in the list below is an arrow, then Enter)
+      e.preventDefault();
+      const text = findBox.value.trim();
+      if (text) { endFind(); location.hash = "#/library?q=" + encodeURIComponent(text); }
+    }
     else if (e.key === "ArrowDown" && buttons.length) { e.preventDefault(); buttons[0].focus(); }
     else if (e.key === "Escape") endFind();
   });
