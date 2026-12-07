@@ -114,7 +114,7 @@ same library).
 Edit `./config/bdnex.yaml` for the rest (`bdnex config --update` lists every option). New downloads: map their folder as
 a volume (the commented `INBOX_DIR` line) and add it to `import.sources` as `/inbox`. Your page fetcher
 (`fetch.endpoint`) goes in that file too, never in the image, and it must be reachable from the container. `compose.yaml` has a commented-out FlareSolverr service (optional, highly recommended: it gets the album pages past the site's checks); uncomment it and point `fetch.endpoint` at `http://flaresolverr:8191`.
-CBR files are read with `unar`, which the image has (and `bsdtar` as a last resort: it fails on many RAR files, so a CBR whose first page does not show on the web page is usually a missing `unar`). The cover check works in the image: OpenCV is a normal
+CBR files are read with `unar`, which the image has (and `bsdtar` as a last resort: it fails on many RAR files, so a CBR whose first page does not show on the web page is usually a missing `unar`). A page that `unar` cannot read (it stops some RAR 5 pages at 512 KiB) is read again with `bsdtar` (or `unrar` / `7z` when there is one) and checked against the page's stored CRC32, so such a file is read, not reported as damaged. The cover check works in the image: OpenCV is a normal
 dependency (about 100 MB of the image).
 
 ## Using a library you already have on the host
