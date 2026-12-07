@@ -45,6 +45,7 @@ const ACTIONS = [
   { command: "convert", icon: "⇄", label: "Convert PDFs or CBRs to CBZ", help: "`bdnex convert`: lossless; the original goes to the trash.", formats: true },
   { command: "komga-push", icon: "komga", label: "Send the metadata to Komga", help: "`bdnex komga push`: title, summary, credits and the rest, for the books Komga also holds (paired by file name and size). Only what differs is sent, and the fields sent are locked in Komga. No comic file is changed.", komga: true },
   { command: "komga-show", icon: "komga", label: "Compare with Komga", help: "`bdnex komga show`: what Komga holds next to what the library would send. Changes nothing.", komga: true },
+  { command: "editions", icon: "◫", label: "Choose the edition by the cover (automatic)", help: "`bdnex check --editions --fix`: for the files whose album has several editions (the original and its reprints), the edition the file's cover looks like. The preview lists what would be chosen; a real run downloads the covers of the editions that are not on disk (a plain request each) and records the ones that clearly stand out. A file that already has an edition, or whose cover looks like none of them clearly, is left alone." },
   { command: "reparse", icon: "↻", label: "Update the albums from their stored pages", help: "`bdnex reparse`: reads the saved album pages again (no download)." },
   { command: "update", icon: "⟲", label: "Read the changed files again", help: "`bdnex update`: files that another tool changed (size, checksum, pages, damage)." },
   // not a task: the ticked files go to the trash folder at once (after a question), and the Trash page restores them. Only ticked files: never "the whole view".
@@ -881,7 +882,8 @@ async function drawLibrary(params, page = { id: "library" }) {
         albumFigure),
       el("div", { class: "r-text" },
         el("h3", {}, dot(item.level), " ", item.album || "(no album)", " ", heart(item, () => { drawDetail(); drawTable(); })),
-        el("p", { class: "path" }, item.path),
+        // the folder of the file is a link: the Library lists that folder, to see that every file in it is matched
+        el("p", { class: "path" }, item.folder != null ? [el("a", { href: "#/library?folder=" + encodeURIComponent(item.folder), title: "Every file of this folder, in the Library" }, item.path.slice(0, item.path.length - item.name.length - 1) || "/"), "/" + item.name] : item.path),
         sameBox,
         editionBox,
         factBox,

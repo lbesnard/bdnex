@@ -289,6 +289,11 @@ SPECS: dict[str, Spec] = {
     "trash-restore": Spec("Restore a file from the trash", True,
                           _simple("trash_cmd", lambda o, s: ["--restore", _trash_id(o), *(["--place"] if o.get("place") else []),
                                                               *_preview(o)]), listed=False, exclusive=True),
+    # the edition of each file by its cover (`check --editions`): the preview lists what it would choose, a real run downloads the covers of the editions that
+    # are not on the disk (plain requests, so the covers queue) and records the clear ones. A file that already has an edition is never changed.
+    "editions": Spec("Choose the edition of each file by its cover", True,
+                     _simple("check_cmd", lambda o, s: ["--editions", *([] if o.get("preview", True) else ["--fix", "--fetch"]), *_terms(o)]),
+                     fields=("query",), lane="covers"),
     "update": Spec("Read again the files that changed on the disk (update)", True,
                    _simple("update_cmd", lambda o, s: [*_preview(o), *(["--all"] if o.get("force") else []), *_terms(o)]),
                    fields=("query",)),

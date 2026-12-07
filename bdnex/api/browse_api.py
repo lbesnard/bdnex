@@ -212,7 +212,7 @@ def row_json(row) -> dict[str, Any]:
 def details_of(file: dict[str, Any], album: Optional[dict[str, Any]], cover_exists: bool = False) -> dict[str, Any]:
     """What the file says (its own tags, its pages, its size) and what the album says (the fields a wrong match shows in), for the pages
     that put the two side by side (Review, Library). ``file`` and ``album`` are library records."""
-    from bdnex.ui.describe import credits_line
+    from bdnex.ui.describe import credit_list, credits_line
 
     embedded = file.get("embedded") or {}
     changed = max([v for v in ((album or {}).get("changed_at"), file.get("changed_at")) if v], default=None)  # (when the album or the file last changed, as the filters read it)
@@ -225,7 +225,7 @@ def details_of(file: dict[str, Any], album: Optional[dict[str, Any]], cover_exis
     if album:
         out["album"] = {"id": album.get("id"), "title": album.get("title"), "series": (album.get("series_record") or {}).get("name") or album.get("series"),
                         "volume": album.get("volume"), "year": album.get("year"), "publisher": album.get("publisher"), "language": album.get("language"),
-                        "pages": album.get("pages"), "authors": credits_line(album), "summary": (album.get("summary") or "")[:400], "url": album.get("url"),
+                        "pages": album.get("pages"), "authors": credits_line(album), "credits": credit_list(album), "summary": (album.get("summary") or "")[:400], "url": album.get("url"),
                         "has_cover": cover_exists}
     return out
 
