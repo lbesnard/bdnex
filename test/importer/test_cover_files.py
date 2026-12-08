@@ -335,3 +335,48 @@ def test_the_editions_are_not_weighed_when_covers_are_not_downloaded(tmp_path, m
     env.session.settings.cover.download = False
     monkeypatch.setattr(session_vote.editions, "editions_of", lambda lib, album: (_ for _ in ()).throw(AssertionError("looked at the editions")))
     assert env.session._vote(path, matches) is None
+
+
+def _other_covers(web):
+    """Every cover address the page does not set is another picture (the vote may look at five candidates)."""
+    class Pages(dict):
+        def __missing__(self, url):
+            if "/media/Couvertures/" in url:
+                return jpeg(art(9))
+            raise KeyError(url)
+
+    web.pages = Pages(web.pages)
+
+
+def _scored(env, score, monkeypatch):
+    """The matcher's answer with every score set to ``score`` (the medium threshold is 70, the vote looks down to 45)."""
+    from dataclasses import replace
+
+    from bdnex.importer import pipeline
+    from bdnex.importer.matching import find_matches
+
+    real = find_matches
+    env.session.settings.match.medium_threshold = 70.0  # the fixtures of this file pin their own: here it is the default
+    monkeypatch.setattr(pipeline, "find_matches", lambda source, path, *a, **k: [replace(m, score=score, ceiling=score, doubt=None) for m in real(source, path, *a, **k)])
+
+
+def test_a_best_guess_a_little_under_medium_is_decided_by_its_cover_too(tmp_path, monkeypatch):
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    _other_covers(web)
+    _scored(env, 50.0, monkeypatch)  # "no match: under 70", but within the 25 points the vote looks at
+    result = env.session.run([path]).results[0]
+    assert result.outcome == "tagged" and env.lib.get_file(path)["album_id"] is not None
+    assert COVER_URL in web.calls
+
+
+def test_a_best_guess_far_under_medium_costs_no_request(tmp_path, monkeypatch):
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    _scored(env, 30.0, monkeypatch)
+    assert env.session.run([path]).results[0].outcome == "skipped" and COVER_URL not in web.calls
+
+
+def test_a_best_guess_a_little_under_medium_with_another_cover_stays_skipped(tmp_path, monkeypatch):
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=2)  # not the file's picture
+    _other_covers(web)
+    _scored(env, 50.0, monkeypatch)
+    assert env.session.run([path]).results[0].outcome == "skipped"

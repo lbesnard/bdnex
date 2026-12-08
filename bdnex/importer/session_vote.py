@@ -144,6 +144,8 @@ class CoverVote:
         """``(candidate, score, similarity)`` of the candidate whose cover wins, or ``None``."""
         settings = self.settings.match
         pool = [m for m in matches if m.score >= settings.medium_threshold][:CANDIDATES]
+        if not pool:  # a best guess a little under "medium": the title alone does not say, the cover may (it must still win clearly)
+            pool = [m for m in matches if m.score >= settings.medium_threshold - RETRY_MARGIN][:CANDIDATES]
         if not pool:
             return None
         row = self.library.get_file(path)

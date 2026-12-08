@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 # The result types and exceptions live in session_types (the cover and early-fetch parts need them too); they are
 # re-exported here because this is where the rest of bdnex, and its tests, have always imported them from.
 from bdnex.importer.session_covers import CoverPass  # noqa: E402
-from bdnex.importer.session_vote import CoverVote  # noqa: E402
+from bdnex.importer.session_vote import RETRY_MARGIN, CoverVote  # noqa: E402
 from bdnex.importer.session_early import EarlyFetch  # noqa: E402
 from bdnex.importer.session_types import (  # noqa: E402,F401
     ALREADY, DUPLICATE, FAILED, OUTCOME_LABELS, PARTIAL, PRETEND, REJECTED, SKIPPED, STEPS, TAGGED, GoBack, ImportAborted,
@@ -908,8 +908,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             # `--auto=all` never asks: a medium match is applied only when `match.auto_all` says so (a preview shows both)
             if rec is Recommendation.MEDIUM and (self.settings.match.auto_all == "medium" or self.auto != "all"):
                 return best.candidate, best.score
-            if rec is Recommendation.MEDIUM:
-                self._queue_vote(path, matches)  # not applied, not lost: its cover gets a vote at the end of the run
+            if rec is Recommendation.MEDIUM or (best is not None and best.score >= medium - RETRY_MARGIN and self.auto == "all"):
+                self._queue_vote(path, matches)  # not applied, not lost: its cover gets a vote at the end of the run (a best guess a little under "medium" too)
             return None, None
         if self.prompter is None:
             return None, None
