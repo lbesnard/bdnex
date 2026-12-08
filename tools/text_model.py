@@ -79,8 +79,12 @@ def export(model_dir: str, out_dir: str) -> None:
     transformer, tokenizer = model[0].auto_model.eval(), model.tokenizer
 
     class Wrapped(torch.nn.Module):  # the encoder, the mean over the words and the unit length: one input, one vector
+        def __init__(self):
+            super().__init__()
+            self.transformer = transformer  # a submodule: kept in a closure its weights are exported as constants that need a gradient, and the export fails
+
         def forward(self, input_ids, attention_mask):
-            hidden = transformer(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state
+            hidden = self.transformer(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state
             mask = attention_mask.unsqueeze(-1).to(hidden.dtype)
             return torch.nn.functional.normalize((hidden * mask).sum(1) / mask.sum(1).clamp(min=1e-9), dim=-1)
 

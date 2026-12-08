@@ -313,7 +313,7 @@ downloaded again the same way, and a file kept after `bdnex reset` is taken up a
 With `--auto=all` nobody can be asked, so a match in the middle (a score between `medium_threshold` and
 `strong_threshold`, or a strong one with another album close behind) is **not applied**: a wrong link costs more than
 a missing one. At the end of the run those files get a second chance, at low priority (after everything else, and
-Ctrl-C stops it): the covers of their three best candidates are compared with the file's cover (a candidate whose cover
+Ctrl-C stops it): the covers of their three best candidates are compared with the file's cover (when none of the three looks like it, the next ones are tried the way you would by hand, up to `match.cover_vote_tries` = 5 in all; those may score down to 25 points under `medium_threshold`, and must win by the same rule) (a candidate whose cover
 was already saved costs no request; any other is one plain request, three at a time). A candidate wins when its cover
 looks like the file's by at least `match.cover_vote_min` (60%) **and** leads the next one by 15 points; the file is then
 linked as `(cover vote 78%)` and its page is read like any other. Otherwise it stays skipped, and `bdnex import --skipped`

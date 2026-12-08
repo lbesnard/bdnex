@@ -183,6 +183,7 @@ def test_a_cover_that_looks_like_the_files_decides_a_medium_match_nobody_applied
 
 def test_a_cover_that_differs_leaves_the_file_skipped(tmp_path):
     env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=2)
+    web.pages["https://www.bedetheque.com/media/Couvertures/Couv_253769.jpg"] = jpeg(art(3))  # the other candidate the vote then tries: not the file's either
     report = env.session.run([path])
     assert report.results[0].outcome == "skipped" and env.lib.last_import(path)["outcome"] == "skipped"
 
@@ -258,3 +259,79 @@ def test_a_vote_where_a_competitor_has_no_cover_or_the_winner_is_another_volume_
     env.session._cover_urls = lambda pool: {}
     env.session._candidate_cover = lambda candidate, fetched: jpeg(art(1)) if candidate is first else None  # the other cover did not come
     assert env.session._vote(path, matches) is None  # one cover compared: it did not beat anything
+
+
+# ---------------------------------------------------------------- the vote tries the next candidates when the first covers are not the file's
+def _retry_env(tmp_path, album_of, scores=(90, 85, 80, 75, 72, 60, 40), **match):
+    """A file with the cover of art(1); candidates ranked as ``scores`` say; ``album_of[i]`` is the art seed of candidate i's cover."""
+    from types import SimpleNamespace
+
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1, cover_vote=False, **match)
+    env.session.settings.match.cover_vote = True
+    matches = [SimpleNamespace(candidate=SimpleNamespace(source_id=str(i), volume=None, url=f"u{i}"), score=float(score)) for i, score in enumerate(scores)]
+    asked = []
+
+    def cover_of(candidate, fetched):
+        asked.append(candidate.source_id)
+        return jpeg(art(album_of[int(candidate.source_id)]))
+
+    env.session._cover_urls = lambda pool: {}
+    env.session._candidate_cover = cover_of
+    return env, path, matches, asked
+
+
+def test_the_vote_tries_the_next_candidates_when_the_first_three_covers_are_not_the_files(tmp_path):
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 1, 5, 5, 5])  # the fourth is the right one
+    winner = env.session._vote(path, matches)
+    assert winner is not None and winner[0].source_id == "3"
+    assert asked == ["0", "1", "2", "3", "4"]  # five tries, no more
+
+
+def test_the_vote_does_not_try_more_when_the_first_three_covers_already_look_like_the_files(tmp_path):
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[1, 2, 3, 1, 1, 1, 1])
+    winner = env.session._vote(path, matches)
+    assert winner is not None and winner[0].source_id == "0"
+    assert asked == ["0", "1", "2"]  # nothing to retry: no extra request
+
+
+def test_a_vote_with_tries_set_to_three_never_looks_further(tmp_path):
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 1, 1, 1, 1], cover_vote_tries=3)
+    assert env.session._vote(path, matches) is None and asked == ["0", "1", "2"]
+
+
+def test_the_vote_stops_after_the_tries_and_never_takes_a_candidate_far_below_a_medium_score(tmp_path):
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 5, 5, 1, 1])  # the right cover is the sixth and the seventh
+    assert env.session._vote(path, matches) is None
+    assert asked == ["0", "1", "2", "3", "4"]  # five tries
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 1, 1, 1, 1], scores=(90, 85, 80, 40, 30, 20, 10), cover_vote_tries=7)
+    assert env.session._vote(path, matches) is None and asked == ["0", "1", "2"]  # 40 is more than 25 points under the medium threshold (70)
+
+
+def test_a_retried_cover_must_also_beat_the_others_clearly(tmp_path):
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 1, 1, 5, 5])  # the fourth and the fifth look the same
+    assert env.session._vote(path, matches) is None and asked == ["0", "1", "2", "3", "4"]
+
+
+def test_the_vote_weighs_every_edition_of_an_album_before_it_goes_on_to_another(tmp_path, monkeypatch):
+    from bdnex.importer import session_vote
+    from bdnex.library.editions import Ranked
+
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 5, 5, 5, 5], cover_vote_tries=3)  # no main cover is the file's
+    env.session.settings.cover.download = True
+    downloaded = []
+    first_id = matches[0].candidate.source_id
+    monkeypatch.setattr(session_vote.editions, "editions_of", lambda lib, album: [{"id": "a"}, {"id": "b"}] if album["source_id"] == first_id else [])
+    monkeypatch.setattr(session_vote.editions, "download_covers", lambda settings, source, album, options, limit=None, stop=None: downloaded.append(album["source_id"]) or 1)
+    monkeypatch.setattr(session_vote.editions, "rank", lambda settings, album, options, local, pages=None: [Ranked(options[1], 82.0, None), Ranked(options[0], 3.0, None)])
+    winner = env.session._vote(path, matches)
+    assert winner is not None and winner[0].source_id == first_id  # a reprint's cover is the file's: the first album wins on its second edition
+    assert downloaded == [first_id]  # the missing covers of that album were requested; the albums with one edition cost nothing more
+
+
+def test_the_editions_are_not_weighed_when_covers_are_not_downloaded(tmp_path, monkeypatch):
+    from bdnex.importer import session_vote
+
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 5, 5, 5, 5], cover_vote_tries=3)
+    env.session.settings.cover.download = False
+    monkeypatch.setattr(session_vote.editions, "editions_of", lambda lib, album: (_ for _ in ()).throw(AssertionError("looked at the editions")))
+    assert env.session._vote(path, matches) is None

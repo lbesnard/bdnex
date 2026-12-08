@@ -17,11 +17,13 @@ from typing import Optional
 from bdnex.importer import covers
 from bdnex.importer.matching import Match
 from bdnex.importer.session_types import ImportReport
+from bdnex.library import editions
 
 logger = logging.getLogger(__name__)
 
-CANDIDATES = 3  # how many of the best candidates are compared
+CANDIDATES = 3  # how many of the best candidates are compared first
 LEAD = 15.0  # points the winner's cover must be ahead of the next one
+RETRY_MARGIN = 25.0  # the candidates tried after the first three may score this far under ``medium_threshold`` (the right album is often there when the title is short)
 
 
 class CoverVote:
@@ -78,16 +80,32 @@ class CoverVote:
         except (covers.CoverError, *self.source.fetch_errors) as err:
             logger.debug(f"{candidate.url}: the cover its page names did not come ({err})")
 
-    def _vote(self, path: str, matches: list[Match]):
-        """``(candidate, score, similarity)`` of the candidate whose cover wins, or ``None``."""
-        settings = self.settings.match
-        pool = [m for m in matches if m.score >= settings.medium_threshold][:CANDIDATES]
-        if not pool:
-            return None
-        row = self.library.get_file(path)
-        local = covers.front_cover(path, (row or {}).get("format") or os.path.splitext(path)[1].lstrip(".").lower())
-        if not local:
-            return None
+    def _best_edition(self, candidate, local: bytes, path: str) -> float:
+        """The best similarity of the file's cover with the covers of the candidate's other editions (0 when it has none, or when covers are not
+        downloaded). The covers still missing are requested first (a plain request each, ``editions.TRY_LIMIT`` at most): an album with many
+        editions is looked at in full before the vote goes on to another album. A best effort: whatever fails counts as no edition."""
+        if not self.settings.cover.download or self._cover_off:
+            return 0.0
+        try:
+            known = self.library.find_album(self.source.name, candidate.source_id)
+            album = (self.library.get_album(known) if known else None) or {
+                "source": self.source.name, "source_id": candidate.source_id, "url": getattr(candidate, "url", None), "cover_url": None}
+            options = editions.editions_of(self.library, album)
+            if len(options) < 2:
+                return 0.0
+            if getattr(self.source, "fetch_cover", None) is not None:
+                editions.download_covers(self.settings, self.source, album, options, limit=editions.TRY_LIMIT, stop=lambda: self._cover_off)
+            best = max((r.score for r in editions.rank(self.settings, album, options, local, None) if r.score is not None), default=0.0)
+        except (covers.CoverError, OSError, *self.source.fetch_errors) as err:
+            logger.debug(f"{path}: editions of {candidate.source_id} not weighed ({err})")
+            return 0.0
+        if best >= self.settings.match.cover_vote_min:
+            self.detail(f"    cover vote: {candidate.source_id}: one of its editions has the file's cover ({best:.0f}%)")
+        return best
+
+    def _compare_covers(self, path: str, local: bytes, pool: list[Match]):
+        """``[(similarity, match)]`` for the candidates of ``pool``, or ``None`` when nothing can be said: the comparison is not
+        available, or a competitor's cover did not come (or had too little detail), so it cannot be said to have lost."""
         fetch = getattr(self.source, "fetch_cover", None) or getattr(self.source, "cover_image", None)
         fetched: dict[str, bytes] = {}
         urls = self._cover_urls(pool)
@@ -109,14 +127,41 @@ class CoverVote:
             if online is None:
                 continue
             try:
-                scored.append((covers.sift_similarity(local, online), match))
+                similarity = covers.sift_similarity(local, online)
+                if similarity < self.settings.match.cover_vote_min:  # not the cover the site shows, but maybe a reprint's: every edition of this album before the next album
+                    similarity = max(similarity, self._best_edition(match.candidate, local, path))
+                scored.append((similarity, match))
             except covers.CoverUnavailable:
                 self._cover_off = True
                 return None
             except covers.CoverError as err:
                 logger.debug(f"{path}: cover not compared ({err})")
         if not scored or (len(pool) > 1 and len(scored) < len(pool)):
-            return None  # a competitor whose cover did not come (or had too little detail) can not be said to have lost
+            return None
+        return scored
+
+    def _vote(self, path: str, matches: list[Match]):
+        """``(candidate, score, similarity)`` of the candidate whose cover wins, or ``None``."""
+        settings = self.settings.match
+        pool = [m for m in matches if m.score >= settings.medium_threshold][:CANDIDATES]
+        if not pool:
+            return None
+        row = self.library.get_file(path)
+        local = covers.front_cover(path, (row or {}).get("format") or os.path.splitext(path)[1].lstrip(".").lower())
+        if not local:
+            return None
+        scored = self._compare_covers(path, local, pool)
+        if scored is None:
+            return None
+        if max(sim for sim, _ in scored) < settings.cover_vote_min:  # every cover so far is another book's: try the next candidates, as one does by hand
+            tried = {id(m) for m in pool}
+            more = [m for m in matches if id(m) not in tried and m.score >= settings.medium_threshold - RETRY_MARGIN][:max(0, settings.cover_vote_tries - len(pool))]
+            if more:
+                self.detail(f"    cover vote: none of the {len(pool)} first covers is the file's, trying {len(more)} more")
+                extra = self._compare_covers(path, local, more)
+                if extra is None:
+                    return None
+                scored += extra
         scored.sort(key=lambda pair: -pair[0])
         best, winner = scored[0]
         from bdnex.importer.matching import volumes_for

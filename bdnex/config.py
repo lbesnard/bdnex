@@ -85,6 +85,7 @@ class Match(_Section):
     medium_threshold: float = Field(ge=0, le=100)
     auto_all: Literal["strong", "medium"]  # what `import --auto=all` (never ask) applies: strong matches only, or medium ones too
     cover_vote: bool  # a file left undecided is decided by comparing its cover with the covers of its best candidates
+    cover_vote_tries: int = Field(default=5, ge=1, le=10)  # candidates whose covers are compared at most: the first three, then the next ones when none of them is the file's
     cover_vote_min: float = Field(ge=0, le=100)  # similarity (0-100) a candidate's cover needs to win that vote
 
     @model_validator(mode="after")
