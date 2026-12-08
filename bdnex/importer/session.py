@@ -85,7 +85,9 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         self.bar = bar  # (total, label) -> object with update(detail) and finish(message)
         wanted = settings.import_.auto if auto is None else auto
         self.auto = "all" if wanted == "all" else "strong" if wanted in (True, "strong") else None
-        self.workers = resolve_workers(settings.import_.workers if workers is None else workers)
+        from bdnex.importer import textmodel
+
+        self.workers = resolve_workers(settings.import_.workers if workers is None else workers, textmodel.WORKER_MB if textmodel.wanted(settings.match) else 0)
         self._pending: list[tuple[ImportResult, Candidate, str]] = []
         self._early = None  # pages downloaded in the background while files are still being matched (PageQueue)
         self._by_page: dict[str, list] = {}  # album page address -> the pending items waiting for it

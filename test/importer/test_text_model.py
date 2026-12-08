@@ -173,3 +173,25 @@ def test_auto_downloads_nothing_when_the_packages_to_read_it_are_missing_or_a_te
     monkeypatch.setattr(textmodel, "packages_installed", lambda: True)
     monkeypatch.setenv(textmodel.NO_DOWNLOAD_ENV, "1")
     assert textmodel.resolve(match, str(tmp_path / "lib.sqlite")) == ""
+
+
+def test_the_default_number_of_workers_fits_the_memory_of_a_container_with_the_model(monkeypatch):
+    from bdnex.importer import pipeline
+
+    monkeypatch.setattr(pipeline.os, "cpu_count", lambda: 8)
+    monkeypatch.setattr(pipeline, "memory_limit_mb", lambda: 3072)
+    assert pipeline.resolve_workers(0) == 7  # no model: one per core less one, as before
+    assert pipeline.resolve_workers(0, textmodel.WORKER_MB) == 2  # (3072 - 1500) // 700
+    monkeypatch.setattr(pipeline, "memory_limit_mb", lambda: 2048)
+    assert pipeline.resolve_workers(0, textmodel.WORKER_MB) == 1  # never below one
+    monkeypatch.setattr(pipeline, "memory_limit_mb", lambda: None)
+    assert pipeline.resolve_workers(0, textmodel.WORKER_MB) == 7  # memory unknown: as before
+    assert pipeline.resolve_workers(5, textmodel.WORKER_MB) == 5  # a number you set is yours
+
+
+def test_the_model_is_wanted_only_when_set_and_readable(monkeypatch):
+    on = types.SimpleNamespace(text_model="auto")
+    assert textmodel.wanted(on)  # the fixture says the packages are installed
+    assert not textmodel.wanted(types.SimpleNamespace(text_model=""))
+    monkeypatch.setattr(textmodel, "packages_installed", lambda: False)
+    assert not textmodel.wanted(on)

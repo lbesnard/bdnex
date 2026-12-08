@@ -25,9 +25,38 @@ _SOURCE = None  # set before the workers are forked; they read it from their cop
 _SIDE: Optional[Callable] = None  # idem: what else a worker does with each file (see ``match_ahead(side=)``)
 
 
-def resolve_workers(configured: int) -> int:
-    """``0`` means one process fewer than the CPU cores (the reviewing process needs one)."""
-    return configured if configured > 0 else max(1, (os.cpu_count() or 2) - 1)
+RESERVED_MB = 1500  # what the rest keeps in a container: the page, the library, the reviewing process and the matcher's own index
+
+
+def memory_limit_mb() -> Optional[int]:
+    """The memory this process may use: the container's limit (cgroup v2, then v1), else what the machine has free. ``None``: unknown."""
+    for name in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            text = open(name).read().strip()
+        except OSError:
+            continue
+        if text.isdigit() and int(text) < 1 << 50:  # "max" or a huge number: no limit
+            return int(text) // 1048576
+    try:
+        for line in open("/proc/meminfo"):
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def resolve_workers(configured: int, per_worker_mb: int = 0) -> int:
+    """``0`` means one process fewer than the CPU cores (the reviewing process needs one), and no more than the memory allows when each worker
+    holds ``per_worker_mb`` of its own (the language model is loaded by every worker, not shared): a container of 3 GB with seven workers of 700 MB
+    is a container that swaps. A number you set is used as it is."""
+    if configured > 0:
+        return configured
+    workers = max(1, (os.cpu_count() or 2) - 1)
+    room = memory_limit_mb() if per_worker_mb else None
+    if room is not None:
+        workers = min(workers, max(1, (room - RESERVED_MB) // per_worker_mb))
+    return workers
 
 
 def _side_result(path: str):

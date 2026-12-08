@@ -76,6 +76,14 @@ def _complete(folder: str) -> bool:
     return all(os.path.isfile(os.path.join(folder, name)) for name in FILES)
 
 
+WORKER_MB = 700  # memory a worker process needs with the model (measured: the matcher 270 MB, the tokenizer 290, the session 140, the cache)
+
+
+def wanted(match) -> bool:
+    """The model will be used (set, and the packages are there): the pool of workers is sized for it."""
+    return bool((match.text_model or "").strip()) and packages_installed()
+
+
 def packages_installed() -> bool:
     import importlib.util
 
