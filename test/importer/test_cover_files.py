@@ -449,3 +449,13 @@ def test_a_better_cover_than_the_best_guess_s_stops_it_being_linked(tmp_path, mo
     scores = iter([10.0, 38.0, 0.0, 0.0, 0.0, 0.0])  # another candidate's cover is much more alike (but not enough to win): the first is not the one to link
     monkeypatch.setattr(vote.covers, "sift_similarity", lambda a, b: next(scores))
     assert env.session.run([path]).results[0].outcome == "skipped"
+
+
+def test_a_file_waiting_for_the_vote_says_so_instead_of_looking_skipped_for_good(tmp_path, monkeypatch):
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    _scored(env, 50.0, monkeypatch)
+    monkeypatch.setattr(env.session, "_cover_votes", lambda report: None)  # the line seen during step 1, before the vote runs
+    note = env.session.run([path]).results[0].note
+    assert "cover vote at the end of the run" in note
+    _scored(env, 30.0, monkeypatch)  # far under medium: never queued, so the line must not promise a vote
+    assert "cover vote" not in (env.session.run([path]).results[0].note or "")

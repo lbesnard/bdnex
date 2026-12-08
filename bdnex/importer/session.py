@@ -707,6 +707,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             candidate, score = self._select(path, matches)
         if candidate is None:
             why = self._why_no_match(matches)
+            if self._undecided and self._undecided[-1][0] == path:  # queued by _select: its cover is compared at the end of the run
+                why = "to the cover vote at the end of the run (its cover decides): " + why
             self._log(path, SKIPPED, matches[0].score if matches else None, note=why)  # how close the best guess was
             return ImportResult(path, SKIPPED, note=why)
 
