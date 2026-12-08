@@ -201,7 +201,7 @@ def test_a_vote_needs_a_clear_winner_and_a_good_enough_cover(tmp_path):
     env.session.run([path])  # the vote decided it; now ask the vote itself about two candidates with the same cover
     candidates = env.source.candidates("Nains Redwin", limit=2)
     matches = [SimpleNamespace(candidate=c, score=80.0) for c, _ in candidates]
-    env.session.settings.match.cover_vote_min = 100
+    env.session.settings.match.cover_vote_import_min = 100
     covers_by_id = {m.candidate.source_id: jpeg(art(1)) for m in matches}
     env.session._candidate_cover = lambda candidate, fetched: covers_by_id[candidate.source_id]
     env.session._cover_urls = lambda pool: {}  # nothing to request: the covers are given
@@ -255,7 +255,7 @@ def test_a_vote_where_a_competitor_has_no_cover_or_the_winner_is_another_volume_
     assert len(found) == 2, "the fixture must offer two candidates for this test to mean anything"
     first, second = found
     matches = [SimpleNamespace(candidate=first, score=80.0), SimpleNamespace(candidate=second, score=80.0)]
-    env.session.settings.match.cover_vote_min = 1
+    env.session.settings.match.cover_vote_import_min = 1
     env.session._cover_urls = lambda pool: {}
     env.session._candidate_cover = lambda candidate, fetched: jpeg(art(1)) if candidate is first else None  # the other cover did not come
     assert env.session._vote(path, matches) is None  # one cover compared: it did not beat anything
@@ -373,6 +373,37 @@ def test_a_best_guess_far_under_medium_costs_no_request(tmp_path, monkeypatch):
     env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
     _scored(env, 30.0, monkeypatch)
     assert env.session.run([path]).results[0].outcome == "skipped" and COVER_URL not in web.calls
+
+
+def test_the_report_of_a_file_the_vote_could_not_decide_says_the_covers_were_compared(tmp_path, monkeypatch):
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=2)
+    _other_covers(web)
+    _scored(env, 50.0, monkeypatch)
+    result = env.session.run([path]).results[0]
+    assert result.outcome == "skipped" and "cover vote:" in result.note and "none clearly the file's" in result.note
+
+
+def test_a_cover_in_the_middle_of_the_real_range_wins_when_the_others_are_far_behind(tmp_path):
+    from types import SimpleNamespace
+
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    env.session.run([path])
+    found = [c for c, _ in env.source.candidates("Nains Redwin", limit=2)]
+    assert len(found) == 2
+    matches = [SimpleNamespace(candidate=c, score=80.0) for c in found]
+    assert env.session.settings.match.cover_vote_import_min == 40  # the default: right covers score 52 at the median, 18% reach 60
+    env.session._cover_urls = lambda pool: {}
+    scores = iter([48.0, 0.0])  # what the real covers score: 52 at the median, 0 for another book
+    import bdnex.importer.session_vote as vote
+
+    original = vote.covers.sift_similarity
+    vote.covers.sift_similarity = lambda a, b: next(scores)
+    try:
+        env.session._candidate_cover = lambda candidate, fetched: jpeg(art(1))
+        winner = env.session._vote(path, matches)
+    finally:
+        vote.covers.sift_similarity = original
+    assert winner is not None and winner[0] is found[0] and winner[2] == 48.0
 
 
 def test_a_best_guess_a_little_under_medium_with_another_cover_stays_skipped(tmp_path, monkeypatch):

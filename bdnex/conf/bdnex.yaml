@@ -21,6 +21,7 @@ match:
   auto_all: strong                      # what `import --auto=all` (never ask) applies: strong (only confident matches, the rest wait) | medium (also the ones in between)
   cover_vote: true                      # a file left undecided is decided by its cover: compared with the covers of its best candidates (needs OpenCV)
   cover_vote_tries: 5                   # how many candidates the vote compares at most: the best three, then the next ones when none of those covers is the file's (3: only the best three)
+  cover_vote_import_min: 40                 # similarity a candidate's cover needs to win the import's vote on a file with no album yet (it must lead the others by 15). Measured on 4,750 files you confirmed: the median right cover scores 52, 73% reach 45, 87% reach 35, only 18% reach 60 (`cover_vote_min`, which `bdnex review --auto` uses to change a link)
   cover_vote_min: 60                    # similarity (0-100) a candidate's cover needs to win that vote; it must also lead the others by 15
 
 import:

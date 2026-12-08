@@ -3,7 +3,7 @@
 With ``import --auto=all`` (never ask) and ``match.auto_all: strong``, a match in the middle (a score between the two
 thresholds, or a strong one with another album close behind) is not applied: the file stays skipped. Its best
 candidates are then compared by cover, at the end of the run and at low priority: the cover is evidence the title
-score does not use. A candidate wins when its cover looks like the file's (``match.cover_vote_min``) and clearly more
+score does not use. A candidate wins when its cover looks like the file's (``match.cover_vote_import_min``) and clearly more
 than the others'; otherwise the file stays skipped (``bdnex import --skipped`` or ``bdnex candidates`` come back to it).
 """
 
@@ -99,7 +99,7 @@ class CoverVote:
         except (covers.CoverError, OSError, *self.source.fetch_errors) as err:
             logger.debug(f"{path}: editions of {candidate.source_id} not weighed ({err})")
             return 0.0
-        if best >= self.settings.match.cover_vote_min:
+        if best >= self.settings.match.cover_vote_import_min:
             self.detail(f"    cover vote: {candidate.source_id}: one of its editions has the file's cover ({best:.0f}%)")
         return best
 
@@ -128,7 +128,7 @@ class CoverVote:
                 continue
             try:
                 similarity = covers.sift_similarity(local, online)
-                if similarity < self.settings.match.cover_vote_min:  # not the cover the site shows, but maybe a reprint's: every edition of this album before the next album
+                if similarity < self.settings.match.cover_vote_import_min:  # not the cover the site shows, but maybe a reprint's: every edition of this album before the next album
                     similarity = max(similarity, self._best_edition(match.candidate, local, path))
                 scored.append((similarity, match))
             except covers.CoverUnavailable:
@@ -143,6 +143,7 @@ class CoverVote:
     def _vote(self, path: str, matches: list[Match]):
         """``(candidate, score, similarity)`` of the candidate whose cover wins, or ``None``."""
         settings = self.settings.match
+        self._vote_said = None
         pool = [m for m in matches if m.score >= settings.medium_threshold][:CANDIDATES]
         if not pool:  # a best guess a little under "medium": the title alone does not say, the cover may (it must still win clearly)
             pool = [m for m in matches if m.score >= settings.medium_threshold - RETRY_MARGIN][:CANDIDATES]
@@ -155,7 +156,7 @@ class CoverVote:
         scored = self._compare_covers(path, local, pool)
         if scored is None:
             return None
-        if max(sim for sim, _ in scored) < settings.cover_vote_min:  # every cover so far is another book's: try the next candidates, as one does by hand
+        if max(sim for sim, _ in scored) < settings.cover_vote_import_min:  # every cover so far is another book's: try the next candidates, as one does by hand
             tried = {id(m) for m in pool}
             more = [m for m in matches if id(m) not in tried and m.score >= settings.medium_threshold - RETRY_MARGIN][:max(0, settings.cover_vote_tries - len(pool))]
             if more:
@@ -173,8 +174,9 @@ class CoverVote:
             self.detail(f"    cover vote: the best cover is of tome {winner.candidate.volume}, the file says {wanted[0]}: left undecided")
             return None  # covers of one series look alike (logo, layout): the cover does not outweigh a wrong volume
         second = scored[1][0] if len(scored) > 1 else 0.0
-        if best < settings.cover_vote_min or best - second < LEAD:
+        if best < settings.cover_vote_import_min or best - second < LEAD:
             self.detail(f"    cover vote: no clear winner for {os.path.basename(path)} (best cover {best:.0f}%, next {second:.0f}%)")
+            self._vote_said = f"cover vote: {len(scored)} cover(s) compared, none clearly the file's (best {best:.0f}%, next {second:.0f}%)"
             return None
         return winner.candidate, winner.score, best
 
@@ -192,6 +194,10 @@ class CoverVote:
                     self.progress(f"  cover vote: {number}/{len(waiting)}, {decided} decided")
                 winner = self._vote(path, matches)
                 if winner is None:
+                    said = getattr(self, "_vote_said", None)
+                    for old in report.results:  # the report says the covers were looked at, not only the title's score
+                        if said and old.path == path and said not in (old.note or ""):
+                            old.note = "; ".join(n for n in (old.note, said) if n)
                     continue
                 candidate, score, similarity = winner
                 self._journal = self._start_journal(path)

@@ -315,7 +315,7 @@ With `--auto=all` nobody can be asked, so a match in the middle (a score between
 a missing one. At the end of the run those files get a second chance, at low priority (after everything else, and
 Ctrl-C stops it): the covers of their three best candidates are compared with the file's cover (when none of the three looks like it, the next ones are tried the way you would by hand, up to `match.cover_vote_tries` = 5 in all; those may score down to 25 points under `medium_threshold`, and must win by the same rule). A file whose best guess is *under* `medium_threshold` by no more than 25 points ("no match: under 70") is voted on too with `--auto=all`: the title does not say, the cover may; a cover that does not clearly win leaves it skipped (a candidate whose cover
 was already saved costs no request; any other is one plain request, three at a time). A candidate wins when its cover
-looks like the file's by at least `match.cover_vote_min` (60%) **and** leads the next one by 15 points; the file is then
+looks like the file's by at least `match.cover_vote_import_min` (40%: on files you confirmed, the median right cover scores 52, and only 18% reach 60) **and** leads the next one by 15 points; the file is then
 linked as `(cover vote 78%)` and its page is read like any other. Otherwise it stays skipped, and `bdnex import --skipped`
 (or `bdnex candidates FILE --cover`) comes back to it. `match.cover_vote: false` turns the vote off; it needs OpenCV.
 `match.auto_all: medium` brings back the old behaviour (medium matches applied, nothing voted).
