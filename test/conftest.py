@@ -25,6 +25,7 @@ def isolated_home(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
     monkeypatch.delenv("BDNEX_CONFIG", raising=False)
+    monkeypatch.setenv("BDNEX_NO_TEXT_MODEL_DOWNLOAD", "1")  # the language model is set to download by default: no test goes to the network for it
     monkeypatch.setenv("BDNEX_NO_AUTO_BACKUP", "1")  # a library a test makes is not copied behind its back (the backup tests turn it off)
 
 

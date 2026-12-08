@@ -1,6 +1,8 @@
 """The optional language model only takes points away: it can reorder the choices and make a file doubtful, never make one apply that did not."""
 import types
 
+import pytest
+
 from bdnex.importer import matching, textmodel
 from bdnex.importer.matching import Match
 from bdnex.importer.source import Candidate
@@ -19,6 +21,13 @@ class FakeModel:
 
 def source(folder="/model", penalty=100.0):
     return types.SimpleNamespace(text_model_folder=folder, text_model_penalty=penalty)
+
+
+@pytest.fixture(autouse=True)
+def downloads_allowed(monkeypatch):
+    """The download tests fake ``requests.get``: the guards of the suite (no download from a test, packages installed) are off here, and tested apart."""
+    monkeypatch.delenv(textmodel.NO_DOWNLOAD_ENV, raising=False)
+    monkeypatch.setattr(textmodel, "packages_installed", lambda: True)
 
 
 def test_it_takes_points_off_the_album_that_reads_less_like_the_file_and_never_adds_any(monkeypatch):
@@ -152,3 +161,15 @@ def test_auto_only_follows_https(tmp_path, monkeypatch):
     match, lib = settings(tmp_path, data)
     match.text_model_url = "http://example.org/m.tar.gz"
     assert textmodel.resolve(match, lib) == ""
+
+
+def test_auto_downloads_nothing_when_the_packages_to_read_it_are_missing_or_a_test_says_so(tmp_path, monkeypatch):
+    import requests
+
+    monkeypatch.setattr(requests, "get", lambda *a, **k: pytest.fail("must not ask"))
+    match = types.SimpleNamespace(text_model="auto", text_model_url="https://example.org/m.tar.gz", text_model_sha256="ab" * 32)
+    monkeypatch.setattr(textmodel, "packages_installed", lambda: False)  # a pip install without the extra: 80 MB nobody could read
+    assert textmodel.resolve(match, str(tmp_path / "lib.sqlite")) == ""
+    monkeypatch.setattr(textmodel, "packages_installed", lambda: True)
+    monkeypatch.setenv(textmodel.NO_DOWNLOAD_ENV, "1")
+    assert textmodel.resolve(match, str(tmp_path / "lib.sqlite")) == ""

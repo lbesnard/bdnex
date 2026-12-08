@@ -68,11 +68,18 @@ class TextModel:
 
 FILES = ("model.onnx", "tokenizer.json")
 DOWNLOAD_MAX = 400 * 1024 * 1024   # bytes: the model is about 130 MB unpacked, 80 MB packed; a larger answer is not it
+NO_DOWNLOAD_ENV = "BDNEX_NO_TEXT_MODEL_DOWNLOAD"  # the tests set it: nothing is downloaded behind a test's back
 RETRY_AFTER = 3600                 # seconds between two tries after a failed download (a down server must not be asked at every command)
 
 
 def _complete(folder: str) -> bool:
     return all(os.path.isfile(os.path.join(folder, name)) for name in FILES)
+
+
+def packages_installed() -> bool:
+    import importlib.util
+
+    return all(importlib.util.find_spec(name) is not None for name in ("onnxruntime", "tokenizers"))
 
 
 def resolve(match, library_path: str, say=None) -> str:
@@ -86,8 +93,11 @@ def resolve(match, library_path: str, say=None) -> str:
     if _complete(folder):
         return folder
     url, digest = (match.text_model_url or "").strip(), (match.text_model_sha256 or "").strip().lower()
-    if not url or not digest:
+    if not url or not digest or os.environ.get(NO_DOWNLOAD_ENV):
         return ""
+    if not packages_installed():
+        logger.debug("the language model is not downloaded: pip install \"bdnex[text-model]\" first")
+        return ""  # 80 MB that could not be read
     marker = os.path.join(folder, ".failed")
     try:
         if os.path.exists(marker) and time.time() - os.path.getmtime(marker) < RETRY_AFTER:
