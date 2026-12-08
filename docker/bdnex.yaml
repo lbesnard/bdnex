@@ -9,8 +9,8 @@ bedetheque:
   pages_dir: /data/pages            # album pages you save from a browser (a volume: under HOME they would be lost at each restart)
 match:
   text_model: auto                  # a small language model (76 MB), downloaded once beside the library and checked; remove these three lines to match by words alone
-  text_model_url: https://github.com/lbesnard/bdnex/releases/download/text-model-test/bdnex-text-model-test.tar.gz
-  text_model_sha256: 81852c795991264419973a791a8543a4c65f9982d7f77a490f9a064e79b5bf6b
+  text_model_url: https://github.com/lbesnard/bdnex/releases/download/text-model-test/bdnex-text-model.tar.gz
+  text_model_sha256: 32044098f12ee01d2c06e42a3fe25ca45992b80ba7ecb3f7daa6db53b07dee8f
 api:
   host: 0.0.0.0
   allow_changes: true               # the page can run tasks; the login is BDNEX_USER / BDNEX_PASSWORD

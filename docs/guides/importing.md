@@ -714,8 +714,8 @@ model (a multilingual MiniLM, 118 million parameters, int8: a 112 MB `model.onnx
 looks like each candidate. bdnex uses it only to **take points off** the candidates it finds less like the name than the closest one (`match.text_model_penalty`,
 100 points per whole point of similarity), and measures the doubt of a close second *before* that.
 
-Measured on 1,169 files whose album you confirmed by hand, **from series the model had never seen**: the first choice was right 77.0% of the time, with the model 82.5%
-(91 files gained, 26 lost); applied unasked at 90 or more: 614 files with 18 wrong, with the model 603 with 16 wrong. Adding its similarity to the score instead looked
+Measured on 1,416 files whose album you confirmed by hand, **from series the model had never seen**: the first choice was right 79.4% of the time, with the model 82.6%
+(77 files gained, 33 lost); applied unasked at 90 or more: 785 files with 23 wrong, with the model 777 with 21 wrong. Adding its similarity to the score instead looked
 better (81%) but applied 1,164 files with 216 wrong, which is why it is not done.
 
 It is off until you give it a model: `pip install "bdnex[text-model]"` (onnxruntime and tokenizers), then `match.text_model: /path/to/folder`. The folder is made from your own
