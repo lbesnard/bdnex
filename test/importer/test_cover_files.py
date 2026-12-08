@@ -411,3 +411,41 @@ def test_a_best_guess_a_little_under_medium_with_another_cover_stays_skipped(tmp
     _other_covers(web)
     _scored(env, 50.0, monkeypatch)
     assert env.session.run([path]).results[0].outcome == "skipped"
+
+
+def test_a_best_guess_whose_cover_is_weakly_alike_is_linked_and_flagged_for_review(tmp_path, monkeypatch):
+    import bdnex.importer.session_vote as vote
+
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    _other_covers(web)
+    _scored(env, 50.0, monkeypatch)
+    env.session.settings.cover.match_percentage = 3
+    scores = iter([20.0, 0.0, 0.0, 0.0, 0.0, 0.0])  # the first candidate's cover: alike a little (under 40), the others: not at all
+    monkeypatch.setattr(vote.covers, "sift_similarity", lambda a, b: next(scores))
+    result = env.session.run([path]).results[0]
+    row = env.lib.get_file(path)
+    assert row["album_id"] is not None and row["review"] and "weakly alike (20%)" in row["review"]
+    assert "weakly alike" in (result.note or "")
+
+
+def test_a_best_guess_whose_cover_is_not_alike_at_all_stays_a_proposal_nothing_is_linked(tmp_path, monkeypatch):
+    import bdnex.importer.session_vote as vote
+
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    _other_covers(web)
+    _scored(env, 50.0, monkeypatch)
+    env.session.settings.cover.match_percentage = 3
+    monkeypatch.setattr(vote.covers, "sift_similarity", lambda a, b: 1.0)
+    assert env.session.run([path]).results[0].outcome == "skipped" and (env.lib.get_file(path) or {}).get("album_id") is None
+
+
+def test_a_better_cover_than_the_best_guess_s_stops_it_being_linked(tmp_path, monkeypatch):
+    import bdnex.importer.session_vote as vote
+
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    _other_covers(web)
+    _scored(env, 50.0, monkeypatch)
+    env.session.settings.cover.match_percentage = 3
+    scores = iter([10.0, 38.0, 0.0, 0.0, 0.0, 0.0])  # another candidate's cover is much more alike (but not enough to win): the first is not the one to link
+    monkeypatch.setattr(vote.covers, "sift_similarity", lambda a, b: next(scores))
+    assert env.session.run([path]).results[0].outcome == "skipped"

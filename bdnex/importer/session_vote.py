@@ -144,6 +144,7 @@ class CoverVote:
         """``(candidate, score, similarity)`` of the candidate whose cover wins, or ``None``."""
         settings = self.settings.match
         self._vote_said = None
+        self._vote_weak = None  # (candidate, score, similarity): the best guess, linked for review when its cover is only weakly alike
         pool = [m for m in matches if m.score >= settings.medium_threshold][:CANDIDATES]
         if not pool:  # a best guess a little under "medium": the title alone does not say, the cover may (it must still win clearly)
             pool = [m for m in matches if m.score >= settings.medium_threshold - RETRY_MARGIN][:CANDIDATES]
@@ -177,6 +178,9 @@ class CoverVote:
         if best < settings.cover_vote_import_min or best - second < LEAD:
             self.detail(f"    cover vote: no clear winner for {os.path.basename(path)} (best cover {best:.0f}%, next {second:.0f}%)")
             self._vote_said = f"cover vote: {len(scored)} cover(s) compared, none clearly the file's (best {best:.0f}%, next {second:.0f}%)"
+            top = next(((sim, m) for sim, m in scored if m is pool[0]), None)  # the best guess by title: linked, for you to look at, when its cover is weakly alike
+            if top and top[0] >= self.settings.cover.match_percentage and top[0] >= best - LEAD:
+                self._vote_weak = (top[1].candidate, top[1].score, top[0])
             return None
         return winner.candidate, winner.score, best
 
@@ -193,6 +197,9 @@ class CoverVote:
                 if number % 25 == 0:
                     self.progress(f"  cover vote: {number}/{len(waiting)}, {decided} decided")
                 winner = self._vote(path, matches)
+                weak = False
+                if winner is None and self._vote_weak is not None:
+                    winner, weak = self._vote_weak, True  # not confirmed by its cover, not contradicted either: linked, and flagged for `bdnex review`
                 if winner is None:
                     said = getattr(self, "_vote_said", None)
                     for old in report.results:  # the report says the covers were looked at, not only the title's score
@@ -202,7 +209,11 @@ class CoverVote:
                 candidate, score, similarity = winner
                 self._journal = self._start_journal(path)
                 try:
-                    result = self._import_matched(path, matches, False, (candidate, score, f"cover vote {similarity:.0f}%"))
+                    result = self._import_matched(path, matches, False, (candidate, score, f"cover vote {similarity:.0f}%" + (" (weak)" if weak else "")))
+                    if weak:
+                        reason = f"best guess by title ({score:.0f}), its cover only weakly alike ({similarity:.0f}%): to look at"
+                        self.library.flag_review(path, reason)
+                        result.note = "; ".join(n for n in (result.note, reason) if n)
                 except BaseException as err:  # a failure, or Ctrl-C: nothing half done is left behind (as in `import_file`)
                     if isinstance(err, Exception):
                         logger.exception(f"{path}: the cover vote could not apply its choice")
