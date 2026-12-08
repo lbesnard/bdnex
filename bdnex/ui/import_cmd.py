@@ -263,6 +263,8 @@ def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
                 return 2
             print(f"Using the album {pinned.url} for {args.paths[0]}", file=sys.stderr)
         steps_order = [step for step in ("match", "fetch") if step in steps]
+        if "match" in steps and settings.match.cover_vote and not args.pretend:
+            steps_order.append("vote")  # the last phase, when files were left undecided: their covers decide
         prompter = None if args.unattended else new_prompter(source=source, thumbnails=settings.import_.thumbnails)
         session = ImportSession(library, source, settings, prompter=prompter,
                                 pretend=args.pretend, force=args.force, auto=args.auto, steps=steps, retry_skipped=getattr(args, "retry_skipped", False),

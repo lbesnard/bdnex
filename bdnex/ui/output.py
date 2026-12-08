@@ -129,6 +129,7 @@ def setup_logging(verbosity: int) -> None:
 
 
 SQL_LOGGER = "bdnex.sql"
+QUIET_SECONDS = 60.0  # a bar written to a log prints at least this often
 
 
 def _cells(text: str) -> int:
@@ -154,6 +155,7 @@ class Bar:
         self.tty = self.stream.isatty() if tty is None else tty
         self.done = 0
         self._clock, self._start, self._last_decile = clock, clock(), -1
+        self._last_print = self._start
         self._shown = False
 
     # -- drawing
@@ -201,8 +203,10 @@ class Bar:
         if self.tty:
             print("\r\x1b[K" + self._fit(text), end="", file=self.stream, flush=True)
             self._shown = True
-        elif self.percent() // 10 > self._last_decile or self.total <= 10:
-            self._last_decile = self.percent() // 10
+        elif self.percent() // 10 > self._last_decile or self.total <= 10 or self._clock() - self._last_print >= QUIET_SECONDS:
+            # a log has no redrawn line: every 10 %, and at least every minute (a slow phase of thousands of pages must not look stuck)
+            self._last_decile = max(self._last_decile, self.percent() // 10)
+            self._last_print = self._clock()
             print(text, file=self.stream, flush=True)
 
     def refresh(self, detail: str = "") -> None:

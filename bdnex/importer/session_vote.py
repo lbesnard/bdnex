@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
+from bdnex.formatting import human_duration
 from bdnex.importer import covers
 from bdnex.importer.matching import Match
 from bdnex.importer.session_types import ImportReport
@@ -189,13 +191,14 @@ class CoverVote:
         waiting, self._undecided = self._undecided, []
         if not waiting or not self._wants_vote():
             return
-        self.progress(f"Comparing covers to decide {len(waiting)} undecided file(s) (low priority; Ctrl-C stops, "
-                      "`bdnex import --skipped` tries again)...")
-        decided = 0
+        self.phase("vote", f"Comparing covers to decide {len(waiting)} undecided file(s) (several covers each; Ctrl-C stops, "
+                           "`bdnex import --skipped` tries again)")
+        decided, started = 0, time.monotonic()
         try:
             for number, (path, matches) in enumerate(waiting, start=1):
-                if number % 25 == 0:
-                    self.progress(f"  cover vote: {number}/{len(waiting)}, {decided} decided")
+                if number == 1 or number % 10 == 0:
+                    left = f"  about {human_duration((time.monotonic() - started) / (number - 1) * (len(waiting) - number + 1))} left" if number > 5 else ""
+                    self.progress(f"  cover vote [{number}/{len(waiting)}] {100 * number // len(waiting)}%{left}, {decided} decided")
                 winner = self._vote(path, matches)
                 weak = False
                 if winner is None and self._vote_weak is not None:

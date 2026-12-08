@@ -459,3 +459,13 @@ def test_a_file_waiting_for_the_vote_says_so_instead_of_looking_skipped_for_good
     assert "cover vote at the end of the run" in note
     _scored(env, 30.0, monkeypatch)  # far under medium: never queued, so the line must not promise a vote
     assert "cover vote" not in (env.session.run([path]).results[0].note or "")
+
+
+def test_the_vote_is_announced_as_a_phase_with_its_progress(tmp_path, monkeypatch):
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=2)
+    _other_covers(web)
+    _scored(env, 50.0, monkeypatch)
+    phases = []
+    env.session.phase = lambda step, title: phases.append((step, title))
+    env.session.run([path])
+    assert [step for step, _ in phases if step == "vote"] == ["vote"] and "1 undecided" in phases[-1][1]
