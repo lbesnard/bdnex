@@ -422,6 +422,7 @@ def test_a_best_guess_whose_cover_is_weakly_alike_is_linked_and_flagged_for_revi
     env.session.settings.cover.match_percentage = 3
     scores = iter([20.0, 0.0, 0.0, 0.0, 0.0, 0.0])  # the first candidate's cover: alike a little (under 40), the others: not at all
     monkeypatch.setattr(vote.covers, "sift_similarity", lambda a, b: next(scores))
+    monkeypatch.setattr(env.session, "_check_cover", lambda result: None)  # the check of the page that follows is another comparison: this test is about the vote
     result = env.session.run([path]).results[0]
     row = env.lib.get_file(path)
     assert row["album_id"] is not None and row["review"] and "weakly alike (20%)" in row["review"]
@@ -469,3 +470,66 @@ def test_the_vote_is_announced_as_a_phase_with_its_progress(tmp_path, monkeypatc
     env.session.phase = lambda step, title: phases.append((step, title))
     env.session.run([path])
     assert [step for step, _ in phases if step == "vote"] == ["vote"] and "1 undecided" in phases[-1][1]
+
+
+def _matches_of(env, path, monkeypatch):
+    from bdnex.importer import pipeline
+
+    _scored(env, 50.0, monkeypatch)
+    return pipeline.find_matches(env.session.source, path)
+
+
+def test_a_cover_that_did_not_come_lets_nobody_win_but_keeps_the_best_guess_as_a_weak_link(tmp_path, monkeypatch):
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    matches = _matches_of(env, path, monkeypatch)
+    # the first candidate's cover is a clear match, but another candidate's cover did not come: it could be the right one
+    monkeypatch.setattr(env.session, "_compare_covers", lambda p, local, pool: ([(70.0, pool[0])], 1))
+    assert env.session._vote(path, matches) is None
+    assert env.session._vote_weak is not None and env.session._vote_weak[2] == 70.0
+    assert "did not come" in env.session._vote_said
+
+
+def test_one_failing_extra_cover_does_not_erase_what_the_first_covers_said(tmp_path, monkeypatch):
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    matches = _matches_of(env, path, monkeypatch)
+    env.session.settings.cover.match_percentage = 3
+    calls = []
+
+    def compare(p, local, pool):
+        calls.append(len(pool))
+        return ([(20.0, pool[0])], 0) if len(calls) == 1 else None  # the first round compared, the extra round got nothing
+
+    monkeypatch.setattr(env.session, "_compare_covers", compare)
+    monkeypatch.setattr(env.session.settings.match, "medium_threshold", 0.0)
+    env.session._vote(path, matches)
+    assert len(calls) <= 2 and env.session._vote_weak is not None  # the 20 % of the title's best guess survives as a weak link
+
+
+def test_the_best_cover_of_another_tome_does_not_stop_the_title_s_best_guess_from_being_linked_to_look_at(tmp_path, monkeypatch):
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    matches = _matches_of(env, path, monkeypatch)
+    import bdnex.importer.matching as matching
+    from dataclasses import replace
+
+    monkeypatch.setattr(matching, "volumes_for", lambda p: [3])
+    first = replace(matches[0], candidate=replace(matches[0].candidate, volume=3))
+    other = replace(first, candidate=replace(first.candidate, volume=4, source_id="999999"))
+    matches = [first, other]
+    env.session.settings.cover.match_percentage = 3
+    monkeypatch.setattr(env.session, "_compare_covers", lambda p, local, pool: ([(45.0, other), (30.0, first)], 0))
+    assert env.session._vote(path, matches) is None
+    assert env.session._vote_weak is not None and env.session._vote_weak[0] is first.candidate
+
+
+def test_the_covers_of_the_next_files_are_requested_while_the_current_one_is_compared(tmp_path, monkeypatch):
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    matches = _matches_of(env, path, monkeypatch)
+    from concurrent.futures import ThreadPoolExecutor
+
+    env.session._vote_executor = ThreadPoolExecutor(max_workers=2)
+    try:
+        env.session._prefetch_covers([(path, matches), (path, matches)], 1)
+        assert env.session._vote_prefetch, "the second file's covers were not requested ahead"
+    finally:
+        env.session._vote_executor.shutdown(wait=True)
+        env.session._vote_executor = None

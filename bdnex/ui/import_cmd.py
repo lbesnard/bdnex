@@ -262,14 +262,15 @@ def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
                       "number if the album is in the album list (`bdnex init` refreshes the list).", file=sys.stderr)
                 return 2
             print(f"Using the album {pinned.url} for {args.paths[0]}", file=sys.stderr)
-        steps_order = [step for step in ("match", "fetch") if step in steps]
-        if "match" in steps and settings.match.cover_vote and not args.pretend:
-            steps_order.append("vote")  # the last phase, when files were left undecided: their covers decide
+        steps_order = [step for step in ("match", "vote", "fetch", "covers")
+                       if step in steps or (step == "vote" and "match" in steps and settings.match.cover_vote and not args.pretend)
+                       or (step == "covers" and "fetch" in steps and not args.pretend)]  # the last two may not be needed: a step that is not announced is not counted
+        announced: dict = {}
         prompter = None if args.unattended else new_prompter(source=source, thumbnails=settings.import_.thumbnails)
         session = ImportSession(library, source, settings, prompter=prompter,
                                 pretend=args.pretend, force=args.force, auto=args.auto, steps=steps, retry_skipped=getattr(args, "retry_skipped", False),
                                 workers=args.workers, cover_check=args.cover_check, series=args.series, files_untouched=args.database_only, settled=max(0.0, args.settled), park=args.unattended, duplicates="keep_both" if args.keep_both else None, verbosity=args.verbose, pinned=pinned, refetch=(refetch if args.album else None), progress=progress, bar=lambda total, label: Bar(total, label),
-                                phase=lambda step, title: banner(title, steps_order.index(step) + 1, len(steps_order)))
+                                phase=lambda step, title: banner(title, announced.setdefault(step, len(announced) + 1), len(steps_order)))
         try:
             report = session.run(args.paths)
         except NeedsTerminal:

@@ -104,6 +104,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         self._covers: list[ImportResult] = []  # complete albums whose file's cover was never compared
         wanted_check = settings.cover.check if cover_check is None else cover_check
         self.cover_check = covers.opencv_installed() if wanted_check == "auto" else bool(wanted_check)
+        self._vote_executor = None  # threads that request the covers of the files about to be voted on
+        self._vote_prefetch: dict = {}  # address -> the request already started for it
         self._undecided: list = []  # (path, matches) the strict `--auto=all` left undecided: their covers vote at the end
         self._cover_pool = None  # worker threads that download covers while the matching goes on (CoverPass._queue_cover)
         self._cover_jobs: list = []  # (result, future) of the covers on their way
@@ -260,9 +262,9 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             self._pending = []  # the pages are fetched by the next run (the albums are "matched")
             self._remember_abort(report, paths)
             return report
-        self._fetch_pending()
-        if not self._stopped:  # Ctrl-C during the fetch means stop: no cover vote (it downloads covers and links files) afterwards
+        if not self._stopped:  # before the pages: the files the vote links join the same fetch (3 pages at a time), and a Ctrl-C there loses none of it
             self._cover_votes(report)
+        self._fetch_pending()
         report.stopped = self._stopped
         return report
 
@@ -588,7 +590,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                     continue
                 result.album_id = album_id
                 result.outcome = PARTIAL if partial else TAGGED
-                result.note = "; ".join(n for n in (note, damaged) if n)
+                result.note = "; ".join(n for n in (result.note, note, damaged) if n)  # (what the vote said about the match stays)
                 self._log(result.path, result.outcome, result.score, album_id)
                 if not partial:
                     self._confirm(result)

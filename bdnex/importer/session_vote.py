@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 CANDIDATES = 3  # how many of the best candidates are compared first
 LEAD = 15.0  # points the winner's cover must be ahead of the next one
+LOOKAHEAD = 2  # files whose first covers are requested while the current one is compared
 RETRY_MARGIN = 25.0  # the candidates tried after the first three may score this far under ``medium_threshold`` (the right album is often there when the title is short)
 
 
@@ -105,15 +106,38 @@ class CoverVote:
             self.detail(f"    cover vote: {candidate.source_id}: one of its editions has the file's cover ({best:.0f}%)")
         return best
 
+    def _prefetch_covers(self, waiting: list, number: int) -> None:
+        """While one file is being compared, the first covers of the next ones are already on their way (requests only: the library is read
+        here, in the main thread, and the threads fetch)."""
+        fetch = getattr(self.source, "fetch_cover", None) or getattr(self.source, "cover_image", None)
+        if self._vote_executor is None or fetch is None:
+            return
+        for _, matches in waiting[number:number + LOOKAHEAD]:
+            for source_id, url in self._cover_urls(self._pool_of(matches)).items():
+                if url not in self._vote_prefetch and len(self._vote_prefetch) < LOOKAHEAD * CANDIDATES * 2:
+                    self._vote_prefetch[url] = self._vote_executor.submit(fetch, url)
+
+    def _pool_of(self, matches: list[Match]) -> list[Match]:
+        """The candidates whose covers are looked at first: the best three from ``medium_threshold``, else (a best guess a little under
+        "medium": the title alone does not say, the cover may, and it must still win clearly) from 25 points under it."""
+        medium = self.settings.match.medium_threshold
+        return ([m for m in matches if m.score >= medium][:CANDIDATES]
+                or [m for m in matches if m.score >= medium - RETRY_MARGIN][:CANDIDATES])
+
     def _compare_covers(self, path: str, local: bytes, pool: list[Match]):
-        """``[(similarity, match)]`` for the candidates of ``pool``, or ``None`` when nothing can be said: the comparison is not
-        available, or a competitor's cover did not come (or had too little detail), so it cannot be said to have lost."""
+        """``(scored, missing)``: ``[(similarity, match)]`` for the candidates of ``pool`` whose cover could be compared, and how many could
+        not (a request that failed, a picture with too little detail). ``None`` when nothing can be said at all. A candidate whose cover is
+        missing cannot be said to have lost, so the caller lets nobody win then; what was compared is still kept."""
         fetch = getattr(self.source, "fetch_cover", None) or getattr(self.source, "cover_image", None)
         fetched: dict[str, bytes] = {}
         urls = self._cover_urls(pool)
         if urls and fetch is not None:
-            with ThreadPoolExecutor(max_workers=len(urls), thread_name_prefix="bdnex-vote") as executor:
-                futures = {source_id: executor.submit(fetch, url) for source_id, url in urls.items()}
+            own = None if self._vote_executor is not None else ThreadPoolExecutor(max_workers=len(urls), thread_name_prefix="bdnex-vote")
+            executor = self._vote_executor or own
+            # a cover already requested while the previous file was compared is taken as it is
+            futures = {source_id: self._vote_prefetch.pop(url, None) or executor.submit(fetch, url) for source_id, url in urls.items()}
+            if own is not None:
+                own.shutdown(wait=True)
             for source_id, future in futures.items():
                 try:
                     data = future.result()
@@ -123,10 +147,11 @@ class CoverVote:
                     logger.debug(f"{path}: cover of {urls[source_id]} not compared ({err})")
                     self._cover_from_page(next(m.candidate for m in pool if m.candidate.source_id == source_id),
                                           urls[source_id], fetch, fetched)
-        scored = []
+        scored, missing = [], 0
         for match in pool:
             online = self._candidate_cover(match.candidate, fetched)
             if online is None:
+                missing += 1
                 continue
             try:
                 similarity = covers.sift_similarity(local, online)
@@ -138,52 +163,64 @@ class CoverVote:
                 return None
             except covers.CoverError as err:
                 logger.debug(f"{path}: cover not compared ({err})")
-        if not scored or (len(pool) > 1 and len(scored) < len(pool)):
-            return None
-        return scored
+                missing += 1
+        return (scored, missing) if scored else None
+
+    def _undecided_by_cover(self, pool: list[Match], scored: list, said: str, wanted: list):
+        """No candidate wins: say why, and keep the best guess by title as a weak link when its own cover is at least weakly alike and not far
+        behind the best cover (and is not of another volume than the file's). Always ``None``."""
+        self._vote_said = said
+        best = scored[0][0]
+        top = next(((sim, m) for sim, m in scored if m is pool[0]), None)
+        if top and top[0] >= self.settings.cover.match_percentage and top[0] >= best - LEAD:
+            volume = top[1].candidate.volume
+            if not (wanted and volume is not None and volume not in wanted):
+                self._vote_weak = (top[1].candidate, top[1].score, top[0])
+        return None
 
     def _vote(self, path: str, matches: list[Match]):
         """``(candidate, score, similarity)`` of the candidate whose cover wins, or ``None``."""
         settings = self.settings.match
         self._vote_said = None
         self._vote_weak = None  # (candidate, score, similarity): the best guess, linked for review when its cover is only weakly alike
-        pool = [m for m in matches if m.score >= settings.medium_threshold][:CANDIDATES]
-        if not pool:  # a best guess a little under "medium": the title alone does not say, the cover may (it must still win clearly)
-            pool = [m for m in matches if m.score >= settings.medium_threshold - RETRY_MARGIN][:CANDIDATES]
+        pool = self._pool_of(matches)
         if not pool:
             return None
         row = self.library.get_file(path)
         local = covers.front_cover(path, (row or {}).get("format") or os.path.splitext(path)[1].lstrip(".").lower())
         if not local:
             return None
-        scored = self._compare_covers(path, local, pool)
-        if scored is None:
+        compared = self._compare_covers(path, local, pool)
+        if compared is None:
             return None
+        scored, missing = compared
         if max(sim for sim, _ in scored) < settings.cover_vote_import_min:  # every cover so far is another book's: try the next candidates, as one does by hand
             tried = {id(m) for m in pool}
             more = [m for m in matches if id(m) not in tried and m.score >= settings.medium_threshold - RETRY_MARGIN][:max(0, settings.cover_vote_tries - len(pool))]
             if more:
                 self.detail(f"    cover vote: none of the {len(pool)} first covers is the file's, trying {len(more)} more")
-                extra = self._compare_covers(path, local, more)
-                if extra is None:
-                    return None
-                scored += extra
+                extra = self._compare_covers(path, local, more)  # (one that fails costs only its own cover, not what was compared before)
+                if extra is not None:
+                    scored += extra[0]
+                    missing += extra[1]
+                else:
+                    missing += len(more)
         scored.sort(key=lambda pair: -pair[0])
         best, winner = scored[0]
         from bdnex.importer.matching import volumes_for
 
         wanted = volumes_for(path)
+        second = scored[1][0] if len(scored) > 1 else 0.0
+        if missing:  # a cover that did not come could be the right one: nobody wins on the others' word
+            self.detail(f"    cover vote: {missing} cover(s) did not come for {os.path.basename(path)}: left undecided")
+            return self._undecided_by_cover(pool, scored, f"cover vote: {len(scored)} cover(s) compared, {missing} did not come (best {best:.0f}%)", wanted)
         if wanted and winner.candidate.volume is not None and winner.candidate.volume not in wanted:
             self.detail(f"    cover vote: the best cover is of tome {winner.candidate.volume}, the file says {wanted[0]}: left undecided")
-            return None  # covers of one series look alike (logo, layout): the cover does not outweigh a wrong volume
-        second = scored[1][0] if len(scored) > 1 else 0.0
+            # covers of one series look alike (logo, layout): the cover does not outweigh a wrong volume; the title's best guess may still be linked to look at
+            return self._undecided_by_cover(pool, scored, f"cover vote: the best cover is of tome {winner.candidate.volume}, the file says {wanted[0]}", wanted)
         if best < settings.cover_vote_import_min or best - second < LEAD:
             self.detail(f"    cover vote: no clear winner for {os.path.basename(path)} (best cover {best:.0f}%, next {second:.0f}%)")
-            self._vote_said = f"cover vote: {len(scored)} cover(s) compared, none clearly the file's (best {best:.0f}%, next {second:.0f}%)"
-            top = next(((sim, m) for sim, m in scored if m is pool[0]), None)  # the best guess by title: linked, for you to look at, when its cover is weakly alike
-            if top and top[0] >= self.settings.cover.match_percentage and top[0] >= best - LEAD:
-                self._vote_weak = (top[1].candidate, top[1].score, top[0])
-            return None
+            return self._undecided_by_cover(pool, scored, f"cover vote: {len(scored)} cover(s) compared, none clearly the file's (best {best:.0f}%, next {second:.0f}%)", wanted)
         return winner.candidate, winner.score, best
 
     def _cover_votes(self, report: ImportReport) -> None:
@@ -194,8 +231,10 @@ class CoverVote:
         self.phase("vote", f"Comparing covers to decide {len(waiting)} undecided file(s) (several covers each; Ctrl-C stops, "
                            "`bdnex import --skipped` tries again)")
         decided, started = 0, time.monotonic()
+        self._vote_executor = ThreadPoolExecutor(max_workers=LOOKAHEAD * CANDIDATES, thread_name_prefix="bdnex-vote")
         try:
             for number, (path, matches) in enumerate(waiting, start=1):
+                self._prefetch_covers(waiting, number)
                 if number == 1 or number % 10 == 0:
                     left = f"  about {human_duration((time.monotonic() - started) / (number - 1) * (len(waiting) - number + 1))} left" if number > 5 else ""
                     self.progress(f"  cover vote [{number}/{len(waiting)}] {100 * number // len(waiting)}%{left}, {decided} decided")
@@ -212,7 +251,7 @@ class CoverVote:
                 candidate, score, similarity = winner
                 self._journal = self._start_journal(path)
                 try:
-                    result = self._import_matched(path, matches, False, (candidate, score, f"cover vote {similarity:.0f}%" + (" (weak)" if weak else "")))
+                    result = self._import_matched(path, matches, True, (candidate, score, f"cover vote {similarity:.0f}%" + (" (weak)" if weak else "")))
                     if weak:
                         reason = f"best guess by title ({score:.0f}), its cover only weakly alike ({similarity:.0f}%): to look at"
                         self.library.flag_review(path, reason)
@@ -240,5 +279,11 @@ class CoverVote:
                 decided += 1
         except KeyboardInterrupt:
             self.progress("Interrupted: the other undecided files stay skipped (`bdnex import --skipped` tries again).")
+        finally:
+            executor, self._vote_executor = self._vote_executor, None
+            for waiting_request in self._vote_prefetch.values():
+                waiting_request.cancel()
+            self._vote_prefetch.clear()
+            executor.shutdown(wait=False, cancel_futures=True)
         if decided:
             self.progress(f"The covers decided {decided} of {len(waiting)} undecided file(s).")
