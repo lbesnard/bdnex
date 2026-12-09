@@ -509,7 +509,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   // The toolbar sticks under the page's top bar and paints a band above itself so the list does not show there. That band must only exist while it
   // sticks: otherwise (a small screen, a toolbar of several lines) it covers the search and the chips just above it. A mark before the bar tells which.
   const barMark = el("div", { class: "lib-bar-mark", "aria-hidden": "true" });
-  if (typeof IntersectionObserver !== "undefined") new IntersectionObserver(([e]) => bar.classList.toggle("stuck", !e.isIntersecting && e.boundingClientRect.top < 0), { rootMargin: "-48px 0px 0px 0px" }).observe(barMark);
+  if (typeof IntersectionObserver !== "undefined") new IntersectionObserver(([e]) => bar.classList.toggle("stuck", !e.isIntersecting && e.boundingClientRect.top < (e.rootBounds ? e.rootBounds.top : 48)), { rootMargin: "-48px 0px 0px 0px" }).observe(barMark);  // (it fires once, when the mark crosses the edge 48 px down: compared with that edge, not with 0, which a gradual scroll never reaches at that moment)
   // (a phone only: the button that opens the folders drawer; it lives in the toolbar, which stays in view while the list scrolls)
   const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, scoped ? "\u2630 Filters" : "\u2630 Folders and filters");
 
@@ -662,9 +662,10 @@ async function drawLibrary(params, page = { id: "library" }) {
   const GROUP_SEP = "\u001f", selectionOf = n => n.group ? n.path + GROUP_SEP + n.group : n.path;  // a letter group is chosen as `parent<sep>letter`
   function drawChips() {
     const parts = [...state.folders].map(f => ({ text: "folder: " + (f.includes(GROUP_SEP) ? `${f.split(GROUP_SEP)[0] || "(top)"}, letter ${f.split(GROUP_SEP)[1]}` : (f || "(top)")), drop: () => state.folders.delete(f) }))
-      .concat([...state.facets].map(f => ({ text: f.replace(":", ": "), drop: () => state.facets.delete(f) })))
+      .concat([...state.facets].map(f => ({ text: f.replace(":", ": "), colour: f.startsWith("Colour:") ? f.slice(7) : "", drop: () => state.facets.delete(f) })))
       .concat(state.search ? [{ text: "search: " + state.search, drop: () => { state.search = ""; searchInput.value = ""; } }] : []);
-    chips.replaceChildren(...parts.map(p => el("button", { class: "chip", title: "Stop listing this one (nothing is deleted)", onclick: () => { p.drop(); changed(); } }, p.text, " ×")),
+    chips.replaceChildren(...parts.map(p => el("button", { class: "chip" + (p.colour ? " lv-" + p.colour : ""), title: "Stop listing this one (nothing is deleted)", onclick: () => { p.drop(); changed(); } },
+        p.colour ? el("span", { class: "lv-dot lv-bg-" + p.colour, "aria-hidden": "true" }) : null, p.colour ? " " : null, p.text, " ×")),  // (a colour filter is drawn in its colour, as the dots of the list)
       ...(parts.length ? [el("button", { title: "Only unselects the folders and filters: no file is touched or deleted", onclick: () => { state.folders.clear(); state.facets.clear(); state.search = ""; searchInput.value = ""; changed(); } }, "Unselect all")] : []));
     drawCheckNote();
     status.className = "hint";
