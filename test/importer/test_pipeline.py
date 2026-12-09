@@ -196,3 +196,62 @@ def test_an_import_reads_each_file_once(web, make_cbz, monkeypatch):
         assert calls["inspect"].count(path) == 1 and calls["md5"].count(path) == 1, (path, calls)
     row = env.lib.get_file(first)
     assert row["md5"] and row["page_count"]  # and the file is registered as before
+
+
+def test_a_worker_stuck_on_a_file_writes_where_it_is_stuck_and_the_timeout_message_says_it(monkeypatch):
+    import time
+
+    from bdnex.importer import pipeline
+
+    def stuck(source, path, *a, **k):
+        time.sleep(0.6)  # (a real one: a lock never given back, a tool that never answers)
+        return []
+
+    monkeypatch.setattr(pipeline, "find_matches", stuck)
+    monkeypatch.setattr(pipeline, "HANG_DUMP", 0.2)
+    monkeypatch.setattr(pipeline, "_SIDE", None)
+    got = []
+
+    def watch():  # (the caller's side, while the worker is still stuck: what it would read after the timeout)
+        time.sleep(0.4)
+        got.append(pipeline.hang_report("/x/Le Mal de Mere.cbr"))
+
+    import threading
+
+    thread = threading.Thread(target=watch)
+    thread.start()
+    pipeline._match_in_worker("/x/Le Mal de Mere.cbr")
+    thread.join()
+    assert "in stuck" in got[0] and "in _match_in_worker" in got[0]  # the frames the worker was in
+    assert pipeline.hang_report("/x/Le Mal de Mere.cbr") == ""  # read once, and the file is gone
+
+
+def test_a_worker_that_answers_in_time_leaves_no_stack_file(monkeypatch):
+    from bdnex.importer import pipeline
+
+    monkeypatch.setattr(pipeline, "find_matches", lambda *a, **k: [])
+    monkeypatch.setattr(pipeline, "_SIDE", None)
+    pipeline._match_in_worker("/x/Quick.cbr")
+    import os
+
+    assert not os.path.exists(pipeline._hang_file("/x/Quick.cbr"))
+
+
+def test_a_worker_that_never_answers_fails_its_file_with_where_it_was_stuck(monkeypatch):
+    """End to end through the forked pool: the file fails (the run goes on) and the message carries the stack the worker wrote."""
+    import time
+
+    from bdnex.importer import pipeline
+
+    def find(source, path, *a, **k):
+        if "stuck" in path:
+            time.sleep(30)  # never answers within the timeout
+        return []
+
+    monkeypatch.setattr(pipeline, "find_matches", find)
+    monkeypatch.setattr(pipeline, "WORKER_TIMEOUT", 2)
+    monkeypatch.setattr(pipeline, "HANG_DUMP", 0.5)
+    out = dict(pipeline.match_ahead(object(), ["/x/a.cbr", "/x/stuck.cbr", "/x/b.cbr"], workers=2, min_parallel=1))
+    assert out["/x/a.cbr"] == [] and out["/x/b.cbr"] == []  # the others went on
+    message = str(out["/x/stuck.cbr"])
+    assert "did not answer" in message and "stuck at:" in message and "in find" in message

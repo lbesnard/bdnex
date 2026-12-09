@@ -12,14 +12,36 @@ Workers are forked (all at once, up front), so they inherit the already loaded i
 from __future__ import annotations
 
 import collections
+import faulthandler
+import hashlib
 import multiprocessing
 import os
+import tempfile
 from typing import Callable, Iterable, Iterator, Optional, Union
 
 from bdnex.importer.matching import Match, find_matches
 
 MIN_PARALLEL = 8  # fewer files than this: a pool costs more than it saves
 WORKER_TIMEOUT = 900  # seconds a worker may take for one file (reading and hashing a PDF of hundreds of MB, on a slow disk, is minutes)
+
+HANG_DUMP = 120  # seconds on one file after which a worker writes where it is stuck (every thread's stack) to a file the caller reads if the worker never answers
+
+
+def _hang_file(path: str) -> str:
+    return os.path.join(tempfile.gettempdir(), "bdnex-worker-stack-" + hashlib.md5(path.encode("utf-8", "replace")).hexdigest()[:16] + ".txt")
+
+
+def hang_report(path: str, lines: int = 14) -> str:
+    """Where the worker that never answered for ``path`` was stuck (the last lines of its stack, innermost first), or ``""``. Read once, then forgotten."""
+    name = _hang_file(path)
+    try:
+        with open(name, encoding="utf-8", errors="replace") as fh:
+            text = [line.rstrip() for line in fh if line.strip()]
+        os.unlink(name)
+    except OSError:
+        return ""
+    return " | ".join(line.strip() for line in text[:lines])
+
 
 _SOURCE = None  # set before the workers are forked; they read it from their copy of the process
 _SIDE: Optional[Callable] = None  # idem: what else a worker does with each file (see ``match_ahead(side=)``)
@@ -68,6 +90,26 @@ def _side_result(path: str):
 
 
 def _match_in_worker(path: str):
+    """What a worker does for one file. If it takes over :data:`HANG_DUMP` seconds, the stack of every thread is written to a file (by a watcher that
+    needs no Python lock, so it also works when the worker is deadlocked): a worker that never answers can then say where it was stuck."""
+    try:
+        dump = open(_hang_file(path), "w", encoding="utf-8")
+        faulthandler.dump_traceback_later(HANG_DUMP, repeat=False, file=dump)
+    except (OSError, ValueError, RuntimeError):
+        dump = None
+    try:
+        return _match_one(path)
+    finally:
+        if dump is not None:
+            faulthandler.cancel_dump_traceback_later()
+            dump.close()
+            try:
+                os.unlink(dump.name)  # it answered (late or not): nobody will ask where it was
+            except OSError:
+                pass
+
+
+def _match_one(path: str):
     if not _SIDE:
         return find_matches(_SOURCE, path)
     try:
@@ -142,7 +184,9 @@ def _served_by(pool, paths, lookahead, side, side_results) -> Iterator[tuple[str
                 try:
                     found = pending.get(timeout=WORKER_TIMEOUT)
                 except multiprocessing.TimeoutError:  # a worker killed (out of memory on a huge file) never answers: the file fails, the run goes on
-                    raise TimeoutError(f"the matching worker did not answer for {WORKER_TIMEOUT // 60} minutes (killed? out of memory? a huge or solid archive on a slow disk?): the file is left as it is") from None
+                    where = hang_report(path)
+                    raise TimeoutError(f"the matching worker did not answer for {WORKER_TIMEOUT // 60} minutes (killed? out of memory? a huge or solid archive on a slow disk?): the file is left as it is"
+                                       + (f". It was stuck at: {where}" if where else ". It never wrote where it was stuck: most likely it was killed (memory)")) from None
                 if side is not None:
                     found, side_results[path] = found
                 yield path, found
