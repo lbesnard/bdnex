@@ -304,3 +304,17 @@ def test_the_names_of_the_parentheses_are_one_more_query_and_the_album_that_carr
     first = find_matches(Source(), path)[0]
     assert first.candidate is right and first.score > 90  # 88 + the bonus of an address that has every name of the file
     assert find_matches(Source(), "/x/OneShot/La Digue.cbr")[0].candidate is wrong  # nothing in parentheses: as before
+
+
+def test_a_number_in_the_albums_own_title_is_not_a_volume_when_the_file_names_none():
+    """`La Légende des 20 siècles` was read as volume 20, so tome 1 of the series of that name (which has `20` in its title) was capped as the wrong tome."""
+    from bdnex.importer.matching import NO_VOLUME_CAP, VOLUME_MISMATCH_CAP, rerank
+
+    tome = Candidate("1", "https://x/BD-Legende-des-20-siecles-Tome-1-La-Legende-des-20-siecles-327066.html", "legende 20 siecles 1 legende 20 siecles", volume=1)
+    got = rerank("La Legende des 20 siecles", [(tome, 86.0)], wanted=[20], bare_numbers=True)[0]
+    assert got.score == 86.0 and any("word of the album's title" in p for p in got.parts)  # no cap, no penalty
+    assert rerank("La Legende des 20 siecles", [(tome, 86.0)], wanted=[20], bare_numbers=False)[0].score <= VOLUME_MISMATCH_CAP  # `T20` says a volume: as before
+    other = Candidate("2", "https://x/BD-Legende-de-Maian-Tome-11-214903.html", "legende maian 11", volume=11)
+    assert rerank("Legende", [(other, 86.0)], wanted=[20], bare_numbers=True)[0].score <= VOLUME_MISMATCH_CAP  # 20 is not in its title
+    integral = Candidate("3", "https://x/BD-Gnomes-de-Troy-INT-1-a-4-545749.html", "gnomes troy 1 4", volume=None)
+    assert rerank("Gnomes de Troy 01", [(integral, 100.0)], wanted=[1], bare_numbers=True)[0].score <= NO_VOLUME_CAP  # `1-a-4` is a range, not a title

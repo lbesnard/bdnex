@@ -281,7 +281,7 @@ def weight(source, name: str) -> float:
 
 def rerank(query: str, hits: list[tuple[Candidate, float]], wanted: Optional[list[int]] = None,
            source=None, integral: Optional[bool] = None, integral_numbered: bool = False,
-           languages: frozenset = frozenset()) -> list[Match]:
+           languages: frozenset = frozenset(), bare_numbers: bool = False) -> list[Match]:
     """Adjust title scores with the volume number found in the file name (``wanted``: the volumes already worked out).
 
     ``integral_numbered``: the name is an intégrale WITHOUT a ``T``/``Tome`` marker (``Intégrale 2``), so its number is the
@@ -295,27 +295,34 @@ def rerank(query: str, hits: list[tuple[Candidate, float]], wanted: Optional[lis
     matches = []
     for cand, base in hits:
         score, parts, ceiling = base, [], 100.0
+        wanted_c = wanted
+        if wanted and bare_numbers and cand.volume is not None and not is_integral(cand):  # (a numbered tome: an intégrale `INT-1-a-4` has its range in its address)
+            # `La Légende des 20 siècles`: the file names no volume, and its 20 is a word of this album's title (`legende 20 siecles 1 ...`)
+            in_title = {int(t) for t in cand.name.split() if t.isdigit()} - ({cand.volume} if cand.volume is not None else set())
+            if set(wanted) <= in_title:
+                wanted_c = []
+                parts.append(f"{', '.join(map(str, wanted))} is a word of the album's title, not a volume")
         # "Intégrale 2" asks for the collected edition: a numbered tome 2 is not what it asks for, whatever its number says
         numbered_for_integral = integral_numbered and bool(integral_exists) and cand.volume is not None and not is_integral(cand)
-        if numbered_for_integral and wanted:
+        if numbered_for_integral and wanted_c:
             score -= INTEGRAL_NUMBERED_PENALTY
             parts.append(f"the file is an intégrale, the album is tome {cand.volume}: -{INTEGRAL_NUMBERED_PENALTY:g}")
-        elif wanted and cand.volume is not None:
-            if cand.volume in wanted:
+        elif wanted_c and cand.volume is not None:
+            if cand.volume in wanted_c:
                 score += bonus
                 parts.append(f"volume {cand.volume} asked for and found: +{bonus:g}")
             else:
                 score = min(score - penalty, VOLUME_MISMATCH_CAP)
                 ceiling = VOLUME_MISMATCH_CAP
-                parts.append(f"the file says volume {', '.join(map(str, wanted[:2]))}, the album is volume {cand.volume}: "
+                parts.append(f"the file says volume {', '.join(map(str, wanted_c[:2]))}, the album is volume {cand.volume}: "
                              f"-{penalty:g}, at most {VOLUME_MISMATCH_CAP:g}")
-        elif wanted and cand.volume is None and integral and is_integral(cand) and integral_number(cand) in wanted:
+        elif wanted_c and cand.volume is None and integral and is_integral(cand) and integral_number(cand) in wanted_c:
             score += bonus  # "Intégrale 2" and the album is `INT2`
             parts.append(f"intégrale {integral_number(cand)} asked for and found: +{bonus:g}")
-        elif wanted and cand.volume is None and hors_serie and hors_serie_number(cand) in wanted:
+        elif wanted_c and cand.volume is None and hors_serie and hors_serie_number(cand) in wanted_c:
             score += bonus  # `HS2` in the file and `-HS2-` in the album's address
             parts.append(f"hors-série {hors_serie_number(cand)} asked for and found: +{bonus:g}")
-        elif wanted and cand.volume is None:
+        elif wanted_c and cand.volume is None:
             if score > NO_VOLUME_CAP:
                 parts.append(f"the file has a volume, the album has none: at most {NO_VOLUME_CAP:g}")
             score = min(score, NO_VOLUME_CAP)
@@ -325,7 +332,7 @@ def rerank(query: str, hits: list[tuple[Candidate, float]], wanted: Optional[lis
             score = min(score, FOREIGN_EDITION_CAP)
             ceiling = min(ceiling, FOREIGN_EDITION_CAP)
             parts.append(f"the album is the {edition} edition and the file does not say so: at most {FOREIGN_EDITION_CAP:g}")
-        if integral and not wanted:  # "Universal War One (Intégrale).cbz": the collected edition, not tome 5 that has the same title words
+        if integral and not wanted_c:  # "Universal War One (Intégrale).cbz": the collected edition, not tome 5 that has the same title words
             if is_integral(cand):
                 points = INTEGRAL_BONUS if integral_number(cand) is None else INTEGRAL_VOLUME_BONUS  # the whole one, or one of several
                 score += points
@@ -439,7 +446,7 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     hits = ranked[:limit + 3]
     matches = rerank(query_from_filename(path), hits, volumes_for(path), source,  # volumes are read from the file name only
                      integral=integral_file, integral_numbered=integral_file and explicit_volume(path) is None,
-                     languages=languages_named(os.path.splitext(os.path.basename(path))[0]))
+                     languages=languages_named(os.path.splitext(os.path.basename(path))[0]), bare_numbers=explicit_volume(path) is None)
     matches = [replace(m, score=min(m.score, SERIES_QUERY_CAP), ceiling=min(m.ceiling, SERIES_QUERY_CAP),
                        parts=(*m.parts, f"found by series and volume only: at most {SERIES_QUERY_CAP:g}") if m.score > SERIES_QUERY_CAP else m.parts)
                if m.candidate.source_id in series_only else m for m in matches]
