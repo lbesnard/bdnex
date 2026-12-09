@@ -145,7 +145,7 @@ def propose_series(source, paths: list[str], matches: dict[str, list[Match]]) ->
         return None  # the votes agree, but the series has nothing in common with the names: do not suggest it
     proposal = SeriesProposal(names[key], key, with_volume=len(numbered), total=len(paths))
     for path in numbered:
-        found = _album_in_series(source, key, names[key], volumes[path], matches.get(path, []))
+        found = _album_in_series(source, key, names[key], volumes[path], matches.get(path, []), path)
         if found is not None:
             proposal.mapping[path] = found
     return proposal
@@ -170,7 +170,50 @@ def _plausible(series_name: str, paths: list[str]) -> bool:
     return False
 
 
-def _album_in_series(source, key: str, name: str, volume: int, own: list[Match]) -> Optional[Candidate]:
+TITLE_FITS = 0.8  # share of an album's title words found in the file name for the title to name the album
+TITLE_DOES_NOT_FIT = 0.5  # under this, the album of the file's number has nothing of the file's title
+
+
+def _title_words(source, candidate: Candidate, series_name: str) -> list[str]:
+    """The words of an album's own title (the series name and the common words out), from its address."""
+    info = source.partial_info(candidate)
+    return [w for w in fold(info.title).split() if w not in set(fold(series_name).split()) and w not in STOPWORDS and len(w) >= 3]
+
+
+def _fit(words: list[str], title: list[str]) -> float:
+    """The share of the album's title words that the file name has (a little misspelt, or without its accented letters, still counts)."""
+    from bdnex.importer.bedetheque.bedetheque import near_word
+
+    if not title:
+        return 0.0
+    return sum(1 for t in title if t in words or any(near_word(w, t) for w in words)) / len(title)
+
+
+def _album_by_title(source, key: str, name: str, path: str, by_volume: Optional[Candidate]) -> Optional[Candidate]:
+    """The album of the series that the file's *title* names, when the album of the file's number is not it: some collections are numbered
+    by another edition's order (the file says ``T09 - La vallée des crotales`` and the site has that title as tome 7). ``None``: the number
+    stands (the file has no title, the title fits the numbered album, or no album is clearly the one)."""
+    albums = getattr(source, "albums_of_series", None)
+    if albums is None:
+        return None
+    own = set(fold(name).split())
+    words = [w for part in title_and_volume(path)[0] for w in re.split(r"\W+", part) if w and w not in own and w not in STOPWORDS and len(w) >= 3]  # (`l'ombre` is `l` and `ombre`)
+    if not words:
+        return None
+    if by_volume is not None and _fit(words, _title_words(source, by_volume, name)) >= TITLE_DOES_NOT_FIT:
+        return None
+    scored = []
+    for album in albums(key):
+        title = _title_words(source, album, name)
+        if len(title) >= 2 or (len(title) == 1 and len(title[0]) >= 6):
+            scored.append((_fit(words, title), album))
+    scored.sort(key=lambda pair: -pair[0])
+    if not scored or scored[0][0] < TITLE_FITS or (len(scored) > 1 and scored[1][0] == scored[0][0]):
+        return None  # none is clearly the one, or two are equally good
+    return scored[0][1] if scored[0][1] != by_volume else None
+
+
+def _album_in_series(source, key: str, name: str, volume: int, own: list[Match], path: Optional[str] = None) -> Optional[Candidate]:
     pool = [(m.candidate, m.score) for m in own] + list(source.candidates(f"{name} {volume}", limit=10))
     best: Optional[tuple[Candidate, float]] = None
     for candidate, score in pool:
@@ -178,7 +221,9 @@ def _album_in_series(source, key: str, name: str, volume: int, own: list[Match])
         if series is not None and series.source_id == key and candidate.volume == volume:
             if best is None or score > best[1]:
                 best = (candidate, score)
-    return best[0] if best else None
+    by_volume = best[0] if best else None
+    named = _album_by_title(source, key, name, path, by_volume) if path else None
+    return named or by_volume
 
 
 def propose_for_series(source, key: str, name: str, paths: list[str],
@@ -189,7 +234,7 @@ def propose_for_series(source, key: str, name: str, paths: list[str],
     numbered = [path for path in paths if volumes[path] is not None]
     proposal = SeriesProposal(name, key, with_volume=len(numbered), total=len(paths))
     for path in numbered:
-        found = _album_in_series(source, key, name, volumes[path], matches.get(path, []))
+        found = _album_in_series(source, key, name, volumes[path], matches.get(path, []), path)
         if found is not None:
             proposal.mapping[path] = found
     return proposal if proposal.mapping else None

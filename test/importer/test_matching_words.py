@@ -249,3 +249,23 @@ def test_the_word_index_holds_its_positions_in_arrays_and_finds_the_same_albums(
     postings = source._word_index()
     assert postings and all(type(positions) is array for positions in postings.values())
     assert sorted(source._pool(["nains"])) == sorted(pos for pos, cand in enumerate(source._load_index()) if "nains" in cand.name.split())
+
+
+@pytest.mark.parametrize("short, full, dropped", [
+    ("cass", "casse", True), ("fantme", "fantome", True), ("gnral", "general", True), ("tte", "tete", True),
+    ("casque", "casse", False),  # a letter that is not an accented one is not "dropped"
+    ("cass", "cassis", False), ("abc", "abc", False), ("ab", "abcd", False),
+])
+def test_a_word_that_lost_its_accented_letters(short, full, dropped):
+    from bdnex.importer.bedetheque.bedetheque import drops_accents
+
+    assert drops_accents(short, full) is dropped
+
+
+def test_an_album_whose_words_are_all_there_but_one_lost_its_accent_still_scores_high():
+    from bdnex.importer.bedetheque.bedetheque import Bedetheque
+
+    cand = Candidate("1", "https://www.bedetheque.com/BD-Blueberry-Tome-18-Nez-casse-640.html", "blueberry 18 nez casse", 18)
+    exact, _ = Bedetheque._score_parts("lieutenant blueberry charlier giraud nez casse".split(), cand)
+    lost, _ = Bedetheque._score_parts("lieutenant blueberry charlier giraud nez cass".split(), cand)
+    assert lost >= 70 and lost < exact  # (it was 51: "cass" was not "casse")

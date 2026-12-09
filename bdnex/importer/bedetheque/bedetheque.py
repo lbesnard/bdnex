@@ -244,6 +244,29 @@ def _kept_facts(library) -> dict:
     return facts
 
 
+ACCENT_LETTERS = frozenset("aceinouy")  # what a letter that carries an accent (é ô ç ñ ü...) becomes once folded
+
+
+def drops_accents(short: str, full: str) -> bool:
+    """``short`` is ``full`` with one or two accented letters deleted: file names that lost them to a bad encoding
+    (``Gnral`` for ``general``, ``fantme`` for ``fantome``, ``tte`` for ``tete``)."""
+    gap = len(full) - len(short)
+    if gap < 1 or gap > 2:
+        return False
+    found = 0
+    for letter in full:
+        if found < len(short) and short[found] == letter:
+            found += 1
+        elif letter not in ACCENT_LETTERS:
+            return False
+    return found == len(short)
+
+
+def near_word(word: str, other: str) -> bool:
+    """The same word, misspelt a little (four letters or more: short ones are too alike) or without its accented letters (three or more)."""
+    return (len(word) > 3 and fuzz.ratio(word, other) >= 85) or (len(word) >= 3 and drops_accents(word, other))
+
+
 class Bedetheque:
     """Look albums up on Bédéthèque, through the library cache.
 
@@ -691,6 +714,8 @@ class Bedetheque:
             if postings is None and len(word) > 3:
                 near = process.extract(word, list(index), scorer=fuzz.ratio, limit=3, score_cutoff=85)
                 postings = [pos for other, _, _ in near for pos in index[other]]
+                if not postings:  # a name that lost its accented letters (`Gnral`): the words it is one of
+                    postings = [pos for other in index if drops_accents(word, other) for pos in index[other]]
             if postings and len(postings) <= MAX_POSTINGS:  # too common a word narrows nothing
                 pool.update(postings)
         return pool
@@ -703,10 +728,10 @@ class Bedetheque:
         """
         cand_words = [w for w in cand.name.split() if not (w.isdigit() and len(w) <= 3)]  # volumes out, years in
         known = set(cand_words)
-        hits = sum(1 for w in words if w in known
-                   or (len(w) > 3 and any(fuzz.ratio(w, c) >= 85 for c in cand_words)))
+        hits = sum(1 for w in words if w in known or any(near_word(w, c) for c in cand_words))
         coverage = hits / len(words)
-        extra = sum(1 for c in cand_words if c not in words and not c.isdigit())  # years do not count
+        present = {c: c in words or any(near_word(w, c) for w in words) for c in cand_words}
+        extra = sum(1 for c in cand_words if not present[c] and not c.isdigit())  # years do not count
         closeness = fuzz.ratio(" ".join(words), " ".join(cand_words))
         score = 60 * coverage + 0.4 * closeness - min(extra, 6) * 1.5 * coverage
         parts = [f"{hits} of {len(words)} words of the name found: {60 * coverage:.0f}",
@@ -716,9 +741,10 @@ class Bedetheque:
         # every word of the album name is in the file name: the rest is probably author names
         title = {c for c in cand_words if not c.isdigit()}
         distinctive = len(title) >= 3 or (len(title) == 2 and sum(map(len, title)) >= 12)
-        if distinctive and all(c in words for c in title):
+        if distinctive and all(present[c] for c in title):
             unexplained = sum(1 for w in words if w not in known)
-            floor = 85 - 2 * min(unexplained, 5)
+            spelt = sum(1 for c in title if c not in words)  # present only as a misspelt or accent-less word: a little less sure
+            floor = 85 - 2 * min(unexplained, 5) - 4 * min(spelt, 3)
             if floor > score:
                 parts.append(f"every word of the album's name is in the file name: at least {floor}")
             score = max(score, floor)
@@ -754,6 +780,19 @@ class Bedetheque:
         query = sitemap.remove_common_words(name)
         hits = process.extract(query, [c.name for c in index], scorer=fuzz.ratio, limit=limit)
         return [(index[pos], score) for _, score, pos in hits]
+
+    def albums_of_series(self, key: str) -> list[Candidate]:
+        """The albums of a series (its key is ``partial_info(...).series.source_id``), from the album list alone: the series is the start of
+        the address (``BD-Bob-Morane-03-Lombard-Tome-7-...``). No page is read, so it is only as good as the addresses are: an album
+        listed without ``-Tome-N-`` has no series here."""
+        if getattr(self, "_by_series", None) is None:
+            groups: dict[str, list[Candidate]] = {}
+            for cand in self._load_index():
+                series = parser.partial_album_info(cand).series
+                if series is not None:
+                    groups.setdefault(series.source_id, []).append(cand)
+            self._by_series = groups
+        return self._by_series.get(key, [])
 
     def _numeric_titles(self) -> dict[tuple[str, ...], list[int]]:
         """Albums whose title is made only of small numbers (``14-18``, ``666``): numbers -> positions in the index.

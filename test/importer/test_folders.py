@@ -195,3 +195,40 @@ def test_a_folder_of_a_numeric_series_is_taken_for_a_series(tmp_path):
     proposal = propose_series(src, paths, {path: find_matches(src, path) for path in paths})
     assert proposal is not None and proposal.name == "14 18" and proposal.solid
     assert [proposal.mapping[p].volume for p in paths] == [2, 3, 4, 5, 6, 7, 8, 9]
+
+
+# ------------------------------------------------- a file's title against its number
+def _titled(volume, title, ident, series="Bob Morane"):
+    slug = f"{series.replace(' ', '-')}-Tome-{volume}-{title.replace(' ', '-')}"
+    return Candidate(str(ident), f"https://www.bedetheque.com/BD-{slug}-{ident}.html", f"{series.lower()} {volume} {title.lower()}", volume)
+
+
+@pytest.fixture
+def morane(tmp_path):
+    src = Bedetheque(Library(tmp_path / "m.sqlite"))
+    albums = {7: _titled(7, "La vallee des crotales", 1), 9: _titled(9, "Le secret des 7 temples", 2), 12: _titled(12, "Les fils du dragon", 3),
+              1: _titled(1, "Le temple des dinosaures", 4), 2: _titled(2, "Les sept croix de plomb", 5)}
+    src._index = list(albums.values())
+    return src, albums
+
+
+def test_when_the_title_names_another_album_than_the_number_the_title_wins(morane):
+    src, albums = morane
+    files = names("Bob Morane - T09 - La Vallée Des Crotales.pdf", "Bob Morane - T12 - Le secret des sept temples.pdf", folder="/c/Series/Bob Morane")
+    proposal = propose_series(src, files, {files[0]: hits((albums[9], 79.0)), files[1]: hits((albums[12], 80.0))})
+    assert proposal.mapping[files[0]] == albums[7]  # the file says 9, its title is tome 7's
+    assert proposal.mapping[files[1]] != albums[12]  # its title is "Le secret des 7 temples"
+
+
+def test_a_file_with_no_title_keeps_the_album_of_its_number(morane):
+    src, albums = morane
+    files = names("Bob Morane - T09.pdf", "Bob Morane - T12.pdf", folder="/c/Series/Bob Morane")
+    proposal = propose_series(src, files, {files[0]: hits((albums[9], 79.0)), files[1]: hits((albums[12], 80.0))})
+    assert [proposal.mapping[f] for f in files] == [albums[9], albums[12]]
+
+
+def test_a_title_that_fits_the_numbered_album_changes_nothing(morane):
+    src, albums = morane
+    files = names("Bob Morane - T09 - Le secret des sept temples.pdf", "Bob Morane - T12 - Les fils du dragon.pdf", folder="/c/Series/Bob Morane")
+    proposal = propose_series(src, files, {files[0]: hits((albums[9], 90.0)), files[1]: hits((albums[12], 90.0))})
+    assert [proposal.mapping[f] for f in files] == [albums[9], albums[12]]
