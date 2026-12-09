@@ -833,16 +833,16 @@ async function drawLibrary(params, page = { id: "library" }) {
       state.search ? el("button", { disabled: !state.count || !canChange(), title: "Open the form for every file of this search at once: set the series, the collection, the publisher… on all of them",
         onclick: async () => { state.ticked.clear(); await tickAll(); if (state.ticked.size) bulkDialog([...state.ticked]); } }, `Edit all ${state.count} of this search…`) : null,
       // the two are exclusive (both would list everything): ticking one unticks the other
-      ...[[NOT_CONFIRMED, CONFIRMED, " only not confirmed", "List only the files you have not confirmed yet (the filter Review: not confirmed): the ones you confirm leave the list"],
+      // (one on top of the other: they take the width of one)
+      el("span", { class: "tick-stack" }, [[NOT_CONFIRMED, CONFIRMED, " only not confirmed", "List only the files you have not confirmed yet (the filter Review: not confirmed): the ones you confirm leave the list"],
           [CONFIRMED, NOT_CONFIRMED, " only confirmed", "List only the files you have confirmed (the filter Review: confirmed): the ones to tick and push to Komga, for example"]].map(([mine, other, label, title]) =>
         el("label", { class: "tick", title },
-          el("input", { type: "checkbox", checked: state.facets.has(mine), onchange: e => { state.facets.delete(other); e.target.checked ? state.facets.add(mine) : state.facets.delete(mine); changed(); } }), label)),
+          el("input", { type: "checkbox", checked: state.facets.has(mine), onchange: e => { state.facets.delete(other); e.target.checked ? state.facets.add(mine) : state.facets.delete(mine); changed(); } }), label))),
       scoped && state.scope === "to check" ? el("button", { class: "primary", disabled: !n || !canChange(), title: canChange() ? "Write the tags and move the ticked files: their tags are written and they move from the holding folder into the collection, where the `paths` template puts them (`bdnex undo` takes it back)" : "Read-only server: `api.allow_changes` lets you do this",
         onclick: () => actionDialog(ACTIONS.find(a => a.command === "move"), [...state.ticked], `the ${n} ticked file(s)`, false) }, n ? `Write and move the ${n} ticked` : "Write and move the ticked") : null,
-      el("span", { class: "hint" }, n ? `${n} ticked` : "none ticked"),
       el("button", { disabled: !target.length || !canChange(), title: "Choose the album of the ticked files (or of the file you are looking at): search, an address, a whole series by volume, Comic Vine",
         onclick: () => linkDialog(target) }, n > 1 ? `Match the ${n} ticked with an album…` : "Match with an album…"),
-      n ? el("button", { disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green, as the review screen's k on marked files",
+      n ? el("button", { class: "keep", disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green, as the review screen's k on marked files",
         onclick: () => decideTicked("keep") }, `Confirm the ${n} ticked`) : null,
       n ? el("button", { disabled: !canChange(), title: "Remove the match with the online album (Bédéthèque): for a file that was matched to the wrong book. It stays on disk and in the library, with no album, and is not matched again by itself",
         onclick: async () => (await askYes(`Remove the match of the ${n} ticked file(s) with their online albums (they were the wrong books)? The files stay on disk, with no album.`, "Unlink", true)) && decideTicked("unlink") }, `Unlink the ${n} ticked`) : null,
@@ -858,12 +858,12 @@ async function drawLibrary(params, page = { id: "library" }) {
           every ? "♥ Not favorite" : "♡ Mark as favorite");
       })(),
       el("a", { class: "btn", href: "#/dupes?staged=1", title: "The Duplicates page, only the pairs with a file the watch imported that waits in the holding folder" }, "⧉ Duplicates of the imported"),
-      el("span", { class: "viewmode", role: "group", "aria-label": "how the files are shown" }, [["details", "☰", "Details"], ["small", "▦", "Small icons"], ["large", "▩", "Large icons"], ["compare", "▥", "Compare covers with Bédéthèque"]].map(([id, icon, text]) =>
+      el("span", { class: "viewmode keep", role: "group", "aria-label": "how the files are shown" }, [["details", "☰", "Details"], ["small", "▦", "Small icons"], ["large", "▩", "Large icons"], ["compare", "▥", "Compare covers with Bédéthèque"]].map(([id, icon, text]) =>
         el("button", { type: "button", title: text, "aria-pressed": String(state.view === id), class: state.view === id ? "on" : "",
           onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),
       el("details", { class: "acts actions" }, el("summary", { class: "btn" }, "Actions ▾"), el("div", { class: "menu" },
         ACTIONS.map(action => el("button", { type: "button", class: action.trash ? "danger-item" : "", disabled: action.trash ? !state.ticked.size || !canChange() : !state.count, title: action.trash && !state.ticked.size ? "Tick the files to move to the trash first" : action.help.replace(/`/g, ""),
-          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, actionIcon(action), el("span", {}, action.label)))))], i => i === panelButton);
+          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, actionIcon(action), el("span", {}, action.label)))))], i => i === panelButton || i.classList.contains("keep"));  // (what is used all the time stays: the ticked files' Confirm, the four views)
   }
 
   // the dialogs (one form for the ticked files, another version, choose the album) are a factory of their own: the Duplicates page opens them too

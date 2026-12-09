@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **Library toolbar**: "Confirm the N ticked" and the four view buttons stay in the row whatever the width (they are used all the time), the two "only (not) confirmed" boxes sit one above the other, and the "none ticked" text is gone, so less goes into "More".
+
 ### After upgrading (do this once, in this order)
 1. **Back up the database first** (copy the library file while no bdnex command runs, or `sqlite3 bdnex.sqlite ".backup copy.sqlite"` while the server runs). This release moves the library schema up to **v26**: an older bdnex refuses it, and bdnex keeps `<library>.bak-v<old version>` when it upgrades.
 2. **`bdnex reparse`** (offline, no download; `-n` previews it, `bdnex reparse series:gunnm` does one series): stores **every edition** each album page lists, for the albums you already have. Your manual edits (collection, category, publisher...) are kept. Nothing breaks if you skip it, because the editions are then read from the stored page each time; an album whose page was never fetched needs `bdnex import --fetch` first.

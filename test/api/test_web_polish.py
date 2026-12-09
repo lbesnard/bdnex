@@ -70,7 +70,7 @@ def test_a_toolbar_that_does_not_fit_puts_the_rest_in_a_more_menu_and_the_librar
     """Read from the source; the behaviour was driven in headless Chromium at 380, 600 and 1300 px (a menu, a sub menu, one line, a click elsewhere closes it)."""
     lib, app, css = read("library.js"), read("app.js"), read("app.css")
     assert "function setRow(" in lib and "function layoutRow(" in lib and 'class: "actions more-menu"' in lib
-    assert "setRow(bar, [panelButton," in lib and "i => i === panelButton);" in lib  # the Library's toolbar: the folders button stays, the rest may go
+    assert "setRow(bar, [panelButton," in lib and "i => i === panelButton || i.classList.contains(\"keep\"));" in lib  # the Library's toolbar: the folders button stays, the rest may go
     assert "setRow(row, [" in app and 'class: "row r-buttons"' in app  # and the Review card's buttons
     assert ".more-menu .menu .actions > .menu" in css  # Actions ▾ opens inside the More menu, as a sub menu
 
