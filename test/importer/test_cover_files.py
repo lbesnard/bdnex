@@ -656,3 +656,38 @@ def test_the_vote_asks_the_matcher_for_a_longer_list_and_only_adds_to_the_one_it
     assert got[0] is base and [m.candidate.source_id for m in got[1:]] == [m.candidate.source_id for m in extra][:len(got) - 1]  # appended, none twice
     env.session.settings.match.cover_vote_tries = 1
     assert env.session._deeper(path, mine) == mine  # nothing to add for one try
+
+
+def test_a_partial_record_is_read_through_its_address_and_a_full_one_as_it_is(tmp_path, monkeypatch):
+    """A partial record (made from the album list) has no editions: the page, once read and stored, has. Only its address is passed on then."""
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 5, 5, 5, 5])
+    candidate = matches[0].candidate
+    monkeypatch.setattr(env.session.library, "find_album", lambda source, source_id: 7)
+    monkeypatch.setattr(env.session.library, "get_album", lambda album_id: {"source_id": "x", "url": "https://x/partial", "extra": {"partial": True}})
+    assert env.session._album_record(candidate) == {"source": env.session.source.name, "source_id": candidate.source_id, "url": candidate.url, "cover_url": None}
+    full = {"source_id": "x", "url": "https://x/full", "extra": {"editions": [{"id": "a"}, {"id": "b"}]}}
+    monkeypatch.setattr(env.session.library, "get_album", lambda album_id: full)
+    assert env.session._album_record(candidate) is full
+
+
+def test_the_albums_not_looked_at_further_still_count_in_the_vote_and_the_page_reader_is_closed(tmp_path, monkeypatch):
+    """After a match the other albums keep their main-cover score (the winner must lead them), and the pages not asked for are not waited for."""
+    from bdnex.importer import covers
+
+    closed = []
+
+    def prefetch(urls, *a, **k):
+        try:
+            for url in urls:
+                yield url, None
+        finally:
+            closed.append(True)
+
+    env, path, matches, downloaded = _editions_env(
+        tmp_path, monkeypatch, lambda lib, album: [{"id": "a"}, {"id": "b"}] if album["source_id"] == "0" else [], {"a": 3.0, "b": 75.0})
+    monkeypatch.setattr(env.session.source, "prefetch", prefetch)
+    local = covers.front_cover(path, "cbz")
+    pool = env.session._pool_of(matches, [])
+    scored, missing = env.session._compare_covers(path, local, pool)
+    assert [m.candidate.source_id for _, m in scored] == ["0", "1", "2"] and scored[0][0] == 75.0  # all three, the first with its edition's score
+    assert closed == [True]
