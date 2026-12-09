@@ -342,8 +342,30 @@ const VIEWS = {
     if (!canChange()) out.push(el("p", { class: "hint warn" }, rich("This server is read-only: start it with `api.allow_changes: true` (or `--allow-changes`) to answer here. Meanwhile `bdnex review` does the same in the terminal.")));
     if (!data.items.length) out.push(el("div", { class: "panel" }, "Nothing waits for a review."));
     const list = el("div", { class: "review" });
+    // The Library's own dialogs (choose another album, edit, choose the edition) on top of this page, as on the Duplicates page: the same `libraryDialogs`
+    let asked = null;  // the card the dialog was opened from
+    const status = el("p", { class: "hint", role: "status" });
+    const hostState = { items: data.items.map(i => ({ file_id: i.file_id, name: i.path.split("/").pop() })), ticked: new Set(), current: null };
+    const follow = (id, text) => { status.className = "hint warn"; status.replaceChildren(`${text}: going on in the background. `, el("a", { href: "#/tasks?job=" + id }, "See the task")); };
+    const dialogs = libraryDialogs({ state: hostState, status, reloadAll: () => settled(), drawTable() {}, drawBar() {}, followOperation: follow, followJob: id => follow(id, "Reading the album pages") });
+    // after a dialog: when the file is now linked to another album, the card is done (what it asked about no longer applies): it says so and goes
+    const settled = async () => {
+      if (!asked) return;
+      const { item, card } = asked;
+      try {
+        const now = await api(`/api/browse/file/${item.file_id}`);
+        if ((now.album ? now.album.id : null) !== (item.album.id || null)) {
+          card.replaceWith(el("div", { class: "panel r-card r-done" }, el("p", { class: "ok" }, "\u2713 ", item.path.split("/").pop(), " is now linked to ", el("strong", {}, now.album ? label(now.album) : "no album"), "."),
+            el("a", { href: "#/library?file=" + item.file_id }, "Open it in the Library")));
+          refreshBadge();
+        }
+      } catch (e) { /* the card stays as it was */ }
+    };
     const drawCard = item => {
       const card = el("div", { class: "panel r-card" });
+      const ask = which => () => { asked = { item, card }; return dialogs[which]([item.file_id]); };
+      const editionBox = el("div", { class: "edition-box" });
+      api(`/api/browse/file/${item.file_id}`).then(d => fill(editionBox, editionRow({ file_id: item.file_id, album_id: item.album.id }, d.editions, () => { asked = { item, card }; settled(); }))).catch(() => {});
       const answer = async action => {
         try { await api(`/api/review/${item.file_id}`, { method: "POST", body: { action } }); card.remove(); refreshBadge(); }
         catch (e) { card.append(el("p", { class: "err" }, e.message)); }
@@ -357,12 +379,20 @@ const VIEWS = {
         el("div", { class: "r-text" }, el("h3", {}, label(item.album)), el("p", { class: "warn" }, item.reason),
           factsTable(item),
           el("p", { class: "path" }, item.path),
-          el("div", { class: "row" },
-            el("button", { class: "primary", disabled: !canChange(), onclick: () => answer("keep") }, "Keep the match"),
-            el("button", { disabled: !canChange(), onclick: async () => (await askYes("Unlink this file from the album? It stays on disk.", "Unlink", true)) && answer("unlink") }, "Unlink"),
-            el("button", { onclick: open }, "Compare closely…"),
-            item.album.id ? el("button", { onclick: () => albumDialog(item.album.id) }, "The album's details") : null,
-            safeUrl(item.album.url) ? el("a", { class: "btn", href: safeUrl(item.album.url), target: "_blank", rel: "noopener noreferrer" }, "The album's page ↗") : null)));
+          editionBox,
+          (() => {
+            const row = el("div", { class: "row r-buttons" });
+            setRow(row, [
+              el("button", { class: "primary", disabled: !canChange(), onclick: () => answer("keep") }, "Keep the match"),
+              el("button", { disabled: !canChange(), onclick: async () => (await askYes("Unlink this file from the album? It stays on disk.", "Unlink", true)) && answer("unlink") }, "Unlink"),
+              el("button", { onclick: open }, "Compare closely…"),
+              el("button", { disabled: !canChange(), title: "The Library's dialog to choose another album for this file: search, an address, a whole series by volume", onclick: ask("linkDialog") }, item.album.id ? "Match with a different album…" : "Search for its album…"),
+              el("button", { disabled: !canChange(), title: "The Library's form for this file: every field, kind, volume", onclick: ask("bulkDialog") }, "Edit…"),
+              item.album.id ? el("button", { onclick: () => albumDialog(item.album.id) }, "The album's details") : null,
+              safeUrl(item.album.url) ? el("a", { class: "btn", href: safeUrl(item.album.url), target: "_blank", rel: "noopener noreferrer" }, "The album's page ↗") : null],
+              i => i.classList && i.classList.contains("primary"));
+            return row;
+          })()));
       return card;
     };
     // 1,500 cards at once is a page a million pixels tall: twenty at a time, the next ones as you reach the end
@@ -376,7 +406,7 @@ const VIEWS = {
     if (data.items.length) out.push(el("p", { class: "hint" }, `${data.items.length} match(es) wait for a look.`));
     next();
     autoLoad(more);
-    render(...out, list, more);
+    render(...out, status, list, more);
   } },
 
   health: { name: "Health", icon: "✚", async draw() {
