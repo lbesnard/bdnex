@@ -275,6 +275,8 @@ SPECS: dict[str, Spec] = {
     # `check` alone changes nothing: it is the preview of `check --fix` (the command has no -n)
     "check-fix": Spec("Check the library, removing empty series and dead records", True,
                       _simple("check_cmd", lambda o, s: [] if o.get("preview", True) else ["--fix"])),
+    # a copy of the library file (SQLite's online backup: one consistent state, checked before it is kept; nothing of the library changes): the page's menu offers it
+    "backup": Spec("Back up the library now", True, _simple("backup_cmd", lambda o, s: []), preview=False),
     "duplicates": Spec("Find duplicates", False, _simple("duplicates_cmd", lambda o, s: [])),
     "duplicates-covers": Spec("Compare the first pages of every file (for the duplicates page)", True,
                               _simple("duplicates_cmd", lambda o, s: ["--covers"]), preview=False, listed=False),

@@ -1323,7 +1323,7 @@ function drawNav() {
     el("button", { type: "button", class: "nav-extra", onclick: () => { const t = $("#theme-toggle"); if (t) { t.click(); drawNav(); } } },
       "◐ Theme: " + ({ light: "day", dark: "night" }[(() => { try { return localStorage.getItem("bdnex.theme"); } catch (e) { return null; } })()] || "system")),
     ...(app.overview && app.overview.login_required ? [el("button", { type: "button", class: "nav-extra", onclick: logout }, "⎋ Log out")] : [])),
-    ...Object.entries(VIEWS).map(([id, v]) => el("a", { href: "#/" + id, "aria-current": id === here ? "page" : null },
+    ...Object.entries(VIEWS).filter(([id]) => !MENU_VIEWS.includes(id)).map(([id, v]) => el("a", { href: "#/" + id, "aria-current": id === here ? "page" : null },
     el("span", {}, v.icon), v.name, id === "review" && app.overview && app.overview.review ? el("span", { class: "count" }, app.overview.review) : null)),
   );  // (on a phone the theme switch and Log out are the first line of this menu: the bar keeps undo and redo)
 }
@@ -1498,6 +1498,77 @@ document.addEventListener("keydown", e => {
     if (button && !button.hidden && !button.disabled) { e.preventDefault(); turn(back); }
   }
 });
+// The menu at the top right (it replaced the Log out button, which is its last line): back up the library now, when the last copy was made, Settings, Paths, Log out.
+const MENU_VIEWS = ["settings", "paths"];  // pages that are in this menu and not in the side bar
+let adminCopies = null;  // the line that says when the last copy was made (read when the menu opens, not at every redraw)
+let backupState = { phase: "idle", text: "" };  // idle | running | done | failed: the menu is drawn from it (it is redrawn while a copy is made), and so is the icon
+let backupTimer = 0;
+function setBackup(phase, text = "") {
+  backupState = { phase, text };
+  clearTimeout(backupTimer);
+  if (phase === "done" || phase === "failed") backupTimer = setTimeout(() => setBackup("idle"), 9000);  // the tick stays a few seconds; the button is free all the time but while it runs
+  const top = $("#admin-top");
+  if (top) { top.classList.toggle("busy", phase === "running"); top.classList.toggle("done", phase === "done"); top.classList.toggle("bad", phase === "failed"); }
+  drawAdmin();
+}
+let databaseOpen = false;  // the Database part of the menu stays as it is while the menu is drawn again (a copy being made redraws it)
+function drawAdmin() {
+  const box = $("#admin-items");
+  if (!box) return;
+  const o = app.overview, shut = () => { const d = $("#admin-menu"); if (d) d.open = false; };
+  const phase = backupState.phase;
+  adminCopies = el("div", { class: "hint admin-copy" }, "…");
+  const label = phase === "running" ? [el("span", { class: "spin", "aria-hidden": "true" }), " Backing up the library…"]
+    : phase === "done" ? [el("span", { class: "tick" }, "\u2713"), " " + (backupState.text || "Backup done")]
+    : phase === "failed" ? [el("span", { class: "cross" }, "\u2717"), " " + (backupState.text || "The backup did not finish")]
+    : ["\u2B07 Back up the library now"];
+  const database = el("details", { class: "admin-sub", ...(databaseOpen ? { open: "" } : {}) }, el("summary", {}, "\u26C1 Database"),
+    el("div", { class: "admin-sub-body" }, adminCopies,
+      // (the menu stays open: the button is where the wheel, then the tick, are seen)
+      el("button", { type: "button", class: "admin-backup " + phase, disabled: phase === "running" || !canChange(), "aria-live": "polite",
+        title: canChange() ? "Make a copy of the library file now (checked before it is kept; nothing of the library changes). You can make another one just after" : "Read-only server: `api.allow_changes` lets you do this",
+        onclick: () => backupNow() }, ...label)));
+  database.addEventListener("toggle", () => { databaseOpen = database.open; if (database.open) loadCopies(); });
+  box.replaceChildren(database,
+    el("a", { href: "#/settings", onclick: shut }, "\u2699 Settings"),
+    el("a", { href: "#/paths", onclick: shut }, "\u21C6 Paths"),
+    ...(o && o.login_required ? [el("button", { type: "button", class: "danger-item", onclick: () => { shut(); logout(); } }, "\u238B Log out")] : []));
+  if (databaseOpen) loadCopies();
+}
+function loadCopies() {
+  const line = adminCopies;
+  if (!line) return;
+  const when = at => new Date(at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  api("/api/backups").then(b => {
+    const last = b.copies[0];
+    line.className = "hint admin-copy" + (b.error ? " warn" : "");
+    line.replaceChildren(...[last ? `Last copy: ${when(last.at)} (${size(last.size)}); ${b.copies.length} kept in ${b.folder}` : `No copy yet in ${b.folder}`,
+      b.error ? el("div", {}, "The last try failed: " + b.error) : null, b.enabled ? null : el("div", {}, "backup.enabled is false: none is made by itself")].filter(Boolean));  // (a null child prints "null")
+  }).catch(() => line.replaceChildren("The copies could not be listed"));
+}
+async function backupNow() {
+  if (!canChange()) { toast("Read-only server: `api.allow_changes` lets you do this."); return; }
+  if (backupState.phase === "running") return;
+  let job;
+  try { job = await api("/api/jobs", { method: "POST", body: { command: "backup", queue: true, preview: false } }); } catch (e) { setBackup("failed", e.message); alert(e.message); return; }
+  setBackup("running");
+  for (let waited = 0; waited < 1800; waited += 1) {  // a copy of a big library takes a minute or two: looked at every second at first, then every three
+    await new Promise(r => setTimeout(r, waited < 15 ? 1000 : 3000));
+    let now;
+    try { now = await api(`/api/jobs/${job.id}`); } catch (e) { setBackup("idle"); return; }
+    if (now.status === "queued" || now.status === "running") continue;
+    const said = (now.lines || []).map(l => String(l).replace(/\x1b\[[0-9;]*m/g, "").trim()).filter(Boolean).pop();  // what `bdnex backup` said: the copy made, or why none
+    const text = (said || "").replace(/^\S+\s+/, "").replace(/^done\s+/, "Copy made: ").replace(/\s*\[[a-z ]+\]\s*$/, "");  // (without its leading mark and the reason in brackets)
+    toast(now.status === "done" ? (said || "Backup done.") : `The backup did not finish (${now.status}): ${said || "see the Tasks page"}.`);
+    setBackup(now.status === "done" ? "done" : "failed", text);
+    loadCopies();
+    return;
+  }
+  setBackup("idle");
+}
+// a menu left open closes when you press elsewhere
+document.addEventListener("click", e => { const d = $("#admin-menu"); if (d && d.open && !d.contains(e.target)) d.open = false; });
+
 async function logout() {
   try { await fetch("/api/logout", { method: "POST", headers: { "X-Requested-With": "bdnex" } }); } catch (e) { /* the page reloads anyway */ }
   location.reload();
@@ -1560,8 +1631,7 @@ function drawMode() {
   const stamp = $("#build");
   if (stamp && o && o.build) { stamp.textContent = o.build.label; stamp.title = o.build.commit ? `bdnex ${o.build.version}, ${o.build.ahead ? o.build.ahead + " commit(s) after it, " : ""}commit ${o.build.commit}${o.build.dirty ? " (with changes not committed)" : ""}` : `bdnex ${o.build.version}`; }
   drawUndo(o);
-  const top = $("#logout-top");
-  if (top) { top.hidden = !(o && o.login_required); top.onclick = logout; }
+  drawAdmin();
   $("#mode").replaceChildren(...[o ? el("b", { class: o.allow_changes ? "on" : "" }, o.allow_changes ? "changes allowed" : "read-only") : null,
     o && o.watch && o.watch.enabled ? el("div", { title: "Settings: watch.enabled" }, `watching the sources every ${o.watch.every} min`) : null,
     o && o.busy ? el("div", { class: "busy-note" }, "a job is running" + (o.queued ? `, ${o.queued} waiting` : ""),

@@ -86,7 +86,7 @@ def test_the_remember_me_box_is_not_stretched_to_the_width_of_the_login_inputs()
 def test_the_login_has_an_eye_to_show_the_password_and_the_page_a_log_out_at_the_top_right():
     login, js, page, script = ((STATIC / n).read_text() for n in ("login.html", "login.js", "index.html", "app.js"))
     assert 'id="show-pass"' in login and 'pass.type = show ? "text" : "password"' in js
-    assert 'id="logout-top"' in page and 'top.hidden = !(o && o.login_required)' in script
+    assert 'id="admin-menu"' in page and 'o && o.login_required ? [el("button", { type: "button", class: "danger-item", onclick: () => { shut(); logout(); } }' in script  # Log out is the last line of the menu
     assert "did not keep the login" in js  # a browser that drops the cookie says so, not a silent return to the form
 
 

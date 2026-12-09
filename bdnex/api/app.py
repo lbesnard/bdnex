@@ -784,6 +784,22 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         fine = folders.fine_folders(lib)
         return sum(1 for folder in checks if folder not in fine)
 
+    @app.get("/api/backups", dependencies=guarded, summary="The copies of the library kept in `backups/` (newest first), and what `backup.*` says")
+    def backups():
+        from bdnex.library import backup as _backup
+
+        folder = _backup.folder_of(settings)
+        state = _backup.read_state(folder)
+        kept = []
+        for path in _backup.copies(folder):
+            try:
+                info = path.stat()
+            except OSError:
+                continue  # (pruned while we looked)
+            kept.append({"name": path.name, "size": info.st_size, "at": info.st_mtime})
+        return {"folder": str(folder), "enabled": settings.backup.enabled, "every_hours": settings.backup.every_hours,
+                "keep_days": settings.backup.keep_days, "error": state.get("error"), "copies": kept}
+
     @app.get("/api/overview", dependencies=guarded, summary="Counts and the state of the library, for the front page")
     def overview(lib: Library = Depends(library)):
         from bdnex.api import browse_api
