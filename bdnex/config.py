@@ -143,6 +143,7 @@ class Import(_Section):
 class Duplicates(_Section):
     keys: list[Literal["series", "volume", "title"]] = Field(min_length=1)
     action: Literal["ask", "skip", "keep_both", "replace"]
+    unasked: Literal["spare", "skip"] = "spare"  # with `action: ask`, a run that never asks (--auto=all, the watch) and finds the album already has a file: link it as a spare version, or leave it
     prefer: list[Literal["cbz", "cbr", "pdf"]] = Field(min_length=1)
     versions_dir: str = Field(min_length=1)
     versions_place: Literal["top", "beside"] = "top"  # top: `<collection>/_versions/<the album's path>`; beside: a `_versions` folder inside the album's own folder

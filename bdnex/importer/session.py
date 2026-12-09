@@ -756,7 +756,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         if album_action == "keep_both" and any(
                 f["path"] != os.path.abspath(path) and not f["spare"] for f in self.library.files_for_album(album_id)):
             self.library.set_file_fields(path, spare=1)  # another file is the main one: this is a spare version
-            note = "; ".join(n for n in (note, "kept as a spare version") if n)
+            note = "; ".join(n for n in (note, "kept as a spare version of the file that holds this album: `bdnex duplicates` (or the Duplicates page) decides") if n)
         elif before is not None and before.get("spare"):
             self.library.set_file_fields(path, spare=0)  # linked again to an album where it is the only file: not a spare of anything
         outcome = PARTIAL if partial else TAGGED
@@ -834,6 +834,11 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         """``skip`` (keep the existing files), ``keep_both`` or ``replace`` (the existing files go to the trash)."""
         if self.duplicates == "keep_both":
             return "keep_both"  # only the library changes (the file becomes a spare version): safe with `--database-only`
+        if (what == "album already linked" and not self.pretend and (self.park or self.auto == "all") and self.settings.duplicates.action == "ask"
+                and self.settings.duplicates.unasked == "spare"):
+            # nobody can be asked: the file was matched to this album (by its name, or by its cover), so it is linked to it, as a spare version of the file that holds it,
+            # and the Duplicates page is where you look at the pair (a reprint, a copy, a wrong match). Only the library changes: also fine with --database-only
+            return "keep_both"
         if self.files_untouched:
             return "skip"  # `replace` would put a file in the trash, `keep_both` may move one: neither is allowed
         action = self.settings.duplicates.action

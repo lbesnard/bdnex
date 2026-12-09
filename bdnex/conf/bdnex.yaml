@@ -39,6 +39,7 @@ import:
 duplicates:
   keys: [series, volume]                # what makes two albums the same: series | volume | title
   action: ask                           # ask | skip | keep_both | replace
+  unasked: spare                        # with `ask`, when nobody can be asked (--auto=all, the watch) and the album already has another file: spare (the file is linked as a spare version, and the Duplicates page is where you decide) | skip (left unimported). A file with the very same bytes is never linked
   prefer: [cbz, cbr, pdf]               # when two files are the same book, the format suggested first
   versions_dir: _versions               # spare versions of an album go here, inside `collection_path`
   versions_place: top                   # top: `_versions/<the album's path>`; beside: `_versions` inside the album's own folder (`Series/X/_versions/file.cbz`)
