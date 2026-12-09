@@ -43,6 +43,7 @@ class Match:
     doubt: str = ""  # why it must not be applied unasked even with a strong score ("" = no reason to doubt it)
     parts: tuple[str, ...] = ()  # what moved the score after the title score, in words (`bdnex candidates` shows them)
     ceiling: float = 100.0  # what no later bonus (a year, an author) may lift the score above: the caps of a wrong or missing volume
+    title_number: bool = False  # the number the file has is a word of this album's title, not a volume (`La Légende des 20 siècles`): its volume is not held against it
 
 
 VOLUME_GROUP = re.compile(r"^\s*(?:t|tome|vol\.?|n°|#)?\s*0*\d{1,3}\s*$", re.I)
@@ -295,12 +296,12 @@ def rerank(query: str, hits: list[tuple[Candidate, float]], wanted: Optional[lis
     matches = []
     for cand, base in hits:
         score, parts, ceiling = base, [], 100.0
-        wanted_c = wanted
+        wanted_c, title_number = wanted, False
         if wanted and bare_numbers and cand.volume is not None and not is_integral(cand):  # (a numbered tome: an intégrale `INT-1-a-4` has its range in its address)
             # `La Légende des 20 siècles`: the file names no volume, and its 20 is a word of this album's title (`legende 20 siecles 1 ...`)
             in_title = {int(t) for t in cand.name.split() if t.isdigit()} - ({cand.volume} if cand.volume is not None else set())
             if set(wanted) <= in_title:
-                wanted_c = []
+                wanted_c, title_number = [], True
                 parts.append(f"{', '.join(map(str, wanted))} is a word of the album's title, not a volume")
         # "Intégrale 2" asks for the collected edition: a numbered tome 2 is not what it asks for, whatever its number says
         numbered_for_integral = integral_numbered and bool(integral_exists) and cand.volume is not None and not is_integral(cand)
@@ -341,7 +342,7 @@ def rerank(query: str, hits: list[tuple[Candidate, float]], wanted: Optional[lis
             elif cand.volume is not None and integral_exists:  # (without one among the candidates, a penalty would only lift unrelated albums)
                 score -= INTEGRAL_NUMBERED_PENALTY
                 parts.append(f"the file is an intégrale, the album is tome {cand.volume}: -{INTEGRAL_NUMBERED_PENALTY:g}")
-        matches.append(Match(cand, max(0.0, min(100.0, score)), base, parts=tuple(parts), ceiling=ceiling))
+        matches.append(Match(cand, max(0.0, min(100.0, score)), base, parts=tuple(parts), ceiling=ceiling, title_number=title_number))
     return sorted(matches, key=lambda m: m.score, reverse=True)
 
 

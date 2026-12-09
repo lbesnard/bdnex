@@ -560,3 +560,19 @@ def test_the_vote_names_the_file_on_the_line_of_its_match(tmp_path):
     match = [line for line in lines if line.lstrip().startswith("match:") and "cover vote" in line]
     assert match and "Nains Redwin.cbz → BD-Nains-Tome-1" in match[0]
     assert any(f"cover vote: Nains Redwin.cbz: an edition of" in line or "cover vote [" in line for line in lines)
+
+
+
+def test_a_candidate_whose_title_has_the_files_number_stays_in_the_vote_pool(tmp_path, monkeypatch):
+    """`La Légende des 20 siècles`: the file's 20 was taken for a volume, so tome 1 (the right album) was dropped from the vote and its cover never fetched."""
+    from dataclasses import replace
+
+    import bdnex.importer.matching as matching
+
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    base = _matches_of(env, path, monkeypatch)[0]
+    monkeypatch.setattr(matching, "volumes_for", lambda p: [20])
+    tome_one = replace(base, candidate=replace(base.candidate, volume=1, source_id="901"), title_number=True)  # the 20 is a word of its title
+    other_tome = replace(base, candidate=replace(base.candidate, volume=11, source_id="911"))  # a plain tome 11
+    pool = env.session._pool_of([tome_one, other_tome], [20])
+    assert [m.candidate.source_id for m in pool] == ["901"]  # kept; the tome that is only another volume is still out

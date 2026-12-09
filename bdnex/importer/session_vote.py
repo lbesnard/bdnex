@@ -125,7 +125,7 @@ class CoverVote:
         win. A candidate with no volume stays (a one-shot, an album the list does not number)."""
         if not wanted:
             return matches
-        return [m for m in matches if m.candidate.volume is None or m.candidate.volume in wanted]
+        return [m for m in matches if m.candidate.volume is None or m.candidate.volume in wanted or m.title_number]  # (a number of its title is not its volume)
 
     def _pool_of(self, matches: list[Match], wanted: list = ()) -> list[Match]:
         """The candidates whose covers are looked at first: the best three from ``medium_threshold``, else (a best guess a little under
