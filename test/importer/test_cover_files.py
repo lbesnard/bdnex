@@ -533,3 +533,19 @@ def test_the_covers_of_the_next_files_are_requested_while_the_current_one_is_com
     finally:
         env.session._vote_executor.shutdown(wait=True)
         env.session._vote_executor = None
+
+
+def test_candidates_of_another_volume_do_not_take_the_places_of_the_vote(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    import bdnex.importer.matching as matching
+
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    base = _matches_of(env, path, monkeypatch)[0]
+    monkeypatch.setattr(matching, "volumes_for", lambda p: [5])
+    wrong = [replace(base, candidate=replace(base.candidate, volume=v, source_id=str(900 + v))) for v in (1, 2, 3, 4)]
+    right = replace(base, candidate=replace(base.candidate, volume=5, source_id="905"))
+    one_shot = replace(base, candidate=replace(base.candidate, volume=None, source_id="906"))
+    pool = env.session._pool_of(wrong + [right, one_shot], [5])
+    assert [m.candidate.source_id for m in pool] == ["905", "906"]  # the four other tomes are out; a candidate with no volume stays
+    assert len(env.session._pool_of(wrong + [right], [])) == 3  # a file that names no volume: as before

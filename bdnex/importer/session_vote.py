@@ -112,15 +112,26 @@ class CoverVote:
         fetch = getattr(self.source, "fetch_cover", None) or getattr(self.source, "cover_image", None)
         if self._vote_executor is None or fetch is None:
             return
-        for _, matches in waiting[number:number + LOOKAHEAD]:
-            for source_id, url in self._cover_urls(self._pool_of(matches)).items():
+        from bdnex.importer.matching import volumes_for
+
+        for path, matches in waiting[number:number + LOOKAHEAD]:
+            for source_id, url in self._cover_urls(self._pool_of(matches, volumes_for(path))).items():
                 if url not in self._vote_prefetch and len(self._vote_prefetch) < LOOKAHEAD * CANDIDATES * 2:
                     self._vote_prefetch[url] = self._vote_executor.submit(fetch, url)
 
-    def _pool_of(self, matches: list[Match]) -> list[Match]:
+    def _fits(self, matches: list[Match], wanted: list) -> list[Match]:
+        """The candidates that are not of another volume than the file's: the covers of one series look alike, so the cover of another tome
+        would win and be refused (measured on a real run: 4 undecided files in 10 were that), and it would have taken the place of a candidate that could
+        win. A candidate with no volume stays (a one-shot, an album the list does not number)."""
+        if not wanted:
+            return matches
+        return [m for m in matches if m.candidate.volume is None or m.candidate.volume in wanted]
+
+    def _pool_of(self, matches: list[Match], wanted: list = ()) -> list[Match]:
         """The candidates whose covers are looked at first: the best three from ``medium_threshold``, else (a best guess a little under
         "medium": the title alone does not say, the cover may, and it must still win clearly) from 25 points under it."""
         medium = self.settings.match.medium_threshold
+        matches = self._fits(matches, list(wanted))
         return ([m for m in matches if m.score >= medium][:CANDIDATES]
                 or [m for m in matches if m.score >= medium - RETRY_MARGIN][:CANDIDATES])
 
@@ -183,7 +194,10 @@ class CoverVote:
         settings = self.settings.match
         self._vote_said = None
         self._vote_weak = None  # (candidate, score, similarity): the best guess, linked for review when its cover is only weakly alike
-        pool = self._pool_of(matches)
+        from bdnex.importer.matching import volumes_for
+
+        wanted = volumes_for(path)
+        pool = self._pool_of(matches, wanted)
         if not pool:
             return None
         row = self.library.get_file(path)
@@ -196,7 +210,7 @@ class CoverVote:
         scored, missing = compared
         if max(sim for sim, _ in scored) < settings.cover_vote_import_min:  # every cover so far is another book's: try the next candidates, as one does by hand
             tried = {id(m) for m in pool}
-            more = [m for m in matches if id(m) not in tried and m.score >= settings.medium_threshold - RETRY_MARGIN][:max(0, settings.cover_vote_tries - len(pool))]
+            more = [m for m in self._fits(matches, wanted) if id(m) not in tried and m.score >= settings.medium_threshold - RETRY_MARGIN][:max(0, settings.cover_vote_tries - len(pool))]
             if more:
                 self.detail(f"    cover vote: none of the {len(pool)} first covers is the file's, trying {len(more)} more")
                 extra = self._compare_covers(path, local, more)  # (one that fails costs only its own cover, not what was compared before)
@@ -207,9 +221,6 @@ class CoverVote:
                     missing += len(more)
         scored.sort(key=lambda pair: -pair[0])
         best, winner = scored[0]
-        from bdnex.importer.matching import volumes_for
-
-        wanted = volumes_for(path)
         second = scored[1][0] if len(scored) > 1 else 0.0
         if missing:  # a cover that did not come could be the right one: nobody wins on the others' word
             self.detail(f"    cover vote: {missing} cover(s) did not come for {os.path.basename(path)}: left undecided")
