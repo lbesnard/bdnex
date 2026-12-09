@@ -23,6 +23,7 @@ from rapidfuzz import fuzz, process
 from bdnex.importer.bedetheque import letters, parser, sitemap
 from bdnex.importer.bedetheque.sitemap import Candidate
 from bdnex.library import AlbumInfo, Library
+from bdnex.fetchers import FetchStopped
 
 SOURCE = parser.SOURCE
 USER_AGENT = "bdnex (+https://github.com/lbesnard/bdnex)"
@@ -322,15 +323,21 @@ class Bedetheque:
 
     def _download(self, kind: str, url: str) -> bytes:
         """One real request, after the polite wait. Touches no database: it can run in a worker thread."""
-        wait = uniform(*(self.sitemap_delay if kind in ("sitemap", "letter") else self.delay))
-        if self._sleep is time.sleep:
-            self._stopped.wait(wait)  # the polite wait ends at once when the import is stopped
-        else:
-            self._sleep(wait)
+        fetch = {"sitemap": self._sitemap_fetch, "cover": self._image_fetch}.get(kind, self._fetch)
+        paced = bool(getattr(fetch, "paced", False))  # the fetcher waits its own endpoint's pause (the default one): no second, per-request wait here
+        if not paced:
+            wait = uniform(*(self.sitemap_delay if kind in ("sitemap", "letter") else self.delay))
+            if self._sleep is time.sleep:
+                self._stopped.wait(wait)  # the polite wait ends at once when the import is stopped
+            else:
+                self._sleep(wait)
         if self._stopped.is_set():
             raise RequestsStopped(f"{url}: the import was stopped")
         logger.debug(f"Fetching {url}")
-        content = {"sitemap": self._sitemap_fetch, "cover": self._image_fetch}.get(kind, self._fetch)(url)
+        try:
+            content = fetch(url, stopped=self._stopped) if paced else fetch(url)
+        except FetchStopped as err:
+            raise RequestsStopped(f"{url}: the import was stopped") from err
         if kind not in ("sitemap", "cover") and looks_blocked(200, content):  # whichever fetcher it came from
             raise BlockedError(f"{url}: the fetcher returned an anti-bot challenge page, not the page. "
                                "Nothing was stored.")

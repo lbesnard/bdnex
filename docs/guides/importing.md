@@ -147,7 +147,8 @@ of the library: `bdnex check` lists them (skipped, duplicate or never seen) and 
    the moment you make it.
 8. **Fetch.** The album page of a linked file is requested **at once, in the background**, while the next
    files are still being matched and asked about, and so is its series page (once per series). Every request
-   waits `fetch.delay`, and no more than `fetch.parallel` run at a time. As soon as an album's pages are
+   goes to an endpoint that has rested `fetch.delay` since its last request (each endpoint has its own pause), and no
+   more than `fetch.parallel` run at a time. As soon as an album's pages are
    here, **the album's record is built in the library** (authors, summary, date, series): `bdnex ls complete:true -c`
    grows while the import runs, and the progress line says how many albums are complete. Nothing waits for the
    network: the building reads the stored pages. The covers are downloaded in the background too, as each album becomes complete. When the last file is
