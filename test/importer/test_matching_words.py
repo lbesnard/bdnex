@@ -269,3 +269,38 @@ def test_an_album_whose_words_are_all_there_but_one_lost_its_accent_still_scores
     exact, _ = Bedetheque._score_parts("lieutenant blueberry charlier giraud nez casse".split(), cand)
     lost, _ = Bedetheque._score_parts("lieutenant blueberry charlier giraud nez cass".split(), cand)
     assert lost >= 70 and lost < exact  # (it was 51: "cass" was not "casse")
+
+
+@pytest.mark.parametrize("name, words", [
+    ("La Digue (Corbeyran, Alfred).cbr", "Corbeyran Alfred"),
+    ("La Guerre des Boutons (Soleilhac).cbr", "Soleilhac"),
+    ("Dolores (Baltus, Schuiten, Peeters) (1991).cbr", "Baltus Schuiten Peeters"),  # a year in its own group is not a name
+    ("Moi (Bruneau-Bonacorsi)(2020).cbr", "Bruneau Bonacorsi"),
+    ("Le Voyage (OS).cbr", ""), ("Le Voyage (HD).cbz", ""), ("Le Voyage (fr).cbz", ""),  # what a group says about the file
+    ("Le Voyage (2015).cbz", ""), ("Le Voyage (T3).cbz", ""), ("Le Voyage [Hugot].cbz", ""),  # a year, a volume, a bracket group
+    ("Le Voyage (a b c d e).cbz", ""),  # too many words for names
+    ("Le Voyage.cbz", ""),
+])
+def test_group_words_are_the_names_in_the_parentheses_of_a_file_name(name, words):
+    from bdnex.importer.matching import group_words
+
+    assert group_words("/x/" + name) == words
+
+
+def test_the_names_of_the_parentheses_are_one_more_query_and_the_album_that_carries_them_wins():
+    """`La Digue (Corbeyran, Alfred)`: the album list tells homonyms apart by their authors (`Digue-Corbeyran-Alfred-La-Digue`); the query without
+    the parentheses scored them below `Digue-Fortemps` and `Digue-Mykoze`, which lack the authors."""
+    from bdnex.importer.matching import find_matches, queries_for
+
+    path = "/x/OneShot/La Digue (Corbeyran, Alfred).cbr"
+    assert queries_for(path)[0] == "La Digue" and "La Digue Corbeyran Alfred" in queries_for(path)
+    right = Candidate("1", "https://x/BD-Digue-Corbeyran-Alfred-La-Digue-21096.html", "Digue Corbeyran Alfred La Digue")
+    wrong = Candidate("2", "https://x/BD-Digue-Fortemps-La-digue-149868.html", "Digue Fortemps La digue")
+
+    class Source:
+        def candidates(self, query, limit=5):  # (what the title score gives: the names count only when they are in the query)
+            return [(wrong, 74.0), (right, 59.0)] if "Corbeyran" not in query else [(right, 88.0), (wrong, 40.0)]
+
+    first = find_matches(Source(), path)[0]
+    assert first.candidate is right and first.score > 90  # 88 + the bonus of an address that has every name of the file
+    assert find_matches(Source(), "/x/OneShot/La Digue.cbr")[0].candidate is wrong  # nothing in parentheses: as before

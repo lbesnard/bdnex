@@ -63,6 +63,39 @@ def _drop_groups(text: str) -> str:
     return stripped if re.search(r"\w", stripped) else text
 
 
+NAME_GROUP = re.compile(r"\(([^()]*)\)")
+NOT_NAMES = frozenset({"os", "oneshot", "one", "shot", "hd", "lq", "hq", "sd", "fr", "vf", "vo", "en", "hs", "int", "integrale", "complet", "complete", "fin",
+                      "scan", "scans", "digital", "numerique", "cbz", "cbr", "pdf", "color", "colour", "nb", "bw"})  # what a group says about the file, not about the book
+
+
+def group_words(path: str) -> str:
+    """The words of the file name's parenthesised groups that look like names (``La Digue (Corbeyran, Alfred)`` -> ``Corbeyran Alfred``), or ``""``.
+
+    The query drops them (:func:`_drop_groups`): they are rarely in the album's title. But a series that shares its name with others is told apart
+    in the album list by its authors (``Digue-Corbeyran-Alfred-La-Digue``, ``Digue-Fortemps-La-digue``), and then they are exactly the words that
+    say which one. Letters only (a year, ``T3``, ``2nd ed.`` are not names), one to four words per group, nothing the group says about the file
+    (``OS``, ``HD``, ``fr``)."""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    found: list[str] = []
+    for inner in NAME_GROUP.findall(stem):
+        if VOLUME_GROUP.match(inner):
+            continue
+        parts = [w for w in re.split(r"[\s,;&_\-.+/]+", inner) if w]
+        if not 1 <= len(parts) <= 4 or any(not re.fullmatch(r"[^\W\d_]{3,}", w) or w.lower() in NOT_NAMES for w in parts):
+            continue
+        found += parts
+    return " ".join(found)
+
+
+NAMED_BONUS = 6.0  # points for an album whose address has every word of the file's parenthesised names (see :func:`group_words`)
+
+
+def _folded_words(text: str) -> set[str]:
+    import unicodedata
+
+    return set(unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower().split())
+
+
 def query_from_filename(path: str) -> str:
     """``/x/Nains - T01 - Redwin (Author) [2015].cbz`` -> ``Nains 1 Redwin``."""
     stem = os.path.splitext(os.path.basename(path))[0]
@@ -103,6 +136,9 @@ def queries_for(path: str) -> list[str]:
     queries = [query]
     if folder and not set(folder.lower().split()) <= {w.lower() for w in words}:
         queries.append(f"{folder} {query}")
+    names = group_words(path)
+    if names:  # the same name with its authors: found by albums whose address carries them (a series that shares its name with others)
+        queries.append(f"{query} {names}")
     return queries
 
 
@@ -393,6 +429,11 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
         for cand, score in source.candidates(text, limit=limit):
             if cand.source_id not in best or score > best[cand.source_id][1]:
                 best[cand.source_id] = (cand, score, by_series)
+    names = _folded_words(group_words(path))
+    if names:  # an album whose address carries every author named in the file's parentheses is the one among several of the same title
+        for sid, (cand, score, by_series) in list(best.items()):
+            if names <= _folded_words(cand.name):
+                best[sid] = (cand, min(100.0, score + NAMED_BONUS), by_series)
     series_only = {sid for sid, (_, _, by_series) in best.items() if by_series}
     ranked = sorted(((c, sc) for c, sc, _ in best.values()), key=lambda hit: hit[1], reverse=True)
     hits = ranked[:limit + 3]
