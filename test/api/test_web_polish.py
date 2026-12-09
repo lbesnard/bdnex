@@ -103,3 +103,10 @@ def test_a_colour_filter_above_the_list_is_drawn_in_its_colour():
     assert 'colour: f.startsWith("Colour:") ? f.slice(7) : ""' in lib and '"chip" + (p.colour ? " lv-" + p.colour : "")' in lib and '"lv-dot lv-bg-" + p.colour' in lib
     for name in ("green", "cyan", "orange", "red"):
         assert f".lib-chips .chip.lv-{name}" in css
+
+
+def test_the_choose_the_album_list_scrolls_inside_the_dialog_so_a_long_path_is_never_cut_off():
+    """Read from the source (the dialog needs a library with files to link to be opened)."""
+    lib, css = read("library.js"), read("app.css")
+    assert 'el("div", { class: "link-list" }, el("table"' in lib and 'class: "link-name"' in lib
+    assert ".link-list { max-height: 55dvh; overflow: auto;" in css and "overflow-wrap: anywhere" in css

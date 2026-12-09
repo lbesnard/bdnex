@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **Library, "choose the album" window**: the list of files scrolls (both ways) inside the window, and a long file name breaks instead of running off the right edge.
+
 - **Library toolbar**: "Confirm the N ticked" and the four view buttons stay in the row whatever the width (they are used all the time), the two "only (not) confirmed" boxes sit one above the other, and the "none ticked" text is gone, so less goes into "More".
 
 ### After upgrading (do this once, in this order)
