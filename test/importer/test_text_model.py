@@ -175,9 +175,10 @@ def test_auto_downloads_nothing_when_the_packages_to_read_it_are_missing_or_a_te
     assert textmodel.resolve(match, str(tmp_path / "lib.sqlite")) == ""
 
 
-def test_the_default_number_of_workers_fits_the_memory_of_a_container_with_the_model(monkeypatch):
+def test_the_default_number_of_workers_fits_the_memory_of_a_container_with_the_model(monkeypatch, tmp_path):
     from bdnex.importer import pipeline
 
+    monkeypatch.setattr(pipeline, "_CGROUP", str(tmp_path))  # (no quota, no usage file: the real container of the test run does not count)
     monkeypatch.setattr(pipeline.os, "cpu_count", lambda: 8)
     monkeypatch.setattr(pipeline, "memory_limit_mb", lambda: 3072)
     assert pipeline.resolve_workers(0) == 7  # no model: one per core less one, as before
