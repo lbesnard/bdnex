@@ -1,0 +1,171 @@
+"""Copy what can still be read of a damaged bdnex library into a new, clean file.
+
+    python3 tools/salvage_library.py DAMAGED.sqlite NEW.sqlite [--skip TABLE,TABLE]
+
+Never changes DAMAGED (it is opened read-only; work on a COPY of the library made while nothing used it: stop bdnex first). NEW must not exist.
+
+What it does, like SQLite's own ``.recover`` but with the standard library only:
+  1. creates NEW with the same tables, in the same order, and the same ``user_version``;
+  2. copies each table as a whole; a table whose copy fails on a damaged page is copied again row by row (by rowid), skipping what cannot be
+     read, and says how many rows were lost;
+  3. rebuilds every index, trigger and view from the copied rows (a damaged index is just rebuilt: it holds nothing the table does not);
+  4. checks NEW (``PRAGMA quick_check``, ``foreign_key_check``) and prints a report.
+
+``--skip``: tables not copied at all (for instance ``undo_log``: the undo history is of no use after a repair).
+Exit code 0 when NEW is fine, 1 when something is wrong with it, 2 for a wrong command line.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sqlite3
+import sys
+import time
+from urllib.parse import quote
+
+CHUNK = 5000  # rows copied at a time when a table has to be read row by row
+
+
+def tables_of(conn) -> list[tuple[str, str]]:
+    return [(n, s) for n, s in conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid")]
+
+
+def create_all(source, target) -> list[str]:
+    """Create the tables of ``source`` in ``target``; return the SQL of the indexes, triggers and views (made after the data is in)."""
+    later = []
+    for name, sql in tables_of(source):
+        target.execute(sql)
+    for kind, sql in source.execute("SELECT type, sql FROM sqlite_master WHERE type IN ('index', 'trigger', 'view') AND sql IS NOT NULL ORDER BY rowid"):
+        later.append(sql)  # (an index made for a PRIMARY KEY or UNIQUE has no sql: the table's own definition makes it)
+    return later
+
+
+def columns_of(conn, table: str) -> list[str]:
+    return [row[1] for row in conn.execute(f'PRAGMA main.table_info("{table}")')]
+
+
+def copy_whole(target, table: str) -> int:
+    columns = ", ".join(f'"{c}"' for c in columns_of(target, table))
+    before = target.total_changes
+    target.execute(f'INSERT INTO main."{table}"({columns}) SELECT {columns} FROM old."{table}"')
+    return target.total_changes - before
+
+
+def copy_by_rows(target, table: str, say) -> tuple[int, int]:
+    """Row by row, from the lowest rowid up: ``(copied, unreadable rows stepped over)``. A read that reaches a damaged page fails; the chunk is halved
+    until the rows before the damage are read, and only a row that cannot be read alone is stepped over (the walk goes on at the next rowid)."""
+    names = columns_of(target, table)
+    columns = ", ".join(f'"{c}"' for c in names)
+    insert = f'INSERT OR IGNORE INTO main."{table}"({columns}) VALUES ({", ".join("?" * len(names))})'
+    copied, stepped, last, limit, failures = 0, 0, -1, CHUNK, 0
+    ceiling = None
+    try:
+        ceiling = target.execute(f'SELECT MAX(rowid) FROM old."{table}"').fetchone()[0]
+    except sqlite3.DatabaseError:
+        target.rollback()
+    ceiling = ceiling if ceiling is not None else 1 << 40  # (unknown: the walk ends when nothing is left above, or far away)
+    while last < ceiling:
+        try:
+            rows = target.execute(f'SELECT rowid, {columns} FROM old."{table}" WHERE rowid > ? ORDER BY rowid LIMIT ?', (last, limit)).fetchall()
+        except sqlite3.DatabaseError:
+            target.rollback()  # (a read that met a damaged page leaves the connection in an error state until the transaction ends: nothing is pending, every chunk is committed)
+            if limit > 1:
+                limit //= 2
+                continue
+            failures += 1
+            stepped += 1
+            last += 1 if failures < 2000 else min(failures, 1 << 16)  # a long damaged stretch is crossed faster
+            continue
+        failures, limit = 0, min(limit * 2, CHUNK)
+        if not rows:
+            break
+        target.executemany(insert, [tuple(r)[1:] for r in rows])
+        target.commit()
+        copied += len(rows)
+        last = rows[-1][0]
+        if copied % 20000 < len(rows):
+            say(f"    {table}: {copied:,} rows so far")
+    return copied, stepped
+
+
+def salvage(source_path: str, target_path: str, skip: set[str], out=sys.stdout) -> int:
+    def say(text: str) -> None:
+        print(text, file=out, flush=True)
+
+    if os.path.exists(target_path):
+        say(f"{target_path} exists: choose a name that does not")
+        return 2
+    source = sqlite3.connect(f"file:{os.path.abspath(source_path)}?mode=ro", uri=True)
+    target = sqlite3.connect(f"file:{quote(os.path.abspath(target_path))}", uri=True)  # (a URI: the damaged file is attached read-only below)
+    target.execute("PRAGMA journal_mode = DELETE")
+    target.execute("PRAGMA synchronous = OFF")  # a copy being made: if it is interrupted it is made again
+    target.execute("PRAGMA foreign_keys = OFF")
+    target.execute(f"PRAGMA user_version = {int(source.execute('PRAGMA user_version').fetchone()[0])}")
+    later = create_all(source, target)
+    source.close()
+    target.commit()
+    target.execute(f"ATTACH DATABASE 'file:{quote(os.path.abspath(source_path))}?mode=ro' AS old")  # (read through the target's connection: one transaction)
+    report = []
+    started = time.monotonic()
+    for name, _ in tables_of(target):
+        if name in skip:
+            report.append((name, "skipped", 0, 0))
+            say(f"  {name}: skipped")
+            continue
+        try:
+            total = target.execute(f'SELECT COUNT(*) FROM old."{name}"').fetchone()[0]
+        except sqlite3.DatabaseError:
+            total = None
+        try:
+            copied = copy_whole(target, name)
+            target.commit()
+            report.append((name, "ok", copied, 0))
+            say(f"  {name}: {copied:,} rows")
+        except sqlite3.DatabaseError as err:
+            target.rollback()
+            say(f"  {name}: damaged ({err}): copying row by row")
+            target.execute(f'DELETE FROM main."{name}"')
+            copied, ranges = copy_by_rows(target, name, say)
+            target.commit()
+            report.append((name, "damaged", copied, ranges))
+            lost = f"{total - copied:,} lost" if total is not None and total >= copied else f"about {ranges:,} lost"  # (the count of a damaged table can fail too)
+            say(f"  {name}: {copied:,} rows copied, {lost} ({ranges:,} unreadable row(s) stepped over)")
+    seq = [r for r in target.execute("SELECT name FROM old.sqlite_master WHERE name = 'sqlite_sequence'")]
+    if seq:
+        try:
+            target.execute("INSERT OR REPLACE INTO main.sqlite_sequence SELECT * FROM old.sqlite_sequence")
+            target.commit()
+        except sqlite3.DatabaseError as err:
+            say(f"  sqlite_sequence: not copied ({err}): the counters start again from the rows copied")
+    target.execute("DETACH DATABASE old")
+    for sql in later:
+        try:
+            target.execute(sql)
+        except sqlite3.Error as err:
+            say(f"  not rebuilt: {sql[:60]}… ({err})")
+    target.commit()
+    check = target.execute("PRAGMA quick_check").fetchone()[0]
+    broken = target.execute("PRAGMA foreign_key_check").fetchall()
+    target.close()
+    say(f"\nquick_check of {target_path}: {check}")
+    if broken:
+        say(f"foreign keys that point at nothing: {len(broken)} (rows kept; look at them with `PRAGMA foreign_key_check`)")
+    say(f"done in {time.monotonic() - started:.0f} s")
+    return 0 if check == "ok" else 1
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("damaged")
+    parser.add_argument("new")
+    parser.add_argument("--skip", default="", help="tables not copied, separated by commas (for instance undo_log)")
+    args = parser.parse_args(argv)
+    if not os.path.exists(args.damaged):
+        print(f"{args.damaged}: no such file")
+        return 2
+    return salvage(args.damaged, args.new, {t for t in args.skip.split(",") if t})
+
+
+if __name__ == "__main__":
+    sys.exit(main())
