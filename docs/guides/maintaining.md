@@ -331,7 +331,19 @@ Move the `-wal` and `-shm` files away with the old file: a new file beside an ol
 as possible of a damaged file instead of going back, work on a copy: `sqlite3 bdnex.sqlite ".recover" | sqlite3 recovered.sqlite`, then
 `PRAGMA integrity_check` and `PRAGMA user_version` on it (`.recover` may leave the version at 0: set it to the value of your latest copy before
 bdnex opens it), `PRAGMA foreign_key_check` for links that point nowhere (rows lost with the damage: delete them, and link the files again).
+Without the `sqlite3` program, or when `.recover` leaves too much out, the repository's `tools/salvage_library.py` does the same with Python's standard
+library only (`python3 tools/salvage_library.py -h` lists its options). Run it on a copy of the damaged file made while nothing used it:
+`python3 tools/salvage_library.py bdnex-copy.sqlite clean.sqlite` makes `clean.sqlite` with the same tables and `user_version`, copies each table whole, copies a damaged
+one row by row around the unreadable pages (and says how many rows it lost, or that the damage runs to the end of the table), rebuilds every index, and ends with
+`quick_check`. It never changes the damaged file and refuses to overwrite its target. It can leave out a table (`undo_log`, the undo history, is of no use after a
+repair) and top the damaged tables up from a backup (a `.sqlite.gz` of `backups/` is read as it is: the rows the backup has and the copy has not are added, a row of the copy
+is never replaced, a row that points at a file this library does not have is dropped). Once `clean.sqlite` passes, put it in place of `bdnex.sqlite` as in *Going back to a
+copy* above. What was written after the last backup, in the tables that were damaged, is what is lost: the changes you made in the web page are listed in
+`bdnex.sqlite.changes.jsonl` beside the library.
 To copy the library by hand while bdnex runs, use `sqlite3 bdnex.sqlite ".backup copy.sqlite"`, never a plain `cp` of the `.sqlite` file alone.
+
+**Making a copy now:** `bdnex backup` (in Docker, `docker exec bdnex bdnex backup`) or, in the web page, the menu at the top right: *Database*, *Back up the library now*
+(a wheel while it runs, a green tick when it is done). `bdnex backup --list` lists the copies.
 
 ## Reading the files again: `bdnex update`
 
