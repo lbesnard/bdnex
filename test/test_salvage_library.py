@@ -16,7 +16,7 @@ def load():
     return module
 
 
-def damaged_library(tmp_path, make_cbz):
+def damaged_library(tmp_path, make_cbz, where="middle"):
     """A real bdnex library with 20 files and 20,000 marks, then two leaf pages of the marks table and one of its index zeroed (what `quick_check`
     calls ``btreeInitPage() returns error code 11``). Returns (path, how many marks the zeroed table pages held)."""
     path = tmp_path / "bdnex.sqlite"
@@ -33,7 +33,7 @@ def damaged_library(tmp_path, make_cbz):
     table = [(r[0], r[1]) for r in conn.execute("SELECT pageno, ncell FROM dbstat WHERE name = 'file_attrs' AND pagetype = 'leaf' ORDER BY pageno")]
     index = [r[0] for r in conn.execute("SELECT pageno FROM dbstat WHERE name = 'sqlite_autoindex_file_attrs_1' AND pagetype = 'leaf' ORDER BY pageno")]
     conn.close()
-    hit = [table[len(table) // 3], table[2 * len(table) // 3]]
+    hit = {"middle": [table[len(table) // 3], table[2 * len(table) // 3]], "end": table[-2:], "start": table[:2]}[where]
     with open(path, "r+b") as file:
         for pageno in [hit[0][0], hit[1][0], index[len(index) // 2]]:
             file.seek((pageno - 1) * size)
@@ -81,3 +81,20 @@ def test_the_damaged_file_is_never_changed_and_an_existing_target_is_refused(tmp
     assert load().salvage(str(path), str(new), set(), out=io.StringIO()) == 0
     assert path.read_bytes() == before
     assert load().salvage(str(path), str(new), set(), out=io.StringIO()) == 2  # NEW exists: nothing is overwritten
+
+
+def test_damage_at_the_end_or_at_the_start_of_a_table_is_crossed_at_once(tmp_path, make_cbz):
+    """The newest rows are the last ones of a table, and the pages written last are the ones that are damaged: the walk must know it has reached the end
+    (it once stepped through a range of 2**40 row numbers one failing read at a time)."""
+    import time
+
+    for where in ("end", "start"):
+        folder = tmp_path / where
+        folder.mkdir()
+        path, lost = damaged_library(folder, make_cbz, where)
+        began = time.monotonic()
+        assert load().salvage(str(path), str(folder / "clean.sqlite"), set(), out=io.StringIO()) == 0
+        assert time.monotonic() - began < 10, where
+        conn = sqlite3.connect(folder / "clean.sqlite")
+        count = conn.execute("SELECT COUNT(*) FROM file_attrs").fetchone()[0]
+        assert 20000 - lost - 4 <= count <= 20000 - lost, (where, count, lost)  # what the two damaged pages held, and nothing else
