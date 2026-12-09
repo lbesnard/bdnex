@@ -293,3 +293,18 @@ def test_colour_only_adds_escape_codes_never_changes_the_text(tmp_path, monkeypa
         assert "\x1b[" not in plain, (command.__name__, argv)
         assert "\x1b[" in coloured, f"{command.__name__} {argv} has no colour"
         assert strip(coloured) == plain, (command.__name__, argv)
+
+
+def test_the_cover_vote_lines_are_coloured_by_what_they_say():
+    from bdnex.ui import output
+
+    plain = "    cover vote: no clear winner for X.cbz (best cover 1%, next 0%)"
+    assert output._tint(plain, False) == plain
+    assert output._tint(plain, True).startswith("    \x1b[33m")  # undecided: yellow
+    assert "\x1b[36m" in output._tint("  cover vote [970/1005] 96%  about 3 min left, 120 decided", True)  # progress: cyan
+    assert "\x1b[32m" in output._tint("    cover vote: X.cbz: an edition of BD-Foo-Tome-1-9.html has its cover (53%)", True)
+    assert "\x1b[2m" in output._tint("    cover vote: none of the 3 first covers is the file's, trying 2 more", True)
+    assert "\x1b[31m" in output._tint("    cover vote failed for X.cbz: boom", True)
+    weak = output._tint("    match: X.cbz → BD-Foo-Tome-1-9.html (cover vote 20% (weak))", True)
+    assert "\x1b[33mmatch:" in weak  # linked but flagged: not the green of a sure match
+    assert "\x1b[32mmatch:" in output._tint("    match: X.cbz → BD-Foo-Tome-1-9.html (cover vote 60%)", True)

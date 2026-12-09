@@ -22,6 +22,13 @@ def _tint(message: str, on: bool) -> str:
     if counter:
         return f"{color.paint(counter.group(1), 'cyan', on)} {color.paint(counter.group(2), 'bold', on)}"
     stripped = message.lstrip()
+    if stripped.startswith("cover vote"):  # the step that decides by the covers: progress, what it found, what it left
+        style = ("cyan" if stripped.startswith("cover vote [") else "red" if "failed" in stripped
+                 else "yellow" if re.search(r"no clear winner|left undecided|did not come", stripped)
+                 else "dim" if "trying" in stripped else "green")
+        return message[:len(message) - len(stripped)] + color.paint(stripped, style, on)
+    if stripped.startswith("match:") and "(weak)" in stripped:  # linked, but flagged for a look: not the green of a sure match
+        return message[:len(message) - len(stripped)] + color.paint(stripped, "yellow", on)
     for prefix, style in (("match:", "green"), ("cover:", "dim")):
         percent = re.search(r"(\d+)%", stripped)
         if stripped.startswith(prefix) and percent:  # the number in the colour of the score, the rest as before

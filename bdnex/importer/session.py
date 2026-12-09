@@ -104,6 +104,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         self._covers: list[ImportResult] = []  # complete albums whose file's cover was never compared
         wanted_check = settings.cover.check if cover_check is None else cover_check
         self.cover_check = covers.opencv_installed() if wanted_check == "auto" else bool(wanted_check)
+        self._voting = None  # the file whose cover vote is being applied
         self._vote_executor = None  # threads that request the covers of the files about to be voted on
         self._vote_prefetch: dict = {}  # address -> the request already started for it
         self._undecided: list = []  # (path, matches) the strict `--auto=all` left undecided: their covers vote at the end
@@ -715,7 +716,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             return ImportResult(path, SKIPPED, note=why)
 
         shown = via or (f"{score:.0f}%" if score is not None else "chosen by you")
-        self.detail(f"    match: {candidate.url.rsplit('/', 1)[-1]} ({shown})")
+        named = f"{os.path.basename(path)} \u2192 " if getattr(self, "_voting", None) == path else ""  # (the cover vote's lines are not under the file's own)
+        self.detail(f"    match: {named}{candidate.url.rsplit('/', 1)[-1]} ({shown})")
         if self.pretend:
             return ImportResult(path, PRETEND, score=score,
                                 note=f"would link to {candidate.url}")

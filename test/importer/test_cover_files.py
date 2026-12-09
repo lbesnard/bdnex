@@ -549,3 +549,14 @@ def test_candidates_of_another_volume_do_not_take_the_places_of_the_vote(tmp_pat
     pool = env.session._pool_of(wrong + [right, one_shot], [5])
     assert [m.candidate.source_id for m in pool] == ["905", "906"]  # the four other tomes are out; a candidate with no volume stays
     assert len(env.session._pool_of(wrong + [right], [])) == 3  # a file that names no volume: as before
+
+
+def test_the_vote_names_the_file_on_the_line_of_its_match(tmp_path):
+    """Nothing above a vote's lines says which file they are about, so the match line does (the normal flow has the file's own line above it)."""
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    lines = []
+    env.session.progress, env.session.verbosity = lines.append, 1
+    env.session.run([path])
+    match = [line for line in lines if line.lstrip().startswith("match:") and "cover vote" in line]
+    assert match and "Nains Redwin.cbz → BD-Nains-Tome-1" in match[0]
+    assert any(f"cover vote: Nains Redwin.cbz: an edition of" in line or "cover vote [" in line for line in lines)

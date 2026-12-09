@@ -103,7 +103,7 @@ class CoverVote:
             logger.debug(f"{path}: editions of {candidate.source_id} not weighed ({err})")
             return 0.0
         if best >= self.settings.match.cover_vote_import_min:
-            self.detail(f"    cover vote: {candidate.source_id}: one of its editions has the file's cover ({best:.0f}%)")
+            self.detail(f"    cover vote: {os.path.basename(path)}: an edition of {candidate.url.rsplit('/', 1)[-1]} has its cover ({best:.0f}%)")
         return best
 
     def _prefetch_covers(self, waiting: list, number: int) -> None:
@@ -262,6 +262,7 @@ class CoverVote:
                 candidate, score, similarity = winner
                 self._journal = self._start_journal(path)
                 try:
+                    self._voting = path  # (the match line names the file: nothing above it does, in this step)
                     result = self._import_matched(path, matches, True, (candidate, score, f"cover vote {similarity:.0f}%" + (" (weak)" if weak else "")))
                     if weak:
                         reason = f"best guess by title ({score:.0f}), its cover only weakly alike ({similarity:.0f}%): to look at"
@@ -279,6 +280,7 @@ class CoverVote:
                     self.detail(f"    cover vote failed for {os.path.basename(path)}: {err}")
                     continue
                 finally:
+                    self._voting = None
                     journal, self._journal = self._journal, None
                 result.journal = journal
                 for index, old in enumerate(report.results):
