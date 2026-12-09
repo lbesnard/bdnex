@@ -316,3 +316,18 @@ def test_a_container_is_counted_by_its_cpu_quota_and_by_the_memory_still_free(mo
     assert resolve_workers(4, 700) == 4  # a number you set is yours
     (tmp_path / "memory.max").write_text("max")  # no limit: nothing to count against
     assert pipeline.memory_free_mb() is None
+
+
+def test_a_number_of_workers_that_does_not_fit_the_free_memory_is_said_before_the_run(monkeypatch, tmp_path):
+    """`import.workers: 6` of 700 MB in a container with 2 GB free: they were killed for memory one after the other."""
+    from bdnex.importer import pipeline
+
+    monkeypatch.setattr(pipeline, "_CGROUP", str(tmp_path))
+    assert pipeline.workers_warning(6, 700) == ""  # no container limit: nothing to say
+    (tmp_path / "memory.max").write_text(str(5120 << 20))
+    (tmp_path / "memory.current").write_text(str(3000 << 20))
+    (tmp_path / "memory.stat").write_text("anon 1\n")  # 2120 MB free
+    said = pipeline.workers_warning(6, 700)
+    assert "6 matching workers" in said and "4.1 GB" in said and "--workers 2" in said and "import.workers: 0" in said
+    assert pipeline.workers_warning(2, 700) == ""  # 1400 + 500 margin fits in 2120
+    assert pipeline.workers_warning(1, 700) == "" and pipeline.workers_warning(6, 0) == ""  # one worker, or no model: nothing to count

@@ -169,6 +169,18 @@ def resolve_workers(configured: int, per_worker_mb: int = 0, cgroup: Optional[st
     return workers
 
 
+def workers_warning(workers: int, per_worker_mb: int, cgroup: Optional[str] = None) -> str:
+    """A sentence when ``workers`` of ``per_worker_mb`` each (a number you set: it is used as it is) do not fit in what is free in the container, else ``""``.
+    Six workers of 700 MB in a container that has 2 GB free were killed one by one for memory, each leaving its file waiting."""
+    free = memory_free_mb(cgroup) if per_worker_mb and workers > 1 else None
+    if free is None or workers * per_worker_mb + FREE_MARGIN_MB <= free:
+        return ""
+    fit = max(1, (free - FREE_MARGIN_MB) // per_worker_mb)
+    return (f"{workers} matching workers need about {workers * per_worker_mb / 1024:.1f} GB (the language model is loaded by each), "
+            f"and this container has {free / 1024:.1f} GB free: some will be killed for memory. Use `--workers {fit}`, or set `import.workers: 0` "
+            "(the number that fits), or `match.text_model: \"\"` (much smaller workers).")
+
+
 def _side_result(path: str):
     """The result of the side job for ``path``, or the exception it raised (the caller then does it itself)."""
     try:
