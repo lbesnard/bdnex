@@ -83,22 +83,44 @@ class CoverVote:
         except (covers.CoverError, *self.source.fetch_errors) as err:
             logger.debug(f"{candidate.url}: the cover its page names did not come ({err})")
 
+    def _album_record(self, candidate) -> dict:
+        """The album of a candidate as the editions are read from it: its record when it is a full one, else just its address (a partial record, made
+        from the album list, has no editions; the page, once read and stored, has)."""
+        known = self.library.find_album(self.source.name, candidate.source_id)
+        album = self.library.get_album(known) if known else None
+        if not album or (album.get("extra") or {}).get("partial"):
+            album = {"source": self.source.name, "source_id": candidate.source_id, "url": getattr(candidate, "url", None), "cover_url": None}
+        return album
+
+    def _editions_unknown(self, candidate) -> bool:
+        """The album has neither its editions stored nor its page: they can only be learnt by reading the page."""
+        album = self._album_record(candidate)
+        if (album.get("extra") or {}).get("editions") or not album.get("url"):
+            return False
+        return self.library.cache_get(album.get("source") or self.source.name, "album", album["url"]) is None
+
     def _best_edition(self, candidate, local: bytes, path: str) -> float:
-        """The best similarity of the file's cover with the covers of the candidate's other editions (0 when it has none, or when covers are not
-        downloaded). The covers still missing are requested first (a plain request each, ``editions.TRY_LIMIT`` at most): an album with many
-        editions is looked at in full before the vote goes on to another album. A best effort: whatever fails counts as no edition."""
+        """The best similarity of the file's cover with the covers of the candidate's editions (0 when it has none, or when covers are not
+        downloaded). The editions' covers are requested one at a time, in the site's order (a plain request each, ``editions.TRY_LIMIT`` at most), and
+        the first that is the file's (``cover_vote_import_min`` or more: obviously the right album) ends it: an album with many editions is looked at
+        in full, but never further than it takes. A best effort: whatever fails counts as no edition."""
         if not self.settings.cover.download or self._cover_off:
             return 0.0
         try:
-            known = self.library.find_album(self.source.name, candidate.source_id)
-            album = (self.library.get_album(known) if known else None) or {
-                "source": self.source.name, "source_id": candidate.source_id, "url": getattr(candidate, "url", None), "cover_url": None}
+            album = self._album_record(candidate)
             options = editions.editions_of(self.library, album)
             if len(options) < 2:
                 return 0.0
-            if getattr(self.source, "fetch_cover", None) is not None:
-                editions.download_covers(self.settings, self.source, album, options, limit=editions.TRY_LIMIT, stop=lambda: self._cover_off)
-            best = max((r.score for r in editions.rank(self.settings, album, options, local, None) if r.score is not None), default=0.0)
+            fetch = getattr(self.source, "fetch_cover", None)
+            enough, best = self.settings.match.cover_vote_import_min, 0.0
+            for edition in options[:editions.TRY_LIMIT]:
+                if self._cover_off:
+                    break
+                if fetch is not None:
+                    editions.download_covers(self.settings, self.source, album, [edition], limit=1, stop=lambda: self._cover_off)
+                best = max([best] + [r.score for r in editions.rank(self.settings, album, [edition], local, None) if r.score is not None])
+                if best >= enough:
+                    break
         except (covers.CoverError, OSError, *self.source.fetch_errors) as err:
             logger.debug(f"{path}: editions of {candidate.source_id} not weighed ({err})")
             return 0.0
@@ -158,24 +180,56 @@ class CoverVote:
                     logger.debug(f"{path}: cover of {urls[source_id]} not compared ({err})")
                     self._cover_from_page(next(m.candidate for m in pool if m.candidate.source_id == source_id),
                                           urls[source_id], fetch, fetched)
-        scored, missing = [], 0
+        firsts, missing = [], 0  # [(similarity of the cover the site shows, match)]
         for match in pool:
             online = self._candidate_cover(match.candidate, fetched)
             if online is None:
                 missing += 1
                 continue
             try:
-                similarity = covers.sift_similarity(local, online)
-                if similarity < self.settings.match.cover_vote_import_min:  # not the cover the site shows, but maybe a reprint's: every edition of this album before the next album
-                    similarity = max(similarity, self._best_edition(match.candidate, local, path))
-                scored.append((similarity, match))
+                firsts.append((covers.sift_similarity(local, online), match))
             except covers.CoverUnavailable:
                 self._cover_off = True
                 return None
             except covers.CoverError as err:
                 logger.debug(f"{path}: cover not compared ({err})")
                 missing += 1
-        return (scored, missing) if scored else None
+        if not firsts:
+            return None
+        enough = self.settings.match.cover_vote_import_min
+        if max(sim for sim, _ in firsts) >= enough:
+            return firsts, missing  # a cover is the file's: obviously the right album, nothing more to fetch
+        # nobody's main cover is the file's, but a reprint's may be: every edition of each album, one album after the other, until one is
+        scored, pages = [], iter(())
+        try:
+            lagging = [m.candidate.url for _, m in firsts if self._editions_unknown(m.candidate)]
+            if lagging:
+                pages = self._read_pages(lagging)  # the albums' pages that are not stored, several at a time; the editions are in them
+            found = 0.0
+            for similarity, match in firsts:
+                if found >= enough:  # an earlier album has a cover that is the file's: no more to fetch for the others
+                    scored.append((similarity, match))
+                    continue
+                if lagging and self._editions_unknown(match.candidate):
+                    next(pages, None)  # (the pages come in the order of the albums: this one is in the library when it has come)
+                similarity = max(similarity, self._best_edition(match.candidate, local, path))
+                found = max(found, similarity)
+                scored.append((similarity, match))
+        except covers.CoverUnavailable:
+            self._cover_off = True
+            return None
+        finally:
+            if hasattr(pages, "close"):
+                pages.close()  # (the pages not asked for are not waited for)
+        return scored, missing
+
+    def _read_pages(self, urls: list):
+        """The album pages of ``urls``, downloaded several at a time (as many as the endpoints) and stored in the library by this thread as each is
+        asked for; ``next()`` waits for the next one. A page that fails is only a page whose editions are not known."""
+        prefetch = getattr(self.source, "prefetch", None)
+        if prefetch is None:
+            return iter(())
+        return prefetch(urls)
 
     def _undecided_by_cover(self, pool: list[Match], scored: list, said: str, wanted: list):
         """No candidate wins: say why, and keep the best guess by title as a weak link when its own cover is at least weakly alike and not far

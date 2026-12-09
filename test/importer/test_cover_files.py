@@ -312,20 +312,63 @@ def test_a_retried_cover_must_also_beat_the_others_clearly(tmp_path):
     assert env.session._vote(path, matches) is None and asked == ["0", "1", "2", "3", "4"]
 
 
-def test_the_vote_weighs_every_edition_of_an_album_before_it_goes_on_to_another(tmp_path, monkeypatch):
+def _editions_env(tmp_path, monkeypatch, editions_of, scores, **match):
+    """Candidate 0 has editions `a`, `b`, `c` whose covers score as ``scores`` say; no main cover is the file's; what the vote downloads is recorded."""
     from bdnex.importer import session_vote
     from bdnex.library.editions import Ranked
 
-    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 5, 5, 5, 5], cover_vote_tries=3)  # no main cover is the file's
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 5, 5, 5, 5], **{"cover_vote_tries": 3, **match})
     env.session.settings.cover.download = True
     downloaded = []
-    first_id = matches[0].candidate.source_id
-    monkeypatch.setattr(session_vote.editions, "editions_of", lambda lib, album: [{"id": "a"}, {"id": "b"}] if album["source_id"] == first_id else [])
-    monkeypatch.setattr(session_vote.editions, "download_covers", lambda settings, source, album, options, limit=None, stop=None: downloaded.append(album["source_id"]) or 1)
-    monkeypatch.setattr(session_vote.editions, "rank", lambda settings, album, options, local, pages=None: [Ranked(options[1], 82.0, None), Ranked(options[0], 3.0, None)])
+    monkeypatch.setattr(session_vote.editions, "editions_of", editions_of)
+    monkeypatch.setattr(session_vote.editions, "download_covers",
+                        lambda settings, source, album, options, limit=None, stop=None: downloaded.append((album["source_id"], options[0]["id"])) or 1)
+    monkeypatch.setattr(session_vote.editions, "rank", lambda settings, album, options, local, pages=None: [Ranked(options[0], scores[options[0]["id"]], None)])
+    return env, path, matches, downloaded
+
+
+def test_the_vote_weighs_every_edition_of_an_album_before_it_goes_on_to_another(tmp_path, monkeypatch):
+    first = "0"
+    env, path, matches, downloaded = _editions_env(
+        tmp_path, monkeypatch, lambda lib, album: [{"id": "a"}, {"id": "b"}, {"id": "c"}] if album["source_id"] == first else [], {"a": 3.0, "b": 2.0, "c": 82.0})
     winner = env.session._vote(path, matches)
-    assert winner is not None and winner[0].source_id == first_id  # a reprint's cover is the file's: the first album wins on its second edition
-    assert downloaded == [first_id]  # the missing covers of that album were requested; the albums with one edition cost nothing more
+    assert winner is not None and winner[0].source_id == first  # a reprint's cover (the third edition) is the file's: the first album wins
+    assert downloaded == [(first, "a"), (first, "b"), (first, "c")]  # one edition at a time, in the site's order; the albums with one edition cost nothing more
+
+
+def test_the_editions_stop_at_the_first_cover_that_is_the_files(tmp_path, monkeypatch):
+    first = "0"
+    env, path, matches, downloaded = _editions_env(
+        tmp_path, monkeypatch, lambda lib, album: [{"id": "a"}, {"id": "b"}, {"id": "c"}] if album["source_id"] == first else [], {"a": 3.0, "b": 70.0, "c": 82.0})
+    assert env.session._vote(path, matches)[0].source_id == first
+    assert downloaded == [(first, "a"), (first, "b")]  # 40 or more is obviously the right album: the third is never requested
+
+
+def test_the_other_albums_editions_are_not_fetched_once_one_cover_is_the_files(tmp_path, monkeypatch):
+    every = lambda lib, album: [{"id": "a"}, {"id": "b"}]  # noqa: E731
+    env, path, matches, downloaded = _editions_env(tmp_path, monkeypatch, every, {"a": 3.0, "b": 75.0})
+    assert env.session._vote(path, matches)[0].source_id == "0"
+    assert {album for album, _ in downloaded} == {"0"}  # candidates 1 and 2 were not looked at further
+
+
+def test_an_album_whose_page_is_not_stored_has_it_read_to_learn_its_editions(tmp_path, monkeypatch):
+    """The album list holds only addresses: the editions of a candidate whose page was never read were invisible to the vote."""
+    state = {"read": []}
+
+    def editions_of(lib, album):
+        return [{"id": "a"}, {"id": "b"}] if album["url"] in state["read"] else []
+
+    env, path, matches, downloaded = _editions_env(tmp_path, monkeypatch, editions_of, {"a": 3.0, "b": 80.0}, cover_vote_tries=1)
+
+    def prefetch(urls, *a, **k):
+        for url in urls:
+            state["read"].append(url)
+            yield url, None
+
+    monkeypatch.setattr(env.session.source, "prefetch", prefetch)
+    winner = env.session._vote(path, matches)
+    assert state["read"] == ["u0"] and winner is not None and winner[0].source_id == "0"  # its page was read, then its editions weighed
+    assert downloaded == [("0", "a"), ("0", "b")]
 
 
 def test_the_editions_are_not_weighed_when_covers_are_not_downloaded(tmp_path, monkeypatch):
