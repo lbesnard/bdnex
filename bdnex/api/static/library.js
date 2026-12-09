@@ -461,8 +461,8 @@ function libraryDialogs(host) {
       picks.forEach(x => x.on.addEventListener("change", () => { go.textContent = `Link ${picks.filter(y => y.on.checked).length} file(s)`; }));
       fill(out, close, el("h2", { style: "margin-top:0" }, p.title), p.note ? el("p", { class: "hint" }, p.note) : null,
         el("p", { class: "hint" }, "Check each file's album; untick one to leave it as it is. Nothing is linked until you press the button."),
-        el("table", { class: "lib-table" }, el("tbody", {}, picks.map(x => el("tr", {}, el("td", {}, x.on), el("td", {}, x.row.name),
-          el("td", {}, x.select || (x.row.target ? x.row.target.label : el("span", { class: "hint" }, "no album found")), x.row.target && x.row.target.detail ? el("small", { class: "hint" + (x.row.target.warn ? " warn" : "") }, " " + x.row.target.detail) : null))))),
+        el("div", { class: "link-list" }, el("table", { class: "lib-table" }, el("tbody", {}, picks.map(x => el("tr", {}, el("td", {}, x.on), el("td", { class: "link-name" }, x.row.name),
+          el("td", {}, x.select || (x.row.target ? x.row.target.label : el("span", { class: "hint" }, "no album found")), x.row.target && x.row.target.detail ? el("small", { class: "hint" + (x.row.target.warn ? " warn" : "") }, " " + x.row.target.detail) : null)))))),
         problem, el("div", { class: "row d-actions" }, go, el("button", { type: "button", onclick: draw }, "Back")));
     }
     draw();

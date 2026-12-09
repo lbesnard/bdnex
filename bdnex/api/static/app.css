@@ -776,3 +776,7 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 .lib-chips .chip.lv-orange { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--panel)); }
 .lib-chips .chip.lv-red { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, var(--panel)); }
 .lib-chips .chip .lv-dot { vertical-align: -1px; margin-right: 1px; }
+
+/* the list of files and albums of the "choose the album" dialog: it scrolls both ways inside the dialog (a long path is never cut off), and a name may break anywhere */
+.link-list { max-height: 55dvh; overflow: auto; margin: 8px 0; }
+.link-list .link-name { overflow-wrap: anywhere; min-width: 12em; }
