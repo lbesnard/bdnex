@@ -26,7 +26,9 @@ logger = logging.getLogger(__name__)
 CANDIDATES = 3  # how many of the best candidates are compared first
 LEAD = 15.0  # points the winner's cover must be ahead of the next one
 LOOKAHEAD = 2  # files whose first covers are requested while the current one is compared
-RETRY_MARGIN = 25.0  # the candidates tried after the first three may score this far under ``medium_threshold`` (the right album is often there when the title is short)
+RETRY_MARGIN = 25.0  # a file whose best guess is this far under ``medium_threshold`` at most is voted on at all (--auto=all): the title does not say, the cover may
+VOTE_FLOOR = 35.0  # the albums whose covers are compared once a file is in the vote: any that the title says at least something about, whatever ``medium_threshold`` is
+# (the right album of a title many albums share can score 46 when another by the same author scores 89: the cover, not the title, tells them apart)
 
 
 class CoverVote:
@@ -152,10 +154,8 @@ class CoverVote:
     def _pool_of(self, matches: list[Match], wanted: list = ()) -> list[Match]:
         """The candidates whose covers are looked at first: the best three from ``medium_threshold``, else (a best guess a little under
         "medium": the title alone does not say, the cover may, and it must still win clearly) from 25 points under it."""
-        medium = self.settings.match.medium_threshold
         matches = self._fits(matches, list(wanted))
-        return ([m for m in matches if m.score >= medium][:CANDIDATES]
-                or [m for m in matches if m.score >= medium - RETRY_MARGIN][:CANDIDATES])
+        return [m for m in matches if m.score >= VOTE_FLOOR][:CANDIDATES]
 
     def _compare_covers(self, path: str, local: bytes, pool: list[Match]):
         """``(scored, missing)``: ``[(similarity, match)]`` for the candidates of ``pool`` whose cover could be compared, and how many could
@@ -281,7 +281,7 @@ class CoverVote:
         scored, missing = compared
         if max(sim for sim, _ in scored) < settings.cover_vote_import_min:  # every cover so far is another book's: try the next candidates, as one does by hand
             tried = {id(m) for m in pool}
-            rest = [m for m in self._fits(matches, wanted) if id(m) not in tried and m.score >= settings.medium_threshold - RETRY_MARGIN][:max(0, settings.cover_vote_tries - len(pool))]
+            rest = [m for m in self._fits(matches, wanted) if id(m) not in tried and m.score >= VOTE_FLOOR][:max(0, settings.cover_vote_tries - len(pool))]
             while rest and max(sim for sim, _ in scored) < settings.cover_vote_import_min:  # three at a time, and no more as soon as one cover looks like the file's
                 wave, rest = rest[:CANDIDATES], rest[CANDIDATES:]
                 self.detail(f"    cover vote: none of the {len(scored) + missing} covers so far is the file's, trying {len(wave)} more")

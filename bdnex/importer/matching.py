@@ -88,6 +88,30 @@ def group_words(path: str) -> str:
     return " ".join(found)
 
 
+TITLE_TAIL_FLOOR = 88.0  # at least this for an album whose address ENDS with the file's whole title (the series name before it is long, the title is exact)
+
+
+def _tokens(text: str) -> list[str]:
+    import unicodedata
+
+    return re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower())
+
+
+def title_tail(path: str, cand: Candidate) -> bool:
+    """Does the album's address end with the file's whole title, stopwords included (``Le politique descend du singe`` for
+    ``Ces-primates-qui-nous-gouvernent-Le-politique-descend-du-singe``)? Three words at least, and a file with no number in its name: a short title ends many
+    addresses. The album's own name is then the series name plus a title that is exactly the file's, which the words count scores low when the series
+    name is long (``L-homme-politique-descend-du-singe`` has the same words but not the same title)."""
+    words = _tokens(query_from_filename(path))
+    if len(words) < 3 or any(w.isdigit() for w in words):
+        return False
+    slug = re.sub(r"\.html$", "", cand.url.rsplit("/", 1)[-1])
+    slug = re.sub(r"^BD-", "", slug)
+    slug = re.sub(r"-\d+$", "", slug)  # the album's number on the site
+    tokens = _tokens(slug)
+    return len(tokens) > len(words) and tokens[-len(words):] == words
+
+
 NAMED_BONUS = 6.0  # points for an album whose address has every word of the file's parenthesised names (see :func:`group_words`)
 
 
@@ -448,6 +472,8 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     matches = rerank(query_from_filename(path), hits, volumes_for(path), source,  # volumes are read from the file name only
                      integral=integral_file, integral_numbered=integral_file and explicit_volume(path) is None,
                      languages=languages_named(os.path.splitext(os.path.basename(path))[0]), bare_numbers=explicit_volume(path) is None)
+    matches = [replace(m, score=min(TITLE_TAIL_FLOOR, m.ceiling), parts=(*m.parts, f"the address ends with the file's whole title: at least {TITLE_TAIL_FLOOR:g}"))
+               if m.score < TITLE_TAIL_FLOOR and m.candidate.source_id not in series_only and title_tail(path, m.candidate) else m for m in matches]
     matches = [replace(m, score=min(m.score, SERIES_QUERY_CAP), ceiling=min(m.ceiling, SERIES_QUERY_CAP),
                        parts=(*m.parts, f"found by series and volume only: at most {SERIES_QUERY_CAP:g}") if m.score > SERIES_QUERY_CAP else m.parts)
                if m.candidate.source_id in series_only else m for m in matches]

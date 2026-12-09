@@ -170,6 +170,7 @@ def _vote_env(tmp_path, file_seed, album_seed, other_seed=None, **match):
     for key, value in match.items():
         setattr(env.session.settings.match, key, value)
     env.session.auto = "all"
+    _other_covers(web)  # (the covers of the other candidates, which the vote now looks at whatever their title score: another picture each)
     return env, web, cbz_with_cover(tmp_path, "Nains Redwin.cbz", file_seed)  # a medium match, not a strong one
 
 
@@ -303,8 +304,16 @@ def test_the_vote_stops_after_the_tries_and_never_takes_a_candidate_far_below_a_
     env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 5, 5, 1, 1])  # the right cover is the sixth and the seventh
     assert env.session._vote(path, matches) is None
     assert asked == ["0", "1", "2", "3", "4"]  # five tries
-    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 1, 1, 1, 1], scores=(90, 85, 80, 40, 30, 20, 10), cover_vote_tries=7)
-    assert env.session._vote(path, matches) is None and asked == ["0", "1", "2"]  # 40 is more than 25 points under the medium threshold (70)
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 1, 1, 1, 1], scores=(90, 85, 80, 30, 20, 10, 5), cover_vote_tries=7)
+    assert env.session._vote(path, matches) is None and asked == ["0", "1", "2"]  # 30 says too little about the album: below the floor of 35, whatever the medium threshold
+
+
+def test_an_album_far_under_medium_is_compared_when_another_scores_above_it(tmp_path):
+    """`Le Politique descend du singe`: 89 for another book of the same author, 46 for the right album, whose cover was never fetched (the pool was only the
+    albums from `medium_threshold` up, and the retry only went 25 points under it: 55 with a threshold of 80)."""
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 1], scores=(89, 46), medium_threshold=80.0, cover_vote_tries=3)
+    winner = env.session._vote(path, matches)
+    assert winner is not None and winner[0].source_id == "1" and asked == ["0", "1"]
 
 
 def test_a_retried_cover_must_also_beat_the_others_clearly(tmp_path):

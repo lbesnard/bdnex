@@ -318,3 +318,32 @@ def test_a_number_in_the_albums_own_title_is_not_a_volume_when_the_file_names_no
     assert rerank("Legende", [(other, 86.0)], wanted=[20], bare_numbers=True)[0].score <= VOLUME_MISMATCH_CAP  # 20 is not in its title
     integral = Candidate("3", "https://x/BD-Gnomes-de-Troy-INT-1-a-4-545749.html", "gnomes troy 1 4", volume=None)
     assert rerank("Gnomes de Troy 01", [(integral, 100.0)], wanted=[1], bare_numbers=True)[0].score <= NO_VOLUME_CAP  # `1-a-4` is a range, not a title
+
+
+@pytest.mark.parametrize("name, url, tail", [
+    ("Le Politique descend du singe (Morchoisne).cbr", "BD-Ces-qui-nous-gouvernent-Ces-primates-qui-nous-gouvernent-Le-politique-descend-du-singe-182023.html", True),
+    ("Le Politique descend du singe (Morchoisne).cbr", "BD-AUT-Morchoisne-L-homme-politique-descend-du-singe-64201.html", False),  # the same words, not the same title
+    ("Le Voyage.cbr", "BD-Autre-serie-Le-Voyage-1.html", False),  # two words: a short title ends many addresses
+    ("Le Grand Vide Cosmique 2.cbr", "BD-Serie-Le-Grand-Vide-Cosmique-2-9.html", False),  # a number in the name: not decided here
+    ("Les Nouvelles Aventures de Zoe.cbr", "BD-Les-Nouvelles-Aventures-de-Zoe-12.html", False),  # nothing before the title: the words count already says it
+])
+def test_an_address_that_ends_with_the_files_whole_title(name, url, tail):
+    from bdnex.importer.matching import title_tail
+
+    assert title_tail("/x/" + name, Candidate("1", "https://www.bedetheque.com/" + url, "x")) is tail
+
+
+def test_an_album_whose_address_ends_with_the_files_title_has_a_floor_under_a_long_series_name():
+    """`Le Politique descend du singe`: 69 for the right album (its series name is long), 95 for another book of the same author."""
+    from bdnex.importer.matching import TITLE_TAIL_FLOOR, find_matches
+
+    path = "/x/OneShot/Le Politique descend du singe (Morchoisne).cbr"
+    right = Candidate("2", "https://x/BD-Ces-qui-nous-gouvernent-Ces-primates-qui-nous-gouvernent-Le-politique-descend-du-singe-182023.html",
+                      "ces qui nous gouvernent ces primates qui nous gouvernent politique descend singe")
+
+    class Source:
+        def candidates(self, query, limit=5):
+            return [(right, 68.9)]
+
+    first = find_matches(Source(), path)[0]
+    assert first.candidate is right and first.score == TITLE_TAIL_FLOOR and any("ends with the file's whole title" in p for p in first.parts)
