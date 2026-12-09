@@ -136,7 +136,7 @@ def setup_logging(verbosity: int) -> None:
 
 
 SQL_LOGGER = "bdnex.sql"
-QUIET_SECONDS = 60.0  # a bar written to a log prints at least this often
+QUIET_SECONDS = 30.0  # a bar written to a log prints at least this often (a page takes 5-15 s: a slower rhythm looked stuck)
 
 
 def _cells(text: str) -> int:
@@ -217,10 +217,14 @@ class Bar:
             print(text, file=self.stream, flush=True)
 
     def refresh(self, detail: str = "") -> None:
-        """Redraw the line with new text, without counting a step (a terminal only)."""
+        """Redraw the line with new text, without counting a step. A log gets the line too, but only after a quiet spell: this is called
+        while a slow step waits, so a log says what it is waiting for and how far it is instead of going silent."""
         if self.tty:
             print("\r\x1b[K" + self._fit(self.line(detail)), end="", file=self.stream, flush=True)
             self._shown = True
+        elif self._clock() - self._last_print >= QUIET_SECONDS:
+            self._last_print = self._clock()
+            print(self.line(detail), file=self.stream, flush=True)
 
     def say(self, text: str, stream=None) -> None:
         """Print ``text`` on its own lines above the bar (the bar line is cleared first, and drawn again by the next

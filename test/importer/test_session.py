@@ -591,3 +591,29 @@ def test_the_watch_looks_again_at_a_file_it_set_aside_as_another_file_of_a_known
     env.lib.log_import(path, "duplicate", None)  # (the very same bytes)
     assert env.session._skipped_before(path) is True
     env.lib.close()
+
+
+def test_the_page_bar_counts_pages_that_are_done_not_the_one_being_waited_for(web, make_cbz):
+    """It used to count a page before it arrived: `1/29` while 0 were fetched."""
+    calls, done = [], []
+
+    class Spy:
+        def __init__(self, total, label):
+            self.label = label
+
+        def refresh(self, detail=""):
+            if self.label == "Album pages":
+                calls.append(("waiting", len(done)))
+
+        def update(self, detail="", step=1):
+            if self.label == "Album pages":
+                done.append(1)
+                calls.append(("done", len(done)))
+
+        def finish(self, message=""):
+            pass
+
+    env = Env(web, make_settings(), FakePrompter(), bar=Spy, force=True)  # (a forced run has no early queue: the pages are read by the loop that counts them)
+    env.session.run([make_cbz(FILE)])
+    assert calls == [("waiting", 0), ("done", 1)]  # waiting with nothing done, then one done
+    env.lib.close()

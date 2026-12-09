@@ -109,8 +109,8 @@ class CoverPass:
             return
         self._cover_failed = 0
         workers = self._cover_workers() if self._cover_jobs else 1
-        self.progress(f"Covers: {total:,} to get and compare ({workers} at a time, each request politely spaced; "
-                      "Ctrl-C stops, `bdnex import --fetch` goes on)")
+        self.phase("covers", f"Saving and comparing {total:,} cover(s) with their albums' ({workers} at a time, each request politely spaced; "
+                             "Ctrl-C stops, `bdnex import --fetch` goes on)")
         bar = self.bar(total, "Covers") if self.bar else None
 
         def tick(result) -> None:

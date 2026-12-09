@@ -575,28 +575,32 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                 name = candidate.url.rsplit("/", 1)[-1]
                 current[0] = name
                 if bar:
-                    bar.update(busy(name))
+                    bar.refresh(busy(name))  # waiting for this one: said, not counted (the bar counts pages that are done)
                 else:
                     self.progress(f"[page {number}/{len(pending)}] {name}")
                 try:
-                    if arriving is not None:
-                        _, failure = next(arriving)  # the page is in the library now (or why it is not)
-                        if failure is not None:
-                            raise failure
-                        self._fresh.add(candidate.url)  # downloaded just now: not asked for a second time
-                    album_id, partial, note = self._album_for(candidate)
-                except Exception as err:
-                    logger.exception(f"{candidate.url} failed")
-                    result.note = f"page not fetched: {err}"
-                    continue
-                result.album_id = album_id
-                result.outcome = PARTIAL if partial else TAGGED
-                result.note = "; ".join(n for n in (result.note, note, damaged) if n)  # (what the vote said about the match stays)
-                self._log(result.path, result.outcome, result.score, album_id)
-                if not partial:
-                    self._confirm(result)
-                if not partial and (self.cover_check or self.settings.cover.download):
-                    self._check_cover(result)
+                    try:
+                        if arriving is not None:
+                            _, failure = next(arriving)  # the page is in the library now (or why it is not)
+                            if failure is not None:
+                                raise failure
+                            self._fresh.add(candidate.url)  # downloaded just now: not asked for a second time
+                        album_id, partial, note = self._album_for(candidate)
+                    except Exception as err:
+                        logger.exception(f"{candidate.url} failed")
+                        result.note = f"page not fetched: {err}"
+                        continue
+                    result.album_id = album_id
+                    result.outcome = PARTIAL if partial else TAGGED
+                    result.note = "; ".join(n for n in (result.note, note, damaged) if n)  # (what the vote said about the match stays)
+                    self._log(result.path, result.outcome, result.score, album_id)
+                    if not partial:
+                        self._confirm(result)
+                    if not partial and (self.cover_check or self.settings.cover.download):
+                        self._check_cover(result)
+                finally:
+                    if bar:
+                        bar.update(busy(name))  # one more page done (also when it failed)
         except KeyboardInterrupt:
             self._stopped = True
             self._drop_covers()  # stop means stop: no cover pass afterwards (the next `--fetch` gets them)
