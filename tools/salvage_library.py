@@ -83,8 +83,8 @@ def _first_readable(target, table: str, bad: int) -> Optional[int]:
     return high
 
 
-def copy_by_rows(target, table: str, say) -> tuple[int, int]:
-    """Row by row, from the lowest rowid up: ``(copied, rowids stepped over)``. A read that reaches a damaged page fails; the chunk is halved until the rows
+def copy_by_rows(target, table: str, say) -> tuple[int, int, Optional[int]]:
+    """Row by row, from the lowest rowid up: ``(copied, rowids stepped over, the rowid above which nothing could be read or None)``. A read that reaches a damaged page fails; the chunk is halved until the rows
     before the damage are read, and a row that cannot be read alone is stepped over: the walk goes on at the first rowid above the damage that reads (or
     stops when there is none: the damage runs to the end of the table, which is where the newest rows, and the pages that were written last, are)."""
     names = columns_of(target, table)
@@ -101,7 +101,7 @@ def copy_by_rows(target, table: str, say) -> tuple[int, int]:
                 continue
             above = _first_readable(target, table, last)
             if above is None:
-                break
+                return copied, stepped, last  # the damage runs to the end of the table: what is above `last` cannot be told
             stepped += above - last
             last = above
             limit = 1
@@ -115,10 +115,48 @@ def copy_by_rows(target, table: str, say) -> tuple[int, int]:
         last = rows[-1][0]
         if copied % 20000 < len(rows):
             say(f"    {table}: {copied:,} rows so far")
-    return copied, stepped
+    return copied, stepped, None
 
 
-def salvage(source_path: str, target_path: str, skip: set[str], out=sys.stdout) -> int:
+def fill_from(target, backup_path: str, tables: list[str], say) -> None:
+    """Add to the tables that were damaged the rows a backup has and the copy has not (``INSERT OR IGNORE``: a row of the copy, which is newer, is never
+    replaced), then take out what points at nothing (a file that was added after the backup, a row of a file removed since)."""
+    if not tables:
+        return
+    plain = backup_path
+    temporary = None
+    if backup_path.endswith(".gz"):
+        import gzip
+        import shutil
+
+        temporary = plain = os.path.abspath(target.execute("PRAGMA database_list").fetchone()[2]) + ".fill.tmp"
+        say(f"  unpacking {os.path.basename(backup_path)}…")
+        with gzip.open(backup_path, "rb") as packed, open(temporary, "wb") as unpacked:
+            shutil.copyfileobj(packed, unpacked, 1024 * 1024)
+    try:
+        target.execute(f"ATTACH DATABASE 'file:{quote(os.path.abspath(plain))}?mode=ro' AS backup")
+        have = {r[0] for r in target.execute("SELECT name FROM backup.sqlite_master WHERE type = 'table'")}
+        for name in tables:
+            if name not in have:
+                say(f"  {name}: not in the backup")
+                continue
+            columns = ", ".join(f'"{c}"' for c in columns_of(target, name))
+            before = target.execute(f'SELECT COUNT(*) FROM main."{name}"').fetchone()[0]
+            target.execute(f'INSERT OR IGNORE INTO main."{name}"({columns}) SELECT {columns} FROM backup."{name}"')
+            removed = 0
+            for row in target.execute(f'PRAGMA main.foreign_key_check("{name}")').fetchall():
+                target.execute(f'DELETE FROM main."{name}" WHERE rowid = ?', (row[1],))
+                removed += 1
+            after = target.execute(f'SELECT COUNT(*) FROM main."{name}"').fetchone()[0]
+            target.commit()
+            say(f"  {name}: {after - before + removed:,} rows added from the backup ({removed:,} dropped because their file or album is not in this library); now {after:,}")
+        target.execute("DETACH DATABASE backup")
+    finally:
+        if temporary and os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def salvage(source_path: str, target_path: str, skip: set[str], out=sys.stdout, fill: Optional[str] = None) -> int:
     def say(text: str) -> None:
         print(text, file=out, flush=True)
 
@@ -135,7 +173,7 @@ def salvage(source_path: str, target_path: str, skip: set[str], out=sys.stdout) 
     source.close()
     target.commit()
     target.execute(f"ATTACH DATABASE 'file:{quote(os.path.abspath(source_path))}?mode=ro' AS old")  # (read through the target's connection: one transaction)
-    report = []
+    report, damaged = [], []
     started = time.monotonic()
     for name, _ in tables_of(target):
         if name in skip:
@@ -155,11 +193,16 @@ def salvage(source_path: str, target_path: str, skip: set[str], out=sys.stdout) 
             target.rollback()
             say(f"  {name}: damaged ({err}): copying row by row")
             target.execute(f'DELETE FROM main."{name}"')
-            copied, ranges = copy_by_rows(target, name, say)
+            copied, ranges, cut = copy_by_rows(target, name, say)
             target.commit()
             report.append((name, "damaged", copied, ranges))
-            lost = f"{total - copied:,} lost" if total is not None and total >= copied else f"about {ranges:,} lost"  # (the count of a damaged table can fail too)
-            say(f"  {name}: {copied:,} rows copied, {lost} ({ranges:,} unreadable row(s) stepped over)")
+            damaged.append(name)
+            if cut is not None:
+                say(f"  {name}: {copied:,} rows copied; EVERYTHING ABOVE ROWID {cut:,} IS UNREADABLE (the damage runs to the end of the table: how many rows "
+                    "that is cannot be told; `--fill-from` a backup brings back what it has)")
+            else:
+                lost = f"{total - copied:,} lost" if total is not None and total >= copied else f"about {ranges:,} lost"  # (the count of a damaged table can fail too)
+                say(f"  {name}: {copied:,} rows copied, {lost} ({ranges:,} unreadable row(s) stepped over)")
     seq = [r for r in target.execute("SELECT name FROM old.sqlite_master WHERE name = 'sqlite_sequence'")]
     if seq:
         try:
@@ -168,6 +211,9 @@ def salvage(source_path: str, target_path: str, skip: set[str], out=sys.stdout) 
         except sqlite3.DatabaseError as err:
             say(f"  sqlite_sequence: not copied ({err}): the counters start again from the rows copied")
     target.execute("DETACH DATABASE old")
+    if fill:
+        say(f"\nfilling the damaged tables from {fill}:")
+        fill_from(target, fill, damaged, say)
     for sql in later:
         try:
             target.execute(sql)
@@ -189,11 +235,13 @@ def main(argv=None) -> int:
     parser.add_argument("damaged")
     parser.add_argument("new")
     parser.add_argument("--skip", default="", help="tables not copied, separated by commas (for instance undo_log)")
+    parser.add_argument("--fill-from", default="", metavar="BACKUP", help="a backup of the library (a .sqlite or a .sqlite.gz from backups/): the rows it has "
+                        "that the damaged tables lost are added (the rows of the copy are never replaced)")
     args = parser.parse_args(argv)
     if not os.path.exists(args.damaged):
         print(f"{args.damaged}: no such file")
         return 2
-    return salvage(args.damaged, args.new, {t for t in args.skip.split(",") if t})
+    return salvage(args.damaged, args.new, {t for t in args.skip.split(",") if t}, fill=args.fill_from or None)
 
 
 if __name__ == "__main__":
