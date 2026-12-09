@@ -189,6 +189,22 @@ class CoverVote:
                 self._vote_weak = (top[1].candidate, top[1].score, top[0])
         return None
 
+    def _deeper(self, path: str, matches: list[Match]) -> list[Match]:
+        """The candidates the vote may look at: the matcher keeps five, but the vote compares up to ``cover_vote_tries`` covers, and the right album of
+        a title many albums share is often sixth or seventh on the title alone (measured: 2 files in 100 are at ranks 6 to 12). Offline, no request."""
+        from bdnex.importer.matching import Match, find_matches
+
+        depth = self.settings.match.cover_vote_tries
+        if len(matches) >= depth or not hasattr(self.source, "candidates") or not all(isinstance(m, Match) for m in matches):
+            return matches
+        try:
+            longer = find_matches(self.source, path, limit=depth)
+        except Exception as err:  # (a list that cannot be made longer is the list there is)
+            logger.debug(f"{path}: no deeper list for the vote ({err})")
+            return matches
+        known = {m.candidate.source_id for m in matches}
+        return [*matches, *(m for m in longer if m.candidate.source_id not in known)]  # (the list the run decided on stays as it was: only appended to)
+
     def _vote(self, path: str, matches: list[Match]):
         """``(candidate, score, similarity)`` of the candidate whose cover wins, or ``None``."""
         settings = self.settings.match
@@ -197,6 +213,7 @@ class CoverVote:
         from bdnex.importer.matching import volumes_for
 
         wanted = volumes_for(path)
+        matches = self._deeper(path, matches)
         pool = self._pool_of(matches, wanted)
         if not pool:
             return None
@@ -210,15 +227,16 @@ class CoverVote:
         scored, missing = compared
         if max(sim for sim, _ in scored) < settings.cover_vote_import_min:  # every cover so far is another book's: try the next candidates, as one does by hand
             tried = {id(m) for m in pool}
-            more = [m for m in self._fits(matches, wanted) if id(m) not in tried and m.score >= settings.medium_threshold - RETRY_MARGIN][:max(0, settings.cover_vote_tries - len(pool))]
-            if more:
-                self.detail(f"    cover vote: none of the {len(pool)} first covers is the file's, trying {len(more)} more")
-                extra = self._compare_covers(path, local, more)  # (one that fails costs only its own cover, not what was compared before)
-                if extra is not None:
-                    scored += extra[0]
-                    missing += extra[1]
-                else:
-                    missing += len(more)
+            rest = [m for m in self._fits(matches, wanted) if id(m) not in tried and m.score >= settings.medium_threshold - RETRY_MARGIN][:max(0, settings.cover_vote_tries - len(pool))]
+            while rest and max(sim for sim, _ in scored) < settings.cover_vote_import_min:  # three at a time, and no more as soon as one cover looks like the file's
+                wave, rest = rest[:CANDIDATES], rest[CANDIDATES:]
+                self.detail(f"    cover vote: none of the {len(scored) + missing} covers so far is the file's, trying {len(wave)} more")
+                extra = self._compare_covers(path, local, wave)  # (one that fails costs only its own cover, not what was compared before)
+                if extra is None:
+                    missing += len(wave)
+                    break
+                scored += extra[0]
+                missing += extra[1]
         scored.sort(key=lambda pair: -pair[0])
         best, winner = scored[0]
         second = scored[1][0] if len(scored) > 1 else 0.0

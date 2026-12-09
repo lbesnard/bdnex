@@ -266,7 +266,7 @@ def _retry_env(tmp_path, album_of, scores=(90, 85, 80, 75, 72, 60, 40), **match)
     """A file with the cover of art(1); candidates ranked as ``scores`` say; ``album_of[i]`` is the art seed of candidate i's cover."""
     from types import SimpleNamespace
 
-    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1, cover_vote=False, **match)
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1, cover_vote=False, **{"cover_vote_tries": 5, **match})  # (five unless a test says: the default is ten)
     env.session.settings.match.cover_vote = True
     matches = [SimpleNamespace(candidate=SimpleNamespace(source_id=str(i), volume=None, url=f"u{i}"), score=float(score)) for i, score in enumerate(scores)]
     asked = []
@@ -576,3 +576,31 @@ def test_a_candidate_whose_title_has_the_files_number_stays_in_the_vote_pool(tmp
     other_tome = replace(base, candidate=replace(base.candidate, volume=11, source_id="911"))  # a plain tome 11
     pool = env.session._pool_of([tome_one, other_tome], [20])
     assert [m.candidate.source_id for m in pool] == ["901"]  # kept; the tome that is only another volume is still out
+
+
+def test_the_vote_goes_down_the_list_three_at_a_time_up_to_ten_and_stops_when_a_cover_is_the_files(tmp_path):
+    scores = (90, 88, 86, 84, 82, 80, 78, 76, 74, 72)
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 5, 5, 5, 5, 5, 1, 5], scores=scores, cover_vote_tries=10)  # the right cover is the ninth
+    winner = env.session._vote(path, matches)
+    assert winner is not None and winner[0].source_id == "8"
+    assert asked == [str(i) for i in range(9)]  # three waves of three: the tenth is not asked, the right one was found in the third
+    env, path, matches, asked = _retry_env(tmp_path, album_of=[2, 3, 4, 1, 5, 5, 5, 5, 5, 5], scores=scores, cover_vote_tries=10)  # the fourth
+    assert env.session._vote(path, matches)[0].source_id == "3" and asked == [str(i) for i in range(6)]  # two waves, then it stops
+
+
+def test_the_vote_asks_the_matcher_for_a_longer_list_and_only_adds_to_the_one_it_has(tmp_path, monkeypatch):
+    """The matcher keeps five; the right album of a title many albums share is often sixth or seventh on the title alone."""
+    import bdnex.importer.matching as matching
+    from dataclasses import replace
+
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    base = _matches_of(env, path, monkeypatch)[0]
+    mine = [base]
+    extra = [replace(base, candidate=replace(base.candidate, source_id=str(700 + n)), score=60.0 - n) for n in range(6)]
+    asked = []
+    monkeypatch.setattr(matching, "find_matches", lambda source, p, limit=5: asked.append(limit) or [base, *extra][:limit])
+    got = env.session._deeper(path, mine)
+    assert asked == [env.session.settings.match.cover_vote_tries]  # as many as the vote may compare
+    assert got[0] is base and [m.candidate.source_id for m in got[1:]] == [m.candidate.source_id for m in extra][:len(got) - 1]  # appended, none twice
+    env.session.settings.match.cover_vote_tries = 1
+    assert env.session._deeper(path, mine) == mine  # nothing to add for one try
