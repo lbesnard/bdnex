@@ -19,6 +19,7 @@ FIELD_HELP = {
     "collection": "a hand-set override (`bdnex edit`) of the site's own Collection; searches the override only, not the site's value",
     "category": "a hand-set kind of publication (`bdnex edit`): BD, Manga, Comics...",
     "coverartist": "a credit with that role",
+    "colour": "the review screen's colour of a file: green, cyan, orange or red", "color": "the same as colour",
     "cycle": "a hand-set override (`bdnex edit`) of the site's own Cycle; searches the override only, not the site's value",
     "inker": "a credit with that role", "letterer": "a credit with that role",
     "penciller": "a credit with that role", "writer": "a credit with that role",

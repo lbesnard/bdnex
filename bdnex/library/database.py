@@ -108,6 +108,9 @@ class Library:
         library = cls(":memory:" if ephemeral else settings.library_path, root=root, readonly=readonly, wal=settings.library_wal)
         from bdnex import quality
 
+        from bdnex.library import browse, query
+
+        query.configure(browse.strong_of(settings))  # `colour:` in a query is worked out with the same threshold as the review screen
         quality.configure(settings.quality.page_height_in)  # the page a new file's pictures are measured against
         if settings.import_.sources and not readonly and sync_sources:  # files under a source are stored as @alias/…
             for problem in library.sync_sources([(source.alias, source.folder) for source in settings.import_.sources]):

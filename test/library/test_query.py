@@ -239,3 +239,33 @@ def test_an_attr_with_a_value_matches_that_value_only(lib):
     assert titles(lib.query(["attr:shelf"])) == ["Bran de Pierre", "Vide"]
     assert titles(lib.query(["attr:shelf=salon"])) == ["Bran de Pierre"]
     assert titles(lib.query(["attr:shelf=nowhere"])) == []
+
+
+def test_colour_is_the_review_screens_colour_of_a_file(lib):
+    from bdnex.library import query
+
+    names = lambda terms: sorted(r["path"].rsplit("/", 1)[-1] for r in lib.query(terms, files=True))
+    assert names(["colour:red"]) == ["broken.cbz"]  # no album
+    lib.flag_review(lib.paths["n2"], "another year")
+    assert names(["colour:red"]) == ["Nains - T02 - Bran.cbz", "broken.cbz"]  # doubtful
+    assert names(["color:red", "path:Nains"]) == ["Nains - T02 - Bran.cbz"]  # both spellings, and it combines
+    lib.set_attr("file", lib.query(["path:Astérix"], files=True)[0]["file_id"], "checked", "keep")
+    assert names(["colour:green"]) == ["Astérix 01.cbz"]  # you confirmed it
+    assert "Astérix 01.cbz" not in names(["colour:red"]) and "Astérix 01.cbz" not in names(["colour:cyan"])
+    assert names(["^colour:red", "tagged:true"]) == ["Astérix 01.cbz", "La bibliomule de Cordoue.cbz", "Nains - T01 - Redwin.cbz", "vide.cbz"]
+    assert titles(lib.query(["colour:red"])) == ["Bran de Pierre"]  # album mode: its files
+    with pytest.raises(QueryError, match="one of"):
+        lib.query(["colour:purple"])
+
+
+def test_colour_follows_the_strong_threshold(lib):
+    from bdnex.library import query
+
+    lib.conn.execute("INSERT INTO import_log (path, outcome, score) VALUES (?, 'tagged', 85)", (lib._store(lib.paths["n1"]),))
+    try:
+        query.configure(90)
+        assert [r["path"] for r in lib.query(["colour:orange"], files=True)] and not lib.query(["colour:cyan", "path:Redwin"], files=True)
+        query.configure(80)
+        assert not lib.query(["colour:orange"], files=True) and lib.query(["colour:cyan", "path:Redwin"], files=True)
+    finally:
+        query.configure(90)
