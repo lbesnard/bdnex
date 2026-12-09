@@ -22,6 +22,7 @@ import os
 import sqlite3
 import sys
 import time
+from typing import Optional
 from urllib.parse import quote
 
 CHUNK = 5000  # rows copied at a time when a table has to be read row by row
@@ -52,32 +53,60 @@ def copy_whole(target, table: str) -> int:
     return target.total_changes - before
 
 
+def _readable(target, table: str, after: int) -> bool:
+    """Can the first row above ``after`` be read (or is there none)?"""
+    try:
+        target.execute(f'SELECT rowid FROM old."{table}" WHERE rowid > ? ORDER BY rowid LIMIT 1', (after,)).fetchall()
+        return True
+    except sqlite3.DatabaseError:
+        target.rollback()
+        return False
+
+
+def _first_readable(target, table: str, bad: int) -> Optional[int]:
+    """Where the walk can go on when the row above ``bad`` cannot be read: gallop up (1, 2, 4... rowids) to a place that reads, then bisect back to the
+    first one that does, so that no readable row is stepped over. ``None``: nothing readable above (the damage runs to the end of the table)."""
+    low, step = bad, 1
+    while True:
+        high = low + step
+        if high > (1 << 40):
+            return None
+        if _readable(target, table, high):
+            break
+        low, step = high, step * 2
+    while high - low > 1:
+        middle = (low + high) // 2
+        if _readable(target, table, middle):
+            high = middle
+        else:
+            low = middle
+    return high
+
+
 def copy_by_rows(target, table: str, say) -> tuple[int, int]:
-    """Row by row, from the lowest rowid up: ``(copied, unreadable rows stepped over)``. A read that reaches a damaged page fails; the chunk is halved
-    until the rows before the damage are read, and only a row that cannot be read alone is stepped over (the walk goes on at the next rowid)."""
+    """Row by row, from the lowest rowid up: ``(copied, rowids stepped over)``. A read that reaches a damaged page fails; the chunk is halved until the rows
+    before the damage are read, and a row that cannot be read alone is stepped over: the walk goes on at the first rowid above the damage that reads (or
+    stops when there is none: the damage runs to the end of the table, which is where the newest rows, and the pages that were written last, are)."""
     names = columns_of(target, table)
     columns = ", ".join(f'"{c}"' for c in names)
     insert = f'INSERT OR IGNORE INTO main."{table}"({columns}) VALUES ({", ".join("?" * len(names))})'
-    copied, stepped, last, limit, failures = 0, 0, -1, CHUNK, 0
-    ceiling = None
-    try:
-        ceiling = target.execute(f'SELECT MAX(rowid) FROM old."{table}"').fetchone()[0]
-    except sqlite3.DatabaseError:
-        target.rollback()
-    ceiling = ceiling if ceiling is not None else 1 << 40  # (unknown: the walk ends when nothing is left above, or far away)
-    while last < ceiling:
+    copied, stepped, last, limit = 0, 0, -1, CHUNK
+    while True:
         try:
             rows = target.execute(f'SELECT rowid, {columns} FROM old."{table}" WHERE rowid > ? ORDER BY rowid LIMIT ?', (last, limit)).fetchall()
         except sqlite3.DatabaseError:
-            target.rollback()  # (a read that met a damaged page leaves the connection in an error state until the transaction ends: nothing is pending, every chunk is committed)
+            target.rollback()  # (a read that met a damaged page leaves the connection in an error state until the transaction ends: nothing is pending)
             if limit > 1:
                 limit //= 2
                 continue
-            failures += 1
-            stepped += 1
-            last += 1 if failures < 2000 else min(failures, 1 << 16)  # a long damaged stretch is crossed faster
+            above = _first_readable(target, table, last)
+            if above is None:
+                break
+            stepped += above - last
+            last = above
+            limit = 1
             continue
-        failures, limit = 0, min(limit * 2, CHUNK)
+        limit = min(limit * 2, CHUNK)
         if not rows:
             break
         target.executemany(insert, [tuple(r)[1:] for r in rows])
