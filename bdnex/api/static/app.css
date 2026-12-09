@@ -146,6 +146,7 @@ code { background: var(--tile); border-radius: 5px; padding: 1px 5px; font: 12.5
 .question input[type="text"] { flex: 1; min-width: 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--text); font: inherit; }
 kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; margin-right: 2px; background: var(--tile); }
 .tick { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.tick-stack { display: inline-flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.25; }
 @media (max-width: 800px) { .question .ans { padding: 14px; font-size: 16px; } }
 
 /* the metadata editor */
