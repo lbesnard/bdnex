@@ -112,6 +112,41 @@ function legendDialog() {
 
 // `replaceChildren` does not skip null (the `el` helper does): children that may be absent go through here
 const fill = (node, ...kids) => node.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false));
+
+// A row of buttons that never wraps: what does not fit on one line goes into a "More ▾" menu at its end, in the same order, and comes back when the
+// window grows. A menu inside the row (Actions ▾) opens inside the "More" one, as a sub menu. `keep` marks what stays in the row whatever the width.
+function setRow(row, kids, keep = () => false) {
+  const items = kids.flat(Infinity).filter(k => k != null && k !== false);
+  row._items = items; row._keep = keep;
+  layoutRow(row);
+  if (!row._watch && typeof ResizeObserver !== "undefined") {
+    row._watch = new ResizeObserver(() => { if (row.offsetWidth !== row._width) layoutRow(row); });  // (a change of height alone is ours)
+    row._watch.observe(row);
+  }
+}
+function layoutRow(row) {
+  const items = row._items || [];
+  row._width = row.offsetWidth;
+  row.replaceChildren(...items);
+  if (!row.offsetWidth) return;  // not on the page yet (the observer comes back when it is)
+  const wraps = () => {  // some button is a line lower than the others (not a few pixels: a checkbox sits a little off the buttons' line)
+    const shown = [...row.children].filter(c => c.offsetParent), top = Math.min(...shown.map(c => c.offsetTop)), small = Math.min(...shown.map(c => c.offsetHeight));
+    return shown.length > 1 && shown.some(c => c.offsetTop > top + small * 0.6);
+  };
+  if (!wraps()) return;
+  const menu = el("div", { class: "menu" }), more = el("details", { class: "actions more-menu" }, el("summary", { class: "btn", title: "The other buttons" }, "More \u25be"), menu);
+  menu.addEventListener("click", e => { if (e.target.closest("button, a") && !e.target.closest("summary")) more.open = false; });
+  row.append(more);
+  const movable = items.filter(i => !row._keep(i));
+  while (wraps() && movable.length) {
+    const item = movable.pop();
+    menu.prepend(item);
+    item.classList.add("in-menu");
+  }
+  if (!menu.children.length) more.remove();
+}
+// a menu left open closes when you press elsewhere
+document.addEventListener("click", e => document.querySelectorAll("details.more-menu[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
 const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_HINT[level] || level });
 
 // route() asks this first when the address is the Library's: the open page puts a Back / Forward step in place (see `restore`)
@@ -471,6 +506,10 @@ async function drawLibrary(params, page = { id: "library" }) {
   const chips = el("div", { class: "row lib-chips" }), table = el("div", { class: "panel scroll" }), more = el("div", { class: "more" });
   autoLoad(more);  // "Show more" presses itself when the end of the list comes near
   const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
+  // The toolbar sticks under the page's top bar and paints a band above itself so the list does not show there. That band must only exist while it
+  // sticks: otherwise (a small screen, a toolbar of several lines) it covers the search and the chips just above it. A mark before the bar tells which.
+  const barMark = el("div", { class: "lib-bar-mark", "aria-hidden": "true" });
+  if (typeof IntersectionObserver !== "undefined") new IntersectionObserver(([e]) => bar.classList.toggle("stuck", !e.isIntersecting && e.boundingClientRect.top < 0), { rootMargin: "-48px 0px 0px 0px" }).observe(barMark);
   // (a phone only: the button that opens the folders drawer; it lives in the toolbar, which stays in view while the list scrolls)
   const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, scoped ? "\u2630 Filters" : "\u2630 Folders and filters");
 
@@ -787,7 +826,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   }
   function drawBar() {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
-    fill(bar, panelButton,
+    setRow(bar, [panelButton,
       el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, also the ones not loaded yet" }, `Tick all ${state.count}`),
       el("button", { disabled: !n, onclick: () => { state.ticked.clear(); drawTable(); }, title: "Untick every file" }, "Clear ticks"),
       state.search ? el("button", { disabled: !state.count || !canChange(), title: "Open the form for every file of this search at once: set the series, the collection, the publisher… on all of them",
@@ -823,7 +862,7 @@ async function drawLibrary(params, page = { id: "library" }) {
           onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),
       el("details", { class: "acts actions" }, el("summary", { class: "btn" }, "Actions ▾"), el("div", { class: "menu" },
         ACTIONS.map(action => el("button", { type: "button", class: action.trash ? "danger-item" : "", disabled: action.trash ? !state.ticked.size || !canChange() : !state.count, title: action.trash && !state.ticked.size ? "Tick the files to move to the trash first" : action.help.replace(/`/g, ""),
-          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, actionIcon(action), el("span", {}, action.label))))));
+          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, actionIcon(action), el("span", {}, action.label)))))], i => i === panelButton);
   }
 
   // the dialogs (one form for the ticked files, another version, choose the album) are a factory of their own: the Duplicates page opens them too
@@ -1108,7 +1147,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         scoped ? null : el("div", { class: "find-wrap" }, findBox, finding, clearFind), findList, tabs),
       pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
-    el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, status, bar, detail, table, more));
+    el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, status, barMark, bar, detail, table, more));
   render(...header(page.title || "Library", page.subtitle || "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), ...(page.top ? [page.top] : []), shell, ...(page.bottom ? [page.bottom] : []));
   await load(false);
 }

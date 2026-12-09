@@ -64,3 +64,27 @@ def test_the_side_bar_has_a_github_icon_beside_the_version():
     assert 'id="build"' in row and 'class="ghicon"' in row and 'href="https://github.com/lbesnard/bdnex"' in row and "<svg" in row
     assert row.index('id="build"') < row.index('class="ghicon"')  # the icon follows the version
     assert "rel=\"noopener noreferrer\"" in row and ".ghicon" in css
+
+
+def test_a_toolbar_that_does_not_fit_puts_the_rest_in_a_more_menu_and_the_library_and_the_review_use_it():
+    """Read from the source; the behaviour was driven in headless Chromium at 380, 600 and 1300 px (a menu, a sub menu, one line, a click elsewhere closes it)."""
+    lib, app, css = read("library.js"), read("app.js"), read("app.css")
+    assert "function setRow(" in lib and "function layoutRow(" in lib and 'class: "actions more-menu"' in lib
+    assert "setRow(bar, [panelButton," in lib and "i => i === panelButton);" in lib  # the Library's toolbar: the folders button stays, the rest may go
+    assert "setRow(row, [" in app and 'class: "row r-buttons"' in app  # and the Review card's buttons
+    assert ".more-menu .menu .actions > .menu" in css  # Actions ▾ opens inside the More menu, as a sub menu
+
+
+def test_the_toolbars_band_only_exists_while_it_sticks_so_it_never_covers_the_search_and_the_chips():
+    lib, css = read("library.js"), read("app.css")
+    assert ".lib-bar.stuck { box-shadow" in css and "box-shadow: 0 -46px 0 var(--bg); }\n.lib-bar.stuck" not in css
+    import re
+    plain = re.search(r"^\.lib-bar \{[^}]*\}", css, re.M).group(0)
+    assert "box-shadow" not in plain  # a band painted above a toolbar of several lines hid the search and the chips on a small screen
+    assert "IntersectionObserver" in lib and 'bar.classList.toggle("stuck"' in lib
+
+
+def test_the_review_card_opens_the_librarys_dialogs_for_another_album_the_form_and_the_edition():
+    app = read("app.js")
+    assert "libraryDialogs({ state: hostState" in app and 'ask("linkDialog")' in app and 'ask("bulkDialog")' in app
+    assert "editionRow(" in app  # the choice of the edition, as on the Library's card
