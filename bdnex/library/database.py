@@ -41,6 +41,28 @@ class LibraryRootError(RuntimeError):
     """The database holds paths relative to the library folder, but no folder is configured."""
 
 
+def sqlite_has_wal_reset_bug(version: Optional[tuple] = None) -> bool:
+    """Is this SQLite one with the "WAL-reset" bug? A checkpoint racing a write transaction, in write-ahead-log mode with several connections open
+    on the file, can silently lose pages and corrupt the database (https://sqlite.org/news.html). It is in every version from 3.7.0 to 3.51.2; fixed in
+    3.51.3 and later, and backported to 3.50.7 and 3.44.6. A library kept in WAL mode by an affected SQLite is at risk whenever the web page, an
+    import and a command use it together: the rollback journal has no such bug."""
+    found = tuple(version if version is not None else sqlite3.sqlite_version_info)
+    fixed = found >= (3, 51, 3) or (3, 50, 7) <= found < (3, 51, 0) or (3, 44, 6) <= found < (3, 45, 0)
+    return found >= (3, 7, 0) and not fixed
+
+
+_WAL_BUG_SAID = False
+
+
+def _say_wal_bug_once() -> None:
+    global _WAL_BUG_SAID
+    if not _WAL_BUG_SAID:
+        _WAL_BUG_SAID = True
+        print(f"warning: this Python uses SQLite {sqlite3.sqlite_version}, which has a bug that can corrupt a library in write-ahead-log mode (fixed in 3.51.3): "
+              "the library is kept in the rollback journal instead (a little slower when the web page and an import use it together). "
+              "The Docker image has a fixed SQLite; elsewhere, install one or use `pysqlite3`/a newer Python.", file=sys.stderr)
+
+
 class _Inherited:
     """What a library's connection becomes in a process that was forked from the one that opened it (see :func:`_in_the_child`)."""
 
@@ -276,6 +298,9 @@ class Library:
         request every few seconds) and an import then wait on each other for the 30 s of the timeout and fail with "database is locked". In
         write-ahead-log mode readers read the last committed state while the writer writes. It needs a disk SQLite can map memory on (not a
         network share): when the file cannot be switched, it stays as it is and everything works as before. Returns the mode in force."""
+        if wal and sqlite_has_wal_reset_bug():  # (a file that is in WAL mode is switched back: the bug is in WAL mode only)
+            _say_wal_bug_once()
+            wal = False
         try:
             return str(self.conn.execute(f"PRAGMA journal_mode = {'WAL' if wal else 'DELETE'}").fetchone()[0]).lower()
         except sqlite3.OperationalError:  # another connection holds the file right now, or the disk cannot do it

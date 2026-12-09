@@ -6,6 +6,7 @@ import time
 import pytest
 
 from bdnex.library import AlbumInfo, Library
+from bdnex.library.database import sqlite_has_wal_reset_bug as real_check  # (the real one: the fixture of the tests replaces the module's)
 
 
 def test_a_library_file_is_in_wal_mode_and_memory_is_left_alone(tmp_path):
@@ -88,3 +89,36 @@ def test_the_setting_decides_the_mode_when_the_library_is_opened_from_a_configur
         pass  # back to WAL, which a read-only connection then finds already in the file
     with Library.for_settings(settings(False), readonly=True) as reader:  # a reader never changes the mode, whatever the setting says
         assert reader.conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+@pytest.mark.parametrize("version, affected", [
+    ((3, 46, 1), True), ((3, 51, 2), True), ((3, 50, 6), True), ((3, 44, 5), True), ((3, 7, 0), True),
+    ((3, 51, 3), False), ((3, 53, 0), False), ((3, 55, 0), False), ((3, 50, 7), False), ((3, 44, 6), False), ((3, 6, 0), False),
+])
+def test_which_sqlite_versions_have_the_wal_reset_bug(version, affected):
+    """From 3.7.0 to 3.51.2, fixed in 3.51.3 and later and backported to 3.50.7 and 3.44.6 (https://sqlite.org/news.html)."""
+    assert real_check(version) is affected
+
+
+def test_a_sqlite_with_the_bug_keeps_the_library_in_the_rollback_journal_and_says_so_once(tmp_path, monkeypatch, capsys):
+    from bdnex.library import database
+
+    monkeypatch.setattr(database, "sqlite_has_wal_reset_bug", lambda version=None: True)
+    monkeypatch.setattr(database, "_WAL_BUG_SAID", False)
+    with Library(tmp_path / "l.sqlite") as library:  # wal=True is the default
+        assert library.journal_mode == "delete" and library.conn.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+    with Library(tmp_path / "other.sqlite") as library:
+        assert library.journal_mode == "delete"
+    said = capsys.readouterr().err
+    assert said.count("has a bug that can corrupt a library in write-ahead-log mode") == 1  # once per process, not per library
+
+
+def test_a_library_already_in_wal_mode_is_switched_back_when_the_sqlite_has_the_bug(tmp_path, monkeypatch):
+    from bdnex.library import database
+
+    with Library(tmp_path / "l.sqlite") as library:
+        assert library.journal_mode == "wal"
+    monkeypatch.setattr(database, "sqlite_has_wal_reset_bug", lambda version=None: True)
+    monkeypatch.setattr(database, "_WAL_BUG_SAID", True)
+    with Library(tmp_path / "l.sqlite") as library:
+        assert library.journal_mode == "delete"  # the bug is in WAL mode only

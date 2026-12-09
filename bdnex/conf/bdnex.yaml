@@ -3,7 +3,7 @@ config_version: 2
 
 collection_path: /path/to/comics/library   # your collection: the folder bdnex organises (placeholder)
 library: ~/.local/share/bdnex/bdnex.sqlite
-library_wal: true                       # readers and writers of the library do not wait for each other (needs a local disk: false on a network share)
+library_wal: true                       # readers and writers of the library do not wait for each other (needs a local disk: false on a network share). Only used when the SQLite of this Python has not the WAL-reset bug (3.51.3 or later: the Docker image has one); otherwise the rollback journal is used, and bdnex says so
 
 match:
   use_embedded: true                    # a file's own ComicInfo.xml (its album's web address, series and number) helps to match it

@@ -39,6 +39,11 @@ much smaller). The default number of workers follows the container's CPU quota (
 
 ## The library file and Docker volumes
 
+**SQLite.** The image builds its own SQLite (3.55.0, pinned by its checksum) instead of using Debian's 3.46.1: SQLite 3.7.0 to 3.51.2 have a bug
+([the "WAL-reset" bug](https://sqlite.org/news.html), fixed in 3.51.3) where a checkpoint racing a write, in write-ahead-log mode with several connections
+open on the file, can lose pages and corrupt the database. The web page opens a connection for every change you make, while an import and the page's own
+reads go on: exactly that. The build stops if Python does not load the fixed one (`docker exec bdnex python -c "import sqlite3; print(sqlite3.sqlite_version)"` says which it runs). Outside Docker, bdnex checks the SQLite of your Python and keeps the library in the rollback journal when it has the bug (it says so).
+
 The library (`/data/bdnex.sqlite`) is kept in SQLite's write-ahead-log mode (`library_wal: true`): the page's reads and a task's writes do not
 wait for each other, and you will see `bdnex.sqlite-wal` and `bdnex.sqlite-shm` beside the file while bdnex runs (they go when the last
 connection closes). It needs `/data` on a **local disk**. On a network share (NFS, SMB) set `library_wal: false` in `/config/bdnex.yaml`: the

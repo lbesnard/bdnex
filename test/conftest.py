@@ -30,6 +30,13 @@ def isolated_home(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def wal_whatever_sqlite_the_machine_has(monkeypatch):
+    """A library of a test is kept in WAL mode even when the SQLite of the machine has the WAL-reset bug (a library made by a test is thrown away, and the bug
+    needs a race the tests do not make); the tests of the fallback itself say so."""
+    monkeypatch.setattr("bdnex.library.database.sqlite_has_wal_reset_bug", lambda version=None: False)
+
+
+@pytest.fixture(autouse=True)
 def no_automatic_cover_check(monkeypatch):
     """`cover.check: auto` must not depend on whether OpenCV happens to be installed: a test that wants the check says so."""
     monkeypatch.setattr("bdnex.importer.covers.opencv_installed", lambda: False)
