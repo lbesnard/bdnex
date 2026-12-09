@@ -142,7 +142,7 @@ def _served_by(pool, paths, lookahead, side, side_results) -> Iterator[tuple[str
                 try:
                     found = pending.get(timeout=WORKER_TIMEOUT)
                 except multiprocessing.TimeoutError:  # a worker killed (out of memory on a huge file) never answers: the file fails, the run goes on
-                    raise TimeoutError(f"the matching worker did not answer for {WORKER_TIMEOUT // 60} minutes (killed? out of memory?)") from None
+                    raise TimeoutError(f"the matching worker did not answer for {WORKER_TIMEOUT // 60} minutes (killed? out of memory? a huge or solid archive on a slow disk?): the file is left as it is") from None
                 if side is not None:
                     found, side_results[path] = found
                 yield path, found

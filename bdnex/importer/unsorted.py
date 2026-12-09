@@ -76,7 +76,9 @@ def _problem(path: str) -> Optional[str]:
 
             with pymupdf.open(path):
                 return None
-        return "not a CBZ, CBR or PDF file"
+        from bdnex.library.scan import not_a_comic
+
+        return not_a_comic(path)
     except Exception as err:  # (a truncated or foreign file)
         return f"can not be opened: {err}"
 
