@@ -28,6 +28,9 @@ def damaged_library(tmp_path, make_cbz, where="middle"):
         library.conn.executemany("INSERT INTO file_attrs(file_id, key, value) VALUES (?, ?, 'x')", [(i, f"mark{n:04d}") for i in ids for n in range(1000)])
         library.conn.execute("INSERT INTO meta(key, value) VALUES ('keep', 'me')")
         library.conn.commit()
+    import shutil
+
+    shutil.copy(path, tmp_path / "backup.sqlite")  # what a backup made before the damage would hold
     conn = sqlite3.connect(path)
     size = conn.execute("PRAGMA page_size").fetchone()[0]
     table = [(r[0], r[1]) for r in conn.execute("SELECT pageno, ncell FROM dbstat WHERE name = 'file_attrs' AND pagetype = 'leaf' ORDER BY pageno")]
@@ -98,3 +101,29 @@ def test_damage_at_the_end_or_at_the_start_of_a_table_is_crossed_at_once(tmp_pat
         conn = sqlite3.connect(folder / "clean.sqlite")
         count = conn.execute("SELECT COUNT(*) FROM file_attrs").fetchone()[0]
         assert 20000 - lost - 4 <= count <= 20000 - lost, (where, count, lost)  # what the two damaged pages held, and nothing else
+
+
+def test_the_rows_a_backup_has_are_added_to_the_damaged_tables_and_never_replace_the_copys(tmp_path, make_cbz):
+    import gzip
+    import shutil
+
+    path, lost = damaged_library(tmp_path, make_cbz, "end")  # the newest marks are the ones gone
+    with open(tmp_path / "backup.sqlite", "rb") as plain, gzip.open(tmp_path / "backup.sqlite.gz", "wb") as packed:
+        shutil.copyfileobj(plain, packed)
+    out = io.StringIO()
+    new = tmp_path / "clean.sqlite"
+    assert load().salvage(str(path), str(new), set(), out=out, fill=str(tmp_path / "backup.sqlite.gz")) == 0  # (a .gz is unpacked, and the unpacked copy removed)
+    assert not list(tmp_path.glob("*.fill.tmp"))
+    conn = sqlite3.connect(new)
+    assert conn.execute("SELECT COUNT(*) FROM file_attrs").fetchone()[0] == 20000  # every mark is back: the backup had them all
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == [] and conn.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+    assert "file_attrs: " in out.getvalue() and "rows added from the backup" in out.getvalue() and "EVERYTHING ABOVE ROWID" in out.getvalue()
+    # a mark the copy has, with another value than the backup's, stays as the copy has it
+    new2 = tmp_path / "clean2.sqlite"
+    other = sqlite3.connect(tmp_path / "backup.sqlite")
+    other.execute("UPDATE file_attrs SET value = 'old'")
+    other.commit()
+    other.close()
+    assert load().salvage(str(path), str(new2), set(), out=io.StringIO(), fill=str(tmp_path / "backup.sqlite")) == 0
+    values = {r[0] for r in sqlite3.connect(new2).execute("SELECT value FROM file_attrs")}
+    assert values == {"x", "old"}  # the salvaged rows keep their value, the added ones come with the backup's
