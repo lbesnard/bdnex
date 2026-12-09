@@ -404,7 +404,6 @@ button.primary.done::before { color: #fff; }
 .login .eye[aria-pressed="true"] { opacity: 1; }
 .gsearch { margin: 0; } .gsearch input { width: 300px; max-width: 34vw; height: 30px; box-sizing: border-box; padding: 0 12px; border-radius: 15px; }
 .topright { position: fixed; top: 10px; right: 14px; z-index: 21; display: flex; gap: 8px; align-items: center; }
-.logout-top { padding: 5px 12px; font-size: 13px; } .logout-top[hidden] { display: none; }
 .theme-toggle { width: 34px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; line-height: 1; }
 body > .theme-toggle { position: fixed; top: 10px; right: 14px; z-index: 30; width: 38px; height: 34px; }
 .shell:not(.collapsed) main { padding-top: 52px; }
@@ -555,19 +554,19 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
 .work .hint { color: inherit; opacity: .85; font-weight: 400; margin-left: auto; white-space: nowrap; }
 
 /* undo and redo, the theme and Log out: round-ish icon buttons at the top right, always in view */
-.topright .icon-btn, .logout-top { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.topright .icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .topright .icon-btn { width: 34px; height: 30px; padding: 0; border-radius: 50%; } .topright .icon-btn[hidden] { display: none; }
 .topright .icon-btn:disabled { opacity: .35; cursor: default; }
 #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 60; background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 99px;
   font-size: 13.5px; box-shadow: 0 6px 20px rgba(0, 0, 0, .3); max-width: 92vw; } #toast[hidden] { display: none; }
 #toast .linkish { background: none; border: 0; color: inherit; text-decoration: underline; padding: 0 4px; cursor: pointer; font: inherit; font-weight: 700; }
-@media (max-width: 800px) { .logout-top .txt { display: none; } .logout-top { width: 34px; height: 30px; padding: 0; border-radius: 50%; } .topright { gap: 5px; } }
+@media (max-width: 800px) { .topright { gap: 5px; } }
 
 /* a phone: undo and redo stay in the top bar; the theme switch and Log out are in the menu */
 .nav-extras { display: none; }
 @media (max-width: 800px) {
   .topright { right: 60px; }
-  .topright #theme-toggle, .logout-top { display: none !important; }
+  .topright #theme-toggle { display: none !important; }
   .topright .icon-btn { width: 32px; height: 32px; }
   body.nav-open #nav .nav-extras { display: flex; gap: 8px; padding: 8px 4px 10px; border-bottom: 1px solid var(--line); }
   .nav-extra { flex: 1; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; font-size: 15px; cursor: pointer; text-align: left; }
@@ -734,3 +733,38 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 .log-problem:hover { background: rgba(127, 127, 127, .15); }
 .log-problem.bad b { color: #c0392b; } .log-problem.warn b { color: #9a6b00; }
 .log-problem .hint { margin-left: 4px; }
+
+
+/* the menu at the top right: back up, settings, paths, log out (where Log out used to be) */
+.admin-menu { position: relative; }
+.admin-menu > summary { list-style: none; cursor: pointer; width: 34px; height: 30px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.admin-menu > summary::-webkit-details-marker { display: none; }
+.admin-menu .menu { position: absolute; z-index: 40; top: calc(100% + 6px); right: 0; min-width: 260px; max-width: min(92vw, 360px); display: flex; flex-direction: column; gap: 4px; padding: 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, .18); }
+.admin-menu .menu > button, .admin-menu .menu > a { text-align: left; padding: 8px 10px; border-radius: 8px; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; text-decoration: none; display: block; }
+.admin-menu .menu > button:hover:not(:disabled), .admin-menu .menu > a:hover { background: var(--tile); }
+.admin-menu .menu > button:disabled { opacity: .5; cursor: default; }
+.admin-menu .admin-copy { padding: 4px 10px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; font-size: 12.5px; overflow-wrap: anywhere; }
+.admin-menu .danger-item { color: var(--bad); border-top: 1px solid var(--line); margin-top: 4px; }
+
+/* a copy is being made / was made: a wheel and a tick on the gear, and the same in the button of the menu */
+.admin-menu > summary { position: relative; }
+.admin-menu > summary.busy svg { opacity: .3; }
+.admin-menu > summary.busy::after { content: ""; position: absolute; inset: 5px 8px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+.admin-menu > summary.done::after, .admin-menu > summary.bad::after { content: "\2713"; position: absolute; right: -4px; top: -4px; width: 15px; height: 15px; border-radius: 50%; background: var(--ok); color: #fff;
+  font-size: 10px; line-height: 15px; text-align: center; }
+.admin-menu > summary.bad::after { content: "\2717"; background: var(--bad); }
+.admin-menu .admin-backup .tick { color: var(--ok); font-weight: 700; } .admin-menu .admin-backup .cross { color: var(--bad); font-weight: 700; }
+.admin-menu .admin-backup .spin { display: inline-block; vertical-align: -2px; margin-right: 2px; }
+
+/* Database: a part of the menu that opens in place */
+.admin-menu .admin-sub > summary { list-style: none; cursor: pointer; padding: 8px 10px; border-radius: 8px; }
+.admin-menu .admin-sub > summary::-webkit-details-marker { display: none; }
+.admin-menu .admin-sub > summary::after { content: "\25B8"; float: right; color: var(--muted); } .admin-menu .admin-sub[open] > summary::after { content: "\25BE"; }
+.admin-menu .admin-sub > summary:hover { background: var(--tile); }
+.admin-menu .admin-sub-body { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 6px 10px; padding-left: 8px; border-left: 2px solid var(--line); }
+.admin-menu .admin-sub-body > button { text-align: left; padding: 8px 10px; border-radius: 8px; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.admin-menu .admin-sub-body > button:hover:not(:disabled) { background: var(--tile); }
+.admin-menu .admin-sub-body > button.running:disabled { opacity: 1; cursor: progress; color: var(--accent); font-weight: 600; }
+.admin-menu .admin-sub-body .admin-copy { border-bottom: 0; padding: 4px 10px; margin: 0; }
+.admin-menu .admin-backup .spin { width: 14px; height: 14px; border-width: 2px; }
