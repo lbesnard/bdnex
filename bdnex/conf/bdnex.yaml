@@ -157,7 +157,7 @@ plugins: {}                             # free-form options of third-party sourc
 fetch:
   endpoint: null                        # the address of your FlareSolverr (http://localhost:8191/v1), or a list of them (spread out, with fallback)
   delay: [3, 10]                        # seconds an endpoint rests after a page request before it is asked again (per endpoint)
-  parallel: null                        # pages fetched at once; empty: one per endpoint
+  parallel: null                        # pages fetched at once; empty: one per endpoint, which is the most that can run (an endpoint takes one request at a time). Fewer leaves endpoints idle, more only queues. Leave it empty unless you use your own `fetcher`
   fetcher: null                         # your own "package.module:function" (url -> page bytes); empty: FlareSolverr
 
 bedetheque:
