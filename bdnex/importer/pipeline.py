@@ -31,16 +31,24 @@ def _hang_file(path: str) -> str:
     return os.path.join(tempfile.gettempdir(), "bdnex-worker-stack-" + hashlib.md5(path.encode("utf-8", "replace")).hexdigest()[:16] + ".txt")
 
 
-def hang_report(path: str, lines: int = 14) -> str:
-    """Where the worker that never answered for ``path`` was stuck (the last lines of its stack, innermost first), or ``""``. Read once, then forgotten."""
+def hang_report(path: str, frames: int = 4) -> str:
+    """Where the worker that never answered for ``path`` was stuck, or ``""``: for each thread the innermost ``frames`` calls (``file.py:12 function``).
+    Read once, then forgotten."""
+    import re
+
     name = _hang_file(path)
     try:
         with open(name, encoding="utf-8", errors="replace") as fh:
-            text = [line.rstrip() for line in fh if line.strip()]
+            text = fh.read()
         os.unlink(name)
     except OSError:
         return ""
-    return " | ".join(line.strip() for line in text[:lines])
+    threads = []
+    for block in re.split(r"\n(?=(?:Current thread|Thread) )", text):
+        calls = re.findall(r'File "([^"]*)", line (\d+) in (\S+)', block)[:frames]
+        if calls:
+            threads.append(" < ".join(f"{os.path.basename(file)}:{line} {func}" for file, line, func in calls))
+    return " | ".join(threads)
 
 
 _SOURCE = None  # set before the workers are forked; they read it from their copy of the process

@@ -199,31 +199,40 @@ def test_an_import_reads_each_file_once(web, make_cbz, monkeypatch):
 
 
 def test_a_worker_stuck_on_a_file_writes_where_it_is_stuck_and_the_timeout_message_says_it(monkeypatch):
+    import os
+    import threading
     import time
 
     from bdnex.importer import pipeline
 
+    release = threading.Event()
+
     def stuck(source, path, *a, **k):
-        time.sleep(0.6)  # (a real one: a lock never given back, a tool that never answers)
+        release.wait(20)  # (a real one: a lock never given back, a tool that never answers); let go once the caller has read the stack
         return []
 
     monkeypatch.setattr(pipeline, "find_matches", stuck)
     monkeypatch.setattr(pipeline, "HANG_DUMP", 0.2)
     monkeypatch.setattr(pipeline, "_SIDE", None)
-    got = []
+    path, got = "/x/Le Mal de Mere.cbr", []
 
-    def watch():  # (the caller's side, while the worker is still stuck: what it would read after the timeout)
-        time.sleep(0.4)
-        got.append(pipeline.hang_report("/x/Le Mal de Mere.cbr"))
-
-    import threading
+    def watch():  # the caller's side, while the worker is still stuck: what it reads after its timeout
+        name = pipeline._hang_file(path)
+        end = time.monotonic() + 15
+        while time.monotonic() < end and not (os.path.exists(name) and os.path.getsize(name)):
+            time.sleep(0.05)
+        time.sleep(0.2)  # (the dump is written in one go; give it the end of it)
+        got.append(pipeline.hang_report(path))
+        release.set()
 
     thread = threading.Thread(target=watch)
     thread.start()
-    pipeline._match_in_worker("/x/Le Mal de Mere.cbr")
+    pipeline._match_in_worker(path)
     thread.join()
-    assert "in stuck" in got[0] and "in _match_in_worker" in got[0]  # the frames the worker was in
-    assert pipeline.hang_report("/x/Le Mal de Mere.cbr") == ""  # read once, and the file is gone
+    import re
+
+    assert re.search(r"\d+ stuck < pipeline\.py:\d+ _match_one", got[0])  # the frames the worker was in, innermost first
+    assert pipeline.hang_report(path) == ""  # read once, and the file is gone
 
 
 def test_a_worker_that_answers_in_time_leaves_no_stack_file(monkeypatch):
@@ -254,4 +263,4 @@ def test_a_worker_that_never_answers_fails_its_file_with_where_it_was_stuck(monk
     out = dict(pipeline.match_ahead(object(), ["/x/a.cbr", "/x/stuck.cbr", "/x/b.cbr"], workers=2, min_parallel=1))
     assert out["/x/a.cbr"] == [] and out["/x/b.cbr"] == []  # the others went on
     message = str(out["/x/stuck.cbr"])
-    assert "did not answer" in message and "stuck at:" in message and "in find" in message
+    assert "did not answer" in message and "stuck at:" in message and " find < pipeline.py" in message
