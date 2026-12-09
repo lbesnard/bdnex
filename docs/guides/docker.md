@@ -33,8 +33,16 @@ your comics folder). If one of the three folders is missing or not yours, the co
 writes in your comics folder belong to you, not to root.
 
 CPU and memory limits, and what to check when the page stops answering, are comments in `compose.yaml`.
+An import needs about 1.5 GB plus 0.7 GB per matching worker (with the language model, which is on by default; `match.text_model: ""` makes the workers
+much smaller). The default number of workers follows the container's CPU quota (`cpus`) and the memory still free, so leave `import.workers` at 0. Run
+**one import at a time** in a container: a second one (a preview `-n` included) is a second pool of workers inside the same memory limit.
 
 ## The library file and Docker volumes
+
+**SQLite.** The image builds its own SQLite (3.55.0, pinned by its checksum) instead of using Debian's 3.46.1: SQLite 3.7.0 to 3.51.2 have a bug
+([the "WAL-reset" bug](https://sqlite.org/news.html), fixed in 3.51.3) where a checkpoint racing a write, in write-ahead-log mode with several connections
+open on the file, can lose pages and corrupt the database. The web page opens a connection for every change you make, while an import and the page's own
+reads go on: exactly that. The build stops if Python does not load the fixed one (`docker exec bdnex python -c "import sqlite3; print(sqlite3.sqlite_version)"` says which it runs). Outside Docker, bdnex checks the SQLite of your Python and keeps the library in the rollback journal when it has the bug (it says so).
 
 The library (`/data/bdnex.sqlite`) is kept in SQLite's write-ahead-log mode (`library_wal: true`): the page's reads and a task's writes do not
 wait for each other, and you will see `bdnex.sqlite-wal` and `bdnex.sqlite-shm` beside the file while bdnex runs (they go when the last

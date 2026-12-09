@@ -49,6 +49,32 @@ def detect_format(path) -> Optional[str]:
     return None
 
 
+NOT_COMIC = "not a CBZ, CBR or PDF file"
+
+
+def not_a_comic(path) -> str:
+    """:data:`NOT_COMIC`, and what the file looks like when its first bytes say: a 7-Zip archive named ``.cbr`` is the usual one (bdnex reads
+    CBZ, CBR and PDF), then an empty file (a copy that failed), a web page (a download that failed), a gzip or tar, a picture."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as fh:
+            head = fh.read(512)
+    except OSError:
+        return NOT_COMIC
+    kinds = ((b"7z\xbc\xaf\x27\x1c", "a 7-Zip archive: re-pack it as CBZ"), (b"\x1f\x8b", "a gzip file"), (b"BZh", "a bzip2 file"),
+             (b"\xfd7zXZ", "an xz file"), (b"\xff\xd8\xff", "a JPEG picture"), (b"\x89PNG", "a PNG picture"), (b"GIF8", "a GIF picture"))
+    what = "an empty file: a copy that did not finish?" if size == 0 else next((text for magic, text in kinds if head.startswith(magic)), None)
+    if what is None and head[257:262] == b"ustar":
+        what = "a tar archive: re-pack it as CBZ"
+    if what is None and b"**ACE**" in head[:16]:
+        what = "an ACE archive: re-pack it as CBZ"
+    if what is None and head.lstrip()[:15].lower().startswith((b"<!doctype html", b"<html")):
+        what = "a web page: a download that failed?"
+    if what is None and zipfile.is_zipfile(path):
+        what = "a ZIP archive with something in front of its first byte (a self-extracting one?)"
+    return f"{NOT_COMIC} (it is {what})" if what else NOT_COMIC
+
+
 def iter_comic_files(root) -> Iterator[str]:
     """Yield absolute paths of comic files below ``root``, sorted.
 
@@ -199,7 +225,7 @@ def inspect_file(path) -> FileInfo:
                 has_metadata = embedded is not None
         else:
             fmt = "unknown"
-            corrupted, readable, problem = True, False, "not a CBZ, CBR or PDF file"
+            corrupted, readable, problem = True, False, not_a_comic(path)
     except Exception as err:  # broken archive, missing unrar tool, ...
         logger.warning(f"{path} could not be read: {err}")
         corrupted, readable, problem = True, False, f"can not be opened: {err}"

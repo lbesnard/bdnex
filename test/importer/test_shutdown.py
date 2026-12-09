@@ -65,19 +65,15 @@ def test_a_failure_outside_a_files_own_work_closes_the_background_work_too(make_
     assert calls and closed and env.session._early is None
 
 
-def test_ctrl_c_while_fetching_means_no_cover_vote_afterwards(make_cbz):
+def test_the_cover_vote_runs_before_the_pages_so_a_ctrl_c_while_fetching_loses_none_of_it(make_cbz):
     (a,) = files(make_cbz, A)
     env = env_for(Script(0))
-    voted = []
-    env.session._cover_votes = lambda report: voted.append(1)
-    env.session._drain_early = lambda: (_ for _ in ()).throw(KeyboardInterrupt())
+    order = []
+    env.session._cover_votes = lambda report: order.append("vote")
+    env.session._drain_early = lambda: order.append("pages") or (_ for _ in ()).throw(KeyboardInterrupt())
     env.session.steps = ("match", "fetch")
     env.session.run([os.path.dirname(a)])
-    assert env.session._stopped and voted == []
-    env2 = env_for(Script(0))
-    env2.session._cover_votes = lambda report: voted.append(2)
-    env2.session.run([os.path.dirname(a)])
-    assert voted == [2]  # without a Ctrl-C the vote pass still runs
+    assert env.session._stopped and order == ["vote", "pages"]  # the files it links are in the same fetch as the others
 
 
 def test_a_failing_vote_is_undone_and_the_pass_goes_on_with_the_next_file(make_cbz):

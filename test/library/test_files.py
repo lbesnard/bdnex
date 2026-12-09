@@ -253,3 +253,21 @@ def test_page_gives_the_total_and_only_one_window():
     assert total == 3 and len(rows) == 3
     assert lib.page(["year-"], limit=1)[1][0]["year"] == 2007  # a sorted query is windowed in SQL too
     assert lib.page([], limit=5, offset=50) == (7, [])
+
+
+@pytest.mark.parametrize("name, content, says", [
+    ("a.cbr", b"7z\xbc\xaf\x27\x1c\x00\x04" + b"x" * 20, "7-Zip"),
+    ("b.cbz", b"", "empty"),
+    ("c.cbr", b"<!DOCTYPE html><html>Not found</html>", "web page"),
+    ("d.cbz", b"\x1f\x8b\x08" + b"x" * 20, "gzip"),
+    ("e.cbz", b"just some text", None),
+])
+def test_a_file_that_is_no_comic_says_what_it_looks_like_when_its_first_bytes_tell(tmp_path, name, content, says):
+    """The usual `.cbr` that is not one (a 7-Zip archive, an empty copy, a failed download) was only called "not a CBZ, CBR or PDF file"."""
+    from bdnex.library.scan import NOT_COMIC, inspect_file
+
+    path = tmp_path / name
+    path.write_bytes(content)
+    info = inspect_file(str(path))
+    assert info.corrupted and not info.readable and info.problem.startswith(NOT_COMIC)
+    assert (says in info.problem) if says else info.problem == NOT_COMIC  # (nothing is guessed about a file that tells nothing)

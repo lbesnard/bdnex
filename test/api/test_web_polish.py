@@ -88,3 +88,18 @@ def test_the_review_card_opens_the_librarys_dialogs_for_another_album_the_form_a
     app = read("app.js")
     assert "libraryDialogs({ state: hostState" in app and 'ask("linkDialog")' in app and 'ask("bulkDialog")' in app
     assert "editionRow(" in app  # the choice of the edition, as on the Library's card
+
+
+def test_the_toolbar_is_marked_stuck_by_comparing_with_the_observers_own_edge_so_a_gradual_scroll_covers_the_rows_above_it():
+    """The observer fires once, when the mark crosses the edge 48 px down; comparing with 0 said "not stuck" at that moment and never again, so scrolling
+    slowly left the band off and the rows of the list showed above the toolbar (a jump of the scroll bar did not: that is how it got through)."""
+    lib = read("library.js")
+    assert "e.boundingClientRect.top < (e.rootBounds ? e.rootBounds.top : 48)" in lib
+    assert "e.boundingClientRect.top < 0)" not in lib
+
+
+def test_a_colour_filter_above_the_list_is_drawn_in_its_colour():
+    lib, css = read("library.js"), read("app.css")
+    assert 'colour: f.startsWith("Colour:") ? f.slice(7) : ""' in lib and '"chip" + (p.colour ? " lv-" + p.colour : "")' in lib and '"lv-dot lv-bg-" + p.colour' in lib
+    for name in ("green", "cyan", "orange", "red"):
+        assert f".lib-chips .chip.lv-{name}" in css

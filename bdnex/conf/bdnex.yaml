@@ -3,7 +3,7 @@ config_version: 2
 
 collection_path: /path/to/comics/library   # your collection: the folder bdnex organises (placeholder)
 library: ~/.local/share/bdnex/bdnex.sqlite
-library_wal: true                       # readers and writers of the library do not wait for each other (needs a local disk: false on a network share)
+library_wal: true                       # readers and writers of the library do not wait for each other (needs a local disk: false on a network share). Only used when the SQLite of this Python has not the WAL-reset bug (3.51.3 or later: the Docker image has one); otherwise the rollback journal is used, and bdnex says so
 
 match:
   use_embedded: true                    # a file's own ComicInfo.xml (its album's web address, series and number) helps to match it
@@ -11,11 +11,17 @@ match:
   volume_penalty: 15                    # ... and when it is another volume
   year_bonus: 2                         # ... when the album's page has the year of the file
   author_bonus: 3                       # ... when it has an author of the file name
+  text_model: auto                       # a folder with the small language model (`model.onnx`, `tokenizer.json`: see docs/guides/importing.md), or `auto` (see text_model_url) that reads the whole file name and lowers the score of the albums it finds unlike it; empty: the word match alone. Needs `pip install "bdnex[text-model]"`
+  text_model_url: https://github.com/lbesnard/bdnex/releases/download/text-model-v1/bdnex-text-model-v1.tar.gz                    # `text_model: auto` downloads the model from here once (https, a .tar.gz with model.onnx and tokenizer.json) into `text-model` beside the library
+  text_model_sha256: 32044098f12ee01d2c06e42a3fe25ca45992b80ba7ecb3f7daa6db53b07dee8f                 # the checksum that file must have: without it nothing is downloaded
+  text_model_penalty: 100               # points taken off an album for a whole point (1.0) of similarity it is behind the closest one (0: the model is read and does nothing)
   min_margin: 10                        # a first choice with another album fewer points behind is asked about, not applied unasked (0: off)
   strong_threshold: 90                  # title score (0-100): applied without asking
   medium_threshold: 70                  # between medium and strong: ask; below: no match
   auto_all: strong                      # what `import --auto=all` (never ask) applies: strong (only confident matches, the rest wait) | medium (also the ones in between)
   cover_vote: true                      # a file left undecided is decided by its cover: compared with the covers of its best candidates (needs OpenCV)
+  cover_vote_tries: 10                  # how many candidates the vote compares at most: the best three, then the next ones three at a time while none of those covers is the file's (3: only the best three; each cover is a polite request)
+  cover_vote_import_min: 40                 # similarity a candidate's cover needs to win the import's vote on a file with no album yet (it must lead the others by 15). Measured on 4,750 files you confirmed: the median right cover scores 52, 73% reach 45, 87% reach 35, only 18% reach 60 (`cover_vote_min`, which `bdnex review --auto` uses to change a link)
   cover_vote_min: 60                    # similarity (0-100) a candidate's cover needs to win that vote; it must also lead the others by 15
 
 import:
@@ -33,6 +39,7 @@ import:
 duplicates:
   keys: [series, volume]                # what makes two albums the same: series | volume | title
   action: ask                           # ask | skip | keep_both | replace
+  unasked: spare                        # with `ask`, when nobody can be asked (--auto=all, the watch) and the album already has another file: spare (the file is linked as a spare version, and the Duplicates page is where you decide) | skip (left unimported). A file with the very same bytes is never linked
   prefer: [cbz, cbr, pdf]               # when two files are the same book, the format suggested first
   versions_dir: _versions               # spare versions of an album go here, inside `collection_path`
   versions_place: top                   # top: `_versions/<the album's path>`; beside: `_versions` inside the album's own folder (`Series/X/_versions/file.cbz`)
@@ -150,8 +157,8 @@ plugins: {}                             # free-form options of third-party sourc
 # the pages you saved from a browser (`bedetheque.pages_dir`).
 fetch:
   endpoint: null                        # the address of your FlareSolverr (http://localhost:8191/v1), or a list of them (spread out, with fallback)
-  delay: [3, 10]                        # seconds slept before each real page request
-  parallel: null                        # pages fetched at once; empty: one per endpoint
+  delay: [3, 10]                        # seconds an endpoint rests after a page request before it is asked again (per endpoint)
+  parallel: null                        # pages fetched at once; empty: one per endpoint, which is the most that can run (an endpoint takes one request at a time). Fewer leaves endpoints idle, more only queues. Leave it empty unless you use your own `fetcher`
   fetcher: null                         # your own "package.module:function" (url -> page bytes); empty: FlareSolverr
 
 bedetheque:

@@ -65,7 +65,10 @@ def test_few_files_or_one_worker_match_in_this_process(tmp_path):
     assert len(matched_files(log)) == 22
 
 
-def test_workers_setting_resolves(monkeypatch):
+def test_workers_setting_resolves(monkeypatch, tmp_path):
+    from bdnex.importer import pipeline
+
+    monkeypatch.setattr(pipeline, "_CGROUP", str(tmp_path))
     monkeypatch.setattr(os, "cpu_count", lambda: 8)
     assert resolve_workers(0) == 7 and resolve_workers(1) == 1 and resolve_workers(3) == 3
     monkeypatch.setattr(os, "cpu_count", lambda: 1)
@@ -196,3 +199,135 @@ def test_an_import_reads_each_file_once(web, make_cbz, monkeypatch):
         assert calls["inspect"].count(path) == 1 and calls["md5"].count(path) == 1, (path, calls)
     row = env.lib.get_file(first)
     assert row["md5"] and row["page_count"]  # and the file is registered as before
+
+
+def test_a_worker_stuck_on_a_file_writes_where_it_is_stuck_and_the_timeout_message_says_it(monkeypatch):
+    import os
+    import threading
+    import time
+
+    from bdnex.importer import pipeline
+
+    release = threading.Event()
+
+    def stuck(source, path, *a, **k):
+        release.wait(20)  # (a real one: a lock never given back, a tool that never answers); let go once the caller has read the stack
+        return []
+
+    monkeypatch.setattr(pipeline, "find_matches", stuck)
+    monkeypatch.setattr(pipeline, "HANG_DUMP", 0.2)
+    monkeypatch.setattr(pipeline, "_SIDE", None)
+    path, got = "/x/Le Mal de Mere.cbr", []
+
+    def watch():  # the caller's side, while the worker is still stuck: what it reads after its timeout
+        name = pipeline._hang_file(path)
+        end = time.monotonic() + 15
+        while time.monotonic() < end and not (os.path.exists(name) and os.path.getsize(name)):
+            time.sleep(0.05)
+        time.sleep(0.2)  # (the dump is written in one go; give it the end of it)
+        got.append(pipeline.hang_report(path))
+        release.set()
+
+    thread = threading.Thread(target=watch)
+    thread.start()
+    pipeline._match_in_worker(path)
+    thread.join()
+    import re
+
+    assert re.search(r"\d+ stuck < pipeline\.py:\d+ _match_one", got[0])  # the frames the worker was in, innermost first
+    assert pipeline.hang_report(path) == ""  # read once, and the file is gone
+
+
+def test_a_worker_that_answers_in_time_leaves_no_stack_file(monkeypatch):
+    from bdnex.importer import pipeline
+
+    monkeypatch.setattr(pipeline, "find_matches", lambda *a, **k: [])
+    monkeypatch.setattr(pipeline, "_SIDE", None)
+    pipeline._match_in_worker("/x/Quick.cbr")
+    import os
+
+    assert not os.path.exists(pipeline._hang_file("/x/Quick.cbr"))
+
+
+def test_a_worker_that_never_answers_fails_its_file_with_where_it_was_stuck(monkeypatch):
+    """End to end through the forked pool: the file fails (the run goes on) and the message carries the stack the worker wrote."""
+    import time
+
+    from bdnex.importer import pipeline
+
+    def find(source, path, *a, **k):
+        if "stuck" in path:
+            time.sleep(30)  # never answers within the timeout
+        return []
+
+    monkeypatch.setattr(pipeline, "find_matches", find)
+    monkeypatch.setattr(pipeline, "WORKER_TIMEOUT", 2)
+    monkeypatch.setattr(pipeline, "WORKER_POLL", 0.5)
+    monkeypatch.setattr(pipeline, "HANG_DUMP", 0.5)
+    out = dict(pipeline.match_ahead(object(), ["/x/a.cbr", "/x/stuck.cbr", "/x/b.cbr"], workers=2, min_parallel=1))
+    assert out["/x/a.cbr"] == [] and out["/x/b.cbr"] == []  # the others went on
+    message = str(out["/x/stuck.cbr"])
+    assert "did not answer" in message and "stuck at:" in message and " find < pipeline.py" in message
+
+
+def test_a_worker_killed_while_on_a_file_fails_that_file_at_once_not_after_the_timeout(monkeypatch):
+    """Out of memory kills a worker (the kernel's SIGKILL): the file used to wait the whole 15 minutes for an answer that could not come."""
+    import os
+    import signal
+    import time
+
+    from bdnex.importer import pipeline
+
+    def find(source, path, *a, **k):
+        if "dies" in path:
+            os.kill(os.getpid(), signal.SIGKILL)
+        return []
+
+    monkeypatch.setattr(pipeline, "find_matches", find)
+    monkeypatch.setattr(pipeline, "WORKER_POLL", 0.2)  # (WORKER_TIMEOUT stays 900: the test would take that long if the kill were not seen)
+    began = time.monotonic()
+    out = dict(pipeline.match_ahead(object(), ["/x/a.cbr", "/x/dies.cbr", "/x/b.cbr", "/x/c.cbr"], workers=2, min_parallel=1))
+    assert time.monotonic() - began < 20
+    assert "was killed" in str(out["/x/dies.cbr"])
+    assert out["/x/a.cbr"] == [] and out["/x/b.cbr"] == [] and out["/x/c.cbr"] == []  # the pool replaced the dead worker; the others went on
+    assert not os.path.exists(pipeline._pid_file("/x/dies.cbr"))  # its note is forgotten
+
+
+def test_a_container_is_counted_by_its_cpu_quota_and_by_the_memory_still_free(monkeypatch, tmp_path):
+    """`cpus: 3` on an 8-core host is 3 CPUs; and a second import beside a running one finds less memory free, so it gets fewer workers (two imports of
+    six 700 MB workers each were killed for memory in a 5 GB container)."""
+    from bdnex.importer import pipeline
+
+    monkeypatch.setattr(pipeline, "_CGROUP", str(tmp_path))
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)
+    (tmp_path / "cpu.max").write_text("300000 100000")
+    assert pipeline.cpu_count() == 3 and resolve_workers(0) == 2  # one process fewer than the CPUs
+    (tmp_path / "cpu.max").write_text("max 100000")
+    assert pipeline.cpu_count() == 8  # no quota
+    (tmp_path / "memory.max").write_text(str(5120 << 20))
+    (tmp_path / "memory.current").write_text(str(500 << 20))  # the web page only
+    (tmp_path / "memory.stat").write_text("anon 1\ninactive_file 0\n")
+    assert pipeline.memory_free_mb() == 4620
+    assert resolve_workers(0, 700) == 5  # (5120 - 1500) // 700; 4620 - 500 leaves 5 as well
+    (tmp_path / "memory.current").write_text(str(3300 << 20))  # an import is running: 3.3 GB held
+    (tmp_path / "memory.stat").write_text("anon 1\ninactive_file " + str(300 << 20) + "\n")  # of which 300 MB of file cache that can go
+    assert pipeline.memory_free_mb() == 2120
+    assert resolve_workers(0, 700) == 2  # (2120 - 500) // 700: the second one starts with 2, not 6
+    assert resolve_workers(4, 700) == 4  # a number you set is yours
+    (tmp_path / "memory.max").write_text("max")  # no limit: nothing to count against
+    assert pipeline.memory_free_mb() is None
+
+
+def test_a_number_of_workers_that_does_not_fit_the_free_memory_is_said_before_the_run(monkeypatch, tmp_path):
+    """`import.workers: 6` of 700 MB in a container with 2 GB free: they were killed for memory one after the other."""
+    from bdnex.importer import pipeline
+
+    monkeypatch.setattr(pipeline, "_CGROUP", str(tmp_path))
+    assert pipeline.workers_warning(6, 700) == ""  # no container limit: nothing to say
+    (tmp_path / "memory.max").write_text(str(5120 << 20))
+    (tmp_path / "memory.current").write_text(str(3000 << 20))
+    (tmp_path / "memory.stat").write_text("anon 1\n")  # 2120 MB free
+    said = pipeline.workers_warning(6, 700)
+    assert "6 matching workers" in said and "4.1 GB" in said and "--workers 2" in said and "import.workers: 0" in said
+    assert pipeline.workers_warning(2, 700) == ""  # 1400 + 500 margin fits in 2120
+    assert pipeline.workers_warning(1, 700) == "" and pipeline.workers_warning(6, 0) == ""  # one worker, or no model: nothing to count

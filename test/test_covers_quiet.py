@@ -41,7 +41,7 @@ def test_the_cover_phase_shows_a_bar_and_says_how_it_went():
         def finish(self, message=""):
             self.finished = True
 
-    lines, bars = [], []
+    lines, bars, phases = [], [], []
 
     class Session(CoverPass):
         def __init__(self):
@@ -49,6 +49,7 @@ def test_the_cover_phase_shows_a_bar_and_says_how_it_went():
             self.source = SimpleNamespace(parallel=1, fetch_errors=(OSError,))
             self.verbosity = 1
             self.progress = lines.append
+            self.phase = lambda step, title: phases.append((step, title))
             self.bar = lambda total, label: bars.append(Bar(total, label)) or bars[-1]
             self.compared = []
 
@@ -61,6 +62,7 @@ def test_the_cover_phase_shows_a_bar_and_says_how_it_went():
     session = Session()
     session._covers = [SimpleNamespace(path=f"/x/Album {n}.cbz") for n in range(3)]
     session._check_covers()
-    assert any("Covers: 3 to get and compare" in line for line in lines) and any("all 3 done" in line for line in lines)
+    assert phases and phases[0][0] == "covers" and "3 cover(s)" in phases[0][1]  # a numbered step of its own, like the others
+    assert any("all 3 done" in line for line in lines)
     assert bars[0].total == 3 and bars[0].label == "Covers" and bars[0].finished and len(bars[0].updates) == 3
     assert bars[0].updates[0] == "Album 0.cbz" and len(session.compared) == 3

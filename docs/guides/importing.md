@@ -93,6 +93,10 @@ of the library: `bdnex check` lists them (skipped, duplicate or never seen) and 
    or an "intégrale" and the album a numbered tome. It is then asked about (or, with `--auto=all`, left undecided). `bdnex import -v` says which. `match.min_margin: 0` turns the margin off. A file that names its album by its
    address is never doubted.
 
+   **A second opinion, optional: a small language model** (`match.text_model`, see below) reads the whole file name and takes points off the albums it finds
+   unlike it. It only takes away, and the margin above is measured before it did, so it can reorder the choices and make a file asked about, never make
+   one apply unasked that did not.
+
    *How reliable is it?* Measured on a library of 16,343 linked files, using the 3,588 whose album was confirmed by something
    other than the name (the year, an author, the file's own tags) as the answer key: a first choice scoring 90 or more
    was wrong 11 times in 2,876 (0.4%); with the margin, 2 times in 2,632 (0.08%), and 244 files that were right 96% of
@@ -143,7 +147,8 @@ of the library: `bdnex check` lists them (skipped, duplicate or never seen) and 
    the moment you make it.
 8. **Fetch.** The album page of a linked file is requested **at once, in the background**, while the next
    files are still being matched and asked about, and so is its series page (once per series). Every request
-   waits `fetch.delay`, and no more than `fetch.parallel` run at a time. As soon as an album's pages are
+   goes to an endpoint that has rested `fetch.delay` since its last request (each endpoint has its own pause), and no
+   more than `fetch.parallel` run at a time. As soon as an album's pages are
    here, **the album's record is built in the library** (authors, summary, date, series): `bdnex ls complete:true -c`
    grows while the import runs, and the progress line says how many albums are complete. Nothing waits for the
    network: the building reads the stored pages. The covers are downloaded in the background too, as each album becomes complete. When the last file is
@@ -308,10 +313,9 @@ downloaded again the same way, and a file kept after `bdnex reset` is taken up a
 
 With `--auto=all` nobody can be asked, so a match in the middle (a score between `medium_threshold` and
 `strong_threshold`, or a strong one with another album close behind) is **not applied**: a wrong link costs more than
-a missing one. At the end of the run those files get a second chance, at low priority (after everything else, and
-Ctrl-C stops it): the covers of their three best candidates are compared with the file's cover (a candidate whose cover
+a missing one. When the matching is done (and before the album pages are read, so the files it links join the same fetch) those files get a second chance, as step 2 (Ctrl-C stops it and the run goes on to the pages): the covers of their three best candidates are compared with the file's cover (when none of the three looks like it, the next ones are tried the way you would by hand, three at a time, up to `match.cover_vote_tries` = 10 in all, and no more as soon as one cover looks like the file's; the list the matcher gives is only 5 long, so the vote asks it for a longer one; when no cover the site shows is the file's, the vote also reads the albums' pages that are not stored yet and compares every edition's cover, one at a time, until one reaches `match.cover_vote_import_min` (40); those may score down to 35, whatever `medium_threshold` is, and must win by the same rule). A file whose best guess is *under* `medium_threshold` by no more than 25 points ("no match: under 70") is voted on too with `--auto=all`: the title does not say, the cover may; a cover that does not clearly win leaves it skipped, except that the best guess by title is linked and flagged for `bdnex review` when its own cover is at least weakly alike (above `cover.match_percentage`, and not far behind the best cover): high confidence needs the cover, the rest is for you to look at (a candidate whose cover
 was already saved costs no request; any other is one plain request, three at a time). A candidate wins when its cover
-looks like the file's by at least `match.cover_vote_min` (60%) **and** leads the next one by 15 points; the file is then
+looks like the file's by at least `match.cover_vote_import_min` (40%: on files you confirmed, the median right cover scores 52, and only 18% reach 60) **and** leads the next one by 15 points; the file is then
 linked as `(cover vote 78%)` and its page is read like any other. Otherwise it stays skipped, and `bdnex import --skipped`
 (or `bdnex candidates FILE --cover`) comes back to it. `match.cover_vote: false` turns the vote off; it needs OpenCV.
 `match.auto_all: medium` brings back the old behaviour (medium matches applied, nothing voted).
@@ -519,7 +523,7 @@ by it (`bdnex ls --files embedded:nains`). Recorded files are not "skipped": the
 `bdnex import --album ADDRESS FILE --keep-both` links the file to the album even when another file already holds it; the new one
 becomes a spare version (see `bdnex duplicates`). Only the library changes, so it also works with `--database-only`.
 
-The folder watch (`import --unattended`) does this by itself: it cannot ask, so another file of an album that already has one (a CBZ and a CBR, two scans) is taken as a spare version, and the Duplicates page decides which to keep. A file with the very same bytes is left in its folder instead (the Imports page lists it under "Already in the library" and can send it to the trash). `duplicates.action` set to anything but `ask` wins.
+`import --auto=all` does the same (`duplicates.unasked: spare`, the default; `skip` leaves such a file unimported, as before): a file matched to an album that already has a file is linked to it as a spare version instead of being left "not imported", with `--database-only` too (only the library changes), and the Duplicates page is where you look at the pair. The folder watch (`import --unattended`) does this by itself: it cannot ask, so another file of an album that already has one (a CBZ and a CBR, two scans) is taken as a spare version, and the Duplicates page decides which to keep. A file with the very same bytes is left in its folder instead (the Imports page lists it under "Already in the library" and can send it to the trash). `duplicates.action` set to anything but `ask` wins.
 
 ### Filling the library without touching a file: `--database-only`
 
@@ -702,3 +706,24 @@ bdnex import --reparse --select series:nains  # only some albums (same terms as 
 - It changes the library, not your files: run `bdnex write` afterwards to put new details into them.
 - Parsing the pages is the slow part, so it is done in several processes (`--workers N`, default one fewer than the cores), one series to a task,
   and the library is written afterwards. A whole library of 16,000 albums takes a few minutes.
+
+## A language model as a second opinion (optional)
+
+The word match cannot tell `Bob Morane - T71 - L'oeil de l'Iguanodon` from `coria 1tt bob morane` when the words of the series are what it counts. A small language
+model (a multilingual MiniLM, 118 million parameters, int8: a 112 MB `model.onnx` on the CPU, under 40 ms for a file, measured while the machine was busy) reads the whole name and says how much it
+looks like each candidate. bdnex uses it only to **take points off** the candidates it finds less like the name than the closest one (`match.text_model_penalty`,
+100 points per whole point of similarity), and measures the doubt of a close second *before* that.
+
+Measured on 1,416 files whose album you confirmed by hand, **from series the model had never seen**: the first choice was right 79.4% of the time, with the model 82.6%
+(77 files gained, 33 lost); applied unasked at 90 or more: 785 files with 23 wrong, with the model 777 with 21 wrong. Adding its similarity to the score instead looked
+better (81%) but applied 1,164 files with 216 wrong, which is why it is not done.
+
+It is off until you give it a model: `pip install "bdnex[text-model]"` (onnxruntime and tokenizers), then `match.text_model: /path/to/folder`. The folder is made from your own
+checked files with `tools/text_model.py` (pairs, train, export: three commands, 15 minutes of CPU). Without the option, the folder or the packages, nothing changes.
+
+**Automatically (Docker).** `match.text_model: auto` uses the folder `text-model` beside the library (in the image: the `/data` volume, so it is kept), and downloads it there once
+from `match.text_model_url` (https, a `.tar.gz` holding `model.onnx` and `tokenizer.json`) when it is missing, if the file has the checksum in `match.text_model_sha256`
+(a file with another checksum is thrown away). A failed download is not tried again for an hour, and never stops a command. The Docker image has the packages (`text-model` extra), and the three options are set by default (while the model is tested): a file of yours that does not mention them gets them. `match.text_model: ""` turns the model off. It is only downloaded when `onnxruntime` and `tokenizers` are installed. The model is not part of the image, so a new image version does not download it again.
+
+**Memory.** The model costs about 450 MB in every worker process (the tokenizer about 290 MB, the session 140 MB), and each worker loads its own. With `import.workers: 0` the number of workers therefore also fits the memory limit of the container (about 700 MB each, 1.5 GB kept for the rest): 2 on a 3 GB container, 1 on 2 GB. A number you set is used as it is. To save memory instead, set `match.text_model: ""`.
+

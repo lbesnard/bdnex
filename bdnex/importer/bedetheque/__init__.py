@@ -1,4 +1,5 @@
 """Bédéthèque metadata source plugin."""
+import sys
 
 from bdnex.importer.bedetheque.bedetheque import image_fetch, Bedetheque, BlockedError, http_fetch
 from bdnex.fetchers import (uses_saved_pages, DirectoryFetcher, FetcherError, build_fetcher, flaresolverr_fetch,
@@ -22,6 +23,10 @@ def create_source(library, settings):
                         delay=tuple(settings.fetch.delay), sitemap_delay=tuple(section.sitemap_delay))
     source.use_embedded = settings.match.use_embedded
     source.min_margin = settings.match.min_margin
+    from bdnex.importer import textmodel
+
+    source.text_model_folder = textmodel.resolve(settings.match, settings.library_path, say=lambda text: print(text, file=sys.stderr))
+    source.text_model_penalty = settings.match.text_model_penalty
     from bdnex.config import MATCH_WEIGHTS
 
     source.weights = {name: getattr(settings.match, option) for option, name in MATCH_WEIGHTS.items()}

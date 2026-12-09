@@ -235,8 +235,12 @@ fetch:
 - **Several endpoints:** `fetch.endpoint` may be a list (it was a single string before; a single string still works).
   They are used **round-robin**, and when one fails the next is tried; one that failed is left alone for a minute as long
   as another works. With more than one, album pages are also fetched **in parallel**, as many at a time as there are
-  endpoints (or `fetch.parallel`, 1 to 16). Each request still waits `fetch.delay` first, so several endpoints
-  mean the album pages come faster, not more politely: use that only with servers that can take it. The progress bar lists
+  endpoints (or `fetch.parallel`, 1 to 16; leave it empty: an endpoint takes one request at a time, so one per endpoint is the most that can run,
+  fewer leaves endpoints idle and more only queues; it matters for a `fetch.fetcher` of your own). **The pause `fetch.delay` belongs to an endpoint**: after each request an
+  endpoint rests for a random 3 to 10 s (by default) before it is asked again, and a request goes to the free endpoint that
+  has rested longest. So endpoints work side by side, each at its own pace, and one endpoint is never asked twice at once.
+  Several endpoints mean the album pages come faster, but the site still sees one request per endpoint per pause: use that
+  only with servers that can take it. The progress bar lists
   the titles being fetched at that moment (`Abaddon-Shadmi-Tome-1-Abaddon · Ada-Baldi-Ada · …  (3 of 6 fetched)`, cut to the
   width of your terminal); it advances page by page, in order, because each page is handled as soon as it is the next one. To see which endpoint
   served each page, run `bdnex import -v`: every page logs `… fetched through http://flare2:8191/v1 in 3.2s`, and a

@@ -17,7 +17,16 @@ services:
     # Raise `mem_limit` and `memswap_limit` together (3g, 4g) if you write PDFs of hundreds of MB with `write.workers` above 1: each file is
     # held whole in memory. Apply a change with `docker compose up -d` (no rebuild). Look at what is in force and what it uses:
     #   docker inspect bdnex --format 'cpus={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}}'     docker stats bdnex
-    # Killed for memory?  docker inspect bdnex --format '{{.State.OOMKilled}}'  says true.
+    # Killed for memory?  docker inspect bdnex --format '{{.State.OOMKilled}}'  says true, and `dmesg -T | grep -i "killed process"` on the host
+    # names the process (a `bdnex` of about 700 MB is a matching worker).
+    #
+    # MEMORY OF AN IMPORT (measured): the page about 0.5 GB; the import process about 0.3 GB; and each matching worker about 0.7 GB with the language
+    # model (`match.text_model: auto`, the default: 0.27 GB for the matcher, 0.29 for the tokenizer, 0.14 for the session), much less with
+    # `match.text_model: ""`. So `mem_limit` wants about 1.5 GB + 0.7 GB x workers: 2g for 1 worker, 3g for 2, 4g for 3. The default number of
+    # workers (`import.workers: 0`) is the CPUs below (a quota: `cpus: 3` is 3) less one, and no more than the memory still free allows, so
+    # leave it at 0 unless you share the host; `--workers N` is used as you type it. ONE IMPORT AT A TIME: `docker exec bdnex bdnex import ...`
+    # is a second process inside the same limit, with a pool of its own (a preview `-n` too): two pools in 5 GB were killed for memory. A worker
+    # killed for memory fails its file ("the matching worker was killed ..."), it does not stop the run.
     #
     # WHEN THE PAGE DOES NOT ANSWER: `docker logs --timestamps bdnex` has every request with its time and the server's memory, every task
     # (start, end, memory held), and a warning for each request over 3 s (`slow request: ... took 41.2 s`): a long task or a slow request just

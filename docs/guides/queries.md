@@ -57,6 +57,7 @@ saying what moved its score and which searches found it. To link a file to an al
 | `^term` | negation |
 | `a b , c` | a lone comma is **or**: albums matching `a` and `b`, or `c` (each side is ANDed). The comma must be a word of its own |
 | `attr:name`, `attr:name=value` | a mark you put with [`bdnex mark`](maintaining.md#your-own-marks-bdnex-mark): the file (or album) has it, or has it with that value |
+| `colour:red` (or `color:`) | the colour the review screen gives a file: `green` (you confirmed it), `cyan` (auto matched), `orange` (medium match), `red` (doubtful, or no album, not confirmed). It uses `match.strong_threshold`. `bdnex import --force -s path:OneShots -s colour:red` redoes only the red ones |
 | `year-`, `title+` | sorts by that field, newest/last first (`-`) or oldest/first (`+`); several give several keys. See `bdnex ls --fields` |
 
 `bdnex ls --fields` lists every field with its kind (text, number, yes/no). `bdnex ls year- --limit 10` shows the ten most
@@ -97,7 +98,8 @@ A word before a colon that is not a field name (as in `Tintin: Le Lotus`) is sea
 - **File fields:** `path`, `filename`, `format` (`cbz`, `cbr`, `pdf`), `md5`, `edition` (the number of the edition of its album the file is, when you or a cover check chose one: see [Editions](checking-matches.md#editions)), `embedded` (what the file's own `ComicInfo.xml` says), `size`, `fileid` (the file's number), `filepages` (pages of the file), `dpi` (how sharp it is: `dpi:..150` finds the soft ones; a CBZ / CBR's is an estimate, see [Quality](checking-matches.md#quality-how-sharp-a-file-is)),
   `corrupted`, `review` (the match waits for `bdnex review`), `metadata` (file already has a `ComicInfo.xml`), `tagged` (only with `--files`),
   `spare` (an extra version of its album), `staged` (imported but not moved into the library yet) and
-  `cover` (similarity of its cover with the album's, 0-100; `cover:..40` finds the doubtful ones).
+  `cover` (similarity of its cover with the album's, 0-100; `cover:..40` finds the doubtful ones) and
+  `colour` / `color` (the review screen's colour of the file: `green`, `cyan`, `orange` or `red`).
   Without `--files`, a file field selects the albums that have a matching file.
 
 ## Output

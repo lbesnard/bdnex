@@ -258,3 +258,28 @@ def test_a_preview_or_a_pinned_album_does_not_choose_an_edition(tmp_path, monkey
     env = env_for(web, Prompter("keep"), download=True, pretend=True)
     env.session.run([cbz_with_cover(tmp_path, FILE, 2)])
     assert REPRINT_URL not in web.calls
+
+
+def test_a_reprints_cover_that_passes_the_check_is_still_chosen_when_another_edition_is_far_more_alike(tmp_path, monkeypatch):
+    """Cover check at its real default (3 %): the file's cover is a little alike the original's (it passes), but a reprint's is the file's own. The
+    edition used to be looked at only when the original's cover failed the check, so the file stayed on the original."""
+    with_editions(monkeypatch)
+    web = web_with_cover(1)
+    web.pages[REPRINT_URL] = jpeg(art(2))
+    env = env_for(web, Prompter(), download=True)
+    env.session.settings.cover.match_percentage = 3
+    path = cbz_with_cover(tmp_path, FILE, 2)
+    result = env.session.run([path]).results[0]
+    row = env.lib.get_file(path)
+    assert row["edition"] == "999999" and row["cover_score"] > 40 and "a2016" in result.note and result.outcome == TAGGED
+
+
+def test_a_cover_that_is_obviously_the_originals_does_not_look_at_the_editions_even_at_the_default_check(tmp_path, monkeypatch):
+    with_editions(monkeypatch)
+    web = web_with_cover(1)
+    web.pages[REPRINT_URL] = jpeg(art(2))
+    env = env_for(web, Prompter(), download=True)
+    env.session.settings.cover.match_percentage = 3
+    path = cbz_with_cover(tmp_path, FILE, 1)
+    env.session.run([path])
+    assert REPRINT_URL not in web.calls and env.lib.get_file(path)["edition"] is None

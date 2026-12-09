@@ -249,3 +249,101 @@ def test_the_word_index_holds_its_positions_in_arrays_and_finds_the_same_albums(
     postings = source._word_index()
     assert postings and all(type(positions) is array for positions in postings.values())
     assert sorted(source._pool(["nains"])) == sorted(pos for pos, cand in enumerate(source._load_index()) if "nains" in cand.name.split())
+
+
+@pytest.mark.parametrize("short, full, dropped", [
+    ("cass", "casse", True), ("fantme", "fantome", True), ("gnral", "general", True), ("tte", "tete", True),
+    ("casque", "casse", False),  # a letter that is not an accented one is not "dropped"
+    ("cass", "cassis", False), ("abc", "abc", False), ("ab", "abcd", False),
+])
+def test_a_word_that_lost_its_accented_letters(short, full, dropped):
+    from bdnex.importer.bedetheque.bedetheque import drops_accents
+
+    assert drops_accents(short, full) is dropped
+
+
+def test_an_album_whose_words_are_all_there_but_one_lost_its_accent_still_scores_high():
+    from bdnex.importer.bedetheque.bedetheque import Bedetheque
+
+    cand = Candidate("1", "https://www.bedetheque.com/BD-Blueberry-Tome-18-Nez-casse-640.html", "blueberry 18 nez casse", 18)
+    exact, _ = Bedetheque._score_parts("lieutenant blueberry charlier giraud nez casse".split(), cand)
+    lost, _ = Bedetheque._score_parts("lieutenant blueberry charlier giraud nez cass".split(), cand)
+    assert lost >= 70 and lost < exact  # (it was 51: "cass" was not "casse")
+
+
+@pytest.mark.parametrize("name, words", [
+    ("La Digue (Corbeyran, Alfred).cbr", "Corbeyran Alfred"),
+    ("La Guerre des Boutons (Soleilhac).cbr", "Soleilhac"),
+    ("Dolores (Baltus, Schuiten, Peeters) (1991).cbr", "Baltus Schuiten Peeters"),  # a year in its own group is not a name
+    ("Moi (Bruneau-Bonacorsi)(2020).cbr", "Bruneau Bonacorsi"),
+    ("Le Voyage (OS).cbr", ""), ("Le Voyage (HD).cbz", ""), ("Le Voyage (fr).cbz", ""),  # what a group says about the file
+    ("Le Voyage (2015).cbz", ""), ("Le Voyage (T3).cbz", ""), ("Le Voyage [Hugot].cbz", ""),  # a year, a volume, a bracket group
+    ("Le Voyage (a b c d e).cbz", ""),  # too many words for names
+    ("Le Voyage.cbz", ""),
+])
+def test_group_words_are_the_names_in_the_parentheses_of_a_file_name(name, words):
+    from bdnex.importer.matching import group_words
+
+    assert group_words("/x/" + name) == words
+
+
+def test_the_names_of_the_parentheses_are_one_more_query_and_the_album_that_carries_them_wins():
+    """`La Digue (Corbeyran, Alfred)`: the album list tells homonyms apart by their authors (`Digue-Corbeyran-Alfred-La-Digue`); the query without
+    the parentheses scored them below `Digue-Fortemps` and `Digue-Mykoze`, which lack the authors."""
+    from bdnex.importer.matching import find_matches, queries_for
+
+    path = "/x/OneShot/La Digue (Corbeyran, Alfred).cbr"
+    assert queries_for(path)[0] == "La Digue" and "La Digue Corbeyran Alfred" in queries_for(path)
+    right = Candidate("1", "https://x/BD-Digue-Corbeyran-Alfred-La-Digue-21096.html", "Digue Corbeyran Alfred La Digue")
+    wrong = Candidate("2", "https://x/BD-Digue-Fortemps-La-digue-149868.html", "Digue Fortemps La digue")
+
+    class Source:
+        def candidates(self, query, limit=5):  # (what the title score gives: the names count only when they are in the query)
+            return [(wrong, 74.0), (right, 59.0)] if "Corbeyran" not in query else [(right, 88.0), (wrong, 40.0)]
+
+    first = find_matches(Source(), path)[0]
+    assert first.candidate is right and first.score > 90  # 88 + the bonus of an address that has every name of the file
+    assert find_matches(Source(), "/x/OneShot/La Digue.cbr")[0].candidate is wrong  # nothing in parentheses: as before
+
+
+def test_a_number_in_the_albums_own_title_is_not_a_volume_when_the_file_names_none():
+    """`La Légende des 20 siècles` was read as volume 20, so tome 1 of the series of that name (which has `20` in its title) was capped as the wrong tome."""
+    from bdnex.importer.matching import NO_VOLUME_CAP, VOLUME_MISMATCH_CAP, rerank
+
+    tome = Candidate("1", "https://x/BD-Legende-des-20-siecles-Tome-1-La-Legende-des-20-siecles-327066.html", "legende 20 siecles 1 legende 20 siecles", volume=1)
+    got = rerank("La Legende des 20 siecles", [(tome, 86.0)], wanted=[20], bare_numbers=True)[0]
+    assert got.score == 86.0 and any("word of the album's title" in p for p in got.parts)  # no cap, no penalty
+    assert rerank("La Legende des 20 siecles", [(tome, 86.0)], wanted=[20], bare_numbers=False)[0].score <= VOLUME_MISMATCH_CAP  # `T20` says a volume: as before
+    other = Candidate("2", "https://x/BD-Legende-de-Maian-Tome-11-214903.html", "legende maian 11", volume=11)
+    assert rerank("Legende", [(other, 86.0)], wanted=[20], bare_numbers=True)[0].score <= VOLUME_MISMATCH_CAP  # 20 is not in its title
+    integral = Candidate("3", "https://x/BD-Gnomes-de-Troy-INT-1-a-4-545749.html", "gnomes troy 1 4", volume=None)
+    assert rerank("Gnomes de Troy 01", [(integral, 100.0)], wanted=[1], bare_numbers=True)[0].score <= NO_VOLUME_CAP  # `1-a-4` is a range, not a title
+
+
+@pytest.mark.parametrize("name, url, tail", [
+    ("Le Politique descend du singe (Morchoisne).cbr", "BD-Ces-qui-nous-gouvernent-Ces-primates-qui-nous-gouvernent-Le-politique-descend-du-singe-182023.html", True),
+    ("Le Politique descend du singe (Morchoisne).cbr", "BD-AUT-Morchoisne-L-homme-politique-descend-du-singe-64201.html", False),  # the same words, not the same title
+    ("Le Voyage.cbr", "BD-Autre-serie-Le-Voyage-1.html", False),  # two words: a short title ends many addresses
+    ("Le Grand Vide Cosmique 2.cbr", "BD-Serie-Le-Grand-Vide-Cosmique-2-9.html", False),  # a number in the name: not decided here
+    ("Les Nouvelles Aventures de Zoe.cbr", "BD-Les-Nouvelles-Aventures-de-Zoe-12.html", False),  # nothing before the title: the words count already says it
+])
+def test_an_address_that_ends_with_the_files_whole_title(name, url, tail):
+    from bdnex.importer.matching import title_tail
+
+    assert title_tail("/x/" + name, Candidate("1", "https://www.bedetheque.com/" + url, "x")) is tail
+
+
+def test_an_album_whose_address_ends_with_the_files_title_has_a_floor_under_a_long_series_name():
+    """`Le Politique descend du singe`: 69 for the right album (its series name is long), 95 for another book of the same author."""
+    from bdnex.importer.matching import TITLE_TAIL_FLOOR, find_matches
+
+    path = "/x/OneShot/Le Politique descend du singe (Morchoisne).cbr"
+    right = Candidate("2", "https://x/BD-Ces-qui-nous-gouvernent-Ces-primates-qui-nous-gouvernent-Le-politique-descend-du-singe-182023.html",
+                      "ces qui nous gouvernent ces primates qui nous gouvernent politique descend singe")
+
+    class Source:
+        def candidates(self, query, limit=5):
+            return [(right, 68.9)]
+
+    first = find_matches(Source(), path)[0]
+    assert first.candidate is right and first.score == TITLE_TAIL_FLOOR and any("ends with the file's whole title" in p for p in first.parts)

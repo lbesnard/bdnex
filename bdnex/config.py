@@ -76,11 +76,17 @@ class Match(_Section):
     volume_penalty: float = Field(ge=0, le=50)  # it is another volume
     year_bonus: float = Field(ge=0, le=50)  # the album's page has the year of the file
     author_bonus: float = Field(ge=0, le=50)  # ... an author of the file name
+    text_model: str = ""  # folder of the optional language model (`importer/textmodel.py`)
+    text_model_url: str = ""  # where `text_model: auto` downloads the model from (https, a .tar.gz)
+    text_model_sha256: str = ""  # the checksum the download must have: without it nothing is downloaded
+    text_model_penalty: float = Field(default=100, ge=0, le=300)  # points off per whole point of similarity behind the closest candidate
     min_margin: float = Field(ge=0, le=100)  # a first choice this close to another album is not applied unasked
     strong_threshold: float = Field(ge=0, le=100)
     medium_threshold: float = Field(ge=0, le=100)
     auto_all: Literal["strong", "medium"]  # what `import --auto=all` (never ask) applies: strong matches only, or medium ones too
     cover_vote: bool  # a file left undecided is decided by comparing its cover with the covers of its best candidates
+    cover_vote_tries: int = Field(default=10, ge=1, le=10)  # candidates whose covers are compared at most: the first three, then the next ones three at a time while none of them is the file's
+    cover_vote_import_min: float = Field(default=40, ge=0, le=100)  # the same for the import's vote on files with no album yet (a right cover scores 52 at the median, 18% reach 60)
     cover_vote_min: float = Field(ge=0, le=100)  # similarity (0-100) a candidate's cover needs to win that vote
 
     @model_validator(mode="after")
@@ -137,6 +143,7 @@ class Import(_Section):
 class Duplicates(_Section):
     keys: list[Literal["series", "volume", "title"]] = Field(min_length=1)
     action: Literal["ask", "skip", "keep_both", "replace"]
+    unasked: Literal["spare", "skip"] = "spare"  # with `action: ask`, a run that never asks (--auto=all, the watch) and finds the album already has a file: link it as a spare version, or leave it
     prefer: list[Literal["cbz", "cbr", "pdf"]] = Field(min_length=1)
     versions_dir: str = Field(min_length=1)
     versions_place: Literal["top", "beside"] = "top"  # top: `<collection>/_versions/<the album's path>`; beside: a `_versions` folder inside the album's own folder

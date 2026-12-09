@@ -43,6 +43,7 @@ class Match:
     doubt: str = ""  # why it must not be applied unasked even with a strong score ("" = no reason to doubt it)
     parts: tuple[str, ...] = ()  # what moved the score after the title score, in words (`bdnex candidates` shows them)
     ceiling: float = 100.0  # what no later bonus (a year, an author) may lift the score above: the caps of a wrong or missing volume
+    title_number: bool = False  # the number the file has is a word of this album's title, not a volume (`La Légende des 20 siècles`): its volume is not held against it
 
 
 VOLUME_GROUP = re.compile(r"^\s*(?:t|tome|vol\.?|n°|#)?\s*0*\d{1,3}\s*$", re.I)
@@ -61,6 +62,63 @@ def _drop_groups(text: str) -> str:
 
     stripped = GROUPS.sub(replace, text)
     return stripped if re.search(r"\w", stripped) else text
+
+
+NAME_GROUP = re.compile(r"\(([^()]*)\)")
+NOT_NAMES = frozenset({"os", "oneshot", "one", "shot", "hd", "lq", "hq", "sd", "fr", "vf", "vo", "en", "hs", "int", "integrale", "complet", "complete", "fin",
+                      "scan", "scans", "digital", "numerique", "cbz", "cbr", "pdf", "color", "colour", "nb", "bw"})  # what a group says about the file, not about the book
+
+
+def group_words(path: str) -> str:
+    """The words of the file name's parenthesised groups that look like names (``La Digue (Corbeyran, Alfred)`` -> ``Corbeyran Alfred``), or ``""``.
+
+    The query drops them (:func:`_drop_groups`): they are rarely in the album's title. But a series that shares its name with others is told apart
+    in the album list by its authors (``Digue-Corbeyran-Alfred-La-Digue``, ``Digue-Fortemps-La-digue``), and then they are exactly the words that
+    say which one. Letters only (a year, ``T3``, ``2nd ed.`` are not names), one to four words per group, nothing the group says about the file
+    (``OS``, ``HD``, ``fr``)."""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    found: list[str] = []
+    for inner in NAME_GROUP.findall(stem):
+        if VOLUME_GROUP.match(inner):
+            continue
+        parts = [w for w in re.split(r"[\s,;&_\-.+/]+", inner) if w]
+        if not 1 <= len(parts) <= 4 or any(not re.fullmatch(r"[^\W\d_]{3,}", w) or w.lower() in NOT_NAMES for w in parts):
+            continue
+        found += parts
+    return " ".join(found)
+
+
+TITLE_TAIL_FLOOR = 88.0  # at least this for an album whose address ENDS with the file's whole title (the series name before it is long, the title is exact)
+
+
+def _tokens(text: str) -> list[str]:
+    import unicodedata
+
+    return re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower())
+
+
+def title_tail(path: str, cand: Candidate) -> bool:
+    """Does the album's address end with the file's whole title, stopwords included (``Le politique descend du singe`` for
+    ``Ces-primates-qui-nous-gouvernent-Le-politique-descend-du-singe``)? Three words at least, and a file with no number in its name: a short title ends many
+    addresses. The album's own name is then the series name plus a title that is exactly the file's, which the words count scores low when the series
+    name is long (``L-homme-politique-descend-du-singe`` has the same words but not the same title)."""
+    words = _tokens(query_from_filename(path))
+    if len(words) < 3 or any(w.isdigit() for w in words):
+        return False
+    slug = re.sub(r"\.html$", "", cand.url.rsplit("/", 1)[-1])
+    slug = re.sub(r"^BD-", "", slug)
+    slug = re.sub(r"-\d+$", "", slug)  # the album's number on the site
+    tokens = _tokens(slug)
+    return len(tokens) > len(words) and tokens[-len(words):] == words
+
+
+NAMED_BONUS = 6.0  # points for an album whose address has every word of the file's parenthesised names (see :func:`group_words`)
+
+
+def _folded_words(text: str) -> set[str]:
+    import unicodedata
+
+    return set(unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower().split())
 
 
 def query_from_filename(path: str) -> str:
@@ -103,6 +161,9 @@ def queries_for(path: str) -> list[str]:
     queries = [query]
     if folder and not set(folder.lower().split()) <= {w.lower() for w in words}:
         queries.append(f"{folder} {query}")
+    names = group_words(path)
+    if names:  # the same name with its authors: found by albums whose address carries them (a series that shares its name with others)
+        queries.append(f"{query} {names}")
     return queries
 
 
@@ -245,7 +306,7 @@ def weight(source, name: str) -> float:
 
 def rerank(query: str, hits: list[tuple[Candidate, float]], wanted: Optional[list[int]] = None,
            source=None, integral: Optional[bool] = None, integral_numbered: bool = False,
-           languages: frozenset = frozenset()) -> list[Match]:
+           languages: frozenset = frozenset(), bare_numbers: bool = False) -> list[Match]:
     """Adjust title scores with the volume number found in the file name (``wanted``: the volumes already worked out).
 
     ``integral_numbered``: the name is an intégrale WITHOUT a ``T``/``Tome`` marker (``Intégrale 2``), so its number is the
@@ -259,27 +320,34 @@ def rerank(query: str, hits: list[tuple[Candidate, float]], wanted: Optional[lis
     matches = []
     for cand, base in hits:
         score, parts, ceiling = base, [], 100.0
+        wanted_c, title_number = wanted, False
+        if wanted and bare_numbers and cand.volume is not None and not is_integral(cand):  # (a numbered tome: an intégrale `INT-1-a-4` has its range in its address)
+            # `La Légende des 20 siècles`: the file names no volume, and its 20 is a word of this album's title (`legende 20 siecles 1 ...`)
+            in_title = {int(t) for t in cand.name.split() if t.isdigit()} - ({cand.volume} if cand.volume is not None else set())
+            if set(wanted) <= in_title:
+                wanted_c, title_number = [], True
+                parts.append(f"{', '.join(map(str, wanted))} is a word of the album's title, not a volume")
         # "Intégrale 2" asks for the collected edition: a numbered tome 2 is not what it asks for, whatever its number says
         numbered_for_integral = integral_numbered and bool(integral_exists) and cand.volume is not None and not is_integral(cand)
-        if numbered_for_integral and wanted:
+        if numbered_for_integral and wanted_c:
             score -= INTEGRAL_NUMBERED_PENALTY
             parts.append(f"the file is an intégrale, the album is tome {cand.volume}: -{INTEGRAL_NUMBERED_PENALTY:g}")
-        elif wanted and cand.volume is not None:
-            if cand.volume in wanted:
+        elif wanted_c and cand.volume is not None:
+            if cand.volume in wanted_c:
                 score += bonus
                 parts.append(f"volume {cand.volume} asked for and found: +{bonus:g}")
             else:
                 score = min(score - penalty, VOLUME_MISMATCH_CAP)
                 ceiling = VOLUME_MISMATCH_CAP
-                parts.append(f"the file says volume {', '.join(map(str, wanted[:2]))}, the album is volume {cand.volume}: "
+                parts.append(f"the file says volume {', '.join(map(str, wanted_c[:2]))}, the album is volume {cand.volume}: "
                              f"-{penalty:g}, at most {VOLUME_MISMATCH_CAP:g}")
-        elif wanted and cand.volume is None and integral and is_integral(cand) and integral_number(cand) in wanted:
+        elif wanted_c and cand.volume is None and integral and is_integral(cand) and integral_number(cand) in wanted_c:
             score += bonus  # "Intégrale 2" and the album is `INT2`
             parts.append(f"intégrale {integral_number(cand)} asked for and found: +{bonus:g}")
-        elif wanted and cand.volume is None and hors_serie and hors_serie_number(cand) in wanted:
+        elif wanted_c and cand.volume is None and hors_serie and hors_serie_number(cand) in wanted_c:
             score += bonus  # `HS2` in the file and `-HS2-` in the album's address
             parts.append(f"hors-série {hors_serie_number(cand)} asked for and found: +{bonus:g}")
-        elif wanted and cand.volume is None:
+        elif wanted_c and cand.volume is None:
             if score > NO_VOLUME_CAP:
                 parts.append(f"the file has a volume, the album has none: at most {NO_VOLUME_CAP:g}")
             score = min(score, NO_VOLUME_CAP)
@@ -289,7 +357,7 @@ def rerank(query: str, hits: list[tuple[Candidate, float]], wanted: Optional[lis
             score = min(score, FOREIGN_EDITION_CAP)
             ceiling = min(ceiling, FOREIGN_EDITION_CAP)
             parts.append(f"the album is the {edition} edition and the file does not say so: at most {FOREIGN_EDITION_CAP:g}")
-        if integral and not wanted:  # "Universal War One (Intégrale).cbz": the collected edition, not tome 5 that has the same title words
+        if integral and not wanted_c:  # "Universal War One (Intégrale).cbz": the collected edition, not tome 5 that has the same title words
             if is_integral(cand):
                 points = INTEGRAL_BONUS if integral_number(cand) is None else INTEGRAL_VOLUME_BONUS  # the whole one, or one of several
                 score += points
@@ -298,7 +366,7 @@ def rerank(query: str, hits: list[tuple[Candidate, float]], wanted: Optional[lis
             elif cand.volume is not None and integral_exists:  # (without one among the candidates, a penalty would only lift unrelated albums)
                 score -= INTEGRAL_NUMBERED_PENALTY
                 parts.append(f"the file is an intégrale, the album is tome {cand.volume}: -{INTEGRAL_NUMBERED_PENALTY:g}")
-        matches.append(Match(cand, max(0.0, min(100.0, score)), base, parts=tuple(parts), ceiling=ceiling))
+        matches.append(Match(cand, max(0.0, min(100.0, score)), base, parts=tuple(parts), ceiling=ceiling, title_number=title_number))
     return sorted(matches, key=lambda m: m.score, reverse=True)
 
 
@@ -334,6 +402,44 @@ def adjust_by_facts(matches: list[Match], path: str, embedded: Optional[dict], f
     return sorted(adjusted, key=lambda m: m.score, reverse=True)
 
 
+def model_query(path: str) -> str:
+    """What the language model reads of a file: its name, behind its folder's name when that has words the name has not (as ``queries_for``)."""
+    query, folder = query_from_filename(path), query_from_filename(os.path.dirname(path) + ".x") if os.path.dirname(path) else ""
+    return f"{folder} {query}" if folder and not set(folder.lower().split()) <= set(query.lower().split()) else query
+
+
+def adjust_by_text_model(matches: list[Match], path: str, source) -> list[Match]:
+    """Take points off the candidates a small language model finds less like the file name than the closest one (``textmodel.py``).
+
+    Only ever takes away: a candidate's score is never raised, so the model can reorder the choices and make the first one doubtful,
+    but a file that was not applied unasked before is not applied now (measured on 1,169 files of series the model had never seen:
+    adding its similarity to the score applied 1,164 files at 90 or more, 216 of them wrong; taking points away applied 652, 24 wrong,
+    against 668 and 32 without it). Without the model (not set, not installed) the matches are returned as they are."""
+    folder = getattr(source, "text_model_folder", "")
+    penalty = float(getattr(source, "text_model_penalty", 0) or 0)
+    if not folder or not penalty or len(matches) < 2:
+        return matches
+    from bdnex.importer import textmodel
+
+    model = textmodel.load(folder)
+    if model is None:
+        return matches
+    try:
+        like = model.similarities(model_query(path), [m.candidate.name for m in matches])
+    except Exception:  # a help, never a reason for a match to fail
+        logger.debug("the language model failed on %s", path, exc_info=True)
+        return matches
+    closest, out = max(like), []
+    for match, cosine in zip(matches, like):
+        behind = closest - cosine
+        if behind * penalty < 0.5:
+            out.append(match)
+            continue
+        out.append(replace(match, score=max(0.0, match.score - behind * penalty),
+                           parts=(*match.parts, f"the file name reads less like this album than like another: -{behind * penalty:.0f}")))
+    return sorted(out, key=lambda m: m.score, reverse=True)
+
+
 def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     """The best albums of ``source`` for one file, scored 0-100 and best first. No network access.
 
@@ -355,12 +461,19 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
         for cand, score in source.candidates(text, limit=limit):
             if cand.source_id not in best or score > best[cand.source_id][1]:
                 best[cand.source_id] = (cand, score, by_series)
+    names = _folded_words(group_words(path))
+    if names:  # an album whose address carries every author named in the file's parentheses is the one among several of the same title
+        for sid, (cand, score, by_series) in list(best.items()):
+            if names <= _folded_words(cand.name):
+                best[sid] = (cand, min(100.0, score + NAMED_BONUS), by_series)
     series_only = {sid for sid, (_, _, by_series) in best.items() if by_series}
     ranked = sorted(((c, sc) for c, sc, _ in best.values()), key=lambda hit: hit[1], reverse=True)
     hits = ranked[:limit + 3]
     matches = rerank(query_from_filename(path), hits, volumes_for(path), source,  # volumes are read from the file name only
                      integral=integral_file, integral_numbered=integral_file and explicit_volume(path) is None,
-                     languages=languages_named(os.path.splitext(os.path.basename(path))[0]))
+                     languages=languages_named(os.path.splitext(os.path.basename(path))[0]), bare_numbers=explicit_volume(path) is None)
+    matches = [replace(m, score=min(TITLE_TAIL_FLOOR, m.ceiling), parts=(*m.parts, f"the address ends with the file's whole title: at least {TITLE_TAIL_FLOOR:g}"))
+               if m.score < TITLE_TAIL_FLOOR and m.candidate.source_id not in series_only and title_tail(path, m.candidate) else m for m in matches]
     matches = [replace(m, score=min(m.score, SERIES_QUERY_CAP), ceiling=min(m.ceiling, SERIES_QUERY_CAP),
                        parts=(*m.parts, f"found by series and volume only: at most {SERIES_QUERY_CAP:g}") if m.score > SERIES_QUERY_CAP else m.parts)
                if m.candidate.source_id in series_only else m for m in matches]
@@ -368,13 +481,15 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     facts_of = getattr(source, "facts_of", None)
     if facts_of is not None:
         matches = adjust_by_facts(matches, path, embedded, facts_of, source)
-    matches = _doubts(source, path, matches, embedded, named)
+    before_model = {m.candidate.source_id: m.score for m in matches}
+    matches = adjust_by_text_model(matches, path, source)
+    matches = _doubts(source, path, matches, embedded, named, margins=before_model)
     if named is not None:  # the file itself names its album: that is the first choice, whatever the file name says
         matches = [Match(named, 100.0, 100.0)] + [m for m in matches if m.candidate.source_id != named.source_id]
     return matches[:limit]
 
 
-def _doubts(source, path: str, matches: list[Match], embedded: Optional[dict], named) -> list[Match]:
+def _doubts(source, path: str, matches: list[Match], embedded: Optional[dict], named, margins: Optional[dict] = None) -> list[Match]:
     """Give the first choice a reason to be asked about when one exists, whatever its score:
 
     * **a close second**: another album is within ``min_margin`` points (measured on a real library: with a margin of
@@ -384,14 +499,21 @@ def _doubts(source, path: str, matches: list[Match], embedded: Optional[dict], n
       numbered tome (see :mod:`bdnex.importer.confirm`).
 
     A file that names its album by its address (``named``) is not doubted.
+
+    ``margins``: the scores before the language model took points off (``adjust_by_text_model``); the gap to the second choice is measured on those,
+    so that taking points off the runner-up never clears a doubt (and a first choice the model put in front of the one the words preferred is doubted).
     """
     if not matches or (named is not None and matches[0].candidate.source_id == named.source_id):
         return matches
     first, reason = matches[0], ""
     margin = getattr(source, "min_margin", MIN_MARGIN)
     second = next((m for m in matches[1:] if m.candidate.source_id != first.candidate.source_id), None)
-    if margin and second is not None and first.score - second.score < margin:
-        reason = f"another album is only {first.score - second.score:.0f} point(s) behind"
+    if margin and second is not None:
+        was = margins or {}
+        gap = (was.get(first.candidate.source_id, first.score)
+               - max((was.get(m.candidate.source_id, m.score) for m in matches[1:] if m.candidate.source_id != first.candidate.source_id), default=-1e9))
+        if gap < margin:
+            reason = f"another album is only {max(gap, 0):.0f} point(s) behind"
     if not reason:
         from bdnex.importer import confirm
 

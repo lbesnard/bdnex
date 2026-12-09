@@ -22,6 +22,13 @@ def _tint(message: str, on: bool) -> str:
     if counter:
         return f"{color.paint(counter.group(1), 'cyan', on)} {color.paint(counter.group(2), 'bold', on)}"
     stripped = message.lstrip()
+    if stripped.startswith("cover vote"):  # the step that decides by the covers: progress, what it found, what it left
+        style = ("cyan" if stripped.startswith("cover vote [") else "red" if "failed" in stripped
+                 else "yellow" if re.search(r"no clear winner|left undecided|did not come", stripped)
+                 else "dim" if "trying" in stripped else "green")
+        return message[:len(message) - len(stripped)] + color.paint(stripped, style, on)
+    if stripped.startswith("match:") and "(weak)" in stripped:  # linked, but flagged for a look: not the green of a sure match
+        return message[:len(message) - len(stripped)] + color.paint(stripped, "yellow", on)
     for prefix, style in (("match:", "green"), ("cover:", "dim")):
         percent = re.search(r"(\d+)%", stripped)
         if stripped.startswith(prefix) and percent:  # the number in the colour of the score, the rest as before
@@ -129,6 +136,7 @@ def setup_logging(verbosity: int) -> None:
 
 
 SQL_LOGGER = "bdnex.sql"
+QUIET_SECONDS = 30.0  # a bar written to a log prints at least this often (a page takes 5-15 s: a slower rhythm looked stuck)
 
 
 def _cells(text: str) -> int:
@@ -154,6 +162,7 @@ class Bar:
         self.tty = self.stream.isatty() if tty is None else tty
         self.done = 0
         self._clock, self._start, self._last_decile = clock, clock(), -1
+        self._last_print = self._start
         self._shown = False
 
     # -- drawing
@@ -201,15 +210,21 @@ class Bar:
         if self.tty:
             print("\r\x1b[K" + self._fit(text), end="", file=self.stream, flush=True)
             self._shown = True
-        elif self.percent() // 10 > self._last_decile or self.total <= 10:
-            self._last_decile = self.percent() // 10
+        elif self.percent() // 10 > self._last_decile or self.total <= 10 or self._clock() - self._last_print >= QUIET_SECONDS:
+            # a log has no redrawn line: every 10 %, and at least every minute (a slow phase of thousands of pages must not look stuck)
+            self._last_decile = max(self._last_decile, self.percent() // 10)
+            self._last_print = self._clock()
             print(text, file=self.stream, flush=True)
 
     def refresh(self, detail: str = "") -> None:
-        """Redraw the line with new text, without counting a step (a terminal only)."""
+        """Redraw the line with new text, without counting a step. A log gets the line too, but only after a quiet spell: this is called
+        while a slow step waits, so a log says what it is waiting for and how far it is instead of going silent."""
         if self.tty:
             print("\r\x1b[K" + self._fit(self.line(detail)), end="", file=self.stream, flush=True)
             self._shown = True
+        elif self._clock() - self._last_print >= QUIET_SECONDS:
+            self._last_print = self._clock()
+            print(self.line(detail), file=self.stream, flush=True)
 
     def say(self, text: str, stream=None) -> None:
         """Print ``text`` on its own lines above the bar (the bar line is cleared first, and drawn again by the next

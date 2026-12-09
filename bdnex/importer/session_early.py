@@ -114,7 +114,7 @@ class EarlyFetch:
         album_id, partial, note = self._album_for(candidate)
         result.album_id = album_id
         result.outcome = PARTIAL if partial else TAGGED
-        result.note = "; ".join(n for n in (note, damaged) if n)
+        result.note = "; ".join(n for n in (result.note, note, damaged) if n)
         self._log(result.path, result.outcome, result.score, album_id)
         if not partial:
             self._confirm(result)

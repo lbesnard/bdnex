@@ -33,6 +33,17 @@ def test_load_fetcher_rejects_non_callable(monkeypatch):
         load_fetcher("fake_fetcher_mod2:value")
 
 
+@pytest.fixture(autouse=True)
+def _no_endpoint_state_from_another_test():
+    from bdnex import fetchers
+
+    fetchers._ready.clear()
+    fetchers._busy.clear()
+    yield
+    fetchers._ready.clear()
+    fetchers._busy.clear()
+
+
 def _config_with_endpoint(monkeypatch, endpoint):
     settings = types.SimpleNamespace(fetch=types.SimpleNamespace(endpoint=endpoint))
     monkeypatch.setattr("bdnex.fetchers.load_config",
@@ -294,3 +305,111 @@ def test_an_answer_without_a_status_is_still_a_page_as_before(monkeypatch):
     answers = _Answers(**{"http://a.invalid/v1": [{"status": "ok", "solution": {"response": "<html>old</html>"}}]})
     _two_endpoints(monkeypatch, answers)
     assert flaresolverr_fetch(ONESHOT_URL) == b"<html>old</html>"
+
+
+# ---------------------------------------------------------------- the pause belongs to the endpoint
+def _paced_endpoints(monkeypatch, endpoints, delay):
+    settings = types.SimpleNamespace(fetch=types.SimpleNamespace(endpoint=endpoints, delay=delay))
+    monkeypatch.setattr("bdnex.fetchers.load_config", lambda: types.SimpleNamespace(settings=settings))
+    from bdnex import fetchers
+
+    fetchers._down.clear()
+    return fetchers
+
+
+def test_each_endpoint_rests_between_its_own_requests_and_the_endpoints_work_side_by_side(monkeypatch):
+    import threading
+    import time
+
+    _paced_endpoints(monkeypatch, ["http://a/v1", "http://b/v1"], (0.3, 0.3))
+    starts, lock, inflight, most = [], threading.Lock(), {}, {}
+
+    def post(endpoint, **k):
+        with lock:
+            starts.append((endpoint, time.monotonic()))
+            inflight[endpoint] = inflight.get(endpoint, 0) + 1
+            most[endpoint] = max(most.get(endpoint, 0), inflight[endpoint])
+        time.sleep(0.05)
+        with lock:
+            inflight[endpoint] -= 1
+        return _ok()
+
+    monkeypatch.setattr("requests.post", post)
+    began = time.monotonic()
+    threads = [threading.Thread(target=flaresolverr_fetch, args=(ONESHOT_URL,)) for _ in range(4)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    by = {e: sorted(t for ee, t in starts if ee == e) for e in ("http://a/v1", "http://b/v1")}
+    assert [len(v) for v in by.values()] == [2, 2]  # shared out
+    assert all(v[1] - v[0] >= 0.3 for v in by.values())  # one endpoint: its pause between two requests
+    assert abs(by["http://a/v1"][0] - by["http://b/v1"][0]) < 0.15  # two endpoints: the first requests go out together, no pause between them
+    assert most == {"http://a/v1": 1, "http://b/v1": 1}  # never two at once on one endpoint
+    assert time.monotonic() - began < 0.8  # (a pause per worker, one after the other, would take twice as long)
+
+
+def test_a_request_waits_for_a_free_endpoint_rather_than_doubling_up_on_one(monkeypatch):
+    import threading
+    import time
+
+    _paced_endpoints(monkeypatch, ["http://a/v1"], (0, 0))
+    inflight, most, lock = [0], [0], threading.Lock()
+
+    def post(endpoint, **k):
+        with lock:
+            inflight[0] += 1
+            most[0] = max(most[0], inflight[0])
+        time.sleep(0.05)
+        with lock:
+            inflight[0] -= 1
+        return _ok()
+
+    monkeypatch.setattr("requests.post", post)
+    threads = [threading.Thread(target=flaresolverr_fetch, args=(ONESHOT_URL,)) for _ in range(3)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert most[0] == 1
+
+
+def test_a_stopped_import_does_not_wait_out_an_endpoints_pause(monkeypatch):
+    import threading
+    import time
+
+    from bdnex.fetchers import FetchStopped
+
+    _paced_endpoints(monkeypatch, ["http://a/v1"], (30, 30))
+    monkeypatch.setattr("requests.post", lambda *a, **k: _ok())
+    flaresolverr_fetch(ONESHOT_URL)  # the endpoint now rests for 30 s
+    stopped = threading.Event()
+    threading.Timer(0.2, stopped.set).start()
+    began = time.monotonic()
+    with pytest.raises(FetchStopped):
+        flaresolverr_fetch(ONESHOT_URL, stopped=stopped)
+    assert time.monotonic() - began < 3
+
+
+def test_the_source_adds_no_pause_of_its_own_before_a_fetcher_that_paces_by_endpoint():
+    slept = []
+    lib = Library(":memory:")
+    paced = lambda url, stopped=None: b"<html>page</html>"  # noqa: E731
+    paced.paced = True
+    plain = lambda url: b"<html>page</html>"  # noqa: E731
+    for fetch, waits in ((paced, False), (plain, True)):
+        slept.clear()
+        source = Bedetheque(lib, fetch=fetch, sleep=slept.append, delay=(3, 3))
+        assert source._download("album", ONESHOT_URL) == b"<html>page</html>"
+        assert bool(slept) is waits
+    lib.close()
+
+
+def test_a_wait_ended_by_a_stop_is_a_stopped_request_for_the_source():
+    from bdnex.fetchers import FetchStopped
+    from bdnex.importer.bedetheque.bedetheque import RequestsStopped
+
+    def fetch(url, stopped=None):
+        raise FetchStopped("the import was stopped")
+
+    fetch.paced = True
+    lib = Library(":memory:")
+    with pytest.raises(RequestsStopped):
+        Bedetheque(lib, fetch=fetch, sleep=lambda s: None)._download("album", ONESHOT_URL)
+    lib.close()

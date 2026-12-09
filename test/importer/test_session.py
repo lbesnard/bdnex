@@ -591,3 +591,60 @@ def test_the_watch_looks_again_at_a_file_it_set_aside_as_another_file_of_a_known
     env.lib.log_import(path, "duplicate", None)  # (the very same bytes)
     assert env.session._skipped_before(path) is True
     env.lib.close()
+
+
+def test_the_page_bar_counts_pages_that_are_done_not_the_one_being_waited_for(web, make_cbz):
+    """It used to count a page before it arrived: `1/29` while 0 were fetched."""
+    calls, done = [], []
+
+    class Spy:
+        def __init__(self, total, label):
+            self.label = label
+
+        def refresh(self, detail=""):
+            if self.label == "Album pages":
+                calls.append(("waiting", len(done)))
+
+        def update(self, detail="", step=1):
+            if self.label == "Album pages":
+                done.append(1)
+                calls.append(("done", len(done)))
+
+        def finish(self, message=""):
+            pass
+
+    env = Env(web, make_settings(), FakePrompter(), bar=Spy, force=True)  # (a forced run has no early queue: the pages are read by the loop that counts them)
+    env.session.run([make_cbz(FILE)])
+    assert calls == [("waiting", 0), ("done", 1)]  # waiting with nothing done, then one done
+    env.lib.close()
+
+
+def test_auto_all_links_another_file_of_a_known_album_as_a_spare_version_even_when_no_file_is_touched(web, make_cbz):
+    """`import --auto=all --database-only` never asks: the second file used to be left "not imported" (`album already in library`) although it was matched to the
+    right album; it is now linked to it, as a spare version, for the Duplicates page. The same bytes are still left alone; `duplicates.unasked: skip` keeps the old way."""
+    env = Env(web, make_settings(match={"strong_threshold": 80}), FakePrompter(), auto="all", files_untouched=True)
+    env.source.update_sitemaps()
+    env.source.album_info = lambda url, recache=False: Bedetheque.album_info(env.source, ALBUM_URL, recache)
+    first = make_cbz("a Nains - T01 - Redwin de la forge.cbz")
+    second = make_cbz("b Nains - T01 - Redwin de la forge.cbz", pages=4)
+    assert env.session.import_file(first).outcome == TAGGED
+    result = env.session.import_file(second)
+    assert result.outcome == TAGGED and "spare version" in result.note and "Duplicates" in result.note, result.note
+    assert env.lib.get_file(first)["spare"] == 0 and env.lib.get_file(second)["spare"] == 1
+    assert env.lib.get_file(second)["album_id"] == env.lib.get_file(first)["album_id"]  # the right album, not "(not imported)"
+    twin = os.path.join(os.path.dirname(first), "twin.cbz")
+    with open(first, "rb") as src, open(twin, "wb") as dst:
+        dst.write(src.read())
+    assert env.session.import_file(twin).outcome == DUPLICATE and env.lib.get_file(twin) is None  # identical bytes: not kept
+    env.lib.close()
+
+
+def test_duplicates_unasked_skip_keeps_the_old_way(web, make_cbz):
+    env = Env(web, make_settings(match={"strong_threshold": 80}, duplicates={"unasked": "skip"}), FakePrompter(), auto="all", files_untouched=True)
+    env.source.update_sitemaps()
+    env.source.album_info = lambda url, recache=False: Bedetheque.album_info(env.source, ALBUM_URL, recache)
+    first = make_cbz("a Nains - T01 - Redwin de la forge.cbz")
+    second = make_cbz("b Nains - T01 - Redwin de la forge.cbz", pages=4)
+    env.session.import_file(first)
+    assert env.session.import_file(second).outcome == DUPLICATE and env.lib.get_file(second) is None
+    env.lib.close()

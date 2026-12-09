@@ -80,6 +80,8 @@ def test_the_answer_of_github_is_read_and_a_bad_one_ignored(monkeypatch):
     assert [r["version"] for r in got["releases"]] == ["0.30.0", "0.29.0"]  # newest first; no draft, no pre-release, no tag that is no version, no foreign link
     assert got["version"] == "0.30.0" and got["url"].endswith("/tag/v0.30.0") and got["releases"][0]["date"] == "2026-12-01" and "a thing" in got["releases"][0]["notes"]
     assert seen["url"].startswith("https://api.github.com/repos/lbesnard/bdnex/releases") and seen["headers"]["User-Agent"] == "bdnex-update-check" and seen["timeout"] <= 5
+    seen["answer"] = Answer(200, [release("text-model-v1"), release("text-model-v2"), release("v0.29.0")])  # the model's own releases are not versions of bdnex
+    assert [r["version"] for r in updates._fetch()["releases"]] == ["0.29.0"]
     seen["answer"] = Answer(200, [release("v0.30.0", body="x" * 50000)])
     assert len(updates._fetch()["releases"][0]["notes"]) == updates.NOTES_MAX
     seen["answer"] = Answer(404, {})  # no release yet

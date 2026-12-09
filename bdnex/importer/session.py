@@ -22,7 +22,7 @@ from bdnex import trash
 from bdnex.config import Settings
 from bdnex.importer import covers, folders, unsorted
 from bdnex.importer.matching import Match, Recommendation, find_matches, recommend
-from bdnex.importer.pipeline import match_ahead, resolve_workers
+from bdnex.importer.pipeline import match_ahead, resolve_workers, workers_warning
 from bdnex.importer.source import Candidate, MetadataSource
 from bdnex.formatting import human_duration
 from bdnex.library import Library
@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 # The result types and exceptions live in session_types (the cover and early-fetch parts need them too); they are
 # re-exported here because this is where the rest of bdnex, and its tests, have always imported them from.
 from bdnex.importer.session_covers import CoverPass  # noqa: E402
-from bdnex.importer.session_vote import CoverVote  # noqa: E402
+from bdnex.importer.session_vote import RETRY_MARGIN, CoverVote  # noqa: E402
 from bdnex.importer.session_early import EarlyFetch  # noqa: E402
 from bdnex.importer.session_types import (  # noqa: E402,F401
     ALREADY, DUPLICATE, FAILED, OUTCOME_LABELS, PARTIAL, PRETEND, REJECTED, SKIPPED, STEPS, TAGGED, GoBack, ImportAborted,
@@ -85,7 +85,13 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         self.bar = bar  # (total, label) -> object with update(detail) and finish(message)
         wanted = settings.import_.auto if auto is None else auto
         self.auto = "all" if wanted == "all" else "strong" if wanted in (True, "strong") else None
-        self.workers = resolve_workers(settings.import_.workers if workers is None else workers)
+        from bdnex.importer import textmodel
+
+        per_worker = textmodel.WORKER_MB if textmodel.wanted(settings.match) else 0
+        self.workers = resolve_workers(settings.import_.workers if workers is None else workers, per_worker)
+        warning = workers_warning(self.workers, per_worker)  # (a number you set is used as it is: it is said when it does not fit)
+        if warning:
+            self.progress("warning: " + warning)
         self._pending: list[tuple[ImportResult, Candidate, str]] = []
         self._early = None  # pages downloaded in the background while files are still being matched (PageQueue)
         self._by_page: dict[str, list] = {}  # album page address -> the pending items waiting for it
@@ -102,6 +108,9 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         self._covers: list[ImportResult] = []  # complete albums whose file's cover was never compared
         wanted_check = settings.cover.check if cover_check is None else cover_check
         self.cover_check = covers.opencv_installed() if wanted_check == "auto" else bool(wanted_check)
+        self._voting = None  # the file whose cover vote is being applied
+        self._vote_executor = None  # threads that request the covers of the files about to be voted on
+        self._vote_prefetch: dict = {}  # address -> the request already started for it
         self._undecided: list = []  # (path, matches) the strict `--auto=all` left undecided: their covers vote at the end
         self._cover_pool = None  # worker threads that download covers while the matching goes on (CoverPass._queue_cover)
         self._cover_jobs: list = []  # (result, future) of the covers on their way
@@ -258,9 +267,9 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             self._pending = []  # the pages are fetched by the next run (the albums are "matched")
             self._remember_abort(report, paths)
             return report
-        self._fetch_pending()
-        if not self._stopped:  # Ctrl-C during the fetch means stop: no cover vote (it downloads covers and links files) afterwards
+        if not self._stopped:  # before the pages: the files the vote links join the same fetch (3 pages at a time), and a Ctrl-C there loses none of it
             self._cover_votes(report)
+        self._fetch_pending()
         report.stopped = self._stopped
         return report
 
@@ -570,28 +579,32 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                 name = candidate.url.rsplit("/", 1)[-1]
                 current[0] = name
                 if bar:
-                    bar.update(busy(name))
+                    bar.refresh(busy(name))  # waiting for this one: said, not counted (the bar counts pages that are done)
                 else:
                     self.progress(f"[page {number}/{len(pending)}] {name}")
                 try:
-                    if arriving is not None:
-                        _, failure = next(arriving)  # the page is in the library now (or why it is not)
-                        if failure is not None:
-                            raise failure
-                        self._fresh.add(candidate.url)  # downloaded just now: not asked for a second time
-                    album_id, partial, note = self._album_for(candidate)
-                except Exception as err:
-                    logger.exception(f"{candidate.url} failed")
-                    result.note = f"page not fetched: {err}"
-                    continue
-                result.album_id = album_id
-                result.outcome = PARTIAL if partial else TAGGED
-                result.note = "; ".join(n for n in (note, damaged) if n)
-                self._log(result.path, result.outcome, result.score, album_id)
-                if not partial:
-                    self._confirm(result)
-                if not partial and (self.cover_check or self.settings.cover.download):
-                    self._check_cover(result)
+                    try:
+                        if arriving is not None:
+                            _, failure = next(arriving)  # the page is in the library now (or why it is not)
+                            if failure is not None:
+                                raise failure
+                            self._fresh.add(candidate.url)  # downloaded just now: not asked for a second time
+                        album_id, partial, note = self._album_for(candidate)
+                    except Exception as err:
+                        logger.exception(f"{candidate.url} failed")
+                        result.note = f"page not fetched: {err}"
+                        continue
+                    result.album_id = album_id
+                    result.outcome = PARTIAL if partial else TAGGED
+                    result.note = "; ".join(n for n in (result.note, note, damaged) if n)  # (what the vote said about the match stays)
+                    self._log(result.path, result.outcome, result.score, album_id)
+                    if not partial:
+                        self._confirm(result)
+                    if not partial and (self.cover_check or self.settings.cover.download):
+                        self._check_cover(result)
+                finally:
+                    if bar:
+                        bar.update(busy(name))  # one more page done (also when it failed)
         except KeyboardInterrupt:
             self._stopped = True
             self._drop_covers()  # stop means stop: no cover pass afterwards (the next `--fetch` gets them)
@@ -705,11 +718,14 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             candidate, score = self._select(path, matches)
         if candidate is None:
             why = self._why_no_match(matches)
+            if self._undecided and self._undecided[-1][0] == path:  # queued by _select: its cover is compared at the end of the run
+                why = "to the cover vote at the end of the run (its cover decides): " + why
             self._log(path, SKIPPED, matches[0].score if matches else None, note=why)  # how close the best guess was
             return ImportResult(path, SKIPPED, note=why)
 
         shown = via or (f"{score:.0f}%" if score is not None else "chosen by you")
-        self.detail(f"    match: {candidate.url.rsplit('/', 1)[-1]} ({shown})")
+        named = f"{os.path.basename(path)} \u2192 " if getattr(self, "_voting", None) == path else ""  # (the cover vote's lines are not under the file's own)
+        self.detail(f"    match: {named}{candidate.url.rsplit('/', 1)[-1]} ({shown})")
         if self.pretend:
             return ImportResult(path, PRETEND, score=score,
                                 note=f"would link to {candidate.url}")
@@ -740,7 +756,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         if album_action == "keep_both" and any(
                 f["path"] != os.path.abspath(path) and not f["spare"] for f in self.library.files_for_album(album_id)):
             self.library.set_file_fields(path, spare=1)  # another file is the main one: this is a spare version
-            note = "; ".join(n for n in (note, "kept as a spare version") if n)
+            note = "; ".join(n for n in (note, "kept as a spare version of the file that holds this album: `bdnex duplicates` (or the Duplicates page) decides") if n)
         elif before is not None and before.get("spare"):
             self.library.set_file_fields(path, spare=0)  # linked again to an album where it is the only file: not a spare of anything
         outcome = PARTIAL if partial else TAGGED
@@ -818,6 +834,11 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         """``skip`` (keep the existing files), ``keep_both`` or ``replace`` (the existing files go to the trash)."""
         if self.duplicates == "keep_both":
             return "keep_both"  # only the library changes (the file becomes a spare version): safe with `--database-only`
+        if (what == "album already linked" and not self.pretend and (self.park or self.auto == "all") and self.settings.duplicates.action == "ask"
+                and self.settings.duplicates.unasked == "spare"):
+            # nobody can be asked: the file was matched to this album (by its name, or by its cover), so it is linked to it, as a spare version of the file that holds it,
+            # and the Duplicates page is where you look at the pair (a reprint, a copy, a wrong match). Only the library changes: also fine with --database-only
+            return "keep_both"
         if self.files_untouched:
             return "skip"  # `replace` would put a file in the trash, `keep_both` may move one: neither is allowed
         action = self.settings.duplicates.action
@@ -906,8 +927,8 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             # `--auto=all` never asks: a medium match is applied only when `match.auto_all` says so (a preview shows both)
             if rec is Recommendation.MEDIUM and (self.settings.match.auto_all == "medium" or self.auto != "all"):
                 return best.candidate, best.score
-            if rec is Recommendation.MEDIUM:
-                self._queue_vote(path, matches)  # not applied, not lost: its cover gets a vote at the end of the run
+            if rec is Recommendation.MEDIUM or (best is not None and best.score >= medium - RETRY_MARGIN and self.auto == "all"):
+                self._queue_vote(path, matches)  # not applied, not lost: its cover gets a vote at the end of the run (a best guess a little under "medium" too)
             return None, None
         if self.prompter is None:
             return None, None

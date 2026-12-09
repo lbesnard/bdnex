@@ -12,8 +12,11 @@ Workers are forked (all at once, up front), so they inherit the already loaded i
 from __future__ import annotations
 
 import collections
+import faulthandler
+import hashlib
 import multiprocessing
 import os
+import tempfile
 from typing import Callable, Iterable, Iterator, Optional, Union
 
 from bdnex.importer.matching import Match, find_matches
@@ -21,13 +24,161 @@ from bdnex.importer.matching import Match, find_matches
 MIN_PARALLEL = 8  # fewer files than this: a pool costs more than it saves
 WORKER_TIMEOUT = 900  # seconds a worker may take for one file (reading and hashing a PDF of hundreds of MB, on a slow disk, is minutes)
 
+HANG_DUMP = 120  # seconds on one file after which a worker writes where it is stuck (every thread's stack) to a file the caller reads if the worker never answers
+
+
+def _hang_file(path: str) -> str:
+    return os.path.join(tempfile.gettempdir(), "bdnex-worker-stack-" + hashlib.md5(path.encode("utf-8", "replace")).hexdigest()[:16] + ".txt")
+
+
+WORKER_POLL = 2.0  # seconds between two looks at whether the worker of the file being waited for is still alive
+
+
+def _pid_file(path: str) -> str:
+    return _hang_file(path).replace("-stack-", "-pid-")
+
+
+def _worker_gone(path: str) -> bool:
+    """Did the worker that took ``path`` die (killed for memory, say) before answering? It wrote its process number when it started the file and
+    removes the note when it answers; a note with a process that no longer exists is a worker that will never answer."""
+    try:
+        with open(_pid_file(path)) as fh:
+            pid = int(fh.read().strip())
+    except (OSError, ValueError):
+        return False  # not started, or answered
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def _forget_worker(path: str) -> None:
+    try:
+        os.unlink(_pid_file(path))
+    except OSError:
+        pass
+
+
+def hang_report(path: str, frames: int = 4) -> str:
+    """Where the worker that never answered for ``path`` was stuck, or ``""``: for each thread the innermost ``frames`` calls (``file.py:12 function``).
+    Read once, then forgotten."""
+    import re
+
+    name = _hang_file(path)
+    try:
+        with open(name, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+        os.unlink(name)
+    except OSError:
+        return ""
+    threads = []
+    for block in re.split(r"\n(?=(?:Current thread|Thread) )", text):
+        calls = re.findall(r'File "([^"]*)", line (\d+) in (\S+)', block)[:frames]
+        if calls:
+            threads.append(" < ".join(f"{os.path.basename(file)}:{line} {func}" for file, line, func in calls))
+    return " | ".join(threads)
+
+
 _SOURCE = None  # set before the workers are forked; they read it from their copy of the process
 _SIDE: Optional[Callable] = None  # idem: what else a worker does with each file (see ``match_ahead(side=)``)
 
 
-def resolve_workers(configured: int) -> int:
-    """``0`` means one process fewer than the CPU cores (the reviewing process needs one)."""
-    return configured if configured > 0 else max(1, (os.cpu_count() or 2) - 1)
+FREE_MARGIN_MB = 500  # kept free when the workers are counted on what is free now: the reviewing process and the page still grow
+RESERVED_MB = 1500  # what the rest keeps in a container: the page, the library, the reviewing process and the matcher's own index
+
+
+_CGROUP = "/sys/fs/cgroup"  # (a test points it at a folder of its own)
+
+
+def _cgroup_text(name: str, cgroup: Optional[str] = None) -> Optional[str]:
+    try:
+        with open(os.path.join(cgroup or _CGROUP, name)) as fh:
+            return fh.read().strip()
+    except OSError:
+        return None
+
+
+def cpu_count(cgroup: Optional[str] = None) -> int:
+    """The CPUs this process may use: the cores it may run on, and no more than the container's quota (`cpus: 3` in a compose file is a quota; the
+    host's 8 cores still show in ``os.cpu_count()``, and 7 workers on 3 CPUs is only slower and heavier)."""
+    n = os.cpu_count() or 2
+    quota = period = None
+    text = _cgroup_text("cpu.max", cgroup)  # cgroup v2: "300000 100000" or "max 100000"
+    if text:
+        first, _, second = text.partition(" ")
+        if first.isdigit() and second.isdigit():
+            quota, period = int(first), int(second)
+    else:  # cgroup v1
+        q, p = _cgroup_text("cpu/cpu.cfs_quota_us", cgroup), _cgroup_text("cpu/cpu.cfs_period_us", cgroup)
+        if q and p and q.lstrip("-").isdigit() and p.isdigit() and int(q) > 0:
+            quota, period = int(q), int(p)
+    if quota and period:
+        n = min(n, max(1, int(quota / period)))
+    return max(1, n)
+
+
+def memory_limit_mb() -> Optional[int]:
+    """The memory this process may use: the container's limit (cgroup v2, then v1), else what the machine has free. ``None``: unknown."""
+    for name in ("memory.max", "memory/memory.limit_in_bytes"):
+        text = _cgroup_text(name)
+        if text is None:
+            continue
+        if text.isdigit() and int(text) < 1 << 50:  # "max" or a huge number: no limit
+            return int(text) // 1048576
+    try:
+        for line in open("/proc/meminfo"):
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def memory_free_mb(cgroup: Optional[str] = None) -> Optional[int]:
+    """What is still free of the container's memory: its limit less what all its processes hold now (the file cache that can be dropped does not count).
+    Another import, the web server or a task already running in the same container is in that number. ``None`` when there is no container limit."""
+    limit, used = _cgroup_text("memory.max", cgroup), _cgroup_text("memory.current", cgroup)
+    if not (limit and used and limit.isdigit() and used.isdigit() and int(limit) < 1 << 50):
+        return None
+    cache = 0
+    for line in (_cgroup_text("memory.stat", cgroup) or "").splitlines():
+        if line.startswith("inactive_file "):
+            cache = int(line.split()[1])
+    return max(0, int(limit) - max(0, int(used) - cache)) // 1048576
+
+
+def resolve_workers(configured: int, per_worker_mb: int = 0, cgroup: Optional[str] = None) -> int:
+    """``0`` means one process fewer than the CPUs (the reviewing process needs one), and no more than the memory allows when each worker
+    holds ``per_worker_mb`` of its own (the language model is loaded by every worker, not shared): a container of 3 GB with seven workers of 700 MB
+    is a container that swaps. The memory counted is what is *free* in the container: a second import beside a running one gets fewer workers.
+    A number you set is used as it is."""
+    if configured > 0:
+        return configured
+    workers = max(1, cpu_count(cgroup) - 1)
+    if per_worker_mb:
+        room = memory_limit_mb()
+        free = memory_free_mb(cgroup)
+        if room is not None:
+            room -= RESERVED_MB
+            if free is not None:
+                room = min(room, free - FREE_MARGIN_MB)
+            workers = min(workers, max(1, room // per_worker_mb))
+    return workers
+
+
+def workers_warning(workers: int, per_worker_mb: int, cgroup: Optional[str] = None) -> str:
+    """A sentence when ``workers`` of ``per_worker_mb`` each (a number you set: it is used as it is) do not fit in what is free in the container, else ``""``.
+    Six workers of 700 MB in a container that has 2 GB free were killed one by one for memory, each leaving its file waiting."""
+    free = memory_free_mb(cgroup) if per_worker_mb and workers > 1 else None
+    if free is None or workers * per_worker_mb + FREE_MARGIN_MB <= free:
+        return ""
+    fit = max(1, (free - FREE_MARGIN_MB) // per_worker_mb)
+    return (f"{workers} matching workers need about {workers * per_worker_mb / 1024:.1f} GB (the language model is loaded by each), "
+            f"and this container has {free / 1024:.1f} GB free: some will be killed for memory. Use `--workers {fit}`, or set `import.workers: 0` "
+            "(the number that fits), or `match.text_model: \"\"` (much smaller workers).")
 
 
 def _side_result(path: str):
@@ -39,6 +190,35 @@ def _side_result(path: str):
 
 
 def _match_in_worker(path: str):
+    """What a worker does for one file. If it takes over :data:`HANG_DUMP` seconds, the stack of every thread is written to a file (by a watcher that
+    needs no Python lock, so it also works when the worker is deadlocked): a worker that never answers can then say where it was stuck."""
+    try:
+        with open(_pid_file(path), "w") as note:
+            note.write(str(os.getpid()))  # (so the caller can tell that this worker died: see _worker_gone)
+    except OSError:
+        pass
+    try:
+        dump = open(_hang_file(path), "w", encoding="utf-8")
+        faulthandler.dump_traceback_later(HANG_DUMP, repeat=False, file=dump)
+    except (OSError, ValueError, RuntimeError):
+        dump = None
+    try:
+        return _match_one(path)
+    finally:
+        try:
+            os.unlink(_pid_file(path))
+        except OSError:
+            pass
+        if dump is not None:
+            faulthandler.cancel_dump_traceback_later()
+            dump.close()
+            try:
+                os.unlink(dump.name)  # it answered (late or not): nobody will ask where it was
+            except OSError:
+                pass
+
+
+def _match_one(path: str):
     if not _SIDE:
         return find_matches(_SOURCE, path)
     try:
@@ -110,10 +290,23 @@ def _served_by(pool, paths, lookahead, side, side_results) -> Iterator[tuple[str
             path, pending = window.popleft()
             top_up()  # refill before handing over: the workers go on while the caller reviews
             try:
-                try:
-                    found = pending.get(timeout=WORKER_TIMEOUT)
-                except multiprocessing.TimeoutError:  # a worker killed (out of memory on a huge file) never answers: the file fails, the run goes on
-                    raise TimeoutError(f"the matching worker did not answer for {WORKER_TIMEOUT // 60} minutes (killed? out of memory?)") from None
+                waited = 0.0
+                while True:
+                    try:
+                        found = pending.get(timeout=WORKER_POLL)
+                        break
+                    except multiprocessing.TimeoutError:
+                        waited += WORKER_POLL
+                        if _worker_gone(path):  # killed (out of memory, most often): it will never answer, so do not wait for it
+                            where = hang_report(path)
+                            _forget_worker(path)
+                            raise TimeoutError("the matching worker was killed while it was on this file (out of memory? the container's limit is for all its "
+                                               "processes together): the file is left as it is" + (f". It was at: {where}" if where else "")) from None
+                        if waited >= WORKER_TIMEOUT:  # a worker that is alive and never answers: stuck
+                            where = hang_report(path)
+                            _forget_worker(path)
+                            raise TimeoutError(f"the matching worker did not answer for {WORKER_TIMEOUT // 60} minutes (a huge archive on a slow disk, or stuck): the file is left as it is"
+                                               + (f". It was stuck at: {where}" if where else "")) from None
                 if side is not None:
                     found, side_results[path] = found
                 yield path, found

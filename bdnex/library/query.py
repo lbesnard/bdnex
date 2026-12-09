@@ -103,7 +103,16 @@ FILE_BOOL_FIELDS = {"corrupted": "f.corrupted", "tagged": "(f.album_id IS NOT NU
                     "staged": "EXISTS (SELECT 1 FROM staged_files sf WHERE sf.file_id = f.id)"}
 
 ALL_FIELDS = sorted({*TEXT_FIELDS, *FILE_TEXT_FIELDS, *NUMERIC_FIELDS, *FILE_NUMERIC_FIELDS, *BOOL_FIELDS,
-                     *FILE_BOOL_FIELDS, *ROLES, "author", "genre", "files", "any", "attr"})
+                     *FILE_BOOL_FIELDS, *ROLES, "author", "genre", "files", "any", "attr", "colour", "color"})
+
+# `match.strong_threshold`: the colour of a file (`colour:red`) depends on it, so it must be the same number the review
+# screen uses. Set when a library is opened from a configuration (`Library.for_settings`), like `quality.configure`.
+STRONG_THRESHOLD = 90.0
+
+
+def configure(strong: float) -> None:
+    global STRONG_THRESHOLD
+    STRONG_THRESHOLD = float(strong)
 
 # what `any:` looks in (everything text-like; credits and genres included)
 ANY_FIELDS = ("title", "series", "publisher", "isbn", "language", "summary", "kind", "url", "source", "author",
@@ -235,6 +244,13 @@ def compile_term(term: str, files_mode: bool) -> Compiled:
         if name == "tagged" and not files_mode:
             raise QueryError("`tagged:` applies to files: use `bdnex ls --files tagged:false`")
         sql = on_file(cond)
+    elif name in ("colour", "color"):  # green / cyan / orange / red: the review screen's colour of a file
+        from bdnex.library import browse
+
+        wanted = fold(value)
+        if wanted not in dict(browse.COLOURS):
+            raise QueryError(f"{name}: is one of {', '.join(c for c, _ in browse.COLOURS)}")
+        sql = on_file(f"{browse.level_sql(STRONG_THRESHOLD)} = '{wanted}'")
     elif name == "attr":  # your own marks (`bdnex mark`), on the file or on the album
         mark, equals, wanted = value.partition("=")
         mark = mark.strip().lower()

@@ -109,8 +109,8 @@ class CoverPass:
             return
         self._cover_failed = 0
         workers = self._cover_workers() if self._cover_jobs else 1
-        self.progress(f"Covers: {total:,} to get and compare ({workers} at a time, each request politely spaced; "
-                      "Ctrl-C stops, `bdnex import --fetch` goes on)")
+        self.phase("covers", f"Saving and comparing {total:,} cover(s) with their albums' ({workers} at a time, each request politely spaced; "
+                             "Ctrl-C stops, `bdnex import --fetch` goes on)")
         bar = self.bar(total, "Covers") if self.bar else None
 
         def tick(result) -> None:
@@ -199,9 +199,11 @@ class CoverPass:
             self.library.flag_review(path, confirm.review_reason(evidence))
             result.note = "; ".join(n for n in (result.note, f"the match looks {evidence.verdict}: `bdnex review` to look at it") if n)
 
-    def _is_another_edition(self, result: ImportResult, album: dict, local: bytes) -> bool:
+    def _is_another_edition(self, result: ImportResult, album: dict, local: bytes, beats: float = 0.0) -> bool:
         """The file's cover is not the album's (the original's) but may be a reprint's: weigh it against the album's other editions. When one
-        of them is clearly it, the file is that edition (kept with the file) and nothing is flagged; else nothing changes here."""
+        of them is clearly it, the file is that edition (kept with the file) and nothing is flagged; else nothing changes here. ``beats``: the score
+        of the cover the site shows, which an edition must lead by ``editions.LEAD`` (a reprint's cover that is alike enough to pass the check is
+        still another edition when a different one is far more alike)."""
         if self.pretend or self.pinned is not None or not self.settings.cover.download:
             return False
         try:
@@ -215,7 +217,7 @@ class CoverPass:
         except (covers.CoverError, OSError, *self.source.fetch_errors) as err:
             logger.debug(f"{result.path}: editions not weighed ({err})")
             return False
-        if best is None or best.score < self.settings.cover.match_percentage:
+        if best is None or best.score < max(self.settings.cover.match_percentage, beats + editions.LEAD if beats else 0.0):
             return False
         self.library.set_file_fields(result.path, edition=str(best.edition["id"]), cover_score=best.score)
         self.detail(f"    cover: {best.score:.0f}%  the {editions.name(best.edition)} edition  {os.path.basename(result.path)}")
@@ -255,6 +257,8 @@ class CoverPass:
         self.detail(f"    cover: {score:.0f}%  {os.path.basename(path)}")  # it arrives later than the match: the name says whose
         threshold = self.settings.cover.match_percentage
         if score >= threshold:
+            if score < self.settings.match.cover_vote_import_min:  # not obviously the original's cover: a reprint's may be alike enough to pass, and another edition far more
+                self._is_another_edition(result, album, local, beats=score)
             return
         if self._is_another_edition(result, album, local):
             return

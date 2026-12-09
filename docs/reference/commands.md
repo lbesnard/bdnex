@@ -364,11 +364,12 @@ options:
   --missing        list registered files that are no longer on disk (moved or deleted
                    outside bdnex)
 
-fields: any, attr, author, category, collection, colorist, complete, corrupted, cover,
-coverartist, cycle, dpi, edition, embedded, fileid, filename, filepages, files,
-format, genre, id, inker, isbn, kind, language, letterer, md5, metadata, pages,
-partial, path, penciller, publisher, rating, relation, review, series, size, source,
-spare, staged, subseries, summary, tagged, title, url, volume, writer, year
+fields: any, attr, author, category, collection, color, colorist, colour, complete,
+corrupted, cover, coverartist, cycle, dpi, edition, embedded, fileid, filename,
+filepages, files, format, genre, id, inker, isbn, kind, language, letterer, md5,
+metadata, pages, partial, path, penciller, publisher, rating, relation, review,
+series, size, source, spare, staged, subseries, summary, tagged, title, url, volume,
+writer, year
 
 Examples:
   bdnex ls series:nains                                           the albums of a series

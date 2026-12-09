@@ -25,7 +25,15 @@ def isolated_home(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
     monkeypatch.delenv("BDNEX_CONFIG", raising=False)
+    monkeypatch.setenv("BDNEX_NO_TEXT_MODEL_DOWNLOAD", "1")  # the language model is set to download by default: no test goes to the network for it
     monkeypatch.setenv("BDNEX_NO_AUTO_BACKUP", "1")  # a library a test makes is not copied behind its back (the backup tests turn it off)
+
+
+@pytest.fixture(autouse=True)
+def wal_whatever_sqlite_the_machine_has(monkeypatch):
+    """A library of a test is kept in WAL mode even when the SQLite of the machine has the WAL-reset bug (a library made by a test is thrown away, and the bug
+    needs a race the tests do not make); the tests of the fallback itself say so."""
+    monkeypatch.setattr("bdnex.library.database.sqlite_has_wal_reset_bug", lambda version=None: False)
 
 
 @pytest.fixture(autouse=True)
