@@ -31,7 +31,7 @@ from bdnex.api.jobs import SPECS, Busy, JobError, JobManager, progress_of
 from bdnex.formatting import mebibytes, process_bytes, process_memory, trim_heap
 from bdnex.config import Settings, user_config_path
 from bdnex.api.browse_api import details_of
-from bdnex.library import Library, browse, journal
+from bdnex.library import Library, browse, journal, series_list
 from bdnex.organizer import template as tpl_module
 from bdnex.library.query import QueryError
 
@@ -705,11 +705,15 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
 
     @app.get("/api/series", dependencies=guarded, summary="Series, what you own and what is missing")
     def series(name: str = Query("", description="words of the series name"), missing: bool = False,
+               genre: str = Query("", max_length=100, description="a genre of the albums you have of it"),
+               year: Optional[int] = Query(None, description="a year of the albums you have of it"),
+               sort: str = Query("name", description="name, missing, owned, complete (share you have) or year (latest)"), desc: bool = False,
+               without: str = Query("", description="`integrale`, `hs`, `other` (comma-separated): left out of the counts and of what is missing"),
                lib: Library = Depends(library)):
-        rows = lib.series_overview(name.split())
-        if missing:
-            rows = [r for r in rows if r["missing"]]
-        return {"count": len(rows), "items": rows}
+        try:
+            return series_list.listing(lib, name.split(), missing, genre, year, sort, desc, [w for w in without.split(",") if w])
+        except ValueError as err:
+            raise HTTPException(400, str(err)) from err
 
     @app.post("/api/series/{series_id}/complete", dependencies=guarded,
               summary="**Change:** say a series is complete (nothing is missing from it, whatever the site lists), or not")
@@ -737,17 +741,19 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
 
         known = _json.loads(row["extra"]).get("albums")
         mine = {r["source_id"]: dict(r) for r in lib.conn.execute(
-            "SELECT a.id, a.source_id, a.title, a.volume, a.cover_file, a.url, "
+            "SELECT a.id, a.source_id, a.title, a.volume, a.alternate_number, a.cover_file, a.url, "
             "(SELECT COUNT(*) FROM files f WHERE f.album_id = a.id) AS files FROM albums a WHERE a.series_id = ?", (series_id,))}
         wished = lib.wished_ids()
         volumes = []
         for entry in known if known is not None else []:
             have = mine.pop(str(entry["source_id"]), None)
             volumes.append({"volume": entry.get("volume"), "title": entry.get("title"), "url": entry.get("url"),
+                            "special": sorted(series_list.special_kinds(entry.get("volume"), entry.get("title"))),
                             "album_id": have["id"] if have else None, "owned": bool(have and have["files"]),
                             "wanted": bool(have and have["id"] in wished), "has_cover": bool(have and have["cover_file"])})
         for have in mine.values():  # albums of the series the source's list does not show (or no list at all)
             volumes.append({"volume": have["volume"], "title": have["title"], "url": have["url"], "album_id": have["id"],
+                            "special": sorted(series_list.special_kinds(have["volume"], have["alternate_number"])),
                             "owned": bool(have["files"]), "wanted": have["id"] in wished, "has_cover": bool(have["cover_file"])})
         volumes.sort(key=lambda v: (v["volume"] is None, v["volume"] or 0, v["title"] or ""))
         return {"id": row["id"], "name": row["name"], "url": row["url"], "list_known": known is not None, "complete": bool(row["complete"]), "volumes": volumes}

@@ -19,6 +19,7 @@ from urllib.parse import quote
 
 from bdnex.library.hashing import file_md5
 from bdnex.library.query import FROM_JOINS, build_sql, compile_query, fold, register_functions, run_query, split_query
+from bdnex.library.series_list import special_kinds
 from bdnex.library.models import LEGACY_ROLES, AlbumInfo, SeriesInfo
 from bdnex.library.scan import inspect_file, iter_comic_files
 from bdnex.library.schema import MIGRATIONS
@@ -646,26 +647,35 @@ class Library:
         with self.conn:
             return self.conn.execute("UPDATE series SET complete = ? WHERE id = ?", (int(complete), series_id)).rowcount > 0
 
-    def series_overview(self, terms: Iterable[str] = ()) -> list[dict[str, Any]]:
+    def series_overview(self, terms: Iterable[str] = (), without: Iterable[str] = ()) -> list[dict[str, Any]]:
         """Every series with what you have of it and, when its page was read, what is missing.
 
         Rows have ``id``, ``name``, ``url``, ``owned`` (albums with a file), ``known`` (albums the source
         lists, ``None`` when no series page was read), ``missing`` (those you have no file for) and ``extra``
         (what else the series page said).
-        ``terms`` must all appear in the name (case and accents ignored).
+        ``terms`` must all appear in the name (case and accents ignored). ``without`` (``integrale``, ``hs``, ``other``)
+        leaves those specials out of ``owned``, ``known`` and ``missing``.
         """
         wanted = [fold(t) for t in terms]
+        without = set(without)
         rows = []
         for series in self.conn.execute("SELECT * FROM series ORDER BY name"):
             if not all(t in fold(series["name"]) for t in wanted):
                 continue
-            owned = {r["source_id"] for r in self.conn.execute(
-                """SELECT DISTINCT a.source_id FROM albums a JOIN files f ON f.album_id = a.id
-                   WHERE a.series_id = ?""", (series["id"],))}
+            mine = self.conn.execute(
+                """SELECT DISTINCT a.source_id, a.volume, a.alternate_number FROM albums a JOIN files f ON f.album_id = a.id
+                   WHERE a.series_id = ?""", (series["id"],)).fetchall()
+            owned = {r["source_id"] for r in mine}
             if not owned and not self.conn.execute(f"SELECT 1 FROM albums WHERE series_id = ? AND id NOT IN ({self.WISHED})", (series["id"],)).fetchone():
                 continue  # a series nothing is linked to (an album you only want does not make it yours)
             extra = json.loads(series["extra"])  # once: a series page can list hundreds of albums
             known = extra.get("albums")
+            if without:
+                left_out = {r["source_id"] for r in mine if special_kinds(r["volume"], r["alternate_number"]) & without}
+                if known is not None:
+                    left_out |= {str(a["source_id"]) for a in known if special_kinds(a.get("volume"), a.get("title")) & without}
+                    known = [a for a in known if str(a["source_id"]) not in left_out]
+                owned -= left_out
             missing = None if known is None else [a for a in known if str(a["source_id"]) not in owned]
             if series["complete"]:  # you said so: nothing is missing, whatever the site lists
                 missing = []

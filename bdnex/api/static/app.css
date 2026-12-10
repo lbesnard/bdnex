@@ -95,6 +95,7 @@ input[type=search], input[type=text] { flex: 1; }
 .series { margin-top: 12px; display: grid; gap: 10px; }
 .s-head { display: flex; align-items: center; gap: 12px; cursor: pointer; }
 .s-head strong { flex: 1; overflow-wrap: anywhere; }
+.series-ticks { display: grid; gap: 4px; justify-content: start; margin-top: 8px; }
 .meter { width: 160px; height: 10px; border-radius: 5px; background: var(--tile); overflow: hidden; flex: none; }
 .meter i { display: block; height: 100%; background: var(--ok); } .meter.partial i { background: var(--warn); }
 .vols { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }

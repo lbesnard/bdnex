@@ -312,32 +312,69 @@ const VIEWS = {
 
   series: { name: "Series", icon: "☰", async draw(name = "", onlyMissing = false, openId = null) {
     const mine = ++drawToken;
-    const data = await api("/api/series", { params: { name, missing: onlyMissing } });
-    if (mine !== drawToken) return;
-    data.items.sort((a, b) => (b.name === name) - (a.name === name));  // the series of that very name first ("Nains" also finds "Les Nains de jardin")
-    const only = el("input", { type: "checkbox", id: "only" }); only.checked = onlyMissing;
-    const form = el("form", { class: "row", onsubmit: e => { e.preventDefault(); VIEWS.series.draw($("input[type=search]", form).value.trim(), only.checked); } },
-      el("input", { type: "search", placeholder: "words of the series name", value: name, "aria-label": "series name" }),
-      el("label", { class: "hint" }, only, " only incomplete"), el("button", { class: "primary", type: "submit" }, "Search"));
-    const rows = data.items.map(s => {
+    let asked = 0;
+    const read = async params => {  // the list from the server; nothing when you went elsewhere, or a newer filter was asked for meanwhile
+      const turn = ++asked, data = await api("/api/series", { params });
+      if (mine !== drawToken) return;
+      return turn === asked ? data : undefined;
+    };
+    // how it is sorted, and which specials you do not care about, are kept for the next visit; the rest starts again
+    let ui = { sort: "name", desc: false, noIntegrale: false, noHs: false, noOther: false };
+    try { ui = { ...ui, ...JSON.parse(localStorage.getItem("bdnex.series") || "{}") }; } catch (e) {}
+    const remember = () => { try { localStorage.setItem("bdnex.series", JSON.stringify(ui)); } catch (e) {} };
+    const without = () => [ui.noIntegrale ? "integrale" : null, ui.noHs ? "hs" : null, ui.noOther ? "other" : null].filter(Boolean);
+    let genre = "", year = "";
+    const list = el("div", { class: "series" }), status = el("p", { class: "hint", role: "status" });
+    const search = el("input", { type: "search", placeholder: "words of the series name", value: name, "aria-label": "series name" });
+    const pick = (label, options, value, set) => { const x = el("select", { "aria-label": label, onchange: () => { set(x.value); load(); } }, options.map(([v, t]) => el("option", { value: v }, t))); x.value = value; return x; };
+    const sortBox = pick("sort by", [["name", "Name"], ["missing", "Albums missing"], ["owned", "Albums you have"], ["complete", "Share you have"], ["year", "Latest year"]], ui.sort, v => { ui.sort = v; remember(); });
+    const way = el("button", { type: "button", title: "Ascending or descending", onclick: () => { ui.desc = !ui.desc; remember(); way.textContent = ui.desc ? "↓" : "↑"; load(); } }, ui.desc ? "↓" : "↑");
+    const genreBox = pick("genre", [["", "All genres"]], "", v => { genre = v; });
+    const yearBox = pick("year", [["", "All years"]], "", v => { year = v; });
+    const tick = (text, hint, on, set) => el("label", { class: "tick", title: hint }, el("input", { type: "checkbox", checked: on, onchange: e => { set(e.target.checked); load(); } }), " " + text);
+    const ticks = el("div", { class: "series-ticks" },
+      tick("only incomplete", "Only the series you miss something of", onlyMissing, v => { onlyMissing = v; }),
+      tick("exclude intégrales", "An intégrale you do not have is not missing, and none is counted", ui.noIntegrale, v => { ui.noIntegrale = v; remember(); }),
+      tick("exclude hors-séries (HS)", "A hors-série you do not have is not missing, and none is counted", ui.noHs, v => { ui.noHs = v; remember(); }),
+      tick("exclude other editions (TT, TL, box sets…)", "Luxury and limited printings, box sets, book-club editions, give-aways, magazines, art books: not missing, and not counted", ui.noOther, v => { ui.noOther = v; remember(); }));
+    const facets = (box, all, pairs, current) => { box.replaceChildren(el("option", { value: "" }, all), ...pairs.map(([v, n]) => el("option", { value: String(v) }, `${v} (${n})`))); box.value = current; };
+    const row = s => {
       const pct = s.known && !s.complete ? Math.round(100 * s.owned / s.known) : 100;
       const body = el("div", {});
       let opened = false;
       const head = el("div", { class: "s-head", onclick: async () => {
         if (opened) { body.replaceChildren(); opened = false; return; }
         opened = true; body.replaceChildren(el("p", { class: "hint" }, "Loading…"));
-        try { body.replaceChildren(await seriesVolumes(s.id, () => VIEWS.series.draw(name, onlyMissing, s.id))); } catch (e) { body.replaceChildren(el("p", { class: "err" }, e.message)); }
+        try { body.replaceChildren(await seriesVolumes(s.id, () => load(s.id), without())); } catch (e) { body.replaceChildren(el("p", { class: "err" }, e.message)); }
       } }, el("strong", {}, s.name),
         el("span", { class: "tag " + (s.complete || (s.known != null && !s.missing.length) ? "ok" : s.known == null ? "" : "warn"), title: s.complete ? "You said this series is complete" : "" },
           s.complete ? "complete (by you)" : s.known == null ? "list unknown" : s.missing.length ? `missing ${s.missing.length}` : "complete"),
         el("div", { class: "meter" + (s.missing && s.missing.length ? " partial" : "") }, el("i", { style: `width:${pct}%` })),
         el("span", { class: "hint", style: "margin:0;min-width:64px;text-align:right" }, s.known == null ? `${s.owned}` : `${s.owned} / ${s.known}`));
       return el("div", { class: "panel" }, head, body);
-    });
-    render(...header("Series", "Click a series to see which volumes you have."), form, el("div", { class: "series" }, rows.length ? rows : el("p", { class: "hint" }, "No series.")));
-    if (data.items.length === 1) $(".s-head", view).click();  // a search that finds one series opens it
-    else if (openId != null) { const at = data.items.findIndex(s => s.id === openId); if (at >= 0) view.querySelectorAll(".s-head")[at].click(); }  // (back where you were after a change)
-    else if (data.items.length && data.items[0].name === name) $(".s-head", view).click();  // a link to a series by its name opens it
+    };
+    // every change of a filter reads the list again; only the list is drawn, so the search box keeps the cursor
+    async function load(reopen = null) {
+      const words = search.value.trim();
+      fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), " Loading the series…");
+      let data;
+      try { data = await read({ name: words, missing: onlyMissing, genre, year: year || null, sort: ui.sort, desc: ui.desc, without: without().join(",") }); }
+      catch (e) { if (mine === drawToken) status.textContent = e.message; return; }
+      if (!data) return;
+      data.items.sort((a, b) => (b.name === words) - (a.name === words));  // the series of that very name first ("Nains" also finds "Les Nains de jardin")
+      facets(genreBox, "All genres", data.genres, genre); facets(yearBox, "All years", data.years, year);
+      status.textContent = `${data.count} series` + (data.count !== data.total ? ` of ${data.total}` : "");
+      list.replaceChildren(...(data.items.length ? data.items.map(row) : [el("p", { class: "hint" }, "No series.")]));
+      const heads = list.querySelectorAll(".s-head");
+      const at = reopen != null ? data.items.findIndex(s => s.id === reopen)
+        : data.items.length === 1 || (data.items.length && data.items[0].name === words) ? 0 : -1;  // a search that finds one, or a link by name, opens it
+      if (at >= 0) heads[at].click();
+    }
+    let typing = 0;
+    search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => load(), 300); });
+    const form = el("form", { class: "row wish-filters", onsubmit: e => { e.preventDefault(); clearTimeout(typing); load(); } }, search, el("label", { class: "hint" }, "Sort "), sortBox, way, genreBox, yearBox);
+    render(...header("Series", "Click a series to see which volumes you have."), form, ticks, status, list);
+    await load(openId);
   } },
 
   review: { name: "Review", icon: "✓", async draw() {  // (factsTable and compareDialog are below)
@@ -1000,9 +1037,10 @@ function heart(item, redraw) {
     } }, on ? "♥" : "♡");
 }
 
-async function seriesVolumes(id, redraw) {
+async function seriesVolumes(id, redraw, without = []) {  // `without`: the specials you excluded are not shown as missing
   const s = await api("/api/series/" + id);
-  const tiles = s.volumes.map(v => {
+  const shown = s.volumes.filter(v => v.owned || !(v.special || []).some(k => without.includes(k))), hidden = s.volumes.length - shown.length;
+  const tiles = shown.map(v => {
     const text = v.volume != null ? String(v.volume) : "·";
     const tip = `${v.title || ""}${v.owned ? "" : " (missing)"}`;
     if (v.owned && v.album_id) return el("button", { class: "vol", title: tip, onclick: () => albumDialog(v.album_id) }, text);
@@ -1026,7 +1064,8 @@ async function seriesVolumes(id, redraw) {
     title: canChange() ? "" : "Read-only server: `api.allow_changes` lets you change this",
     onclick: async () => { await api(`/api/series/${id}/complete`, { method: "POST", body: { complete: !s.complete } }); redraw(); } },
     s.complete ? "Not complete after all" : "Mark this series as complete");
-  return el("div", {}, el("div", { class: "vols" }, tiles), el("div", { class: "row" }, done), el("p", { class: "legend" }, s.list_known ? "Filled: you have it. Dashed: missing (opens its page). ♡ puts a missing volume on your wishlist." : "The list of volumes is unknown: run `bdnex import --fetch`."));
+  return el("div", {}, el("div", { class: "vols" }, tiles), el("div", { class: "row" }, done), el("p", { class: "legend" }, s.list_known ? "Filled: you have it. Dashed: missing (opens its page). ♡ puts a missing volume on your wishlist." : "The list of volumes is unknown: run `bdnex import --fetch`.",
+    hidden ? ` ${hidden} excluded special(s) not shown.` : ""));
 }
 
 

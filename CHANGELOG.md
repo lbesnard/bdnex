@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **Series page**: the list reloads as soon as you type or tick a box; it can be sorted and filtered by genre and year; **exclude intégrales**, **exclude hors-séries** and **exclude other editions** (TT, TL, box sets…) leave those out of the counts, so a series where you have every tome shows as complete.
+
 - **From an album to its series**: the album window and a file's card have a *what's missing?* link beside the series name. It opens the Series page on that series, with the volumes you have and the ones you miss.
 
 - **Fix: the word “null” above the Library's folder tree** when no folder needs checking.
