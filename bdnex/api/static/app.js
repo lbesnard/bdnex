@@ -231,6 +231,12 @@ const TICK_PATH = "M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 
 const svgIcon = d => { const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
   svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("width", "14"); svg.setAttribute("height", "14"); svg.setAttribute("aria-hidden", "true"); svg.style.fill = "currentColor";
   path.setAttribute("d", d); svg.append(path); return svg; };
+// The little button that copies a title or a series name (the wishlist, the Series page). A click on it is only that: not one on the row under it.
+const copyButton = (text, what = "title") => {
+  const b = el("button", { type: "button", class: "copy-title", title: `Copy the ${what}`, "aria-label": `copy the ${what}` }, svgIcon(COPY_PATH));
+  b.onclick = async e => { e.stopPropagation(); await copyText(text); b.replaceChildren(svgIcon(TICK_PATH)); setTimeout(() => b.replaceChildren(svgIcon(COPY_PATH)), 1500); };
+  return b;
+};
 
 // One run in a list: a link to its page.
 const runLine = (j, current) => el("a", { class: "task-run", href: "#/tasks?job=" + j.id, "aria-current": j.id === current ? "page" : null },
@@ -346,7 +352,7 @@ const VIEWS = {
         if (opened) { body.replaceChildren(); opened = false; return; }
         opened = true; body.replaceChildren(el("p", { class: "hint" }, "Loading…"));
         try { body.replaceChildren(await seriesVolumes(s.id, () => load(s.id), without())); } catch (e) { body.replaceChildren(el("p", { class: "err" }, e.message)); }
-      } }, el("strong", {}, s.name),
+      } }, el("strong", {}, s.name), copyButton(s.name, "series name"),
         el("span", { class: "tag " + (s.complete || (s.known != null && !s.missing.length) ? "ok" : s.known == null ? "" : "warn"), title: s.complete ? "You said this series is complete" : "" },
           s.complete ? "complete (by you)" : s.known == null ? "list unknown" : s.missing.length ? `missing ${s.missing.length}` : "complete"),
         el("div", { class: "meter" + (s.missing && s.missing.length ? " partial" : "") }, el("i", { style: `width:${pct}%` })),

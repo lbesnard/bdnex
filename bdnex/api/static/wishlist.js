@@ -3,12 +3,6 @@
 // Adding is offline (the record comes from the album list); a task then reads the pages and covers. A file linked to the album grants the wish and
 // the server takes it off the list, so there is nothing to tick off here. Everything from the server goes through textContent.
 (() => {
-  const icon = svgIcon, COPY = COPY_PATH, TICK = TICK_PATH;  // (the copy icon is app.js's: the task log has one too)
-  const copyButton = text => {
-    const b = el("button", { type: "button", class: "copy-title", title: "Copy the title", "aria-label": "copy the title" }, icon(COPY));
-    b.onclick = async () => { await copyText(text); b.replaceChildren(icon(TICK)); setTimeout(() => b.replaceChildren(icon(COPY)), 1500); };
-    return b;
-  };
   // the same window as "Choose the album of a file": search the album list, or give an address or a number. Each hit adds one album and stays open.
   function addDialog(redraw) {  // `redraw(jobId)`: the page again, following the task that reads the new albums
     const dialog = $("#dialog"), problem = el("p", { class: "err" }), done = el("p", { class: "hint ok" });
