@@ -14,13 +14,14 @@ from bdnex.api import jobs
 from bdnex.config import build_settings
 
 COMMAND_OF = {"check-fix": "check", "record": "import", "watch": "import", "park": "import", "clear-sources": "import", "trash-empty": "trash", "trash-restore": "trash",
-              "rematch": "import", "apply-album": "import", "komga-show": "komga", "duplicates-covers": "duplicates", "komga-push": "komga", "wish-fetch": "wish", "wish-covers": "wish", "editions": "check"}
+              "rematch": "import", "apply-album": "import", "komga-show": "komga", "duplicates-covers": "duplicates", "komga-push": "komga", "wish-fetch": "wish", "wish-covers": "wish", "editions": "check", "restore": "backup"}
 
 EVERYTHING = {
     "preview": True, "interactive": False, "query": ["series:nains"], "steps": ["match", "fetch"], "auto": "strong",
     "unattended": True, "sources": True, "skipped": True, "files": "database_only", "force": True,
     "formats": ["pdf", "cbr"], "copy": True, "older_than": 30, "id": 3, "place": True, "batch": "last",
     "old": "/old", "new": "/new", "all": True, "check_formats": ["cbz", "cbr"], "not_read_for": "2d", "album": "245127", "only": "books", "fields": ["title", "summary"], "with_review": True,
+    "backup": "bdnex-20261207-013005.sqlite.gz",
 }
 
 

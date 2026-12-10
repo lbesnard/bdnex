@@ -64,6 +64,7 @@ class JobRequest(BaseModel):
     auto: str = ""              # import: how much to ask (`strong`, `all`)
     files: str = ""             # import: `database_only` (touch no file) or `no_move`
     force: bool = False         # import: redo the steps for files that are done (rematch a file)
+    backup: str = ""            # restore: the name of the copy to go back to
     formats: list[str] = []     # convert: `pdf` and / or `cbr`
     older_than: Optional[int] = None  # trash-empty: only what was trashed that many days ago
     id: Optional[int] = None    # trash-restore: the trash entry
@@ -1152,7 +1153,8 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                        "interactive": body.interactive, "steps": body.steps, "auto": body.auto, "files": body.files, "force": body.force,
                        "formats": body.formats, "older_than": body.older_than, "id": body.id, "place": body.place, "old": body.old, "new": body.new,
                        "album": body.album, "only": body.only, "fields": body.fields, "with_review": body.with_review,
-                       "delete_originals": body.delete_originals, "all": body.all, "check_formats": body.check_formats, "not_read_for": body.not_read_for}
+                       "delete_originals": body.delete_originals, "all": body.all, "check_formats": body.check_formats, "not_read_for": body.not_read_for,
+                       "backup": body.backup}
             job = jobs.start(body.command, options, allow_changes=allow_changes, queue=body.queue)
             request.state.detail = {"command": body.command, "arguments": job.argv, "preview": body.preview}
         except JobError as err:

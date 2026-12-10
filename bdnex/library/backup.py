@@ -22,6 +22,7 @@ import os
 import shutil
 import sqlite3
 import time
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator, Optional
@@ -210,13 +211,89 @@ def _make(settings, library: str, folder: Path, reason: str) -> Result:
         logger.error("backup failed: %s", message)
         return _fail(folder, message, before)
     finally:
-        with contextlib.suppress(OSError):
-            raw.unlink()
+        _remove_database(raw)  # (checking the copy leaves a -wal and a -shm beside it)
     # the stamp is taken after the copy: reading the library may itself touch its files, which would look like a change
     _write_state(folder, {"stamp": stamp(library), "attempt": time.time(), "ok": time.time(), "error": "", "last": final.name})
     gone = prune(folder, settings.backup.keep_days)
     size = final.stat().st_size
     return Result(True, f"{final.name} ({_megabytes(size)}" + (f", {len(gone)} old copy(ies) removed" if gone else "") + ")" + (f" [{reason}]" if reason else ""), str(final))
+
+
+def _remove_database(path: Path) -> None:
+    """A temporary database of ours, with what SQLite puts beside it."""
+    for leftover in (path, Path(str(path) + "-wal"), Path(str(path) + "-shm")):
+        with contextlib.suppress(OSError):
+            leftover.unlink()
+
+
+def restore(settings, name: str) -> Result:
+    """Put the library back as the copy ``name`` (one of :func:`copies`) has it. Returns what happened; never raises.
+
+    In this order, and the library is not touched unless all before it went well: the copy is unpacked and checked (``quick_check``, and not from a newer
+    bdnex); the library as it is now is copied (so a restore can be taken back); then the copy is written into the library with SQLite's backup, which
+    takes its locks like any other writer (the file is never swapped under those who have it open)."""
+    library = os.path.abspath(os.path.expanduser(str(settings.library_path)))
+    folder = folder_of(settings)
+    chosen = next((p for p in copies(folder) if p.name == name), None)  # (only a listed copy: never a path somebody typed)
+    if chosen is None:
+        return Result(False, f"no backup named {name} in {folder} (`bdnex backup --list`)")
+    if not os.path.exists(library):
+        return Result(False, f"no library at {library}")
+    raw = folder / (name[:-3] + ".restore.tmp")
+    try:
+        problem = _unpack(settings, chosen, raw)  # first: making the safety copy prunes old ones, and the chosen one may be old
+        if problem:
+            return Result(False, f"{name} was not restored, the library is as it was: {problem}")
+        safety = make(settings, "before a restore")
+        if not safety.ok or safety.skipped:
+            return Result(False, f"{name} was not restored, the library is as it was: it could not be copied first ({safety.message})")
+        with _single_flight(folder) as mine:
+            if not mine:
+                return Result(False, f"{name} was not restored, the library is as it was: a backup is running, try again in a minute")
+            source = sqlite3.connect(f"file:{quote(str(raw))}?mode=ro", uri=True)
+            try:
+                target = sqlite3.connect(library, timeout=60)
+                try:
+                    source.backup(target)
+                finally:
+                    target.close()
+            finally:
+                source.close()
+        from bdnex.library.database import Library
+
+        Library.for_settings(settings).close()  # a copy made by an older bdnex is brought up to date now
+        before = os.path.basename(safety.path)
+        return Result(True, f"the library is back as it was in {name}; what it held just before is in {before}", safety.path)
+    except Exception as err:
+        logger.exception("restore failed")
+        return Result(False, f"the restore of {name} failed: {err}. The copy made just before it is in {folder} (`bdnex backup --list`)")
+    finally:
+        _remove_database(raw)
+
+
+def _unpack(settings, packed: Path, raw: Path) -> Optional[str]:
+    """Unpack a copy to ``raw`` and check it; why it cannot be used, or ``None``."""
+    from bdnex.library.database import SCHEMA_VERSION
+
+    try:
+        with gzip.open(packed, "rb") as source, open(raw, "wb") as target:
+            shutil.copyfileobj(source, target, 1024 * 1024)
+        check = sqlite3.connect(f"file:{quote(str(raw))}?mode=ro", uri=True)
+        try:
+            verdict = [row[0] for row in check.execute("PRAGMA quick_check")]
+            version = check.execute("PRAGMA user_version").fetchone()[0]
+            tables = {row[0] for row in check.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        finally:
+            check.close()
+    except (OSError, EOFError, zlib.error, sqlite3.Error) as err:
+        return f"the copy cannot be read ({err})"
+    if verdict != ["ok"]:
+        return "the copy fails PRAGMA quick_check: " + "; ".join(verdict[:3])
+    if "files" not in tables:
+        return "the copy is not a bdnex library"
+    if version > SCHEMA_VERSION:
+        return f"the copy was made by a newer bdnex (schema v{version}, this one knows v{SCHEMA_VERSION})"
+    return None
 
 
 def due(settings, now: Optional[float] = None) -> Optional[str]:

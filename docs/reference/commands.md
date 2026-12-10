@@ -674,24 +674,27 @@ Examples:
 Make a copy of the library file now (`bdnex serve` makes them by itself), or list them (--list).
 
 ```text
-usage: bdnex backup [-h] [--list]
+usage: bdnex backup [-h] [--list] [--restore NAME] [--force]
 
 ``bdnex backup``: a copy of the library file, kept in ``backups/`` beside it (gzipped,
-checked before it is kept).
+checked before it is kept), and the way back to one.
 
 options:
-  -h, --help  show this help message and exit
-  --list      list the copies and say when the next one is due; make none
+  -h, --help      show this help message and exit
+  --list          list the copies and say when the next one is due; make none
+  --restore NAME  put the library back as this copy has it (a name from --list). The
+                  library as it is now is copied first, so it can be taken back
+  --force         with --restore: do not ask first
 
 `bdnex serve` makes a copy by itself every `backup.every_hours` when the library
 changed, and a command makes the first one when there is none; this makes one now
-(also when nothing changed). To go back to one: stop everything that uses the library,
-`gunzip -k` the copy, and put it in place of `bdnex.sqlite` (the guide, Backups, has
-the steps). The settings are `backup.*`.
+(also when nothing changed). `--restore` goes back to one (stop imports and other
+commands first). The settings are `backup.*`.
 
 Examples:
-  bdnex backup         make a copy of the library file now (gzipped, in backups/ beside it)
-  bdnex backup --list  the copies kept, and when the next one is due
+  bdnex backup                                            make a copy of the library file now (gzipped, in backups/ beside it)
+  bdnex backup --list                                     the copies kept, and when the next one is due
+  bdnex backup --restore bdnex-20261207-013005.sqlite.gz  put the library back as that copy has it (it asks first)
 ```
 
 ### `bdnex update`

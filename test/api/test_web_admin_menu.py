@@ -58,3 +58,31 @@ def test_the_backup_button_shows_a_wheel_while_it_runs_a_tick_when_done_and_is_f
     assert 'disabled: phase === "running"' in script and 'if (backupState.phase === "running") return;' in script  # not twice at once, and again as soon as it is over
     assert 'top.classList.toggle("busy"' in script and ".admin-menu > summary.busy::after" in css and ".admin-menu > summary.done::after" in css  # the gear shows it with the menu closed
     assert 'setTimeout(() => setBackup("idle"), 9000)' in script
+
+
+def test_restore_is_a_task_that_takes_only_the_name_of_a_copy_runs_alone_and_a_read_only_server_refuses_it(env):
+    from bdnex.api import jobs
+
+    settings, book, album = env
+    name = "bdnex-20261201-000000.sqlite.gz"
+    assert jobs.SPECS["restore"].exclusive is True and jobs.SPECS["restore"].listed is False
+    _, argv = jobs.SPECS["restore"].build({"backup": name}, settings)
+    assert argv == ["--restore", name, "--force"]
+    for bad in ("", "../../etc/passwd", "--list", None):
+        with pytest.raises(jobs.JobError):
+            jobs.SPECS["restore"].build({"backup": bad}, settings)
+    refused = client(settings).post("/api/jobs", json={"command": "restore", "backup": name, "preview": False}, headers=HEADERS)
+    assert refused.status_code == 403
+    allowed = client(settings, allow_changes=True)
+    started = allowed.post("/api/jobs", json={"command": "restore", "backup": name, "preview": False, "queue": True}, headers=HEADERS)
+    assert started.status_code == 200
+    job = wait(allowed, started.json()["id"])
+    assert job["status"] == "failed"  # (there is no such copy: said, and nothing changed)
+
+
+def test_the_restore_button_is_always_in_the_database_menu_grey_until_there_is_a_copy_and_it_asks_first():
+    script = (STATIC / "app.js").read_text()
+    assert 'class: "admin-restore", disabled: true' in script and 'el("option", { value: "" }, "No copy yet")' in script
+    assert 'el("div", { class: "admin-restore-box" }, pick, go)' in script  # drawn whatever the state of the backup button
+    assert "restore.pick.disabled = restore.go.disabled = !canChange();" in script
+    assert script.index("await askYes(`Put the library back") < script.index('command: "restore"')

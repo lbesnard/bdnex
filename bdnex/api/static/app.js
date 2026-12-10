@@ -1501,6 +1501,8 @@ document.addEventListener("keydown", e => {
 // The menu at the top right (it replaced the Log out button, which is its last line): back up the library now, when the last copy was made, Settings, Paths, Log out.
 const MENU_VIEWS = ["settings", "paths"];  // pages that are in this menu and not in the side bar
 let adminCopies = null;  // the line that says when the last copy was made (read when the menu opens, not at every redraw)
+let adminRestore = null;  // { pick, go }: the list of copies and its button, filled with that line
+let restoreChoice = "";  // the copy picked in the list, kept while the menu is drawn again
 let backupState = { phase: "idle", text: "" };  // idle | running | done | failed: the menu is drawn from it (it is redrawn while a copy is made), and so is the icon
 let backupTimer = 0;
 function setBackup(phase, text = "") {
@@ -1522,12 +1524,19 @@ function drawAdmin() {
     : phase === "done" ? [el("span", { class: "tick" }, "\u2713"), " " + (backupState.text || "Backup done")]
     : phase === "failed" ? [el("span", { class: "cross" }, "\u2717"), " " + (backupState.text || "The backup did not finish")]
     : ["\u2B07 Back up the library now"];
+  // the way back to a copy: always there, grey while there is no copy (or the server is read-only)
+  const pick = el("select", { class: "admin-restore-pick", "aria-label": "the copy to restore", disabled: true, onchange: e => { restoreChoice = e.target.value; } }, el("option", { value: "" }, "No copy yet"));
+  const go = el("button", { type: "button", class: "admin-restore", disabled: true,
+    title: canChange() ? "Put the library back as the chosen copy has it. The library as it is now is copied first" : "Read-only server: `api.allow_changes` lets you do this",
+    onclick: () => restoreBackup(pick.value, pick.options[pick.selectedIndex].textContent) }, "\u2B06 Restore this copy\u2026");
+  adminRestore = { pick, go };
   const database = el("details", { class: "admin-sub", ...(databaseOpen ? { open: "" } : {}) }, el("summary", {}, "\u26C1 Database"),
     el("div", { class: "admin-sub-body" }, adminCopies,
       // (the menu stays open: the button is where the wheel, then the tick, are seen)
       el("button", { type: "button", class: "admin-backup " + phase, disabled: phase === "running" || !canChange(), "aria-live": "polite",
         title: canChange() ? "Make a copy of the library file now (checked before it is kept; nothing of the library changes). You can make another one just after" : "Read-only server: `api.allow_changes` lets you do this",
-        onclick: () => backupNow() }, ...label)));
+        onclick: () => backupNow() }, ...label),
+      el("div", { class: "admin-restore-box" }, pick, go)));
   database.addEventListener("toggle", () => { databaseOpen = database.open; if (database.open) loadCopies(); });
   box.replaceChildren(database,
     el("a", { href: "#/settings", onclick: shut }, "\u2699 Settings"),
@@ -1536,7 +1545,7 @@ function drawAdmin() {
   if (databaseOpen) loadCopies();
 }
 function loadCopies() {
-  const line = adminCopies;
+  const line = adminCopies, restore = adminRestore;
   if (!line) return;
   const when = at => new Date(at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   api("/api/backups").then(b => {
@@ -1544,6 +1553,10 @@ function loadCopies() {
     line.className = "hint admin-copy" + (b.error ? " warn" : "");
     line.replaceChildren(...[last ? `Last copy: ${when(last.at)} (${size(last.size)}); ${b.copies.length} kept in ${b.folder}` : `No copy yet in ${b.folder}`,
       b.error ? el("div", {}, "The last try failed: " + b.error) : null, b.enabled ? null : el("div", {}, "backup.enabled is false: none is made by itself")].filter(Boolean));  // (a null child prints "null")
+    if (!restore || !last) return;
+    restore.pick.replaceChildren(...b.copies.map(c => el("option", { value: c.name }, `${when(c.at)} (${size(c.size)})`)));
+    if (b.copies.some(c => c.name === restoreChoice)) restore.pick.value = restoreChoice;  // else the newest
+    restore.pick.disabled = restore.go.disabled = !canChange();
   }).catch(() => line.replaceChildren("The copies could not be listed"));
 }
 async function backupNow() {
@@ -1565,6 +1578,25 @@ async function backupNow() {
     return;
   }
   setBackup("idle");
+}
+async function restoreBackup(name, label) {
+  if (!name || !canChange()) return;
+  const menu = $("#admin-menu"); if (menu) menu.open = false;
+  if (!(await askYes(`Put the library back as it was in the copy of ${label}?\n\nWhat changed in the library since then (matches, confirmations, edits) is no longer in it. Your comic files are not touched. The library as it is now is copied first, so you can come back.`, "Restore", true))) return;
+  let job;
+  try { job = await api("/api/jobs", { method: "POST", body: { command: "restore", backup: name, queue: true, preview: false } }); } catch (e) { alert(e.message); return; }
+  toast("Restoring the copy… (it waits for the tasks that are running)");
+  for (;;) {
+    await new Promise(r => setTimeout(r, 1500));
+    let now;
+    try { now = await api(`/api/jobs/${job.id}`); } catch (e) { alert("The restore could not be followed: see the Tasks page."); return; }
+    if (now.status === "queued" || now.status === "running") continue;
+    const said = (now.lines || []).map(l => String(l).replace(/\x1b\[[0-9;]*m/g, "").trim()).filter(Boolean).pop();
+    if (now.status !== "done") { alert(`The restore did not finish: ${said || "see the Tasks page"}`); return; }
+    alert(said || "The library was restored.");
+    location.reload();  // everything on the page was read from the library as it was
+    return;
+  }
 }
 // a menu left open closes when you press elsewhere
 document.addEventListener("click", e => { const d = $("#admin-menu"); if (d && d.open && !d.contains(e.target)) d.open = false; });

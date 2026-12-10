@@ -342,6 +342,13 @@ copy* above. What was written after the last backup, in the tables that were dam
 `bdnex.sqlite.changes.jsonl` beside the library.
 To copy the library by hand while bdnex runs, use `sqlite3 bdnex.sqlite ".backup copy.sqlite"`, never a plain `cp` of the `.sqlite` file alone.
 
+**Going back to a copy:** in the web page, the menu at the top right: *Database*, pick a copy in the list, *Restore this copy*. On a terminal,
+`bdnex backup --restore bdnex-20261207-013005.sqlite.gz` (a name from `bdnex backup --list`; it asks first). The copy is checked, the library as
+it is now is copied first (so you can come back), and then the library is put back as the copy has it. What changed since that copy (matches,
+confirmations, edits) is no longer in the library; your comic files are not touched, so files that were moved or renamed since then are found
+again with `bdnex relink`. Stop imports and other commands first (in the web page the restore waits for its tasks by itself). If the library is
+so damaged that it cannot be copied first, the restore refuses: follow the steps by hand above.
+
 **Making a copy now:** `bdnex backup` (in Docker, `docker exec bdnex bdnex backup`) or, in the web page, the menu at the top right: *Database*, *Back up the library now*
 (a wheel while it runs, a green tick when it is done). `bdnex backup --list` lists the copies.
 
