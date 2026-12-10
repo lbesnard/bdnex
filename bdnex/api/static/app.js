@@ -214,6 +214,10 @@ function filterLink(field, value, text, hint) {
   return el("a", { href: albumsWith(field, value), title: hint || `All the albums with ${value}`, onclick: () => { const d = $("#dialog"); if (d.open) d.close(); } }, text ?? value);
 }
 
+// The series page, opened on this series: the volumes you have and the ones missing (from an album's popup, or the card of a file)
+const seriesPageLink = name => el("a", { href: "#/series?name=" + encodeURIComponent(name), class: "series-page-link", title: `${name}: which volumes you have and which are missing`,
+  onclick: () => { const d = $("#dialog"); if (d.open) d.close(); } }, "what’s missing?");
+
 const REVIEW_CHUNK = 20;
 // Copy a text to the clipboard (a plain page on http has no navigator.clipboard: a hidden field and the old command do it)
 async function copyText(text, said) {  // `said`: what the toast says (a long text is not repeated)
@@ -310,6 +314,7 @@ const VIEWS = {
     const mine = ++drawToken;
     const data = await api("/api/series", { params: { name, missing: onlyMissing } });
     if (mine !== drawToken) return;
+    data.items.sort((a, b) => (b.name === name) - (a.name === name));  // the series of that very name first ("Nains" also finds "Les Nains de jardin")
     const only = el("input", { type: "checkbox", id: "only" }); only.checked = onlyMissing;
     const form = el("form", { class: "row", onsubmit: e => { e.preventDefault(); VIEWS.series.draw($("input[type=search]", form).value.trim(), only.checked); } },
       el("input", { type: "search", placeholder: "words of the series name", value: name, "aria-label": "series name" }),
@@ -332,6 +337,7 @@ const VIEWS = {
     render(...header("Series", "Click a series to see which volumes you have."), form, el("div", { class: "series" }, rows.length ? rows : el("p", { class: "hint" }, "No series.")));
     if (data.items.length === 1) $(".s-head", view).click();  // a search that finds one series opens it
     else if (openId != null) { const at = data.items.findIndex(s => s.id === openId); if (at >= 0) view.querySelectorAll(".s-head")[at].click(); }  // (back where you were after a change)
+    else if (data.items.length && data.items[0].name === name) $(".s-head", view).click();  // a link to a series by its name opens it
   } },
 
   review: { name: "Review", icon: "✓", async draw() {  // (factsTable and compareDialog are below)
@@ -928,7 +934,7 @@ async function albumDialog(id, note) {
     return el("span", {}, filterLink("author", name, name, `All the albums ${name} worked on, in any role`),
       ROLE_FIELDS.has(field) ? el("small", { class: "hint" }, " (", filterLink(field, name, "as " + role.toLowerCase(), `Only the albums where ${name} is ${role.toLowerCase()}`), ")") : null);
   }))]);
-  const rows = [["Series", a.series ? filterLink("series", a.series) : null], ["Year", a.year], ["Language", a.language],
+  const rows = [["Series", a.series ? [filterLink("series", a.series), " · ", seriesPageLink(a.series)] : null], ["Year", a.year], ["Language", a.language],
     ["Publisher", a.publisher ? filterLink("publisher", a.publisher) : null], ["ISBN", a.isbn],
     ["Genres", (a.genres || []).length ? joined(a.genres.map(g => filterLink("genre", g))) : null], ...credits];
   const dialog = $("#dialog");
@@ -1036,7 +1042,7 @@ function factsTable(item) {
   // (the file's name stands in for a missing Title tag, but is not compared: "Nains - T01" is never the album's title)
   // the album's series and each name of its credits open the Library on every file of that series / that person, in any role (a name can be a writer in
   // one album and a penciller in another: the search is on the name alone)
-  const seriesLink = a.series ? el("a", { href: libraryHref(`series:=${quoted(a.series)}`), title: "Every file of this series, in the Library" }, a.series) : null;
+  const seriesLink = a.series ? el("span", {}, el("a", { href: libraryHref(`series:=${quoted(a.series)}`), title: "Every file of this series, in the Library" }, a.series), " · ", seriesPageLink(a.series)) : null;
   const authorLinks = (a.credits && a.credits.length) ? a.credits.map(([role, names], i) => el("span", { class: "credit-role" }, i ? " · " : "", role + ": ",
     ...names.flatMap((name, j) => [j ? ", " : "", el("a", { href: libraryHref(`author:=${quoted(name)}`), title: `Every file with ${name} in its credits, whatever the role` }, name)]))) : null;
   const rows = [["Series", says.Series, a.series, false, seriesLink], ["Title", says.Title || base, a.title, !says.Title], ["Volume", says.Number, a.volume], ["Year", says.Year, a.year],

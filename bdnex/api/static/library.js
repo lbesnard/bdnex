@@ -1008,7 +1008,7 @@ async function drawLibrary(params, page = { id: "library" }) {
           el("input", { type: "checkbox", checked: state.onlyCheck, onchange: e => { state.onlyCheck = e.target.checked; drawTree(tree); } }),
           el("span", { class: "chk" }, " \u2260"), ` Only the folders to check (${root.to_check || 0})`, root.checking ? el("span", { class: "hint" }, " · working out…") : null)
       : null;
-    treeBox.replaceChildren(toggle, ...(top.length ? top.map(c => node(c, 0)).flat(Infinity).filter(Boolean)
+    fill(treeBox, toggle, ...(top.length ? top.map(c => node(c, 0)).flat(Infinity).filter(Boolean)
       : [el("p", { class: "hint" }, state.treeFilter ? "No folder has a file like that." : state.onlyCheck ? "No folder to check." : "The library has no file yet.")]));
     watchChecks(root);
   }
