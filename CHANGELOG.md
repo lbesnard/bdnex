@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **Fix: choosing an album by hand now picks the edition by the cover**, as an import does. A file moved to another album kept the old album's cover score, so its cover was never compared again; and `import --album` never chose an edition. For files already linked by hand: `bdnex check --editions --fetch --fix`.
+
 - **Restore a backup** from the web page (top-right menu, *Database*: pick a copy, *Restore this copy*) or with `bdnex backup --restore NAME`. The copy is checked and the library as it is now is copied first.
 
 - **Library, "choose the album" window**: the list of files scrolls (both ways) inside the window, and a long file name breaks instead of running off the right edge.
