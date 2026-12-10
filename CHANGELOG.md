@@ -6,6 +6,10 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **From an album to its series**: the album window and a file's card have a *what's missing?* link beside the series name. It opens the Series page on that series, with the volumes you have and the ones you miss.
+
+- **Fix: the word “null” above the Library's folder tree** when no folder needs checking.
+
 - **Fix: the folder link on a file's card** listed nothing for a file more than two folders deep (or only one): it kept the last two folder names of the path.
 
 - **Fix: choosing an album by hand now picks the edition by the cover**, as an import does. A file moved to another album kept the old album's cover score, so its cover was never compared again; and `import --album` never chose an edition. For files already linked by hand: `bdnex check --editions --fetch --fix`.
