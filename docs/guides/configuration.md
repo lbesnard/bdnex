@@ -274,8 +274,9 @@ The setting is **checked when the configuration is read**: a module that can not
 or that is not a function is reported by key (`fetch.fetcher: module 'x' has no function 'y'`, with a hint when the
 `:` is in the wrong place), before anything runs. Covers are never fetched by it: they are plain image downloads.
 
-Sitemap files wait `bedetheque.sitemap_delay` (default 0.5 to 1.5 s) between downloads; album pages wait
-`fetch.delay` (3 to 10 s). How a fetcher obtains a page, and respecting the site's terms of use, is up to you.
+Every request goes through one scheduler, which owns the pauses. Album pages go to the FlareSolverr endpoints, each resting
+`fetch.delay` (3 to 10 s) after a request, on its own. Covers and sitemap files are plain requests from this machine: one at a
+time, resting `cover.delay` (default 0.5 to 2 s) after a cover and `bedetheque.sitemap_delay` (0.5 to 1.5 s) after a sitemap file. How a fetcher obtains a page, and respecting the site's terms of use, is up to you.
 
 ## Import sources
 

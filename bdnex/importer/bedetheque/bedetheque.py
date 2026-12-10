@@ -24,6 +24,7 @@ from bdnex.importer.bedetheque import letters, parser, sitemap
 from bdnex.importer.bedetheque.sitemap import Candidate
 from bdnex.library import AlbumInfo, Library
 from bdnex.fetchers import FetchStopped
+from bdnex.scheduler import Scheduler
 
 SOURCE = parser.SOURCE
 USER_AGENT = "bdnex (+https://github.com/lbesnard/bdnex)"
@@ -55,7 +56,25 @@ def looks_blocked(status_code: int, content: bytes) -> bool:
         or any(marker in head for marker in CHALLENGE_MARKERS)
 
 
-def http_fetch(url: str) -> bytes:
+DIRECT = Scheduler("direct")  # the channel of the plain requests (sitemaps, covers): one egress, this machine, one request at a time, with a pause
+DIRECT_EGRESS = "direct"
+COVER_PAUSE = (0.5, 2.0)
+SITEMAP_PAUSE = (0.5, 1.5)
+
+
+PAUSES = {"cover": COVER_PAUSE, "sitemap": SITEMAP_PAUSE}  # `create_source` sets them from the configuration (`cover.delay`, `bedetheque.sitemap_delay`)
+
+
+def _direct(request: Callable[[str], bytes], kind: str) -> Callable:
+    """A fetcher that goes through the scheduler's direct channel: the pause after each request belongs to the egress, not to the thread that asked."""
+    def fetch(url: str, stopped: Optional[threading.Event] = None) -> bytes:
+        return DIRECT.run(lambda _egress: request(url), [DIRECT_EGRESS], PAUSES[kind], stopped, label=url.rsplit("/", 1)[-1])
+
+    fetch.paced = True  # the scheduler waits: the source adds no pause of its own
+    return fetch
+
+
+def _http_get(url: str) -> bytes:
     response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=30)
     if looks_blocked(response.status_code, response.content):
         raise BlockedError(
@@ -64,13 +83,17 @@ def http_fetch(url: str) -> bytes:
     return response.content
 
 
-def image_fetch(url: str) -> bytes:
+def _image_get(url: str) -> bytes:
     """A cover: a plain request (the page fetcher of the configuration is made for HTML pages: a browser-based one
     hands back the little page that wraps an image, not the image)."""
     response = requests.get(url, headers={"User-Agent": USER_AGENT, "Referer": "https://www.bedetheque.com/"},
                             timeout=30)
     response.raise_for_status()
     return response.content
+
+
+http_fetch = _direct(lambda url: _http_get(url), "sitemap")  # (looked up when called: a test may replace the request)
+image_fetch = _direct(lambda url: _image_get(url), "cover")
 
 
 NUMERIC_TITLE_SCORE = 82.0  # an album titled with exactly the numbers of the file name
