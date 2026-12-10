@@ -161,6 +161,13 @@ def _simple(module: str, extra: Callable[[dict, Any], list[str]]):
     return build
 
 
+def _backup_name(options: dict) -> str:
+    name = options.get("backup")
+    if not isinstance(name, str) or not re.fullmatch(r"bdnex-\d{8}-\d{6}\.sqlite\.gz", name):
+        raise JobError("`backup` is the name of a copy, as `GET /api/backups` lists it")
+    return name
+
+
 def _days(options: dict) -> list[str]:
     days = options.get("older_than")
     if days in (None, ""):
@@ -277,6 +284,9 @@ SPECS: dict[str, Spec] = {
                       _simple("check_cmd", lambda o, s: [] if o.get("preview", True) else ["--fix"])),
     # a copy of the library file (SQLite's online backup: one consistent state, checked before it is kept; nothing of the library changes): the page's menu offers it
     "backup": Spec("Back up the library now", True, _simple("backup_cmd", lambda o, s: []), preview=False),
+    # back to one of those copies: alone (every queue done, nothing beside it). The page asks before it starts the task, so the command does not (--force)
+    "restore": Spec("Restore a backup of the library", True, _simple("backup_cmd", lambda o, s: ["--restore", _backup_name(o), "--force"]),
+                    preview=False, listed=False, exclusive=True),
     "duplicates": Spec("Find duplicates", False, _simple("duplicates_cmd", lambda o, s: [])),
     "duplicates-covers": Spec("Compare the first pages of every file (for the duplicates page)", True,
                               _simple("duplicates_cmd", lambda o, s: ["--covers"]), preview=False, listed=False),

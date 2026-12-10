@@ -104,6 +104,7 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
     "backup": [
         ("bdnex backup", "make a copy of the library file now (gzipped, in backups/ beside it)"),
         ("bdnex backup --list", "the copies kept, and when the next one is due"),
+        ("bdnex backup --restore bdnex-20261207-013005.sqlite.gz", "put the library back as that copy has it (it asks first)"),
     ],
     "update": [
         ("bdnex update -n", "which files changed since they were read (after another tool changed them)"),
