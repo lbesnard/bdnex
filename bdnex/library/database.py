@@ -1317,8 +1317,12 @@ class Library:
         stored = self._store(path)
         with self.conn:
             before = self.conn.execute("SELECT album_id FROM files WHERE path = ?", (stored,)).fetchone()
+            # an edition belongs to its album, and so does a cover score: one left from the old album says "compared already" and the new
+            # one is never looked at. (An unlink keeps the score: it is why the file was unlinked.)
             self.conn.execute("UPDATE files SET album_id = ?, review = NULL, "
-                              "edition = CASE WHEN album_id IS ? THEN edition ELSE NULL END WHERE path = ?", (album_id, album_id, stored))  # (an edition belongs to its album)
+                              "edition = CASE WHEN album_id IS ? THEN edition ELSE NULL END, "
+                              "cover_score = CASE WHEN ? IS NULL OR album_id IS ? THEN cover_score ELSE NULL END WHERE path = ?",
+                              (album_id, album_id, album_id, album_id, stored))
             if before is not None and before["album_id"] is not None and before["album_id"] != album_id:
                 self.settle_spare(before["album_id"])  # the file left its album: if it was the main one, a spare version takes its place
 

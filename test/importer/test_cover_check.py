@@ -251,7 +251,7 @@ def test_the_original_cover_matching_never_looks_at_the_other_editions(tmp_path,
     assert REPRINT_URL not in web.calls and env.lib.get_file(path)["edition"] is None
 
 
-def test_a_preview_or_a_pinned_album_does_not_choose_an_edition(tmp_path, monkeypatch):
+def test_a_preview_does_not_choose_an_edition(tmp_path, monkeypatch):
     with_editions(monkeypatch)
     web = web_with_cover(1)
     web.pages[REPRINT_URL] = jpeg(art(2))
@@ -283,3 +283,59 @@ def test_a_cover_that_is_obviously_the_originals_does_not_look_at_the_editions_e
     path = cbz_with_cover(tmp_path, FILE, 1)
     env.session.run([path])
     assert REPRINT_URL not in web.calls and env.lib.get_file(path)["edition"] is None
+
+
+def test_a_file_linked_by_hand_to_another_album_is_compared_again(tmp_path, monkeypatch):
+    # the page's "choose the album": the link is written at once, then a `--fetch` of the file weighs its cover. The score of the album it
+    # was on before must not stand in the way (it left the file "already done": no comparison, no edition)
+    with_editions(monkeypatch)
+    web = web_with_cover(1)
+    web.pages[REPRINT_URL] = jpeg(art(2))
+    env = env_for(web, None, download=True)
+    path = cbz_with_cover(tmp_path, FILE, 2)
+    env.session.run([path])
+    album_id = env.lib.get_file(path)["album_id"]
+    env.lib.set_file_album(path, None)
+    env.lib.set_file_fields(path, cover_score=0.0)  # what it scored against the wrong album
+    env.lib.set_file_album(path, album_id)
+    assert env.lib.get_file(path)["cover_score"] is None
+    env.session.steps = frozenset(["fetch"])
+    env.session.run([path])
+    got = env.lib.get_file(path)
+    assert got["edition"] == "999999" and got["cover_score"] > 40
+
+
+def test_linking_a_file_to_the_album_it_has_keeps_its_cover_score(tmp_path):
+    env = env_for(web_with_cover(1), None)
+    path = cbz_with_cover(tmp_path, FILE, 1)
+    env.session.run([path])
+    before = env.lib.get_file(path)
+    env.lib.set_file_album(path, before["album_id"])
+    assert env.lib.get_file(path)["cover_score"] == before["cover_score"] is not None
+
+
+def test_an_album_you_pinned_still_gets_the_edition_its_cover_shows(tmp_path, monkeypatch):
+    # you chose the album, not the edition
+    with_editions(monkeypatch)
+    web = web_with_cover(1)
+    web.pages[REPRINT_URL] = jpeg(art(2))
+    env = env_for(web, None, download=True)
+    env.session.pinned = env.source.candidate_for(ALBUM_URL)
+    path = cbz_with_cover(tmp_path, FILE, 2)
+    env.session.run([path])
+    assert env.lib.get_file(path)["edition"] == "999999"
+
+
+def test_pinning_the_album_again_leaves_the_edition_you_chose(tmp_path, monkeypatch):
+    with_editions(monkeypatch)
+    web = web_with_cover(1)
+    web.pages[REPRINT_URL] = jpeg(art(2))
+    env = env_for(web, None, download=True)
+    env.session.pinned = env.source.candidate_for(ALBUM_URL)
+    path = cbz_with_cover(tmp_path, FILE, 2)
+    env.session.run([path])
+    env.lib.set_file_fields(path, edition="245127")  # by hand: the original
+    env.session.force = True
+    env.session.run([path])
+    got = env.lib.get_file(path)
+    assert got["edition"] == "245127" and got["review"] is None

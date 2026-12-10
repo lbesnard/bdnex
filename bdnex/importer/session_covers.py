@@ -204,8 +204,10 @@ class CoverPass:
         of them is clearly it, the file is that edition (kept with the file) and nothing is flagged; else nothing changes here. ``beats``: the score
         of the cover the site shows, which an edition must lead by ``editions.LEAD`` (a reprint's cover that is alike enough to pass the check is
         still another edition when a different one is far more alike)."""
-        if self.pretend or self.pinned is not None or not self.settings.cover.download:
+        if self.pretend or not self.settings.cover.download:
             return False
+        if self.pinned is not None and (self.library.get_file(result.path) or {}).get("edition"):
+            return True  # you chose the album, and the edition earlier: nothing here changes it
         try:
             options = editions.editions_of(self.library, album)
             if len(options) < 2:
