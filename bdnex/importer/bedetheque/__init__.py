@@ -1,7 +1,7 @@
 """Bédéthèque metadata source plugin."""
 import sys
 
-from bdnex.importer.bedetheque.bedetheque import image_fetch, Bedetheque, BlockedError, http_fetch
+from bdnex.importer.bedetheque.bedetheque import image_fetch, Bedetheque, BlockedError, http_fetch, PAUSES
 from bdnex.fetchers import (uses_saved_pages, DirectoryFetcher, FetcherError, build_fetcher, flaresolverr_fetch,
                                                 load_fetcher)
 from bdnex.importer.source import Candidate
@@ -18,6 +18,7 @@ def page_workers(settings) -> int:
 def create_source(library, settings):
     """Factory used by the plugin registry (``source: bedetheque``)."""
     section = settings.bedetheque
+    PAUSES.update(cover=tuple(settings.cover.delay), sitemap=tuple(section.sitemap_delay))  # (the pauses of the plain requests, which the scheduler keeps)
     source = Bedetheque(library, fetch=build_fetcher(settings), sitemap_fetch=http_fetch,
                         image_fetch=image_fetch,
                         delay=tuple(settings.fetch.delay), sitemap_delay=tuple(section.sitemap_delay))

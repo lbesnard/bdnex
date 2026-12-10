@@ -190,6 +190,7 @@ class Hooks(_Section):
 class Cover(_Section):
     download: bool
     dir: str = Field(min_length=1)
+    delay: tuple[float, float] = (0.5, 2.0)  # the pause after each cover request (they go one at a time, through the scheduler)
     check: Union[bool, Literal["auto"]]  # auto: whenever OpenCV is installed
     match_percentage: float = Field(ge=0, le=100)
     picture: Literal["symbols", "blocks", "kitty", "iterm2", "sixel"] = "symbols"

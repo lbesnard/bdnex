@@ -77,6 +77,7 @@ cover:
   download: true                         # keep each album's cover as a file in `dir` (linked from the library)
   dir: ~/.local/share/bdnex/covers       # where the cover files are kept
   check: auto                            # compare each file's cover with its album's: auto (when OpenCV is installed) | true | false
+  delay: [0.5, 2]                        # seconds this machine rests after a cover (or sitemap) request before the next one: every plain request goes one at a time through the scheduler
   match_percentage: 3                    # similarity (0-100) below which a cover is not the album's: a right match scores about 50, another series about 0 (measured)
   # the review screen, c then z: how a page is drawn. One of:
   #   symbols  text drawn by chafa (any terminal, ssh, tmux; without chafa it falls back to blocks)

@@ -37,11 +37,11 @@ def test_load_fetcher_rejects_non_callable(monkeypatch):
 def _no_endpoint_state_from_another_test():
     from bdnex import fetchers
 
-    fetchers._ready.clear()
-    fetchers._busy.clear()
+    fetchers.PAGES.ready.clear()
+    fetchers.PAGES.busy.clear()
     yield
-    fetchers._ready.clear()
-    fetchers._busy.clear()
+    fetchers.PAGES.ready.clear()
+    fetchers.PAGES.busy.clear()
 
 
 def _config_with_endpoint(monkeypatch, endpoint):
@@ -172,7 +172,7 @@ def _ok(html="<html>page</html>"):
 
 def test_several_endpoints_share_the_requests_round_robin(monkeypatch):
     from bdnex.importer.bedetheque import fetchers
-    fetchers._down.clear()
+    fetchers.PAGES.down.clear()
     _config_with_endpoint(monkeypatch, ["http://a/v1", "http://b/v1", "http://c/v1"])
     used = []
     monkeypatch.setattr("requests.post", lambda endpoint, **k: used.append(endpoint) or _ok())
@@ -184,7 +184,7 @@ def test_several_endpoints_share_the_requests_round_robin(monkeypatch):
 def test_a_failing_endpoint_falls_back_to_the_next_and_is_left_alone_for_a_while(monkeypatch):
     import requests
     from bdnex.importer.bedetheque import fetchers
-    fetchers._down.clear()
+    fetchers.PAGES.down.clear()
     _config_with_endpoint(monkeypatch, ["http://down/v1", "http://up/v1"])
     used = []
 
@@ -203,7 +203,7 @@ def test_a_failing_endpoint_falls_back_to_the_next_and_is_left_alone_for_a_while
 def test_when_every_endpoint_fails_the_error_says_why_for_each(monkeypatch):
     import requests
     from bdnex.importer.bedetheque import fetchers
-    fetchers._down.clear()
+    fetchers.PAGES.down.clear()
     _config_with_endpoint(monkeypatch, ["http://a/v1", "http://b/v1"])
     monkeypatch.setattr("requests.post", lambda endpoint, **k: (_ for _ in ()).throw(requests.ConnectionError(f"no {endpoint}")))
     with pytest.raises(RuntimeError) as err:
@@ -218,8 +218,8 @@ def test_which_endpoint_served_each_page_is_logged_and_a_fallback_is_not_silent(
     import requests
     from bdnex.importer.bedetheque import fetchers
     import itertools
-    fetchers._down.clear()
-    monkeypatch.setattr(fetchers, "_turn", itertools.count())  # the first request starts at the first endpoint
+    fetchers.PAGES.down.clear()
+    monkeypatch.setattr(fetchers.PAGES, "turn", itertools.count())  # the first request starts at the first endpoint
     _config_with_endpoint(monkeypatch, ["http://down/v1", "http://up/v1"])
 
     def post(endpoint, **k):
@@ -228,7 +228,7 @@ def test_which_endpoint_served_each_page_is_logged_and_a_fallback_is_not_silent(
         return _ok()
 
     monkeypatch.setattr("requests.post", post)
-    with caplog.at_level(logging.INFO, logger="bdnex.fetchers"):
+    with caplog.at_level(logging.INFO, logger="bdnex.scheduler"):
         flaresolverr_fetch(ONESHOT_URL)
     text = caplog.text
     assert "http://down/v1 failed (refused): trying the next endpoint" in text  # shown by default (a warning)
@@ -264,8 +264,8 @@ def _two_endpoints(monkeypatch, answers):
 
     import itertools
 
-    fetchers._down.clear()
-    fetchers._turn = itertools.count()  # the round-robin starts at the first endpoint: the order does not depend on the tests before
+    fetchers.PAGES.down.clear()
+    fetchers.PAGES.turn = itertools.count()  # the round-robin starts at the first endpoint: the order does not depend on the tests before
     _config_with_endpoint(monkeypatch, list(answers.by_endpoint))
     monkeypatch.setattr("requests.post", answers)
     return fetchers
@@ -280,7 +280,7 @@ def test_a_page_the_site_says_is_not_there_is_reported_at_once_and_no_endpoint_i
     fetchers = _two_endpoints(monkeypatch, answers)
     with pytest.raises(fetchers.PageUnavailable, match="HTTP 404"):  # an OSError: the callers' `fetch_errors` catch it
         flaresolverr_fetch(ONESHOT_URL)
-    assert len(answers.asked) == 1 and fetchers._down == {}  # the other endpoint was not asked, and nothing was marked down
+    assert len(answers.asked) == 1 and fetchers.PAGES.down == {}  # the other endpoint was not asked, and nothing was marked down
     assert issubclass(fetchers.PageUnavailable, OSError)
 
 
@@ -288,7 +288,7 @@ def test_a_rate_limit_or_server_error_page_is_not_returned_as_a_page_and_the_nex
     answers = _Answers(**{"http://a.invalid/v1": [ok("<html>Access denied</html>", 429)], "http://b.invalid/v1": [ok("<html>real</html>")]})
     fetchers = _two_endpoints(monkeypatch, answers)
     assert flaresolverr_fetch(ONESHOT_URL) == b"<html>real</html>"  # not the 429 body, which used to be returned and cached
-    assert len(answers.asked) == 2 and list(fetchers._down) == ["http://a.invalid/v1"]  # the endpoint that was refused is left alone for a while
+    assert len(answers.asked) == 2 and list(fetchers.PAGES.down) == ["http://a.invalid/v1"]  # the endpoint that was refused is left alone for a while
 
 
 def test_a_malformed_answer_falls_through_to_the_next_endpoint(monkeypatch):
@@ -313,7 +313,7 @@ def _paced_endpoints(monkeypatch, endpoints, delay):
     monkeypatch.setattr("bdnex.fetchers.load_config", lambda: types.SimpleNamespace(settings=settings))
     from bdnex import fetchers
 
-    fetchers._down.clear()
+    fetchers.PAGES.down.clear()
     return fetchers
 
 
@@ -413,3 +413,32 @@ def test_a_wait_ended_by_a_stop_is_a_stopped_request_for_the_source():
     with pytest.raises(RequestsStopped):
         Bedetheque(lib, fetch=fetch, sleep=lambda s: None)._download("album", ONESHOT_URL)
     lib.close()
+
+
+def test_covers_and_sitemaps_go_one_at_a_time_through_the_direct_channel_with_its_pause(monkeypatch):
+    import threading
+    import time
+
+    from bdnex.importer.bedetheque import bedetheque
+
+    sent = []
+    monkeypatch.setattr(bedetheque, "_image_get", lambda url: sent.append(time.monotonic()) or b"picture")
+    monkeypatch.setitem(bedetheque.PAUSES, "cover", (0.15, 0.15))
+    fetch = bedetheque.image_fetch
+    assert fetch.paced is True and bedetheque.image_fetch.paced is True and bedetheque.http_fetch.paced is True
+    bedetheque.DIRECT.ready.clear()
+    threads = [threading.Thread(target=fetch, args=("https://x/c%d.jpg" % n,)) for n in range(3)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    gaps = [b - a for a, b in zip(sent, sent[1:])]
+    assert len(sent) == 3 and all(g > 0.12 for g in gaps)  # three threads, one pause between each pair: not three requests at once
+
+
+def test_the_source_adds_no_pause_before_a_cover_the_scheduler_paces():
+    from bdnex.importer.bedetheque import bedetheque
+
+    slept = []
+    source = Bedetheque(Library(":memory:"), fetch=lambda url: b"", sleep=slept.append)
+    source._image_fetch = lambda url, stopped=None: b"picture"
+    source._image_fetch.paced = True
+    assert source._download("cover", "https://x/c.jpg") == b"picture" and slept == []
