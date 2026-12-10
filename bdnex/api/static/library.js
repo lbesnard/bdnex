@@ -533,6 +533,17 @@ async function drawLibrary(params, page = { id: "library" }) {
     const open = !!state.current && !!(history.state && history.state.sheet);
     state.current = item; remember(!open); drawTable(); drawDetail();
   };
+  const closeFile = () => {
+    if (history.state && history.state.sheet) { history.back(); return; }  // the step that opened it: Back puts the list as it was
+    state.current = null; remember(); drawTable(); drawDetail();
+  };
+  // Esc closes the file's card, as it does a window. Not while something else is on top of it (a window closes itself first) or you are typing.
+  const onEscape = e => {
+    if (!detail.isConnected) { document.removeEventListener("keydown", onEscape); return; }  // another page was drawn since
+    if (e.key !== "Escape" || e.repeat || e.defaultPrevented || !state.current || document.querySelector("dialog[open]")
+      || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "checkbox") return;
+    e.preventDefault(); closeFile();
+  };
   // Back and Forward inside the Library: the page puts the step back without drawing everything again (route() asks it first)
   const restore = p => {
     if (!shell || !shell.isConnected || location.hash.slice(2).split("?")[0] !== (page.id || "library")) return false;  // (another page that draws this list: drawn again)
@@ -914,9 +925,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         el("button", { type: "button", "aria-label": "previous file", disabled: at <= 0, onclick: () => go(-1) }, "\u2039"),
         el("span", { class: "hint" }, at >= 0 ? `${at + 1} / ${state.count}` : ""),
         el("button", { type: "button", "aria-label": "next file", disabled: at < 0 || at >= state.items.length - 1, onclick: () => go(1) }, "\u203a"),
-        el("button", { type: "button", class: "sheet-close", "aria-label": "close", onclick: () => {
-          if (history.state && history.state.sheet) { history.back(); return; }  // the step that opened it: Back puts the list as it was
-          state.current = null; remember(); drawTable(); drawDetail(); } }, "\u00d7")),
+        el("button", { type: "button", class: "sheet-close", "aria-label": "close", title: "Close (Esc)", onclick: closeFile }, "\u00d7")),
       el("div", { class: "pair" },
         el("figure", { class: "has-read" }, el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover`, "file"), readOver(item)), el("figcaption", {}, "the file")),
         albumFigure),
@@ -1150,5 +1159,6 @@ async function drawLibrary(params, page = { id: "library" }) {
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
     el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, status, barMark, bar, detail, table, more));
   render(...header(page.title || "Library", page.subtitle || "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), ...(page.top ? [page.top] : []), shell, ...(page.bottom ? [page.bottom] : []));
+  document.addEventListener("keydown", onEscape);  // (once the page is there: it takes itself off when another page replaces it)
   await load(false);
 }
