@@ -272,6 +272,8 @@ def _label(row) -> Optional[str]:
 
 
 def _rows(library, rows, planned: Optional[dict[int, str]]) -> Batch:
+    from bdnex.library.folders import folder_of_stored
+
     out = Batch()
     for r in rows:
         path = library._resolve(r["path"])
@@ -279,7 +281,8 @@ def _rows(library, rows, planned: Optional[dict[int, str]]) -> Batch:
         why = [f"flagged: {r['review']}"] if r["review"] else ([] if r["album_id"] is not None else ["no album"])
         row = Row(path, folder_of(path), _label(r), r["album_id"], r["url"], r["score"], r["cover_score"], kind, why, r["id"],
                   previous=r["checked"] or "", dest=(planned or {}).get(r["id"], ""), album_kind=r["kind"] or "", volume=r["volume"],
-                  category=r["category"] or "", spare=bool(r["spare"]), link=r["link"], edition=r["edition"], format=r["format"] or "")
+                  category=r["category"] or "", spare=bool(r["spare"]), link=r["link"], edition=r["edition"], format=r["format"] or "",
+                  stored_folder=folder_of_stored(r["path"]))
         from bdnex.formatting import human_size
 
         row.facts = (f"file: {(r['format'] or '').upper()} · {r['page_count'] or '?'} pages" + (f" · {human_size(r['size'])}" if r["size"] else "")

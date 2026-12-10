@@ -55,9 +55,9 @@ def test_the_library_comes_back_as_the_copy_has_it_and_what_it_held_is_copied_fi
 
 @pytest.mark.parametrize("content, why", [
     (b"not a gzip file", "cannot be read"),
-    (gzip.compress(b"not a database" * 100), "cannot be read"),
-    (gzip.compress(b""), "not a bdnex library"),
-])
+    (gzip.compress(b"not a database" * 100, mtime=0), "cannot be read"),
+    (gzip.compress(b"", mtime=0), "not a bdnex library"),
+], ids=["not gzip", "not a database", "empty"])  # (gzip writes the time in its header: without both, parallel workers name the tests differently)
 def test_a_copy_that_is_no_good_changes_nothing(env, content, why):
     settings, folder, _ = env
     (folder / "bdnex-20260101-000000.sqlite.gz").write_bytes(content)

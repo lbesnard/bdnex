@@ -679,3 +679,18 @@ def test_a_search_that_cannot_be_read_is_a_400_not_a_crash(shelf):
     assert web.get("/api/browse/files", params={"q": '"series:blue'}).status_code == 400
     assert web.get("/api/browse/files", params={"q": "year:abc..def"}).status_code == 400
     assert web.get("/api/browse/ids", params={"q": '"open'}).status_code == 400
+
+
+@pytest.mark.parametrize("folder", ["", "Series", "Series/Blueberry", "Series/Giroud-Louis/Giroud-Louis la Guigne - 1997"])
+def test_the_folder_of_a_file_is_the_one_the_tree_knows_however_deep(shelf, make_cbz, folder):
+    # the card's folder link: the last two folders of the path only (what the terminal's table shows) listed nothing for a deeper file
+    settings, book, a, b = shelf
+    directory = os.path.join(str(settings.collection_path), folder)
+    os.makedirs(directory, exist_ok=True)
+    path = make_cbz("La Guigne.cbz", pages=2, directory=directory)
+    with Library.for_settings(settings) as lib:
+        lib.add_file(path, None)
+    web = client(settings)
+    item = next(i for i in web.get("/api/browse/files", params={"folder": "", "limit": 100}).json()["items"] if i["name"] == "La Guigne.cbz")
+    assert item["folder"] == folder
+    assert "La Guigne.cbz" in names(web.get("/api/browse/files", params={"folder": item["folder"], "limit": 100}).json())

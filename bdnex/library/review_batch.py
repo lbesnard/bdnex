@@ -49,6 +49,7 @@ class Row:
     link: str = ""  # how it was linked: auto matched | medium match | doubtful | no album | manual ("" = worked out by the screen from `kind`)
     format: str = ""  # cbz | cbr | pdf ...
     edition: Optional[str] = None  # the site edition chosen for this file (None: the original's facts)
+    stored_folder: str = ""  # the whole folder as the library stores it: what the tree and a folder selection go by (set by `browse`)
 
 
 def is_confirmed(row: "Row") -> bool:
