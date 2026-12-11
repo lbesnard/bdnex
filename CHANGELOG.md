@@ -6,6 +6,12 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **`write` / `move` could lose a file** when several were worked on at once: two of them could take the same free name in the spare versions folder, or in the trash (two `T01.cbr` of two series), and one was written over the other. Fixed.
+
+- **A file you make the main one of its album now takes the main place**: `move` took the old one (now a spare version) for a clash and left the album with no main file. Spare versions numbered `(2)` are no longer renamed at every `move`, and an album with only spare files gets its main file back.
+
+- **A large folder says how far its matching is**, instead of looking stuck on its first file.
+
 - **The server gives back the memory of the language model** (about 450 MB) once its tasks are over, instead of holding it until it is restarted; the next import reads it again.
 
 - **A series page whose volume numbers fit none of the files** (a second cycle numbered from 1 again) no longer stops at an error: every file can be given an album of the page by hand.

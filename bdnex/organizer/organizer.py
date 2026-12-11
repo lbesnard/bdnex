@@ -18,6 +18,7 @@ import errno
 import logging
 import multiprocessing
 import os
+import re
 import shutil
 import time
 from dataclasses import dataclass
@@ -118,6 +119,9 @@ class FileResult:
     seconds: float = 0.0  # how long the file took
 
 
+NUMBERED = re.compile(r"(?: \(\d+\))+$")  # what `trash.unique` adds to a name that is taken
+
+
 def album_id_of(row: dict[str, Any]) -> Optional[int]:
     """Album id of a file row. ``ls --files`` rows carry it as ``id`` (the file is ``file_id``);
     ``Library.get_file`` rows carry it as ``album_id`` (and ``id`` is the file)."""
@@ -207,6 +211,8 @@ class Organizer:
         (a conflict, a name clash, a missing value, a size change) is done here, in order, with the real questions.
         ``on_count(done, total)`` is told as often how many the workers have finished (the results come in order, so a slow first
         file hides the others that are done: this is the real count, for a progress bar)."""
+        if mode != WRITE and not repair and not self.pretend:
+            rows = self._settle_spares(rows)
         if workers > 1 and len(rows) > 1 and not self.pretend and "fork" in multiprocessing.get_all_start_methods():
             return self._run_parallel(rows, mode, progress, on_result, workers, on_busy, repair, on_count)
         results = []
@@ -226,6 +232,13 @@ class Organizer:
                 on_result(number, len(rows), result)
         return results
 
+    def _settle_spares(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Before files are moved: an album whose files are all marked spare gets its main file back (``Library.settle_spare``), so that one of them
+        goes to the album's place and stops being called a spare version. Returns the rows as the library now has them."""
+        with self.library.conn:
+            promoted = {path for album in {album_id_of(row) for row in rows} if (path := self.library.settle_spare(album))}
+        return [{**row, "spare": 0} if row["path"] in promoted else row for row in rows]
+
     def _note_written(self, row: dict[str, Any], result: FileResult) -> None:
         """The file's tags are now what the library says: remembered (``files.written_at``), so the Library can list the files whose album changed since.
         Only a file that really has its tags (written, or found already up to date), never a preview (its outcome is another), a copy or a file
@@ -239,39 +252,52 @@ class Organizer:
         except Exception as err:  # (a help for the filters, never a reason for a write to fail)
             logger.debug("could not note that %s is written: %s", result.path, err)
 
-    def _independent(self, rows: list[dict[str, Any]], mode: str, repair: bool = False) -> set[int]:
-        """The positions of the files that can be worked on without looking at each other: their destinations are all
-        different (and not the place another file is leaving), and finding them needs no question."""
+    def _independent(self, rows: list[dict[str, Any]], mode: str, repair: bool = False) -> tuple[set[int], set[int]]:
+        """``(side by side, unplanned)``: the positions of the files that can be worked on without looking at each other, and of those whose
+        destination can not be known without a question (they are done when no worker is busy any more).
+
+        A taken name is not the end of it: the file gets a number, or goes to the spare versions folder. So two files are independent only when
+        none of those other names could be the same either (see :meth:`_name_family`): two workers that pick one free name at the same moment
+        would write over each other."""
         probe = Organizer(self.library, self.settings, prompter=_Deferring(), force=self.force)
         planned: dict[int, str] = {}
+        unplanned: set[int] = set()
         for index, row in enumerate(rows):
             if not os.path.exists(row["path"]) or (not repair and (album_id_of(row) is None or row.get("corrupted"))):
-                continue  # the main process explains these
+                continue  # the main process explains these (and writes nothing for the first two)
             if repair:  # a repaired file is written beside (CBZ) or replaced by a CBZ of the same name
                 planned[index] = row["path"] if row["format"] == "cbz" else os.path.splitext(row["path"])[0] + ".cbz"
                 continue
             try:
                 dest = probe._destination(row["path"], row["format"], album_id_of(row), mode, bool(row.get("spare")))
             except Exception:  # a question, or a template problem: the main process deals with it
+                unplanned.add(index)
                 continue
             planned[index] = dest if isinstance(dest, str) else row["path"]
-        def same(path: str) -> str:  # `A.cbz` and `a.cbz` are one file on a case-insensitive disk: never work on both at once
-            return os.path.abspath(path).casefold()
+        unplanned.update(i for i, row in enumerate(rows) if row.get("corrupted") and not repair and album_id_of(row) is not None)
 
         taken: dict[str, int] = {}
-        for index, dest in planned.items():
-            taken[same(dest)] = taken.get(same(dest), 0) + 1
-        leaving = {same(row["path"]) for row in rows}
-        return {index for index, dest in planned.items()
-                if taken[same(dest)] == 1 and (dest == rows[index]["path"] or same(dest) not in leaving)}
+        for dest in planned.values():
+            family = self._name_family(dest)
+            taken[family] = taken.get(family, 0) + 1
+        leaving = {self._name_family(row["path"]): index for index, row in enumerate(rows)}
+        return ({index for index, dest in planned.items()
+                 if taken[self._name_family(dest)] == 1 and leaving.get(self._name_family(dest), index) == index}, unplanned)
+
+    def _name_family(self, path: str) -> str:
+        """What a file's name has in common with every other name it could be given when it is taken: the same folder (the spare versions folder
+        set aside), the same name without its number or extension. Case is ignored: `A.cbz` and `a.cbz` are one file on some disks."""
+        folder, name = os.path.split(os.path.abspath(path))
+        parts = [part for part in folder.split(os.sep) if part != self.settings.duplicates.versions_dir]
+        return os.sep.join([*parts, NUMBERED.sub("", os.path.splitext(name)[0])]).casefold()
 
     def _run_parallel(self, rows, mode, progress, on_result, workers, on_busy, repair=False, on_count=None) -> list[FileResult]:
-        from concurrent.futures import ProcessPoolExecutor
+        from concurrent.futures import ProcessPoolExecutor, wait
         from concurrent.futures import TimeoutError as Waiting
         from concurrent.futures.process import BrokenProcessPool
 
         global _STATE
-        parallel = self._independent(rows, mode, repair)
+        parallel, unplanned = self._independent(rows, mode, repair)
         results: list[FileResult] = []
         context = multiprocessing.get_context("fork")
         _STATE = context.Array("b", len(rows), lock=False)  # which files are being worked on, as the workers see it
@@ -305,6 +331,8 @@ class Organizer:
                                                         "lower write.workers): the file was not changed")
                                 break
                     if result is None:  # not independent, or a question to ask: here, in order
+                        if index in unplanned:  # where it goes is not known yet: no worker may be writing meanwhile
+                            wait(futures.values())
                         result = self.repair(row) if repair else self.process(row, mode)
                 except WriteAborted:
                     self.aborted_at = row["path"]
@@ -531,6 +559,8 @@ class Organizer:
     def _carry_out_inner(self, row, mode, dest, entries, xml, steps, converted, same_place, spare,
                          pdf_fields: Optional[dict] = None) -> FileResult:
         path = row["path"]
+        if not same_place and not spare:
+            self._make_way(path, dest, mode)
         if not same_place and os.path.exists(dest):
             dest, became_spare = self._resolve_collision(dest, path, mode, spare)
             if dest is None:
@@ -767,6 +797,8 @@ class Organizer:
         if self.pretend:
             return FileResult(path, PRETEND, dest, f"would: move as it is, no tags written ({why})")
         self._replacing, self._replace_backup = None, None
+        if not spare:
+            self._make_way(path, dest, mode)
         if os.path.exists(dest):
             dest, became_spare = self._resolve_collision(dest, path, mode, spare)
             if dest is None:
@@ -844,8 +876,19 @@ class Organizer:
         if spare and album.get("relation") != "version" and self._lone_spare(path, album_id, main_path):
             spare = False  # a file marked spare that is the only one of its album and has the place to itself (the main file went away, an older bdnex left the flag): the only copy is not an extra version
         if spare or album.get("relation") == "version":  # an extra version of the album (or an album that is a version of another): in the spare versions folder
-            return self._spare_path(root, folders, name + extension)
+            wanted = self._spare_path(root, folders, name + extension)
+            return os.path.abspath(path) if self._is_numbered(path, wanted) else wanted
         return main_path
+
+    @staticmethod
+    def _is_numbered(path: str, wanted: str) -> bool:
+        """``path`` is ``wanted`` with a number, ``name (2).cbz``: this spare version already has its place (another one has the plain name).
+        Without this every `move` gave it the next number, and the one after gave it back."""
+        folder, name = os.path.split(os.path.abspath(path))
+        stem, extension = os.path.splitext(name)
+        wanted_stem, wanted_extension = os.path.splitext(os.path.basename(wanted))
+        return (folder == os.path.dirname(os.path.abspath(wanted)) and extension.lower() == wanted_extension.lower()
+                and stem != wanted_stem and NUMBERED.sub("", stem) == wanted_stem)
 
     def _render_main(self, path: str, album_id: int, album: dict, edition_id: Optional[str]):
         """The folders and the name (no extension) the ``paths`` template gives a file of ``album`` that is edition ``edition_id`` (``None``: not
@@ -1001,6 +1044,23 @@ class Organizer:
         if self.settings.duplicates.versions_place == "beside":
             return str(root.joinpath(*folders, spare, name))
         return str(root.joinpath(spare, *folders, name))
+
+    def _make_way(self, src: str, dest: str, mode: str) -> None:
+        """``src`` is the main file of its album and a spare version of the same album sits in its place (the other one was made the main file):
+        the spare one goes to the spare versions folder first. Left there, it was taken for a clash, and the main file ended up a spare too."""
+        if mode == WRITE or not os.path.exists(dest):
+            return
+        mine, there = self.library.get_file(src), self.library.get_file(dest)
+        if not (mine and there and there.get("spare") and there["album_id"] == mine["album_id"]) or os.path.samefile(src, dest):
+            return
+        if self._read_only(dest, MOVE):
+            return
+        aside = str(trash.unique(Path(self._versions_path(dest))))
+        os.makedirs(os.path.dirname(aside), exist_ok=True)
+        self._stage("moving the spare version out of the way")
+        self._place_bytes(dest, aside, move=True)
+        self.library.repoint_file(dest, aside)
+        self.library.record_move(self.batch, dest, aside)
 
     def _resolve_collision(self, dest: str, src: str, mode: str, spare: bool) -> tuple[Optional[str], bool]:
         """The name ``dest`` is taken. Returns (the path to write, whether the file becomes a spare

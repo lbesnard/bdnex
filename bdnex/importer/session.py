@@ -44,6 +44,8 @@ from bdnex.importer.session_types import (  # noqa: E402,F401
 
 
 
+FOLDER_SAID_EVERY = 10  # files of a folder matched between two words of progress
+
 class ImportSession(EarlyFetch, CoverPass, CoverVote):
     """Import files in steps: ``match`` (file -> album, offline) and ``fetch`` (album -> metadata).
 
@@ -205,7 +207,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                     group = groups[os.path.dirname(path)]
                     if len(group) > 1 and self.series_mode != "never" and os.path.dirname(path) not in decided:
                         decided.add(os.path.dirname(path))
-                        self._read(stream, ready, group)  # the whole folder's matches, to decide for it
+                        self._read_folder(stream, ready, group)  # the whole folder's matches, to decide for it
                         chosen.update(self._folder_decision(group, ready))
                     matches = self._read(stream, ready, [path])[path]
                     if isinstance(matches, Exception):
@@ -337,6 +339,18 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
             path, found = next(stream)
             ready[path] = found
         return ready
+
+    def _read_folder(self, stream, ready: dict, group: list[str]) -> None:
+        """:meth:`_read` for a whole folder, saying how far it is: a folder of a hundred files takes minutes, and without a word the run looks stuck
+        on its first file."""
+        if len(group) < FOLDER_SAID_EVERY:
+            self._read(stream, ready, group)
+            return
+        self.progress(f"  first matching the {len(group)} files of this folder, to see whether they are one series...")
+        for done in range(FOLDER_SAID_EVERY, len(group), FOLDER_SAID_EVERY):
+            self._read(stream, ready, group[:done])
+            self.progress(f"  ... {done}/{len(group)}")
+        self._read(stream, ready, group)
 
     def _folder_decision(self, group: list[str], ready: dict) -> dict[str, tuple]:
         """For a folder with several files: ``{file: (album, score, why)}`` for the ones that are a series.
