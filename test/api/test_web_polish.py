@@ -111,3 +111,10 @@ def test_the_choose_the_album_list_wraps_long_names_and_leaves_the_scrolling_to_
     assert 'el("div", { class: "link-list" }, el("table"' in lib and 'class: "link-name"' in lib
     assert ".link-list .lib-table td { white-space: normal; max-width: none; overflow: visible; overflow-wrap: anywhere;" in css
     assert ".link-list { margin: 8px 0; }" in css  # no height of its own: a box that scrolls inside a window that scrolls is hard to use
+
+
+def test_the_arrow_keys_press_the_arrows_of_a_files_card_and_leave_the_browsers_back_alone():
+    """Read from the source (the card needs a library with files)."""
+    lib = read("library.js")
+    assert 'ArrowLeft: "previous file", ArrowRight: "next file"' in lib and 'document.addEventListener("keydown", onCardKey)' in lib
+    assert "e.altKey || e.ctrlKey || e.metaKey" in lib and 'document.querySelector("dialog[open]")' in lib

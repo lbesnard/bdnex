@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **← and → go to the previous and next file** while a file's details are open in the Library.
+
 - **The list of files to link** (choose the album, by volume) shows each file's whole name, with the volume under it on a phone, and scrolls with its window instead of in a box inside it.
 
 - **Copy a series name** from the Series page: the same copy button as on the wishlist.
