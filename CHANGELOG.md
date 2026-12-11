@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **Copy a series name** from the Series page: the same copy button as on the wishlist.
+
 - **Esc closes a file's details** in the Library, as it already did the album window.
 
 - **Series page**: the list reloads as soon as you type or tick a box; it can be sorted and filtered by genre and year; **exclude intégrales**, **exclude hors-séries** and **exclude other editions** (TT, TL, box sets…) leave those out of the counts, so a series where you have every tome shows as complete.
