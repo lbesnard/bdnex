@@ -580,3 +580,68 @@ def test_the_editions_task_previews_then_downloads_and_records_for_the_ticked_fi
     assert spec.writes and spec.lane == "covers" and not spec.exclusive
     assert spec.build({"preview": True, "query": ["fileid:3,7"]}, None)[1] == ["--editions", "fileid:3,7"]
     assert spec.build({"preview": False, "query": ["fileid:3,7"]}, None)[1] == ["--editions", "--fix", "--fetch", "fileid:3,7"]
+
+
+def _until(condition, what):
+    for _ in range(200):
+        if condition():
+            return
+        time.sleep(0.05)
+    raise AssertionError(what)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_language_model_is_let_go_when_a_task_ends_even_one_that_failed(env, monkeypatch, fails):
+    """It is about 450 MB, and the server held it from the first import until it was restarted."""
+    from bdnex.api import jobs
+    from bdnex.importer import textmodel
+
+    settings, _, _ = env
+    key = ("/models", os.getpid())
+    monkeypatch.setattr(textmodel, "_LOADED", {})
+    manager = jobs.JobManager(settings, store=settings.library_path.with_name("m.json"))
+
+    def work(log):
+        textmodel._LOADED[key] = object()  # an import that loaded it
+        if fails:
+            raise RuntimeError("a damaged file")
+
+    job = manager.submit("Import", work)
+    _until(lambda: job.status not in ("queued", "running") and key not in textmodel._LOADED, "the model is still held")
+    assert job.status == ("failed" if fails else "done")
+
+
+def test_the_language_model_stays_while_another_task_is_still_running(env, monkeypatch):
+    import threading
+
+    from bdnex.api import jobs
+    from bdnex.importer import textmodel
+
+    settings, _, _ = env
+    key = ("/models", os.getpid())
+    monkeypatch.setattr(textmodel, "_LOADED", {key: object()})
+    go_on = threading.Event()
+    monkeypatch.setitem(jobs.SPECS, "slow", jobs.Spec("slow", False, lambda options, settings: (lambda out: go_on.wait(10) and 0, [])))
+    manager = jobs.JobManager(settings, store=settings.library_path.with_name("m2.json"))
+    slow = manager.start("slow")
+    waiting = manager.submit("Link a file", lambda log: None)
+    assert waiting.status == "queued"
+    go_on.set()
+    # the slow one ends with the other still to run: the model is let go once, by the last
+    _until(lambda: slow.status == "done" and waiting.status == "done" and key not in textmodel._LOADED, "the model is still held")
+
+    go_on.clear()
+    running = manager.start("slow")
+    textmodel._LOADED[key] = object()
+    manager._release_the_model()
+    assert key in textmodel._LOADED  # in use by the running task
+    go_on.set()
+    _until(lambda: running.status == "done" and key not in textmodel._LOADED, "the model is still held")
+
+
+def test_a_model_that_failed_to_load_is_not_tried_again_after_each_task(monkeypatch):
+    from bdnex.importer import textmodel
+
+    key = ("/nowhere", os.getpid())
+    monkeypatch.setattr(textmodel, "_LOADED", {key: None})
+    assert textmodel.release() is False and textmodel._LOADED == {key: None}
