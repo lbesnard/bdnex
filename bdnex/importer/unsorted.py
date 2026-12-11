@@ -131,7 +131,7 @@ def park(library, settings, path: str) -> dict[str, Any]:
         shutil.move(src, str(dest))
         prune(os.path.dirname(src), source.folder)
     try:
-        library.add_file(str(dest))
+        library.add_file(str(dest), original_name=os.path.basename(src))
         if source.mode == "copy":
             library.record_origin(str(dest), src, stat.st_size, stat.st_mtime)
     except Exception as err:  # the file is where it should be: the next `check` finds it; do not undo a good placement

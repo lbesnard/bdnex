@@ -143,6 +143,7 @@ def test_an_older_library_is_upgraded_not_refused_when_bdnex_opens_the_screen(se
     old.execute("ALTER TABLE files DROP COLUMN edition")  # (and v21's column)
     old.execute("ALTER TABLE series DROP COLUMN complete")  # (v26's column)
     old.execute("ALTER TABLE import_log DROP COLUMN note")  # (v27's column)
+    old.execute("ALTER TABLE files DROP COLUMN original_name")  # (v28's)
     old.execute("DROP TABLE person_splits")  # (v24's table, then v22's)
     old.execute("DROP TABLE person_aliases")
     old.execute("PRAGMA user_version = 18")

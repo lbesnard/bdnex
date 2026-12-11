@@ -22,7 +22,7 @@ from bdnex.library.query import FROM_JOINS, build_sql, compile_query, fold, regi
 from bdnex.library.series_list import special_kinds
 from bdnex.library.models import LEGACY_ROLES, AlbumInfo, SeriesInfo
 from bdnex.library.scan import inspect_file, iter_comic_files
-from bdnex.library.schema import MIGRATIONS
+from bdnex.library.schema import MIGRATIONS, ORIGINAL_NAMES_IN
 
 SCHEMA_VERSION = len(MIGRATIONS)
 PAGES_COMPRESSED_IN = 11  # the schema version whose upgrade compresses the stored pages (see `_compress_stored_pages`)
@@ -228,6 +228,52 @@ class Library:
                 self.conn.execute(f"PRAGMA user_version = {version + 1}")
         if current and current < PAGES_COMPRESSED_IN <= SCHEMA_VERSION:
             self._compress_stored_pages()
+        if current and current < ORIGINAL_NAMES_IN <= SCHEMA_VERSION:
+            self._fill_original_names()
+
+    def _fill_original_names(self) -> None:
+        """Part of the upgrade to the schema with ``files.original_name`` (once): the name each file had before bdnex moved or renamed it,
+        where the library still knows it. A name nothing vouches for is left NULL: a name bdnex made itself would be worse than none."""
+        names = self._earlier_names()
+        found = [(name, row["id"]) for row in self.conn.execute("SELECT id, path FROM files")
+                 if (name := names(row["id"], row["path"]))]
+        with self.conn:
+            self.conn.executemany("UPDATE files SET original_name = ? WHERE id = ?", found)
+        if found:
+            logger.info(f"Found the original name of {len(found):,} file(s)")
+
+    def _earlier_names(self):
+        """A function ``(file id or None, stored path) -> the file name it was imported under, or None``. It goes back through the moves and
+        conversions of the undo journal, then to where a copy came from (or where a file in the holding folder did); the name it ends at
+        counts only when an import was logged for a file of that name."""
+        moves: dict[str, list[tuple[int, str]]] = {}
+        for row in self.conn.execute("SELECT id, old_path, new_path FROM operations WHERE undone = 0 AND old_path != new_path ORDER BY id"):
+            moves.setdefault(row["new_path"], []).append((row["id"], row["old_path"]))
+        sources = {row["file_id"]: row["origin"] for row in self.conn.execute("SELECT file_id, origin FROM staged_files")}
+        sources.update((row["file_id"], row["origin"]) for row in self.conn.execute("SELECT file_id, origin FROM origins"))
+        imported = {os.path.basename(row[0]) for row in self.conn.execute("SELECT DISTINCT path FROM import_log")}
+
+        def back(path: str) -> str:
+            before = float("inf")
+            while earlier := [move for move in moves.get(path, ()) if move[0] < before]:
+                before, path = earlier[-1]
+            return path
+
+        def name(file_id: Optional[int], path: str) -> Optional[str]:
+            path = back(path)
+            if file_id in sources:
+                path = back(sources[file_id])
+            found = os.path.basename(path)
+            return found if found in imported else None
+
+        return name
+
+    def restore_original_name(self, path, was_at) -> None:
+        """A file that comes back (out of the trash) is registered anew: its name is not a first one. What the records say of the path it
+        had, ``was_at``, or nothing."""
+        with self.conn:
+            self.conn.execute("UPDATE files SET original_name = ? WHERE path = ?",
+                              (self._earlier_names()(None, self._store(was_at)), self._store(path)))
 
     def _compress_stored_pages(self, batch: int = 200) -> None:
         """Part of the upgrade to the schema that stores pages compressed (once): compress the pages stored plain, a few hundred at
@@ -1220,10 +1266,11 @@ class Library:
         return row["id"] if row else None
 
     # ----------------------------------------------------------------- files
-    def add_file(self, path, album_id: Optional[int] = None) -> int:
-        """Inspect, hash and register a file (update it if the path is known)."""
+    def add_file(self, path, album_id: Optional[int] = None, original_name: Optional[str] = None) -> int:
+        """Inspect, hash and register a file (update it if the path is known). ``original_name``: what it was called before it got to
+        ``path``, when that differs; only a file that is new to the library takes it."""
         info, md5 = analyse_file(path)
-        return self.add_analysed(info, md5, album_id)
+        return self.add_analysed(info, md5, album_id, original_name)
 
     def record_unmatched(self, path) -> bool:
         """A file an import looked at and did not link (skipped, a duplicate, failed) still belongs in the library, with no album, so that it shows
@@ -1243,19 +1290,19 @@ class Library:
         stat = os.stat(path)
         with self.conn:
             self.conn.execute(
-                "INSERT INTO files(path, album_id, md5, size, format, mtime) VALUES (?, ?, ?, ?, ?, ?) "
+                "INSERT INTO files(path, album_id, md5, size, format, mtime, original_name) VALUES (?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(path) DO NOTHING",
                 (self._store(path), album_id, f"unread:{self._store(path)}", stat.st_size,
-                 os.path.splitext(str(path))[1].lstrip(".").lower() or "unknown", stat.st_mtime))
+                 os.path.splitext(str(path))[1].lstrip(".").lower() or "unknown", stat.st_mtime, os.path.basename(str(path))))
         return self.conn.execute("SELECT id FROM files WHERE path = ?", (self._store(path),)).fetchone()["id"]
 
-    def add_analysed(self, info, md5: str, album_id: Optional[int] = None) -> int:
+    def add_analysed(self, info, md5: str, album_id: Optional[int] = None, original_name: Optional[str] = None) -> int:
         """Register a file that was already inspected and hashed (see :func:`analyse_file`)."""
         with self.conn:
             self.conn.execute(
                 """INSERT INTO files(path, album_id, md5, size, format, page_count,
-                                     corrupted, has_metadata, mtime, embedded, dpi)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                     corrupted, has_metadata, mtime, embedded, dpi, original_name)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(path) DO UPDATE SET
                        review = CASE WHEN excluded.album_id IS NOT NULL AND excluded.album_id IS NOT files.album_id
                                      THEN NULL ELSE files.review END,
@@ -1268,7 +1315,8 @@ class Library:
                        embedded = excluded.embedded, dpi = excluded.dpi, checked = CURRENT_TIMESTAMP""",
                 (self._store(info.path), album_id, md5, info.size, info.format, info.page_count,
                  int(info.corrupted), int(info.has_metadata), info.mtime,
-                 json.dumps(info.embedded, ensure_ascii=False) if info.embedded else None, getattr(info, "dpi", None)))
+                 json.dumps(info.embedded, ensure_ascii=False) if info.embedded else None, getattr(info, "dpi", None),
+                 original_name or os.path.basename(str(info.path))))
         return self.conn.execute("SELECT id FROM files WHERE path = ?",
                                  (self._store(info.path),)).fetchone()["id"]
 
