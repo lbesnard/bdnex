@@ -348,11 +348,12 @@ class NoVolumeFound(Exception):
     """A series page was read, but none of the files finds its volume in it: the message says what each side has.
 
     ``none_matched``: no file found its volume at all (not the chapter guard: some did): these files are probably another series than the
-    page's, or one the site does not have, and ``name`` is the page's series name."""
+    page's, or one the site does not have, and ``name`` is the page's series name. ``proposal``: the page's albums with no file matched,
+    for a caller that lets the person pick each file's album by hand."""
 
-    def __init__(self, message: str, name: str = "", none_matched: bool = False):
+    def __init__(self, message: str, name: str = "", none_matched: bool = False, proposal=None):
         super().__init__(message)
-        self.name, self.none_matched = name, none_matched
+        self.name, self.none_matched, self.proposal = name, none_matched, proposal
 
 
 def span(numbers) -> str:
@@ -423,7 +424,7 @@ def propose_for_series_address(source, address: str, paths: list[str], found=Non
         if listed and asked:  # the page has numbered albums and the files ask for others: another series, or one the site does not have
             raise NoVolumeFound(
                 f"{name}: the page lists volume(s) {span(listed)}; these {len(paths)} file(s) ask for {span(asked)}. They look like "
-                "another series than this page's, or one the site does not have.", name=name, none_matched=True)
+                "another series than this page's, or one the site does not have.", name=name, none_matched=True, proposal=proposal)
         what = (f"{name}: its page lists {len(albums)} album(s), " + (f"with the volumes {span(listed)}" if listed else
                 "none with a volume number (collected editions, `INT`, or one-shots?)"))
         if not asked and albums:
@@ -432,7 +433,7 @@ def propose_for_series_address(source, address: str, paths: list[str], found=Non
             proposal.warning = what + "; the file name asks for no volume. Choose the album of each file yourself, or leave it."
             return proposal
         raise NoVolumeFound(what + "; the files ask for " + (span(asked) if asked else "no volume") + ".", name=name,
-                            none_matched=bool(asked) and not listed and len(paths) > 1)
+                            none_matched=bool(asked) and not listed and len(paths) > 1, proposal=proposal)
     return proposal
 
 

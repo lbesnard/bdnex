@@ -105,8 +105,16 @@ def test_a_colour_filter_above_the_list_is_drawn_in_its_colour():
         assert f".lib-chips .chip.lv-{name}" in css
 
 
-def test_the_choose_the_album_list_scrolls_inside_the_dialog_so_a_long_path_is_never_cut_off():
-    """Read from the source (the dialog needs a library with files to link to be opened)."""
+def test_the_choose_the_album_list_wraps_long_names_and_leaves_the_scrolling_to_the_window():
+    """Read from the source (the dialog needs a library with files to link to be opened). The Library table's cells cut a name short; here they must not."""
     lib, css = read("library.js"), read("app.css")
     assert 'el("div", { class: "link-list" }, el("table"' in lib and 'class: "link-name"' in lib
-    assert ".link-list { max-height: 55dvh; overflow: auto;" in css and "overflow-wrap: anywhere" in css
+    assert ".link-list .lib-table td { white-space: normal; max-width: none; overflow: visible; overflow-wrap: anywhere;" in css
+    assert ".link-list { margin: 8px 0; }" in css  # no height of its own: a box that scrolls inside a window that scrolls is hard to use
+
+
+def test_the_arrow_keys_press_the_arrows_of_a_files_card_and_leave_the_browsers_back_alone():
+    """Read from the source (the card needs a library with files)."""
+    lib = read("library.js")
+    assert 'ArrowLeft: "previous file", ArrowRight: "next file"' in lib and 'document.addEventListener("keydown", onCardKey)' in lib
+    assert "e.altKey || e.ctrlKey || e.metaKey" in lib and 'document.querySelector("dialog[open]")' in lib

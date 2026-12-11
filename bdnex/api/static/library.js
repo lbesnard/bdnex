@@ -458,7 +458,8 @@ function libraryDialogs(host) {
         } catch (e) { problem.textContent = e.message; go.disabled = false; return false; } finally { stop(); }
       };
       const go = el("button", { class: "primary", type: "button", disabled: !canChange(), busy: "Linking…", onclick: apply }, `Link ${picks.filter(x => x.on.checked).length} file(s)`);
-      picks.forEach(x => x.on.addEventListener("change", () => { go.textContent = `Link ${picks.filter(y => y.on.checked).length} file(s)`; }));
+      const count = () => { go.textContent = `Link ${picks.filter(y => y.on.checked).length} file(s)`; };
+      picks.forEach(x => { x.on.addEventListener("change", count); if (x.select) x.select.addEventListener("change", count); });  // (picking an album ticks its file)
       fill(out, close, el("h2", { style: "margin-top:0" }, p.title), p.note ? el("p", { class: "hint" }, p.note) : null,
         el("p", { class: "hint" }, "Check each file's album; untick one to leave it as it is. Nothing is linked until you press the button."),
         el("div", { class: "link-list" }, el("table", { class: "lib-table" }, el("tbody", {}, picks.map(x => el("tr", {}, el("td", {}, x.on), el("td", { class: "link-name" }, x.row.name),
@@ -537,12 +538,16 @@ async function drawLibrary(params, page = { id: "library" }) {
     if (history.state && history.state.sheet) { history.back(); return; }  // the step that opened it: Back puts the list as it was
     state.current = null; remember(); drawTable(); drawDetail();
   };
-  // Esc closes the file's card, as it does a window. Not while something else is on top of it (a window closes itself first) or you are typing.
-  const onEscape = e => {
-    if (!detail.isConnected) { document.removeEventListener("keydown", onEscape); return; }  // another page was drawn since
-    if (e.key !== "Escape" || e.repeat || e.defaultPrevented || !state.current || document.querySelector("dialog[open]")
-      || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "checkbox") return;
-    e.preventDefault(); closeFile();
+  // The keys of a file's card: Esc closes it, as it does a window, and ← → press its two arrows. Not while something else is on top of it (a window has
+  // its own keys), while you are typing, or with Alt, Ctrl or ⌘ (Alt-← is the browser's Back).
+  const ARROWS = { ArrowLeft: "previous file", ArrowRight: "next file" };
+  const onCardKey = e => {
+    if (!detail.isConnected) { document.removeEventListener("keydown", onCardKey); return; }  // another page was drawn since
+    if (!(e.key === "Escape" || ARROWS[e.key]) || e.repeat || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !state.current
+      || document.querySelector("dialog[open]") || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "checkbox") return;
+    e.preventDefault();
+    if (e.key === "Escape") closeFile();
+    else { const arrow = detail.querySelector(`.sheet-bar [aria-label="${ARROWS[e.key]}"]`); if (arrow) arrow.click(); }  // (greyed out at either end: nothing happens)
   };
   // Back and Forward inside the Library: the page puts the step back without drawing everything again (route() asks it first)
   const restore = p => {
@@ -922,9 +927,9 @@ async function drawLibrary(params, page = { id: "library" }) {
     detail.replaceChildren(el("div", { class: "panel lib-card" },
       // on a phone the card is a full screen sheet: arrows to the next and previous file, and a cross to close it
       el("div", { class: "sheet-bar" },
-        el("button", { type: "button", "aria-label": "previous file", disabled: at <= 0, onclick: () => go(-1) }, "\u2039"),
+        el("button", { type: "button", "aria-label": "previous file", title: "Previous file (←)", disabled: at <= 0, onclick: () => go(-1) }, "\u2039"),
         el("span", { class: "hint" }, at >= 0 ? `${at + 1} / ${state.count}` : ""),
-        el("button", { type: "button", "aria-label": "next file", disabled: at < 0 || at >= state.items.length - 1, onclick: () => go(1) }, "\u203a"),
+        el("button", { type: "button", "aria-label": "next file", title: "Next file (→)", disabled: at < 0 || at >= state.items.length - 1, onclick: () => go(1) }, "\u203a"),
         el("button", { type: "button", class: "sheet-close", "aria-label": "close", title: "Close (Esc)", onclick: closeFile }, "\u00d7")),
       el("div", { class: "pair" },
         el("figure", { class: "has-read" }, el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover`, "file"), readOver(item)), el("figcaption", {}, "the file")),
@@ -1159,6 +1164,6 @@ async function drawLibrary(params, page = { id: "library" }) {
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
     el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, status, barMark, bar, detail, table, more));
   render(...header(page.title || "Library", page.subtitle || "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), ...(page.top ? [page.top] : []), shell, ...(page.bottom ? [page.bottom] : []));
-  document.addEventListener("keydown", onEscape);  // (once the page is there: it takes itself off when another page replaces it)
+  document.addEventListener("keydown", onCardKey);  // (once the page is there: it takes itself off when another page replaces it)
   await load(false);
 }

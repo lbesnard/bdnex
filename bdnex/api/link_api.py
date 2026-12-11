@@ -186,10 +186,8 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
                     result = plan_bedetheque(settings, lib, files, paths, text, body.as_series)
             except HTTPException:
                 raise
-            except batch.NoVolumeFound as err:
-                way = (f" To keep them as the series “{err.name}” anyway: Edit the {len(files)} ticked… → Kind: Series, the series name, and each file's volume "
-                       "(read from its name, change it if wrong): one album of your own per file.") if err.none_matched and len(files) > 1 else ""
-                raise HTTPException(409, str(err) + way) from err
+            except batch.NoVolumeFound as err:  # (the page has no album to pick from: with some, the plan offers them)
+                raise HTTPException(409, str(err) + by_hand(err, files)) from err
             except (comicvine.ComicvineError, ValueError) as err:
                 raise HTTPException(409, str(err)) from err
         request.state.detail = {"files": len(files), "plan": result["source"], "text": text[:120]}
@@ -263,6 +261,14 @@ def target(album_id: str, label: str, detail: str = "", warn: bool = False) -> d
     return {"id": album_id, "label": label, "detail": detail, "warn": warn}
 
 
+def by_hand(err, files) -> str:
+    """The other way out when a series page does not fit: albums written by hand."""
+    if not err.none_matched or len(files) < 2:
+        return ""
+    return (f" To keep them as the series “{err.name}” without the page: Edit the {len(files)} ticked… → Kind: Series, the series name, and each file's volume "
+            "(read from its name, change it if wrong): one album of your own per file.")
+
+
 def held_note(lib, candidate, paths: list[str]) -> str:
     """A file linked to an album that already has a main file becomes its spare version (``move`` puts it in the spare versions folder): said before it
     is linked, with the file that holds the album. Nothing when the album is new to the library or only holds the files being linked."""
@@ -283,7 +289,14 @@ def plan_bedetheque(settings, lib, files, paths, text: str, as_series: bool) -> 
     source = source_of(settings, lib)
     if source.is_series_address(text):  # the page of a series: each file gets the album with its volume number
         page = batch.read_series_address(settings, text)
-        found = batch.propose_for_series_address(source, text, paths, found=page)
+        try:
+            found = batch.propose_for_series_address(source, text, paths, found=page)
+        except batch.NoVolumeFound as err:
+            if err.proposal is None or not err.proposal.albums:
+                raise
+            # no number fits (a second cycle numbered from 1 again, files numbered through the cycles...): the person can still say which is which
+            found = err.proposal
+            found.warning = f"{err} Nothing is matched by number: pick the album of each file yourself below." + by_hand(err, files)
         return series_plan(files, found, lib)
     candidate = source.candidate_for(text)
     if candidate is None:
