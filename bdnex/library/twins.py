@@ -79,11 +79,12 @@ def make_main(library, path: str) -> int:
     if not file or file.get("album_id") is None:
         raise ValueError("this file has no album")
     changed = 0
-    for row in library.files_for_album(file["album_id"]):
-        spare = 0 if row["path"] == path else 1
-        if bool(row.get("spare")) != bool(spare):
-            library.set_file_fields(row["path"], spare=spare)
-            changed += 1
+    with library.change():  # never saved half way: an album with two main files, or none
+        for row in library.files_for_album(file["album_id"]):
+            spare = 0 if row["path"] == path else 1
+            if bool(row.get("spare")) != bool(spare):
+                library.set_file_fields(row["path"], spare=spare)
+                changed += 1
     return changed
 
 

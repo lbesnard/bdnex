@@ -111,6 +111,36 @@ def analyse_many(paths: list, workers: int = 1):
     yield from map_ordered(analyse_file, paths, workers)
 
 
+class _Connection(sqlite3.Connection):
+    """A connection whose ``with conn:`` blocks can be held together. Normally each one commits when it ends. Inside :meth:`Library.change`
+    they must not (nearly every method of the library has one, and Python's own commits everything, however deep it is): each becomes a
+    savepoint, and the one commit comes at the end of the change."""
+
+    changing = False  # inside `Library.change`
+    _points = 0
+
+    def __enter__(self):
+        if not self.changing:
+            return super().__enter__()
+        self._points += 1
+        self.execute(f"SAVEPOINT part{self._points}")
+        return self
+
+    def __exit__(self, kind, value, traceback):
+        if not self.changing:
+            return super().__exit__(kind, value, traceback)
+        point = f"part{self._points}"
+        self._points -= 1
+        if kind is not None:  # this part is taken back, as its own transaction would have been
+            self.execute(f"ROLLBACK TO {point}")
+        self.execute(f"RELEASE {point}")
+        return False
+
+    def commit(self):
+        if not self.changing:
+            super().commit()
+
+
 class Library:
     """Open (and create / migrate if needed) a bdnex library database.
 
@@ -157,9 +187,9 @@ class Library:
             # a read-only connection may be closed by another thread than the one that opened it (a web request
             # is set up and torn down in different worker threads)
             # the path is quoted (a `?`, `#` or `%` in it would cut or change the address), and a busy file is waited for (an import commits)
-            self.conn = sqlite3.connect(f"file:{quote(os.path.abspath(path))}?mode=ro", uri=True, check_same_thread=False, timeout=30)
+            self.conn = sqlite3.connect(f"file:{quote(os.path.abspath(path))}?mode=ro", uri=True, check_same_thread=False, timeout=30, factory=_Connection)
         else:
-            self.conn = sqlite3.connect(path, timeout=30)  # several processes may write (see `Organizer.run(workers=)`)
+            self.conn = sqlite3.connect(path, timeout=30, factory=_Connection)  # several processes may write (see `Organizer.run(workers=)`)
         _OPEN.add(self)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
@@ -184,6 +214,37 @@ class Library:
             self.journal_mode = self._set_journal_mode(wal)
         self._load_roots()
         self._adopt_root()
+
+    # ----------------------------------------------------------------- changes
+    @property
+    def in_change(self) -> bool:
+        return self.conn.changing
+
+    @contextlib.contextmanager
+    def change(self):
+        """Several writes that belong together: all of them are saved, or (an error, a crash, a full disk) none.
+
+        ``with library.change():`` around the calls. Nothing slow inside it (no reading of a comic, no file moved, no network): others
+        who want to write wait until it ends."""
+        if self.conn.changing:  # already in one: this is a part of it
+            with self.conn:
+                yield
+            return
+        if not self.conn.in_transaction:
+            self.conn.execute("BEGIN IMMEDIATE")  # the write lock now: waiting for it half way through would fail instead of waiting
+        self.conn.changing = True
+        try:
+            yield
+        except BaseException:
+            self.conn.changing = False
+            self.conn.rollback()
+            raise
+        self.conn.changing = False
+        try:
+            self.conn.commit()
+        except BaseException:
+            self.conn.rollback()
+            raise
 
     # ------------------------------------------------------------------ setup
     @contextlib.contextmanager
@@ -267,6 +328,11 @@ class Library:
             return found if found in imported else None
 
         return name
+
+    def rename_cover_file(self, old: str, new: str) -> None:
+        """The cover cache moved a picture: the albums that use it follow."""
+        with self.conn:
+            self.conn.execute("UPDATE albums SET cover_file = ? WHERE cover_file = ?", (new, old))
 
     def restore_original_name(self, path, was_at) -> None:
         """A file that comes back (out of the trash) is registered anew: its name is not a first one. What the records say of the path it
@@ -1352,17 +1418,18 @@ class Library:
         """Recompute size/md5/... after a file was modified (e.g. tags written)."""
         return self.add_file(path)
 
-    def move_file(self, old_path, new_path) -> None:
-        """Record that a file moved/was renamed, and refresh its checksum."""
+    def move_file(self, old_path, new_path, analysed=None) -> None:
+        """Record that a file moved/was renamed, and refresh its checksum. ``analysed``: ``analyse_file(new_path)``, when the caller
+        read it already (to keep that slow part out of a :meth:`change`)."""
         old_path, new_path = os.path.abspath(old_path), os.path.abspath(new_path)
-        with self.conn:
-            cur = self.conn.execute("UPDATE files SET path = ? WHERE path = ?",
-                                    (self._store(new_path), self._store(old_path)))
-        if cur.rowcount == 0:
+        if self.get_file(old_path) is None:
             raise KeyError(f"{old_path} is not in the library")
-        self.refresh_file(new_path)
-        if self.root and new_path.startswith(self.root + os.sep):
-            self.unstage_file(new_path)  # it is in the library now: nothing is waiting to be moved
+        info, md5 = analysed or analyse_file(new_path)
+        with self.change():
+            self.conn.execute("UPDATE files SET path = ? WHERE path = ?", (self._store(new_path), self._store(old_path)))
+            self.add_analysed(info, md5)
+            if self.root and new_path.startswith(self.root + os.sep):
+                self.unstage_file(new_path)  # it is in the library now: nothing is waiting to be moved
 
     def repoint_file(self, old_path, new_path) -> None:
         """The same bytes now live at ``new_path`` (a move or copy that changed nothing in the file): only the stored path changes, nothing is read again."""

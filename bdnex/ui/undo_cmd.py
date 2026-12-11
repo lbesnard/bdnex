@@ -9,6 +9,7 @@ import sys
 
 from bdnex import fileops, trash
 from bdnex.library import Library
+from bdnex.library.database import analyse_file
 from bdnex.organizer import archive
 from bdnex.organizer.organizer import Organizer
 from bdnex.ui import color, context, results
@@ -74,8 +75,10 @@ def _take_back(op: dict, library, settings, organizer, pretend: bool) -> tuple[s
         if not problem and not pretend:
             try:
                 _put_tags_back(new, op["before"], settings)
-                library.refresh_file(new)
-                library.mark_undone(op["id"])
+                analysed = analyse_file(new)
+                with library.change():
+                    library.add_analysed(*analysed)
+                    library.mark_undone(op["id"])
             except Exception as err:
                 return "tags", lines, f"could not put the tags back: {err}"
         return "tags back", lines, problem
@@ -87,9 +90,10 @@ def _take_back(op: dict, library, settings, organizer, pretend: bool) -> tuple[s
                 restored = trash.restore(library, op["trash_id"], settings)
                 if restored is None:
                     return "convert", lines, "the original is no longer in the trash"
-                library.remove_file(new)
                 fileops.delete(new, settings=settings)
-                library.mark_undone(op["id"])
+                with library.change():
+                    library.remove_file(new)
+                    library.mark_undone(op["id"])
             except Exception as err:
                 return "convert", lines, f"could not restore the original: {err}"
         return "restored", lines, problem
@@ -101,8 +105,10 @@ def _take_back(op: dict, library, settings, organizer, pretend: bool) -> tuple[s
         except OSError as err:  # nothing moved: the library is as it was
             return "move", lines, f"could not move it back: {err}"
         try:
-            library.move_file(new, old)
-            library.mark_undone(op["id"])
+            analysed = analyse_file(old)
+            with library.change():
+                library.move_file(new, old, analysed)
+                library.mark_undone(op["id"])
         except Exception as err:  # the disk moved and the library did not: put the file back, so that the two agree again
             with contextlib.suppress(OSError):
                 fileops.move(old, new, settings=settings)

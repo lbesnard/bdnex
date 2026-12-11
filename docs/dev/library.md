@@ -62,6 +62,8 @@ the pages stored before, once, after keeping a copy as `<library>.bak-v10`.
 
 ## Python API
 
+Each method that writes saves at once. Calls that belong together go in `with library.change():`, which saves them all at the end, or none of them when something fails. Keep it short: no reading of a comic, no file moved, no network inside it. Only `bdnex/library/` writes to the database.
+
 ```python
 from bdnex.library import Library, AlbumInfo, SeriesInfo
 
