@@ -388,10 +388,8 @@ def migrate_flat_covers(library, directory) -> int:
                 old.unlink()  # the new place already has one: the old copy is only in the way
             else:
                 os.replace(old, target)
-            library.conn.execute("UPDATE albums SET cover_file = ? WHERE cover_file = ?",
-                                 (new_relative, f"{source_dir.name}/{old.name}"))
+            library.rename_cover_file(f"{source_dir.name}/{old.name}", new_relative)
             moved += 1
-    library.conn.commit()
     return moved
 
 

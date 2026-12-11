@@ -28,6 +28,7 @@ from bdnex.config import Settings
 from bdnex.fileops import free_space
 from bdnex.formatting import human_size
 from bdnex.library import Library, editions
+from bdnex.library.database import analyse_file
 from bdnex.organizer import archive, comicinfo, template
 from bdnex.versions import compare, facts_of
 
@@ -570,25 +571,27 @@ class Organizer:
                 return FileResult(path, FAILED, note=f"the new archive failed the final check ({err}): "
                                                     "the original is kept")
 
-        if self._replacing:  # built and checked: the file it replaced is only in the trash now, so its record goes
-            self.library.remove_file(self._replacing)
-            steps.append("the file it replaced is in the trash (`bdnex trash`)")
         old_row = self.library.get_file(path)
         if mode != COPY and not same_place:
             self._stage("removing the original" if delete is not False else "keeping the original")
         removed = self._dispose_source(path, dest, mode, converted, delete)
         self._stage("updating the library")
-        self._update_library(path, dest)
-        self._remember_copy(path, dest, mode)
+        analysed = analyse_file(dest)  # reads the whole file: before the change, so that nobody waits for it
+        with self.library.change():
+            if self._replacing:  # built and checked: the file it replaced is only in the trash now, so its record goes
+                self.library.remove_file(self._replacing)
+                steps.append("the file it replaced is in the trash (`bdnex trash`)")
+            self._update_library(path, dest, analysed)
+            self._remember_copy(path, dest, mode)
+            if spare and not row.get("spare"):
+                self.library.set_file_fields(dest, spare=1)
+            if removed and mode == MOVE and not converted and not same_place:
+                self.library.record_move(self.batch, path, dest)  # a plain move can be taken back
         trash_id = None
         if removed == "trash":
             trash_id = self._send_to_trash(path, old_row, f"converted to {os.path.basename(dest)}")
             steps.append("original moved to the trash")
-        if spare and not row.get("spare"):
-            self.library.set_file_fields(dest, spare=1)
         if removed and mode == MOVE:
-            if not converted and not same_place:
-                self.library.record_move(self.batch, path, dest)  # a plain move can be taken back
             self._prune_empty_dirs(path)
         self._remember_change(path, dest, mode, converted, xml, trash_id)
         outcome = {WRITE: WRITTEN, MOVE: MOVED, COPY: COPIED}[mode]
@@ -638,7 +641,9 @@ class Organizer:
             self._drop_backup(backup)  # nothing was replaced: no copy to keep
             raise
         self._stage("updating the library")
-        self._update_library(path, dest)
+        analysed = analyse_file(dest)
+        with self.library.change():
+            self._update_library(path, dest, analysed)
         if delete:
             if self.settings.write.use_trash:
                 self._send_to_trash(path, old_row, f"repaired as {os.path.basename(dest)}")
@@ -774,14 +779,17 @@ class Organizer:
         except BaseException:
             self._drop_replace_backup()
             raise
-        if self._replacing:
-            self.library.remove_file(self._replacing)  # the file it replaced is only in the trash now
-        self._update_library(path, dest)
-        self._remember_copy(path, dest, mode)
-        if spare:
-            self.library.set_file_fields(dest, spare=1)
+        analysed = analyse_file(dest)
+        with self.library.change():
+            if self._replacing:
+                self.library.remove_file(self._replacing)  # the file it replaced is only in the trash now
+            self._update_library(path, dest, analysed)
+            self._remember_copy(path, dest, mode)
+            if spare:
+                self.library.set_file_fields(dest, spare=1)
+            if mode == MOVE:
+                self.library.record_move(self.batch, path, dest)
         if mode == MOVE:
-            self.library.record_move(self.batch, path, dest)
             self._prune_empty_dirs(path)
         return FileResult(path, COPIED if mode == COPY else MOVED, dest, why + " (moved as it is: no tags written)")
 
@@ -989,8 +997,9 @@ class Organizer:
             return
         self._stage("moving the spare version out of the way")
         aside = str(fileops.move_to_free_name(dest, self._versions_path(dest), settings=self.settings))
-        self.library.repoint_file(dest, aside)
-        self.library.record_move(self.batch, dest, aside)
+        with self.library.change():
+            self.library.repoint_file(dest, aside)
+            self.library.record_move(self.batch, dest, aside)
 
     def _resolve_collision(self, dest: str, src: str, mode: str, spare: bool) -> tuple[Optional[str], bool]:
         """The name ``dest`` is taken. Returns (the path to write, whether the file becomes a spare
@@ -1086,11 +1095,12 @@ class Organizer:
     def _confirm(self, message: str) -> bool:
         return bool(self.prompter and not self.force and self.prompter.confirm(message))
 
-    def _update_library(self, src: str, dest: str) -> None:
+    def _update_library(self, src: str, dest: str, analysed) -> None:
+        """The record of ``src`` becomes that of ``dest`` (``analysed``: ``analyse_file(dest)``)."""
         if os.path.abspath(src) == os.path.abspath(dest):
-            self.library.refresh_file(dest)
+            self.library.add_analysed(*analysed)
         else:
-            self.library.move_file(src, dest)
+            self.library.move_file(src, dest, analysed)
         row = self.library.get_file(dest)  # a file that was rebuilt whole needs no new copy
         if row:
             self.library.remove_attr("file", row["id"], self.DOWNLOAD_AGAIN)

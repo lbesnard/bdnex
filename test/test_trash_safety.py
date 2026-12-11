@@ -85,7 +85,7 @@ def test_a_file_is_not_restored_into_a_read_only_source(lib_env, make_cbz, tmp_p
 def test_a_failed_registration_puts_the_file_back_in_the_trash(lib_env, monkeypatch):
     settings, library, path, root = trashed(lib_env)
     (entry,) = library.trash_entries()
-    monkeypatch.setattr(type(library), "add_file", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("database is locked")))
+    monkeypatch.setattr(type(library), "add_analysed", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("database is locked")))
     with pytest.raises(RuntimeError):
         trash.restore(library, entry["id"], settings)
     assert os.path.exists(entry["trash_path"]) and not os.path.exists(path) and library.get_trash(entry["id"]) is not None

@@ -13,6 +13,7 @@ from typing import Any, Optional
 
 from bdnex import fileops
 from bdnex.fileops import unique  # noqa: F401  (also what other modules call `trash.unique`)
+from bdnex.library.database import analyse_file
 
 
 CLEARED = "original of a copy in the library: cleared from the import folder"  # the reason of an original `import --clear-sources` trashed
@@ -39,6 +40,8 @@ def move_to_trash(library, settings, path: str, reason: str, row: Optional[dict]
     ``row``: what the library knew of the file, when it is not (any more) under this path; ``forget=False``
     leaves the library's file record alone (it belongs to another path by now).
     """
+    if library.in_change:  # the record must be saved before the file moves, and a change saves nothing until it ends
+        raise RuntimeError("move_to_trash inside `library.change()`: do it before or after")
     source = Path(os.path.abspath(path))
     row = row if row is not None else library.get_file(str(source))
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -122,13 +125,15 @@ def restore(library, entry_id: int, settings=None) -> Optional[str]:
     cleared = entry.get("reason") == CLEARED
     target = fileops.move_to_free_name(trashed, entry["path"], settings=settings, in_source=cleared)
     try:
-        if entry.get("reason") != CLEARED:  # a cleared original is a file of the source again, not a file of the library (its copy is)
-            library.add_file(str(target), entry["album_id"])
-            library.restore_original_name(str(target), entry["path"])
+        analysed = None if cleared else analyse_file(str(target))
+        with library.change():
+            if analysed:  # a cleared original is a file of the source again, not a file of the library (its copy is)
+                library.add_analysed(*analysed, entry["album_id"])
+                library.restore_original_name(str(target), entry["path"])
+            library.delete_trash(entry_id)
     except BaseException:
         fileops.move(target, trashed, settings=settings, in_source=cleared)  # not registered: back in the trash, where its record still is
         raise
-    library.delete_trash(entry_id)
     _prune(trashed.parent)
     return str(target)
 

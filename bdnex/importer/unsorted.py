@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from bdnex import fileops, trash
+from bdnex.library.database import analyse_file
 from bdnex.library.scan import COMIC_EXTENSIONS, iter_comic_files
 
 logger = logging.getLogger(__name__)
@@ -121,9 +122,11 @@ def park(library, settings, path: str) -> dict[str, Any]:
     stat = os.stat(src)
     dest = _into(home, source, src, settings)
     try:
-        library.add_file(str(dest), original_name=os.path.basename(src))
-        if source.mode == "copy":
-            library.record_origin(str(dest), src, stat.st_size, stat.st_mtime)
+        info, md5 = analyse_file(str(dest))
+        with library.change():
+            library.add_analysed(info, md5, original_name=os.path.basename(src))
+            if source.mode == "copy":
+                library.record_origin(str(dest), src, stat.st_size, stat.st_mtime)
     except Exception as err:  # the file is where it should be: the next `check` finds it; do not undo a good placement
         logger.warning(f"{dest}: put in the holding folder, but the library could not record it: {err}")
     return {"path": str(dest), "how": "copied" if source.mode == "copy" else "moved"}
@@ -155,10 +158,11 @@ def stage(library, settings, path: str) -> dict[str, Any]:
     stat = os.stat(src)
     dest = _into(home, source, src, settings)
     try:
-        library.repoint_file(src, str(dest))  # (the row keeps its album, its marks and its log; the bytes are the same: nothing is read again)
-        if source.mode == "copy":
-            library.record_origin(str(dest), src, stat.st_size, stat.st_mtime)
-        library.stage_file(str(dest), origin=src)
+        with library.change():
+            library.repoint_file(src, str(dest))  # (the row keeps its album, its marks and its log; the bytes are the same: nothing is read again)
+            if source.mode == "copy":
+                library.record_origin(str(dest), src, stat.st_size, stat.st_mtime)
+            library.stage_file(str(dest), origin=src)
     except Exception as err:  # the file is where it should be: the next `check` finds it
         logger.warning(f"{dest}: put in the holding folder, but the library could not follow: {err}")
     return {"path": str(dest), "how": "copied" if source.mode == "copy" else "moved"}

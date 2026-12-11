@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **The library is never left half updated**: what belongs together (a file's new place, its spare mark and what `undo` needs; which file of an album is the main one) is now saved at once, or not at all.
+
 - **One module does every file operation** (move, copy, rewrite, delete), so the same safety rules hold everywhere. Two things change: a file in a read-only source can no longer be trashed from the review screen's duplicate view, and a copy to another disk is refused when it would leave less than `write.min_free_space` free.
 
 - **`write` / `move` could lose a file** when several were worked on at once: two of them could take the same free name in the spare versions folder, or in the trash (two `T01.cbr` of two series), and one was written over the other. Fixed.
