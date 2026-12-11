@@ -728,3 +728,18 @@ from `match.text_model_url` (https, a `.tar.gz` holding `model.onnx` and `tokeni
 
 **Memory.** The model costs about 450 MB in every worker process (the tokenizer about 290 MB, the session 140 MB), and each worker loads its own. With `import.workers: 0` the number of workers therefore also fits the memory limit of the container (about 700 MB each, 1.5 GB kept for the rest): 2 on a 3 GB container, 1 on 2 GB. A number you set is used as it is. In `bdnex serve` the model is let go as soon as no task is running or waiting, and read again (under a second) by the next one that needs it, so it does not stay in the server's memory between imports. To save memory during imports too, set `match.text_model: ""`.
 
+
+## A learned ranker (on, needs the language model)
+
+The word score and the language model rank the candidates by rules. The **ranker** (`match.ranker`, `bdnex/importer/ranker.py`) looks at the same candidates once more
+and asks, for each, how likely it is the album: a small weighted sum of 32 numbers (the word score, whether the volume agrees, how much of the file name the address
+covers, how much longer it is, the model's similarity, whether it is an *intégrale*...), fitted on 4,400 files whose album you had confirmed. It can **put another
+candidate first**; it never raises a score and never clears a doubt, and it does nothing without the language model.
+
+Measured on 2,188 confirmed files **of series its weights had never seen**: the first choice was right 93.0% of the time (92.7% without the ranker); the same 1,407 files
+were applied unasked, with the same 8 wrong. It was not a big gain: the word score and the model already find most albums.
+
+`match.ranker_confidence` makes it ask as well: a first choice it gives less than that chance (0 to 1), or with a second choice close behind, is asked about instead of applied
+unasked. It is off (0) because it costs more than it saves: at 0.9, 136 more of those 1,407 files were asked about to avoid 2 wrong ones.
+
+The weights are `bdnex/conf/ranker.json`. To fit them on your own confirmed files, see `tools/rank_weights.py`.

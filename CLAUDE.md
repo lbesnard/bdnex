@@ -10,7 +10,7 @@ About 1900 tests; the whole suite takes ~6 minutes, so run the tests of what you
   (name, module, summary, group): the usage text, the dispatch and the tab completion read it. `RENAMED` holds old names that
   became options of another command (`recheck`, `reparse`, `relink`, `fields`, `mirror`). Shared UI: `prompts.py`, `keys.py`,
   `color.py`, `results.py`, `context.py`, `output.py`, `examples.py` (the examples at the end of every `--help`).
-- `bdnex/importer/`: `matching.py` (fuzzy), `folders.py` (series/versions/unclear), `pipeline.py`, `session.py` (the import loop,
+- `bdnex/importer/`: `matching.py` (fuzzy), `ranker.py` (a learned second opinion on the candidates: it only reorders and asks, never raises a score; weights `conf/ranker.json`, `tools/rank_weights.py`), `folders.py` (series/versions/unclear), `pipeline.py`, `session.py` (the import loop,
   split in `session_early.py`, `session_covers.py`, `session_vote.py`, `session_types.py`), `confirm.py`, `covers.py`,
   `candidates.py`, `album_search.py`, `mirror.py`, `source.py` + `registry.py` (the source plugin contract,
   `docs/dev/plugins.md`), `bedetheque/` (the built-in source).
