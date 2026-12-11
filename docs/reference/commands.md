@@ -95,7 +95,8 @@ options:
                         checksum and what their own ComicInfo.xml says. No matching,
                         no network, nothing moved or written. `bdnex import`
                         (matching) can be run on them later
-  --unattended          ask nothing: apply the confident matches (`--auto`), leave the
+  --unattended          ask nothing: apply the confident matches (`--auto`), let the
+                        cover decide the unsure ones (match.cover_vote), leave the
                         others skipped for you (`--skipped` asks about them later), no
                         question about duplicates, name clashes or conflicts (the
                         database wins, a clash gets a number, originals are kept).

@@ -629,6 +629,15 @@ async function drawLibrary(params, page = { id: "library" }) {
   }
   // A change asked while a task runs is queued by the server (it answers `queued: <job>`): it is done when its turn comes, in order. This
   // follows it, says where it is, then draws the Library again with the result.
+  // The ticked files go through the matching again, as a new import would (the task `match-again`): it is followed here, and the list is read again.
+  async function matchAgain(ids) {
+    if (!(await askYes(`Look for the album of the ${ids.length} ticked file(s) again? Sure matches are applied and unsure ones are decided by their covers. Files you confirmed or matched yourself are left alone. No comic file is changed.`, "Match again"))) return;
+    try {
+      const job = await api("/api/jobs", { method: "POST", body: { command: "match-again", query: ["fileid:" + ids.join(",")], preview: false, queue: true } });
+      state.ticked.clear(); drawTable(); drawBar();
+      followOperation(job.id, `Matching ${ids.length} file(s) again`);
+    } catch (e) { status.className = "hint warn"; status.replaceChildren(e.message); }
+  }
   async function followOperation(id, text) {
     const link = el("a", { href: "#/tasks?job=" + id }, "the queue");
     for (let waited = 0; waited < 7200; waited += 2) {
@@ -858,6 +867,9 @@ async function drawLibrary(params, page = { id: "library" }) {
         onclick: () => actionDialog(ACTIONS.find(a => a.command === "move"), [...state.ticked], `the ${n} ticked file(s)`, false) }, n ? `Write and move the ${n} ticked` : "Write and move the ticked") : null,
       el("button", { disabled: !target.length || !canChange(), title: "Choose the album of the ticked files (or of the file you are looking at): search, an address, a whole series by volume, Comic Vine",
         onclick: () => linkDialog(target) }, n > 1 ? `Match the ${n} ticked with an album…` : "Match with an album…"),
+      n ? el("button", { disabled: !canChange(), busy: "Starting…",
+        title: canChange() ? "Look for the album of every ticked file again, as an import does: sure matches are applied, unsure ones are decided by their covers. Files you confirmed or matched yourself are left alone. No comic file is changed." : "Read-only server: `api.allow_changes` lets you do this",
+        onclick: () => matchAgain([...state.ticked]) }, `Match the ${n} ticked again`) : null,
       n ? el("button", { class: "keep", disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green, as the review screen's k on marked files",
         onclick: () => decideTicked("keep") }, `Confirm the ${n} ticked`) : null,
       n ? el("button", { disabled: !canChange(), title: "Remove the match with the online album (Bédéthèque): for a file that was matched to the wrong book. It stays on disk and in the library, with no album, and is not matched again by itself",

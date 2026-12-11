@@ -145,6 +145,32 @@ def _import_command(options: dict, settings):
     return (lambda out: import_cmd.run(argv, out=out)), argv
 
 
+def _match_again(options: dict, settings):
+    """`bdnex import --force --database-only --auto=all` for the files chosen on the page: matched afresh, the unsure ones decided by their covers.
+    A file you confirmed, or whose album you chose, is left out (``--force`` would match it again all the same)."""
+    from bdnex.ui import import_cmd
+
+    query = [term for term in options.get("query") or [] if isinstance(term, str) and term.strip()]
+    if not query:
+        raise JobError("`query` says which files (e.g. `fileid:3,7`): this never runs on the whole library")
+    flags = ["--force", "--database-only", "--auto=all", "-v"]
+
+    def run(out):
+        from bdnex.library import Library, browse
+
+        with Library.for_settings(settings, readonly=True) as lib:
+            ids = [row["file_id"] for row in lib.query(query, files=True, light=True)]
+            kept = browse.settled_by_you(lib, ids, settings.match.strong_threshold)
+        todo = [i for i in ids if i not in kept]
+        if kept:
+            out.write(f"{len(kept)} file(s) left as they are: you confirmed them, or chose their album yourself.\n")
+        if not todo:
+            out.write("Nothing to match again.\n")
+            return 0
+        return import_cmd.run([*flags, "--select", "fileid:" + ",".join(map(str, todo))], out=out)
+    return run, [*flags, *(arg for term in query for arg in ("--select", term))]
+
+
 def _import_args(argv: list[str], path: str):
     from bdnex.ui import import_cmd
 
@@ -332,6 +358,7 @@ SPECS: dict[str, Spec] = {
                     lambda o, s: _import_args(["--match", "--force", "--database-only", *_preview(o),
                                                *([] if o.get("interactive") else ["--auto=strong"])], _one_path(o, s)),
                     listed=False, lane="site"),
+    "match-again": Spec("Match the chosen files again", True, _match_again, fields=("query",), preview=False, listed=False, lane="site"),
     "apply-album": Spec("Use this album for one file (import --album)", True,
                         lambda o, s: _import_args(["--album", _album_ref(o), "--database-only", *_preview(o)], _one_path(o, s)),
                         listed=False, lane="site"),

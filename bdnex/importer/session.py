@@ -931,6 +931,10 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                 self._queue_vote(path, matches)  # not applied, not lost: its cover gets a vote at the end of the run (a best guess a little under "medium" too)
             return None, None
         if self.prompter is None:
+            # the folder watch (`--unattended`) cannot ask either: like `--auto=all` it lets the cover have its say about what it is not sure of. It never
+            # takes such a match on its title alone, whatever `match.auto_all` says.
+            if self.park and best is not None and best.score >= medium - RETRY_MARGIN:
+                self._queue_vote(path, matches)
             return None, None
         self._asked = True
         chosen = self.prompter.choose_match(path, matches)

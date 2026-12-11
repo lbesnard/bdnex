@@ -1,5 +1,6 @@
 """Covers are kept as files beside the library and linked from the album."""
 
+import pytest
 import os
 
 from bdnex.importer.source import Candidate
@@ -187,6 +188,30 @@ def test_a_cover_that_differs_leaves_the_file_skipped(tmp_path):
     web.pages["https://www.bedetheque.com/media/Couvertures/Couv_253769.jpg"] = jpeg(art(3))  # the other candidate the vote then tries: not the file's either
     report = env.session.run([path])
     assert report.results[0].outcome == "skipped" and env.lib.last_import(path)["outcome"] == "skipped"
+
+
+def _unattended(env, tmp_path):
+    """As the folder watch runs it (`--unattended`): no `--auto`, nobody to ask, what is skipped is put aside."""
+    env.session.auto, env.session.prompter, env.session.park = None, None, True
+    env.session.settings.collection_path = str(tmp_path / "collection")  # where the holding folder would be (the file is in no source: it is not moved)
+
+
+def test_the_unattended_import_lets_the_cover_decide_a_match_it_is_not_sure_of(tmp_path):
+    """The folder watch left such files with no album and never looked at a cover: only `--auto=all` did."""
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=1)
+    _unattended(env, tmp_path)
+    result = env.session.run([path]).results[0]
+    assert result.outcome == "tagged" and env.lib.get_file(path)["album_id"] is not None
+    assert COVER_URL in web.calls
+
+
+@pytest.mark.parametrize("auto_all", ["strong", "medium"])
+def test_the_unattended_import_never_takes_an_unsure_match_on_its_title_alone(tmp_path, auto_all):
+    env, web, path = _vote_env(tmp_path, file_seed=1, album_seed=2, auto_all=auto_all)  # `auto_all` is for `--auto=all`, not for the watch
+    web.pages["https://www.bedetheque.com/media/Couvertures/Couv_253769.jpg"] = jpeg(art(3))
+    _unattended(env, tmp_path)
+    assert env.session.run([path]).results[0].outcome == "skipped" and not (env.lib.get_file(path) or {}).get("album_id")
+    assert COVER_URL in web.calls  # the cover was looked at before giving up
 
 
 def test_the_vote_can_be_turned_off(tmp_path):

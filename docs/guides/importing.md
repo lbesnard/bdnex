@@ -554,7 +554,8 @@ What the watch does with each file it takes:
 | The file is | What happens |
 |---|---|
 | a strong match | linked to its album and put in the holding folder, to check |
-| not matched with confidence | put in the holding folder with **no album**: edit it, or match it by hand |
+| not sure by its title | its cover is compared with the covers of the best candidates (`match.cover_vote`, as `--auto=all` does): a clear winner is linked, and one only weakly alike is linked and marked for review |
+| still not matched | put in the holding folder with **no album**: edit it, or match it by hand. Or tick it and press **Match the ticked again** (after `bdnex init` fetched a newer album list, say); files you confirmed or matched yourself are left alone |
 | another file of an album that already has one (a CBZ and a CBR, two scans) | linked as a **spare version**, put in the holding folder; the Duplicates page decides |
 | the very same bytes as a library file | left in the inbox: compare it and trash it on the Imports page |
 | damaged, or not a comic archive | **rejected once**: left where it is, never imported, not read again until the file changes |

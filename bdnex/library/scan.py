@@ -50,11 +50,14 @@ def detect_format(path) -> Optional[str]:
 
 
 NOT_COMIC = "not a CBZ, CBR or PDF file"
+# how a web page, or the error message a server printed, begins (a PHP warning is a bare `<br />` or `<b>`, with no `<html>` around it)
+WEB_PAGE = (b"<!doctype html", b"<html", b"<head", b"<body", b"<h1", b"<h2", b"<br", b"<b>", b"<div", b"<center")
 
 
 def not_a_comic(path) -> str:
     """:data:`NOT_COMIC`, and what the file looks like when its first bytes say: a 7-Zip archive named ``.cbr`` is the usual one (bdnex reads
-    CBZ, CBR and PDF), then an empty file (a copy that failed), a web page (a download that failed), a gzip or tar, a picture."""
+    CBZ, CBR and PDF), then an empty file (a copy that failed), a web page or a server's error message (a download that failed, even when the
+    file is as big as the comic should be), a gzip or tar, a picture."""
     try:
         size = os.path.getsize(path)
         with open(path, "rb") as fh:
@@ -68,8 +71,10 @@ def not_a_comic(path) -> str:
         what = "a tar archive: re-pack it as CBZ"
     if what is None and b"**ACE**" in head[:16]:
         what = "an ACE archive: re-pack it as CBZ"
-    if what is None and head.lstrip()[:15].lower().startswith((b"<!doctype html", b"<html")):
-        what = "a web page: a download that failed?"
+    web = head.lstrip()[:15].lower().startswith(WEB_PAGE)
+    if what is None and web:
+        what = ("a ZIP archive with a web error message in front of it" if zipfile.is_zipfile(path)
+                else "a web page or an error message: a download that failed, get it again")
     if what is None and zipfile.is_zipfile(path):
         what = "a ZIP archive with something in front of its first byte (a self-extracting one?)"
     return f"{NOT_COMIC} (it is {what})" if what else NOT_COMIC
