@@ -6,7 +6,7 @@ import zipfile
 import pytest
 
 from bdnex.config import build_settings
-from bdnex.library import AlbumInfo, Library, SeriesInfo
+from bdnex.library import AlbumInfo, Library, SeriesInfo, twins
 from bdnex.library.hashing import file_md5
 from bdnex import trash as trash_module
 from bdnex.organizer import archive, comicinfo
@@ -1046,7 +1046,7 @@ def test_files_with_the_same_destination_are_not_written_at_once(shared, make_cb
     album = add_series_album(lib)
     same = [registered(lib, make_cbz(f"same{n}.cbz", pages=3 + n), album) for n in range(3)]  # one album, three files
     organizer = Organizer(lib, settings, force=True)
-    assert organizer._independent(same, MOVE) == set()  # all three would land on the same name
+    assert organizer._independent(same, MOVE)[0] == set()  # all three would land on the same name
     results = organizer.run(same, MOVE, workers=3)
     dests = [r.dest for r in results if r.outcome == "moved"]
     assert len(dests) == len(set(dests)) == 3 and all(os.path.exists(d) for d in dests)  # none overwrote another
@@ -1404,9 +1404,9 @@ def test_destinations_that_differ_only_by_case_are_not_worked_on_at_once(lib, ma
     a, b = make_cbz("x.cbz", pages=1), make_cbz("y.cbz", pages=1)
     rows = [{"path": a, "format": "cbz"}, {"path": b, "format": "cbz"}]
     organizer = Organizer(lib, settings_for(tmp_path))
-    assert organizer._independent(rows, WRITE, repair=True) == {0, 1}
+    assert organizer._independent(rows, WRITE, repair=True)[0] == {0, 1}
     rows[1] = {"path": make_cbz("X.cbz", pages=1), "format": "cbr"}  # the repair of `x.cbz` and of `X.cbz.cbr` both end as one file name
-    assert organizer._independent(rows, WRITE, repair=True) == set()
+    assert organizer._independent(rows, WRITE, repair=True)[0] == set()
 
 
 def test_the_series_year_option_leaves_the_sites_year_out_of_the_path(lib, make_cbz, tmp_path):
@@ -1597,3 +1597,110 @@ def test_a_repaired_file_loses_its_download_again_mark(lib, make_damaged_cbz, tm
     lib.set_attr("file", lib.get_file(path)["id"], "download_again", "old")
     assert Organizer(lib, settings_for(tmp_path)).repair(row).outcome == REPAIRED
     assert "download_again" not in lib.attrs_of("file", lib.get_file(path)["id"])
+
+
+# ------------------------------------------------- several files of one album
+def _two_files(tmp_path, lib, make_cbz):
+    """A main file in its place and a spare version in the spare versions folder, as `move` leaves them."""
+    settings = settings_for(tmp_path)
+    album = add_series_album(lib)
+    paths = [make_cbz(f"{name}.cbz", pages=pages, directory=str(tmp_path / "in")) for name, pages in (("a", 3), ("b", 4))]
+    for path, spare in zip(paths, (0, 1)):
+        lib.add_file(path, album)
+        lib.set_file_fields(path, spare=spare)
+    organizer = Organizer(lib, settings, force=True)
+    organizer.run(lib.query([], files=True), MOVE)
+    return settings, organizer, album
+
+
+def _by_pages(lib):
+    """``{pages: (path, spare)}``: which file is which, wherever it went."""
+    return {row["page_count"]: (row["path"], bool(lib.get_file(row["path"])["spare"])) for row in lib.query([], files=True)}
+
+
+@pytest.mark.parametrize("only_the_new_main", [False, True])
+def test_the_file_made_main_takes_the_place_of_the_old_one(tmp_path, lib, make_cbz, only_the_new_main):
+    """It found the old one (now a spare) in its place, took that for a clash, and ended up a spare version too: no main file left."""
+    _, organizer, _ = _two_files(tmp_path, lib, make_cbz)
+    old_place = _by_pages(lib)[3][0]
+    twins.make_main(lib, _by_pages(lib)[4][0])
+    rows = sorted(lib.query([], files=True), key=lambda row: row["page_count"], reverse=True)  # the new main first
+    organizer.run(rows[:1] if only_the_new_main else rows, MOVE)
+    files = _by_pages(lib)
+    assert files[4] == (old_place, False)
+    assert files[3][1] and "_versions" in files[3][0]
+    assert all(os.path.exists(path) for path, _ in files.values())
+
+
+def test_spare_versions_stay_where_they_are(tmp_path, lib, make_cbz):
+    """The second spare, ``name (2)``, was renamed ``(3)`` by the next `move`, back to ``(2)`` by the one after, and so on."""
+    _, organizer, album = _two_files(tmp_path, lib, make_cbz)
+    third = make_cbz("c.cbz", pages=5, directory=str(tmp_path / "in"))
+    lib.add_file(third, album)
+    lib.set_file_fields(third, spare=1)
+    organizer.run(lib.query([], files=True), MOVE)
+    before = _by_pages(lib)
+    assert before[5][0].endswith(" (2).cbz")
+    assert [r.outcome for r in organizer.run(lib.query([], files=True), MOVE)] == [UNCHANGED] * 3
+    assert _by_pages(lib) == before
+
+
+def test_move_gives_an_album_with_only_spare_files_its_main_file_back(tmp_path, lib, make_cbz):
+    settings = settings_for(tmp_path)
+    album = add_series_album(lib)
+    for name, pages in (("a", 3), ("b", 4)):
+        path = make_cbz(f"{name}.cbz", pages=pages, directory=str(tmp_path / "in"))
+        lib.add_file(path, album)
+        lib.set_file_fields(path, spare=1)
+    Organizer(lib, settings, force=True).run(lib.query([], files=True), MOVE)
+    files = _by_pages(lib)
+    assert not files[4][1] and "_versions" not in files[4][0]  # the one with the most pages
+    assert files[3][1] and "_versions" in files[3][0]
+
+
+def test_files_that_could_get_one_name_are_not_moved_side_by_side(tmp_path, lib, make_cbz):
+    """A second main file finds its place taken and goes to the spare versions folder, where the spare version is going too: two workers
+    picked the same free name at the same moment and one file was written over the other."""
+    settings, organizer, album = _two_files(tmp_path, lib, make_cbz)
+    other = make_cbz("c.cbz", pages=5, directory=str(tmp_path / "in"))
+    lib.add_file(other, album)  # a second "main": its planned place is the album's, not the spare folder
+    spare = make_cbz("d.cbz", pages=6, directory=str(tmp_path / "in"))
+    lib.add_file(spare, album)
+    lib.set_file_fields(spare, spare=1)
+    new = [row for row in lib.query([], files=True) if row["path"] in (other, spare)]
+    assert len(new) == 2 and organizer._independent(new, MOVE) == (set(), set())
+
+
+def test_two_files_of_one_name_trashed_at_the_same_time_are_both_kept(tmp_path, lib, monkeypatch):
+    """Two workers trashing a ``T01.cbr`` each: both saw the name free, and the second overwrote the first."""
+    settings = settings_for(tmp_path)
+    paths = []
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "T01.cbr").write_text(name)
+        paths.append(str(tmp_path / name / "T01.cbr"))
+    real = shutil.move
+
+    def the_other_one_comes_in_between(source, destination):
+        monkeypatch.setattr(trash_module.shutil, "move", real)
+        trash_module.move_to_trash(lib, settings, paths[1], "test")
+        return real(source, destination)
+
+    monkeypatch.setattr(trash_module.shutil, "move", the_other_one_comes_in_between)
+    trash_module.move_to_trash(lib, settings, paths[0], "test")
+    kept = [open(entry["trash_path"]).read() for entry in lib.trash_entries()]
+    assert sorted(kept) == ["one", "two"]
+
+
+def test_a_file_that_can_not_be_trashed_leaves_nothing_behind(tmp_path, lib, monkeypatch):
+    settings = settings_for(tmp_path)
+    (tmp_path / "a.cbz").write_text("a")
+
+    def fails(source, destination):
+        raise OSError("no")
+
+    monkeypatch.setattr(trash_module.shutil, "move", fails)
+    with pytest.raises(OSError):
+        trash_module.move_to_trash(lib, settings, str(tmp_path / "a.cbz"), "test")
+    assert (tmp_path / "a.cbz").read_text() == "a" and lib.trash_entries() == []
+    assert not [p for p in settings.trash_path.rglob("*") if p.is_file()]

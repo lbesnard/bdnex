@@ -40,6 +40,21 @@ def unique(path: Path) -> Path:
     return path.with_name(f"{path.stem} ({n}){path.suffix}")
 
 
+def _claim(folder: Path, name: str) -> Path:
+    """A free name in the trash, taken at once with an empty file. Several processes trash files at the same time (`write` / `move` with several
+    workers), often of the same name (``T01.cbr`` of two series): looking for a free name and using it later let one overwrite the other."""
+    folder.mkdir(parents=True, exist_ok=True)
+    while True:
+        destination = unique(folder / name)
+        try:
+            with open(destination, "xb"):
+                return destination
+        except FileExistsError:
+            continue  # another one took it just now: the next number
+        except FileNotFoundError:
+            folder.mkdir(parents=True, exist_ok=True)  # emptied and removed meanwhile
+
+
 def move_to_trash(library, settings, path: str, reason: str, row: Optional[dict] = None,
                   forget: bool = True) -> int:
     """Move a file into the trash, forget it as a library file, and record it. Returns the trash id.
@@ -50,17 +65,20 @@ def move_to_trash(library, settings, path: str, reason: str, row: Optional[dict]
     source = Path(os.path.abspath(path))
     row = row if row is not None else library.get_file(str(source))
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    destination = unique(settings.trash_path / stamp / source.name)
-    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination = _claim(settings.trash_path / stamp, source.name)
     # recorded BEFORE the move: a crash or a locked database between the two used to leave a file in the trash that nothing knew about
-    entry = library.add_trash(str(source), str(destination), reason,
-                              album_id=row["album_id"] if row else None, md5=row["md5"] if row else None,
-                              size=row["size"] if row else source.stat().st_size,
-                              fmt=row["format"] if row else source.suffix.lstrip(".").lower())
+    entry = None
     try:
+        entry = library.add_trash(str(source), str(destination), reason,
+                                  album_id=row["album_id"] if row else None, md5=row["md5"] if row else None,
+                                  size=row["size"] if row else source.stat().st_size,
+                                  fmt=row["format"] if row else source.suffix.lstrip(".").lower())
         shutil.move(str(source), str(destination))  # copies and removes across disks
     except BaseException:
-        library.delete_trash(entry)  # nothing was moved: no record of a file that is not there
+        if source.exists():  # nothing was moved: no record of a file that is not there, and not the claimed (or half copied) name either
+            destination.unlink(missing_ok=True)
+            if entry is not None:
+                library.delete_trash(entry)
         raise
     if row and forget:
         library.remove_file(str(source))
@@ -73,13 +91,17 @@ def keep_copy(library, settings, path: str, reason: str, row: Optional[dict] = N
     source = Path(os.path.abspath(path))
     row = row if row is not None else library.get_file(str(source))
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    destination = unique(settings.trash_path / stamp / source.name)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(str(source), str(destination))
-    return library.add_trash(str(source), str(destination), reason,
-                             album_id=row["album_id"] if row else None, md5=row["md5"] if row else None,
-                             size=row["size"] if row else destination.stat().st_size,
-                             fmt=row["format"] if row else destination.suffix.lstrip(".").lower())
+    destination = _claim(settings.trash_path / stamp, source.name)
+    try:
+        shutil.copy2(str(source), str(destination))
+        return library.add_trash(str(source), str(destination), reason,
+                                 album_id=row["album_id"] if row else None, md5=row["md5"] if row else None,
+                                 size=row["size"] if row else destination.stat().st_size,
+                                 fmt=row["format"] if row else destination.suffix.lstrip(".").lower())
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        _prune(destination.parent)
+        raise
 
 
 def discard(library, entry_id: int, settings=None) -> None:
