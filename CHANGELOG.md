@@ -8,6 +8,10 @@ command runs, never while an import is fetching).
 
 - **A series page whose volume numbers fit none of the files** (a second cycle numbered from 1 again) no longer stops at an error: every file can be given an album of the page by hand.
 
+- **The folder watch looks at covers**: a file it is not sure of by its title is decided by its cover, as `import --auto=all` does, instead of being left with no album.
+
+- **A download that failed is said to be one**: a file that starts with a web page's error message, however big, is rejected as that, not only as "not a CBZ, CBR or PDF file".
+
 - **← and → go to the previous and next file** while a file's details are open in the Library.
 
 - **The list of files to link** (choose the album, by volume) shows each file's whole name, with the volume under it on a phone, and scrolls with its window instead of in a box inside it.
