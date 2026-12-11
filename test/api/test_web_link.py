@@ -1,5 +1,6 @@
 """Choosing the album of a file on the page: the album list search, the plan and the link of an address, a series, Comic Vine."""
 
+import time
 import types
 
 import pytest
@@ -301,3 +302,48 @@ def test_a_file_with_no_volume_against_a_series_page_offers_its_albums_instead_o
     body = plan.json()
     assert body["rows"][0]["target"] is None and len(body["choices"]) == 2  # nothing chosen for it, both albums to pick from
     assert "asks for no volume" in body["note"] and "Choose the album" in body["note"]
+
+
+def _finished(web, job_id):
+    for _ in range(200):
+        job = web.get(f"/api/jobs/{job_id}?after=0", headers=HEADERS).json()
+        if job["status"] not in ("queued", "running"):
+            return job
+        time.sleep(0.05)
+    raise AssertionError("the task did not end")
+
+
+def test_matching_ticked_files_again_leaves_out_the_ones_you_decided_about(env, monkeypatch, make_cbz):
+    """The button of `import --force --database-only --auto=all`: `--force` alone would also match again a file you confirmed, or linked by hand."""
+    from bdnex.library import AlbumInfo
+    from bdnex.ui import import_cmd
+
+    settings, path, _ = env
+    names = ("nothing.cbz", "by the import.cbz", "confirmed.cbz", "by hand.cbz")
+    paths = [make_cbz(name, pages=2, directory=str(settings.collection_path)) for name in names]
+    with Library.for_settings(settings) as lib:
+        lib.add_file(paths[0])
+        for number, file in enumerate(paths[1:], 1):
+            lib.add_file(file, lib.add_album(AlbumInfo("bedetheque", f"9{number}", f"Album {number}")))
+        lib.log_import(str(paths[1]), "tagged", 95.0)
+        lib.log_import(str(paths[2]), "tagged", 95.0)  # (the one by hand has no score)
+    ids = [file_id(settings, p) for p in paths]
+    web = client(settings, allow_changes=True)
+    assert web.post(f"/api/review/{ids[2]}/decide", json={"action": "keep"}, headers=HEADERS).status_code == 200
+    ran = []
+    monkeypatch.setattr(import_cmd, "run", lambda argv, out=None: ran.append(argv) or 0)
+    started = web.post("/api/jobs", json={"command": "match-again", "query": ["fileid:" + ",".join(map(str, ids))], "preview": False}, headers=HEADERS)
+    assert started.status_code == 200, started.text
+    job = _finished(web, started.json()["id"])
+    assert job["status"] == "done", job
+    assert len(ran) == 1 and ran[0][:5] == ["--force", "--database-only", "--auto=all", "-v", "--select"]
+    assert set(ran[0][5].removeprefix("fileid:").split(",")) == {str(ids[0]), str(ids[1])}  # not the confirmed one, not the one by hand
+    assert "2 file(s) left as they are" in "\n".join(job["lines"])
+
+
+def test_matching_again_never_runs_on_the_whole_library_and_needs_changes_allowed(env):
+    settings, _, _ = env
+    whole = client(settings, allow_changes=True).post("/api/jobs", json={"command": "match-again", "preview": False}, headers=HEADERS)
+    assert whole.status_code == 400 and "never runs on the whole library" in whole.json()["detail"]
+    refused = client(settings).post("/api/jobs", json={"command": "match-again", "query": ["fileid:1"], "preview": False}, headers=HEADERS)
+    assert refused.status_code == 403

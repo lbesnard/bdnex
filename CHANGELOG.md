@@ -12,6 +12,8 @@ command runs, never while an import is fetching).
 
 - **A download that failed is said to be one**: a file that starts with a web page's error message, however big, is rejected as that, not only as "not a CBZ, CBR or PDF file".
 
+- **Match the ticked files again**, from the Library or the Imports page: they are matched as by a new import, unsure ones decided by their covers. Files you confirmed or matched yourself are left alone.
+
 - **← and → go to the previous and next file** while a file's details are open in the Library.
 
 - **The list of files to link** (choose the album, by volume) shows each file's whole name, with the volume under it on a phone, and scrolls with its window instead of in a box inside it.

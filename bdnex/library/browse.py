@@ -116,6 +116,16 @@ def link_of_file(library, file_id: int, strong: float) -> tuple[str, Optional[fl
     return (row[0], row[1]) if row else ("no album", None)
 
 
+def settled_by_you(library, file_ids: list[int], strong: float) -> set[int]:
+    """Which of these files carry a decision of yours, that matching them again must not touch: confirmed, or given an album you chose (``manual``)."""
+    found: set[int] = set()
+    for start in range(0, len(file_ids), 500):
+        part = file_ids[start:start + 500]
+        found.update(r[0] for r in library.conn.execute(
+            f"SELECT f.id {JOINS} WHERE f.id IN ({','.join('?' * len(part))}) AND ({CONFIRMED_SQL} OR {link_sql(strong)} = 'manual')", part))
+    return found
+
+
 def level_sql(strong: float) -> str:
     """The colour of a file: green when you confirmed it, else by how it was linked (cyan auto matched or manual, orange medium, red doubtful or no album)."""
     return (f"(CASE WHEN {CONFIRMED_SQL} THEN 'green' WHEN {link_sql(strong)} IN ('auto matched', 'manual') THEN 'cyan' "
