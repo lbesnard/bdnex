@@ -37,6 +37,15 @@ def wal_whatever_sqlite_the_machine_has(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def sites_start_afresh(monkeypatch):
+    """What `bdnex.net` remembers of a site (its failures, when it may be asked again) does not pass from one test to the next, and no test waits."""
+    from bdnex import net
+
+    monkeypatch.setattr(net, "GAP", 0.0)
+    net.reset()
+
+
+@pytest.fixture(autouse=True)
 def no_automatic_cover_check(monkeypatch):
     """`cover.check: auto` must not depend on whether OpenCV happens to be installed: a test that wants the check says so."""
     monkeypatch.setattr("bdnex.importer.covers.opencv_installed", lambda: False)

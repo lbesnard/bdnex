@@ -127,20 +127,17 @@ def resolve(match, library_path: str, say=None) -> str:
 
 def download(url: str, sha256: str, folder: str) -> None:
     """Fetch the archive (``.tar.gz`` with ``model.onnx`` and ``tokenizer.json``), check its checksum, and keep only those two files. Raises when anything is wrong."""
-    import requests
+    from bdnex import net
 
     if not url.startswith("https://"):
         raise ValueError("the address of the model must be https")
-    digest, data = hashlib.sha256(), io.BytesIO()
-    with requests.get(url, stream=True, timeout=(10, 60), headers={"User-Agent": "bdnex-text-model"}) as answer:
-        answer.raise_for_status()
-        for chunk in answer.iter_content(1024 * 1024):
-            digest.update(chunk)
-            data.write(chunk)
-            if data.tell() > DOWNLOAD_MAX:
-                raise ValueError("the answer is larger than a model can be")
-    if digest.hexdigest() != sha256:
+    try:
+        raw = net.download(url, headers={"User-Agent": "bdnex-text-model"}, timeout=(10, 60), max_bytes=DOWNLOAD_MAX)
+    except net.TooLarge as err:
+        raise ValueError("the answer is larger than a model can be") from err
+    if hashlib.sha256(raw).hexdigest() != sha256:
         raise ValueError("the downloaded file is not the one expected (checksum)")
+    data = io.BytesIO(raw)
     data.seek(0)
     os.makedirs(folder, exist_ok=True)
     with tarfile.open(fileobj=data, mode="r:gz") as archive:

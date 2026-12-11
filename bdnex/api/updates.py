@@ -36,9 +36,9 @@ def _release(data: Any) -> Optional[dict[str, Any]]:
 
 def _fetch() -> Optional[dict[str, Any]]:
     """The latest release (``version``, ``url``) and, in ``releases``, the last few newest first; None when GitHub did not say."""
-    import requests
+    from bdnex import net
 
-    answer = requests.get(RELEASES_URL, timeout=5, headers={"Accept": "application/vnd.github+json", "User-Agent": "bdnex-update-check"})
+    answer = net.get(RELEASES_URL, timeout=5, headers={"Accept": "application/vnd.github+json", "User-Agent": "bdnex-update-check"})
     if answer.status_code != 200:
         return None
     data = answer.json()

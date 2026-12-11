@@ -48,6 +48,9 @@ About 1900 tests; the whole suite takes ~6 minutes, so run the tests of what you
   (`test/library/test_change.py` fails). **Writes that belong together go in `with library.change():`** (a method's own `with self.conn:`
   commits at once otherwise), so a crash or a full disk leaves all of them or none. Nothing slow inside it (read the file with
   `analyse_file` *before*), no file operation, and never the trash (it saves its record before it moves the file; it refuses).
+- **Every web request goes through `bdnex/net.py`** (`get`, `download`; `session()` only for your own server, as Komga): timeout, size
+  limit, a pause per site, and a site that keeps failing is left alone. Never `requests.get` & co. elsewhere (`test/test_net.py` fails).
+  The one exception is the page fetcher (`fetchers.py`).
 - **Never touch the user's real library, comics or the real site from a session.** A bdnex of this code opens the real library
   read-write and *upgrades* it. Work on copies in the scratchpad. `flaresolverr_fetch` (`bdnex/fetchers.py`, config `fetch.*`) is the
   user's own code: never run it against the site, never change its behaviour or endpoint setup (a failure-handling bug may be fixed with a

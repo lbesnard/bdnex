@@ -17,9 +17,9 @@ from random import uniform
 from types import SimpleNamespace
 from typing import Callable, Optional
 
-import requests
 from rapidfuzz import fuzz, process
 
+from bdnex import net
 from bdnex.importer.bedetheque import letters, parser, sitemap
 from bdnex.importer.bedetheque.sitemap import Candidate
 from bdnex.library import AlbumInfo, Library
@@ -75,7 +75,7 @@ def _direct(request: Callable[[str], bytes], kind: str) -> Callable:
 
 
 def _http_get(url: str) -> bytes:
-    response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=30)
+    response = net.get(url, headers={"User-Agent": USER_AGENT})
     if looks_blocked(response.status_code, response.content):
         raise BlockedError(
             f"{url} is behind an anti-bot challenge; bdnex can not fetch it automatically")
@@ -86,8 +86,7 @@ def _http_get(url: str) -> bytes:
 def _image_get(url: str) -> bytes:
     """A cover: a plain request (the page fetcher of the configuration is made for HTML pages: a browser-based one
     hands back the little page that wraps an image, not the image)."""
-    response = requests.get(url, headers={"User-Agent": USER_AGENT, "Referer": "https://www.bedetheque.com/"},
-                            timeout=30)
+    response = net.get(url, headers={"User-Agent": USER_AGENT, "Referer": "https://www.bedetheque.com/"})
     response.raise_for_status()
     return response.content
 
