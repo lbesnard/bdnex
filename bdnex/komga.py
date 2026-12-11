@@ -16,6 +16,8 @@ from typing import Any, Iterable, Optional
 
 import requests
 
+from bdnex import net
+
 logger = logging.getLogger(__name__)
 
 PAGE_SIZE = 500
@@ -51,7 +53,7 @@ class Client:
             raise KomgaError(f"komga.url must start with http:// or https:// (it is {config.url!r})")
         self.base = config.url.rstrip("/")
         self.timeout = config.timeout
-        self.session = session or requests.Session()
+        self.session = session or net.session()
         if config.api_key:
             self.session.headers["X-API-Key"] = config.api_key
         elif config.username and config.password:

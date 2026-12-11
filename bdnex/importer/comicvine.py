@@ -225,9 +225,9 @@ def fetch_cover(settings, info: AlbumInfo) -> Optional[str]:
         kept = covers.find_cover(settings.cover_path, SOURCE, info.source_id)
         if kept:
             return kept
-        import requests
+        from bdnex import net
 
-        response = requests.get(info.cover_url, headers={"User-Agent": USER_AGENT}, timeout=settings.comicvine.timeout)
+        response = net.get(info.cover_url, headers={"User-Agent": USER_AGENT}, timeout=settings.comicvine.timeout)
         response.raise_for_status()
         covers.check_cover_image(response.content)
         return covers.save_cover(settings.cover_path, SOURCE, info.source_id, response.content)
