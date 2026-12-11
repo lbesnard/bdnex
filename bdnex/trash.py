@@ -124,6 +124,7 @@ def restore(library, entry_id: int, settings=None) -> Optional[str]:
     try:
         if entry.get("reason") != CLEARED:  # a cleared original is a file of the source again, not a file of the library (its copy is)
             library.add_file(str(target), entry["album_id"])
+            library.restore_original_name(str(target), entry["path"])
     except BaseException:
         fileops.move(target, trashed, settings=settings, in_source=cleared)  # not registered: back in the trash, where its record still is
         raise

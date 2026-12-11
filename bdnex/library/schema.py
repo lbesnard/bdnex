@@ -417,4 +417,12 @@ MIGRATIONS = [
     """
     ALTER TABLE import_log ADD COLUMN note TEXT;
     """,
+    # --- version 28 ------------------------------------------------------
+    # `files.original_name`: the file name as bdnex first saw it, never changed by a move or a rename: what a name looked like before bdnex tidied it, beside
+    # the album it turned out to be (to improve the matching). Set when a file is registered; for the files already there it is worked out once from the
+    # records that remember an earlier path (`database._fill_original_names`), NULL where they do not say.
+    """
+    ALTER TABLE files ADD COLUMN original_name TEXT;
+    """,
 ]
+ORIGINAL_NAMES_IN = 28  # the upgrade that fills `files.original_name` once, from the library's own records

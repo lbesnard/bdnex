@@ -14,6 +14,8 @@ command runs, never while an import is fetching).
 
 - **A large folder says how far its matching is**, instead of looking stuck on its first file.
 
+- **The library keeps each file's original name** (`files.original_name`), through every move and rename. For files already in it, the name is recovered where the library's records still have it. **Back up your library first** (schema v28: an older bdnex will not open it).
+
 - **The server gives back the memory of the language model** (about 450 MB) once its tasks are over, instead of holding it until it is restarted; the next import reads it again.
 
 - **A series page whose volume numbers fit none of the files** (a second cycle numbered from 1 again) no longer stops at an error: every file can be given an album of the page by hand.
