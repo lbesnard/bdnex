@@ -14,6 +14,8 @@ library).
 ``--checked``: the answer key is what *you* confirmed by hand (``bdnex review``: the ``checked`` mark, `unlink` aside), not what the
 year or the tags agree with. ``compare`` is the guard for a change of the matcher: run before and after on the same files, then it
 lists the files that got worse (right first choice lost, or its score down by more than 3 points) and the ones that got better.
+The matcher is given the name each file **arrived** with (``files.original_name``): after a ``move`` the current name is made from the
+album, which would give the answer away. ``--part 2/6`` runs one slice of the files, to run several at once and join the results.
 Keep the results files out of the repository: they hold your file names.
 """
 import argparse
@@ -23,7 +25,14 @@ import random
 import sys
 
 
-def run(out_path: str, sample: int | None, checked: bool = False) -> None:
+def arrived_as(path: str, original_name: str | None) -> str:
+    """The path the matcher is given. A renamed file loses its folder too: bdnex named that after the album."""
+    if not original_name or original_name == os.path.basename(path):
+        return path
+    return original_name
+
+
+def run(out_path: str, sample: int | None, checked: bool = False, part: str = "") -> None:
     from bdnex.importer import confirm, matching
     from bdnex.importer.registry import create_source
     from bdnex.library import Library
@@ -42,16 +51,22 @@ def run(out_path: str, sample: int | None, checked: bool = False) -> None:
         if sample:
             random.seed(5)
             files = random.sample(files, min(sample, len(files)))
+        if part:
+            number, of = (int(n) for n in part.split("/"))
+            files = files[number - 1::of]
         embedded = {}
         matching._embedded_of = lambda source, path: embedded.get(path)  # the tags are in the library: read no file
         results = []
         for number, row in enumerate(files, start=1):
             path = row["path"]
             file, album = library.get_file(path), library.get_album(row["id"])
-            embedded[path] = file["embedded"] or {}
-            found = matching.find_matches(source, path, limit=5)
-            evidence = confirm.assess(path, album, file["embedded"] or None)
-            results.append({"path": path, "album": album["source_id"], "verdict": "confirmed" if checked else evidence.verdict,
+            if album["source"] != settings.source:  # linked by hand or to another site: its id means nothing to this matcher
+                continue
+            name = arrived_as(path, file.get("original_name"))
+            embedded[name] = file["embedded"] or {}
+            found = matching.find_matches(source, name, limit=5)
+            evidence = confirm.assess(name, album, file["embedded"] or None)
+            results.append({"path": name, "album": album["source_id"], "verdict": "confirmed" if checked else evidence.verdict,
                             "reason": evidence.reason, "doubt": found[0].doubt if found else "", "matches": [[m.candidate.source_id, round(m.score, 1)] for m in found]})
             if number % 500 == 0:
                 print(f"{number}/{len(files)}", file=sys.stderr, flush=True)
@@ -147,9 +162,10 @@ if __name__ == "__main__":
     ap.add_argument("other", nargs="?", help="compare: the results after the change")
     ap.add_argument("--sample", type=int)
     ap.add_argument("--checked", action="store_true", help="run: the answer key is the files you confirmed by hand")
+    ap.add_argument("--part", default="", help="run: only slice K of N, written K/N")
     args = ap.parse_args()
     if args.mode == "run":
-        run(args.file, args.sample, args.checked)
+        run(args.file, args.sample, args.checked, args.part)
     elif args.mode == "report":
         report(args.file)
     else:
