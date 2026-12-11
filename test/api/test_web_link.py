@@ -98,11 +98,28 @@ def test_a_series_page_links_each_file_by_its_volume(env, monkeypatch, make_cbz)
     assert "2 of 2" in plan.json()["note"]
 
 
-def test_files_that_find_no_volume_are_refused_in_words(env, monkeypatch):
+def test_files_that_find_no_volume_are_told_so_and_can_still_be_matched_by_hand(env, monkeypatch, make_cbz):
+    """A second cycle numbered 1 to 5 on the site, 6 to 10 in the file names: it used to be a 409, with no way to say which file is which."""
     settings, path, _ = env
     web = client(settings, allow_changes=True)
-    other = types.SimpleNamespace(volume=9, url=NAINS, source_id="1")
+    second = make_cbz("Nains - T02 - Ulrog.cbz", pages=2, directory=str(settings.collection_path))
+    with Library.for_settings(settings) as lib:
+        lib.add_file(second)
+    other = types.SimpleNamespace(volume=9, url=NAINS, source_id="1", name="Autre 9")
     monkeypatch.setattr(batch, "read_series_address", lambda s, address: ("1", "Autre série", [other]))
+    ids = [file_id(settings, path), file_id(settings, second)]
+    plan = web.post("/api/browse/link/plan", json={"file_ids": ids, "text": "https://www.bedetheque.com/serie-1-BD-Autre.html"}, headers=HEADERS)
+    assert plan.status_code == 200, plan.text
+    body = plan.json()
+    assert [r["target"] for r in body["rows"]] == [None, None]  # nothing is guessed
+    assert [c["id"] for c in body["choices"]] == [NAINS]
+    assert "ask for 1 and 2" in body["note"] and "pick the album of each file yourself" in body["note"] and "Edit the 2 ticked" in body["note"]
+
+
+def test_a_series_page_with_no_album_at_all_is_refused_in_words(env, monkeypatch):
+    settings, path, _ = env
+    web = client(settings, allow_changes=True)
+    monkeypatch.setattr(batch, "read_series_address", lambda s, address: ("1", "Autre série", []))
     plan = web.post("/api/browse/link/plan", json={"file_ids": [file_id(settings, path)], "text": "https://www.bedetheque.com/serie-1-BD-Autre.html"}, headers=HEADERS)
     assert plan.status_code == 409 and "Autre série" in plan.json()["detail"]
 

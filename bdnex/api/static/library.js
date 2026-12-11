@@ -458,7 +458,8 @@ function libraryDialogs(host) {
         } catch (e) { problem.textContent = e.message; go.disabled = false; return false; } finally { stop(); }
       };
       const go = el("button", { class: "primary", type: "button", disabled: !canChange(), busy: "Linking…", onclick: apply }, `Link ${picks.filter(x => x.on.checked).length} file(s)`);
-      picks.forEach(x => x.on.addEventListener("change", () => { go.textContent = `Link ${picks.filter(y => y.on.checked).length} file(s)`; }));
+      const count = () => { go.textContent = `Link ${picks.filter(y => y.on.checked).length} file(s)`; };
+      picks.forEach(x => { x.on.addEventListener("change", count); if (x.select) x.select.addEventListener("change", count); });  // (picking an album ticks its file)
       fill(out, close, el("h2", { style: "margin-top:0" }, p.title), p.note ? el("p", { class: "hint" }, p.note) : null,
         el("p", { class: "hint" }, "Check each file's album; untick one to leave it as it is. Nothing is linked until you press the button."),
         el("div", { class: "link-list" }, el("table", { class: "lib-table" }, el("tbody", {}, picks.map(x => el("tr", {}, el("td", {}, x.on), el("td", { class: "link-name" }, x.row.name),
