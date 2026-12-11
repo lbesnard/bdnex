@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import datetime
 import os
-import shutil
 from pathlib import Path
 from typing import Any, Optional
+
+from bdnex import fileops
+from bdnex.fileops import unique  # noqa: F401  (also what other modules call `trash.unique`)
 
 
 CLEARED = "original of a copy in the library: cleared from the import folder"  # the reason of an original `import --clear-sources` trashed
@@ -30,31 +32,6 @@ def _inside(root: Path, path: Path) -> bool:
         return False
 
 
-def unique(path: Path) -> Path:
-    """``path``, or ``path (2)``, ``path (3)``... when it exists."""
-    if not path.exists():
-        return path
-    n = 2
-    while path.with_name(f"{path.stem} ({n}){path.suffix}").exists():
-        n += 1
-    return path.with_name(f"{path.stem} ({n}){path.suffix}")
-
-
-def _claim(folder: Path, name: str) -> Path:
-    """A free name in the trash, taken at once with an empty file. Several processes trash files at the same time (`write` / `move` with several
-    workers), often of the same name (``T01.cbr`` of two series): looking for a free name and using it later let one overwrite the other."""
-    folder.mkdir(parents=True, exist_ok=True)
-    while True:
-        destination = unique(folder / name)
-        try:
-            with open(destination, "xb"):
-                return destination
-        except FileExistsError:
-            continue  # another one took it just now: the next number
-        except FileNotFoundError:
-            folder.mkdir(parents=True, exist_ok=True)  # emptied and removed meanwhile
-
-
 def move_to_trash(library, settings, path: str, reason: str, row: Optional[dict] = None,
                   forget: bool = True) -> int:
     """Move a file into the trash, forget it as a library file, and record it. Returns the trash id.
@@ -65,7 +42,7 @@ def move_to_trash(library, settings, path: str, reason: str, row: Optional[dict]
     source = Path(os.path.abspath(path))
     row = row if row is not None else library.get_file(str(source))
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    destination = _claim(settings.trash_path / stamp, source.name)
+    destination = fileops.claim(settings.trash_path / stamp / source.name)
     # recorded BEFORE the move: a crash or a locked database between the two used to leave a file in the trash that nothing knew about
     entry = None
     try:
@@ -73,10 +50,11 @@ def move_to_trash(library, settings, path: str, reason: str, row: Optional[dict]
                                   album_id=row["album_id"] if row else None, md5=row["md5"] if row else None,
                                   size=row["size"] if row else source.stat().st_size,
                                   fmt=row["format"] if row else source.suffix.lstrip(".").lower())
-        shutil.move(str(source), str(destination))  # copies and removes across disks
+        fileops.move(source, destination, settings=settings, replace=True, in_source=reason == CLEARED)  # (over the empty file that holds the name)
     except BaseException:
-        if source.exists():  # nothing was moved: no record of a file that is not there, and not the claimed (or half copied) name either
-            destination.unlink(missing_ok=True)
+        if source.exists():  # nothing was moved: no record of a file that is not there, and the name is given back
+            if destination.exists():
+                fileops.delete(destination)
             if entry is not None:
                 library.delete_trash(entry)
         raise
@@ -91,15 +69,16 @@ def keep_copy(library, settings, path: str, reason: str, row: Optional[dict] = N
     source = Path(os.path.abspath(path))
     row = row if row is not None else library.get_file(str(source))
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    destination = _claim(settings.trash_path / stamp, source.name)
+    destination = fileops.claim(settings.trash_path / stamp / source.name)
     try:
-        shutil.copy2(str(source), str(destination))
+        fileops.copy(source, destination, settings=settings, replace=True)
         return library.add_trash(str(source), str(destination), reason,
                                  album_id=row["album_id"] if row else None, md5=row["md5"] if row else None,
                                  size=row["size"] if row else destination.stat().st_size,
                                  fmt=row["format"] if row else destination.suffix.lstrip(".").lower())
     except BaseException:
-        destination.unlink(missing_ok=True)
+        if destination.exists():
+            fileops.delete(destination)
         _prune(destination.parent)
         raise
 
@@ -114,7 +93,7 @@ def discard(library, entry_id: int, settings=None) -> None:
         library.delete_trash(entry_id)  # the record points outside the trash: forget it, never delete what it names
         return
     if trashed.exists():
-        trashed.unlink()
+        fileops.delete(trashed)
         _prune(trashed.parent)
     library.delete_trash(entry_id)
 
@@ -140,14 +119,13 @@ def restore(library, entry_id: int, settings=None) -> Optional[str]:
             raise TrashError(f"the trash folder {settings.trash_path} is not there (a disk that is not mounted?): the record is kept")
         library.delete_trash(entry_id)
         return None
-    target = unique(Path(entry["path"]))
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(trashed), str(target))
+    cleared = entry.get("reason") == CLEARED
+    target = fileops.move_to_free_name(trashed, entry["path"], settings=settings, in_source=cleared)
     try:
         if entry.get("reason") != CLEARED:  # a cleared original is a file of the source again, not a file of the library (its copy is)
             library.add_file(str(target), entry["album_id"])
     except BaseException:
-        shutil.move(str(target), str(trashed))  # not registered: back in the trash, where its record still is
+        fileops.move(target, trashed, settings=settings, in_source=cleared)  # not registered: back in the trash, where its record still is
         raise
     library.delete_trash(entry_id)
     _prune(trashed.parent)
@@ -174,7 +152,7 @@ def empty(library, entries: list[dict[str, Any]], settings=None, problems: Optio
         try:
             if trashed.exists():
                 size = trashed.stat().st_size
-                trashed.unlink()
+                fileops.delete(trashed)
                 freed += size
                 count += 1
                 _prune(trashed.parent)
@@ -187,7 +165,4 @@ def empty(library, entries: list[dict[str, Any]], settings=None, problems: Optio
 
 def _prune(folder: Path) -> None:
     """Remove the (dated) folder when nothing is left in it."""
-    try:
-        folder.rmdir()
-    except OSError:
-        pass
+    fileops.remove_empty_folders(folder, climb=False)

@@ -15,7 +15,7 @@ About 1900 tests; the whole suite takes ~6 minutes, so run the tests of what you
   `candidates.py`, `album_search.py`, `mirror.py`, `source.py` + `registry.py` (the source plugin contract,
   `docs/dev/plugins.md`), `bedetheque/` (the built-in source).
 - `bdnex/organizer/`: `organizer.py` (write/move/repair; `process` is a few small steps, keep it that way), `archive.py`
-  (lossless CBZ/CBR/PDF), `comicinfo.py`, `template.py`. Also `bdnex/trash.py`, `versions.py`, `komga.py`, `parallel.py`.
+  (lossless CBZ/CBR/PDF), `comicinfo.py`, `template.py`. Also `bdnex/fileops.py` (see Safety rules), `bdnex/trash.py`, `versions.py`, `komga.py`, `parallel.py`.
 - `bdnex/library/`: `database.py`, `schema.py` (migrations), `query.py` (query language), `scan.py`, `health.py`, `recheck.py`,
   `review_batch.py`. `bdnex/api/`: `bdnex serve`. `bdnex/config.py` + `bdnex/conf/bdnex.yaml` (every option and default; also
   the source of the commented user file, `config_template.py`).
@@ -37,6 +37,13 @@ About 1900 tests; the whole suite takes ~6 minutes, so run the tests of what you
   `--move` / `--copy` / `--no-move` win for one run.
 
 ## Safety rules (the ones that cost the most when forgotten)
+- **Every move, copy, rewrite or delete of a user's file goes through `bdnex/fileops.py`** (`move`, `copy`, `build`, `delete`,
+  `*_to_free_name`, `claim`, `remove_empty_folders`), or `bdnex/trash.py` (which uses it). Never call `os.remove` / `os.replace` /
+  `shutil.move` / `Path.unlink` and the like on a comic yourself, in new code or old. fileops is where the rules live: nothing is written
+  over without `replace=True`, no half file under a real name, a read-only source is refused (`in_source=True` is only for
+  `--clear-sources` and its restore), a copy needs free room. Pass it `settings=`, or the source and room checks are skipped. A missing
+  operation is added **to fileops, with a test**. `test/test_fileops.py` fails when a module does it by hand; its `OWN_FILES` list is
+  only for files bdnex makes for itself (config, covers, backups): never add a comic path to get past it.
 - **Never touch the user's real library, comics or the real site from a session.** A bdnex of this code opens the real library
   read-write and *upgrades* it. Work on copies in the scratchpad. `flaresolverr_fetch` (`bdnex/fetchers.py`, config `fetch.*`) is the
   user's own code: never run it against the site, never change its behaviour or endpoint setup (a failure-handling bug may be fixed with a

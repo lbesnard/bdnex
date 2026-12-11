@@ -51,18 +51,14 @@ def test_a_file_that_can_not_be_deleted_keeps_its_record_and_the_others_go_on(li
     library.add_file(str(other), album)
     trash.move_to_trash(library, settings, path, "one")
     trash.move_to_trash(library, settings, str(other), "two")
-    first, second = library.trash_entries()
-    real = os.unlink
-    from pathlib import Path
+    original = os.remove
 
-    original = Path.unlink
-
-    def stuck(self, *args, **kwargs):
-        if self.name == "T.cbr":
+    def stuck(target, *args, **kwargs):
+        if os.path.basename(target) == "T.cbr":
             raise PermissionError("read-only file system")
-        return original(self, *args, **kwargs)
+        return original(target, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "unlink", stuck)
+    monkeypatch.setattr(os, "remove", stuck)
     problems = []
     count, _ = trash.empty(library, library.trash_entries(), settings, problems)
     assert count == 1 and len(library.trash_entries()) == 1 and "read-only file system" in problems[0]  # the stuck one stays listed
@@ -76,10 +72,10 @@ def test_a_file_is_not_restored_into_a_read_only_source(lib_env, make_cbz, tmp_p
     nas.mkdir()
     copied = nas / "old.cbz"
     shutil.copy(make_cbz("z.cbz"), copied)
+    library.add_file(str(copied), album)
+    trash.move_to_trash(library, settings, str(copied), "replaced")  # (done before the folder was made a read-only source)
     settings = build_settings({"config_version": 2, "collection_path": str(root), "library": str(settings.library_path),
                                "import": {"sources": [{"path": str(nas), "mode": "copy"}]}})[0]
-    library.add_file(str(copied), album)
-    trash.move_to_trash(library, settings, str(copied), "replaced")  # (done by an older bdnex)
     (entry,) = library.trash_entries()
     with pytest.raises(trash.TrashError, match="read-only source"):
         trash.restore(library, entry["id"], settings)
@@ -102,7 +98,7 @@ def test_the_move_is_recorded_first_and_a_failed_move_leaves_no_record(lib_env, 
         trash.move_to_trash(library, settings, path, "x")
     assert os.path.exists(path) and library.get_file(path) is not None  # nothing was moved before it was written down
     monkeypatch.undo()
-    monkeypatch.setattr(trash.shutil, "move", lambda *a, **k: (_ for _ in ()).throw(OSError("no space left")))
+    monkeypatch.setattr(trash.fileops, "move", lambda *a, **k: (_ for _ in ()).throw(OSError("no space left")))
     with pytest.raises(OSError):
         trash.move_to_trash(library, settings, path, "x")
     assert library.trash_entries() == [] and os.path.exists(path)  # no record of a file that is not in the trash

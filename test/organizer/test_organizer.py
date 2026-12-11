@@ -8,6 +8,7 @@ import pytest
 from bdnex.config import build_settings
 from bdnex.library import AlbumInfo, Library, SeriesInfo, twins
 from bdnex.library.hashing import file_md5
+from bdnex import fileops
 from bdnex import trash as trash_module
 from bdnex.organizer import archive, comicinfo
 from bdnex.organizer.organizer import (COPIED, COPY, FAILED, MOVE, MOVED, PRETEND, REPAIRED, SKIPPED, UNCHANGED,
@@ -1345,7 +1346,7 @@ def test_a_copy_that_comes_out_short_is_never_left_under_the_final_name(tmp_path
 
     monkeypatch.setattr(shutil, "copy2", short_copy)
     with pytest.raises(OSError, match="not the size"):
-        Organizer._place_bytes(str(source), str(dest), move=False)
+        fileops.copy(source, dest, replace=True)
     assert dest.read_bytes() == b"the album that was there" and source.exists()  # nothing was replaced
     assert os.listdir(dest.parent) == ["a.cbz"]  # and no temporary file is left
 
@@ -1355,8 +1356,8 @@ def test_a_move_across_file_systems_removes_the_original_only_after_the_copy_is_
     source.write_bytes(b"y" * 3000)
     dest = tmp_path / "out" / "a.cbz"
     dest.parent.mkdir()
-    monkeypatch.setattr(Organizer, "_same_device", staticmethod(lambda a, b: False))  # as if the library were on another disk
-    Organizer._place_bytes(str(source), str(dest), move=True)
+    monkeypatch.setattr(fileops, "_same_device", lambda a, b: False)  # as if the library were on another disk
+    fileops.move(source, dest)
     assert dest.read_bytes() == b"y" * 3000 and not source.exists()
 
 
@@ -1679,14 +1680,14 @@ def test_two_files_of_one_name_trashed_at_the_same_time_are_both_kept(tmp_path, 
         (tmp_path / name).mkdir()
         (tmp_path / name / "T01.cbr").write_text(name)
         paths.append(str(tmp_path / name / "T01.cbr"))
-    real = shutil.move
+    real = trash_module.fileops.move
 
-    def the_other_one_comes_in_between(source, destination):
-        monkeypatch.setattr(trash_module.shutil, "move", real)
+    def the_other_one_comes_in_between(source, destination, **how):
+        monkeypatch.setattr(trash_module.fileops, "move", real)
         trash_module.move_to_trash(lib, settings, paths[1], "test")
-        return real(source, destination)
+        return real(source, destination, **how)
 
-    monkeypatch.setattr(trash_module.shutil, "move", the_other_one_comes_in_between)
+    monkeypatch.setattr(trash_module.fileops, "move", the_other_one_comes_in_between)
     trash_module.move_to_trash(lib, settings, paths[0], "test")
     kept = [open(entry["trash_path"]).read() for entry in lib.trash_entries()]
     assert sorted(kept) == ["one", "two"]
@@ -1696,10 +1697,10 @@ def test_a_file_that_can_not_be_trashed_leaves_nothing_behind(tmp_path, lib, mon
     settings = settings_for(tmp_path)
     (tmp_path / "a.cbz").write_text("a")
 
-    def fails(source, destination):
+    def fails(source, destination, **how):
         raise OSError("no")
 
-    monkeypatch.setattr(trash_module.shutil, "move", fails)
+    monkeypatch.setattr(trash_module.fileops, "move", fails)
     with pytest.raises(OSError):
         trash_module.move_to_trash(lib, settings, str(tmp_path / "a.cbz"), "test")
     assert (tmp_path / "a.cbz").read_text() == "a" and lib.trash_entries() == []
