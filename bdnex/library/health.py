@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from bdnex import fileops
 from bdnex.importer import covers
 from bdnex.library.database import Library
 
@@ -383,7 +384,7 @@ def fix(library: Library, settings, findings: list[Finding]) -> list[str]:
     if "leftovers" in keys:
         files = _leftovers(settings, library)
         for path in files:
-            os.remove(path)
+            fileops.delete(path)
         done.append(f"deleted {len(files)} temporary file(s)")
     return done
 

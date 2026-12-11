@@ -13,20 +13,19 @@ put in place; the checksum stored in the database is refreshed.
 from __future__ import annotations
 
 import datetime
-import contextlib
 import errno
 import logging
 import multiprocessing
 import os
 import re
-import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional, Protocol
 
-from bdnex import trash
+from bdnex import fileops, trash
 from bdnex.config import Settings
+from bdnex.fileops import free_space
 from bdnex.formatting import human_size
 from bdnex.library import Library, editions
 from bdnex.organizer import archive, comicinfo, template
@@ -37,7 +36,6 @@ logger = logging.getLogger(__name__)
 WRITE, MOVE, COPY = "write", "move", "copy"
 WRITTEN, MOVED, COPIED, UNCHANGED, SKIPPED, FAILED, PRETEND, REPAIRED = (
     "written", "moved", "copied", "unchanged", "skipped", "failed", "pretend", "repaired")
-TMP_SUFFIX = ".bdnex-tmp"
 ROOM_FACTOR = 1.25  # the new archive is expected to take at most this much of the original's size
 MIN_SIZE_CHANGE = 1024 * 1024  # a difference under 1 MiB is never worth a question (tags on a tiny file)
 
@@ -81,33 +79,6 @@ class SizeChanged(archive.ArchiveError):
     def __init__(self, before: int, after: int, drawn: int = 0):
         super().__init__(f"{human_size(before)} became {human_size(after)}")
         self.before, self.after, self.drawn = before, after, drawn
-
-
-def free_space(path: str) -> int:
-    """Bytes free on the disk that holds ``path`` (or the nearest existing parent of it)."""
-    folder = os.path.abspath(path)
-    while folder and not os.path.exists(folder):
-        parent = os.path.dirname(folder)
-        if parent == folder:
-            break
-        folder = parent
-    return shutil.disk_usage(folder).free
-
-
-def _copy_mode(source: Optional[str], target: str) -> None:
-    """The new file keeps the permissions of the one it replaces (a temporary file is made with the default ones)."""
-    if source and os.path.exists(source):
-        with contextlib.suppress(OSError):
-            os.chmod(target, os.stat(source).st_mode & 0o7777)
-
-
-def _flush_to_disk(path: str) -> None:
-    """Make sure the bytes are on the disk, not only in the cache, before the file takes its place."""
-    try:
-        with open(path, "rb") as handle:
-            os.fsync(handle.fileno())
-    except OSError:
-        pass  # not every file system allows it; the checks that matter were already made
 
 
 @dataclass
@@ -183,7 +154,7 @@ def auto_workers() -> int:
     return max(1, min(4, (os.cpu_count() or 2) - 1))
 
 
-JUNK_FILES = {".DS_Store", "Thumbs.db", "thumbs.db", "desktop.ini", "Desktop.ini", ".directory"}
+
 
 
 class Organizer:
@@ -473,26 +444,17 @@ class Organizer:
                 "; the destination already exists (you would be asked what to do)" if os.path.exists(dest) else ""))
         return self._carry_out(row, mode, dest, None, xml, steps, False, same_place, spare, pdf_fields=fields)
 
-    def _build_pdf(self, path: str, dest: str, xml: bytes, fields: dict) -> None:
+    def _build_pdf(self, path: str, dest: str, xml: bytes, fields: dict, replace: bool) -> None:
         """``dest`` is a tagged copy of ``path``, made beside it and put in place only when it checks out."""
-        tmp = dest + TMP_SUFFIX
-        try:
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
+        def write(tmp: str) -> None:
             self._stage("copying the PDF to tag it (its pages are not touched)")
-            shutil.copyfile(path, tmp)
+            fileops.copy_content(path, tmp)
             self._stage("writing the tags into the PDF")
             archive.tag_pdf(tmp, xml, fields)
             self._stage("checking the tagged PDF against the original")
             archive.verify_tagged_pdf(tmp, path, xml)
-            self._stage("making sure it is on the disk")
-            _flush_to_disk(tmp)
-            _copy_mode(path, tmp)
-        except BaseException:  # Ctrl-C too
-            if os.path.exists(tmp):
-                os.remove(tmp)
-            raise
-        self._stage("putting it in place")
-        os.replace(tmp, dest)
+
+        fileops.build(dest, write, settings=self.settings, replace=replace, like=path, stage=self._stage)
 
     def _read(self, path: str, fmt: str, recovered):
         """``(entries, existing ComicInfo.xml, page count)``. A preview does not read the pictures (that is what
@@ -578,11 +540,12 @@ class Organizer:
                 self._replace_backup = trash.keep_copy(self.library, self.settings, self._replacing, f"replaced by {path}")
             except OSError as err:
                 return FileResult(path, FAILED, note=f"could not keep a copy of the file it would replace in the trash ({err}); nothing was changed")
+        replace = same_place or dest == self._replacing  # the only two cases where there may be a file under that name
         try:
             if pdf_fields is not None:  # a PDF that stays a PDF
-                self._build_pdf(path, dest, xml, pdf_fields)
+                self._build_pdf(path, dest, xml, pdf_fields, replace)
             else:
-                self._build(dest, entries, xml, compare_to=path)
+                self._build(dest, entries, xml, compare_to=path, replace=replace)
         except OSError as err:
             if err.errno != errno.ENOSPC:
                 raise
@@ -592,7 +555,7 @@ class Organizer:
             refused = self._size_decision(path, change)
             if refused is not None:
                 return refused
-            self._build(dest, entries, xml)  # accepted: no second comparison
+            self._build(dest, entries, xml, replace=replace)  # accepted: no second comparison
             steps.append(f"size {change}, accepted")
         else:
             if converted:
@@ -603,7 +566,7 @@ class Organizer:
             try:  # the file as it now is on disk, read afresh, before the original may go
                 archive.verify_cbz(dest, entries, xml)
             except archive.ArchiveError as err:
-                os.remove(dest)
+                fileops.delete(dest, settings=self.settings)
                 return FileResult(path, FAILED, note=f"the new archive failed the final check ({err}): "
                                                     "the original is kept")
 
@@ -670,7 +633,7 @@ class Organizer:
         old_row = self.library.get_file(path)
         backup = self._keep_damaged(path, old_row) if dest == path else None  # the replacement is in place
         try:
-            self._build(dest, recovered.entries, recovered.comicinfo)
+            self._build(dest, recovered.entries, recovered.comicinfo, replace=dest == path)
         except Exception:
             self._drop_backup(backup)  # nothing was replaced: no copy to keep
             raise
@@ -680,7 +643,7 @@ class Organizer:
             if self.settings.write.use_trash:
                 self._send_to_trash(path, old_row, f"repaired as {os.path.basename(dest)}")
             else:
-                os.remove(path)
+                fileops.delete(path, settings=self.settings)
         return FileResult(path, REPAIRED, dest, note)
 
     def _keep_damaged(self, path: str, row: Optional[dict]) -> Optional[int]:
@@ -732,28 +695,21 @@ class Organizer:
         return FileResult(path, SKIPPED, note=f"the new archive's size is off ({change}; write.size_tolerance is "
                                               f"{self.settings.write.size_tolerance:g}%): the original is untouched")
 
-    def _build(self, dest: str, entries, xml: Optional[bytes], compare_to: Optional[str] = None) -> None:
-        """Write ``dest`` through a verified temporary file; with ``compare_to``, its size must be about that file's."""
-        tmp = dest + TMP_SUFFIX
-        try:
+    def _build(self, dest: str, entries, xml: Optional[bytes], compare_to: Optional[str] = None, replace: bool = False) -> None:
+        """Write ``dest`` through a verified temporary file; with ``compare_to``, its size must be about that file's. ``replace``: there is a
+        file at ``dest`` that this one is meant to take the place of."""
+        def write(tmp: str) -> None:
             self._stage("writing the new archive (the pages as they are, and ComicInfo.xml)")
             archive.write_cbz(tmp, entries, xml)
             self._stage("checking the new archive against the original pages")
             archive.verify_cbz(tmp, entries, xml)
-            self._stage("making sure it is on the disk")
-            _flush_to_disk(tmp)
             tolerance = self.settings.write.size_tolerance
             if compare_to is not None and tolerance > 0 and os.path.exists(compare_to):
                 before, after = os.path.getsize(compare_to), os.path.getsize(tmp)
                 if abs(after - before) > max(before * tolerance / 100, MIN_SIZE_CHANGE):
                     raise SizeChanged(before, after, sum(1 for entry in entries if entry.rendered))
-            _copy_mode(dest if os.path.exists(dest) else compare_to, tmp)
-        except BaseException:  # Ctrl-C too: no half-written `.bdnex-tmp` left beside the album
-            if os.path.exists(tmp):
-                os.remove(tmp)
-            raise
-        self._stage("putting it in place")
-        os.replace(tmp, dest)
+
+        fileops.build(dest, write, settings=self.settings, replace=replace, like=compare_to, stage=self._stage)
 
     DOWNLOAD_AGAIN = "download_again"  # the mark (`attr:download_again`, the "download again" filter): repair would lose pages
 
@@ -804,14 +760,14 @@ class Organizer:
             if dest is None:
                 return FileResult(path, SKIPPED, note="destination exists")
             spare = spare or became_spare
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
         if self._replacing:
             try:  # a copy: the existing file stays until the new bytes have replaced it
                 self._replace_backup = trash.keep_copy(self.library, self.settings, self._replacing, f"replaced by {path}")
             except OSError as err:
                 return FileResult(path, FAILED, note=f"could not keep a copy of the file it would replace in the trash ({err}); nothing was changed")
         try:
-            self._place_bytes(path, dest, move=mode != COPY)
+            put = fileops.copy if mode == COPY else fileops.move
+            put(path, dest, settings=self.settings, replace=dest == self._replacing)
         except OSError as err:
             self._drop_replace_backup()
             return FileResult(path, FAILED, note=f"not moved: {err} (the original is untouched)")
@@ -828,30 +784,6 @@ class Organizer:
             self.library.record_move(self.batch, path, dest)
             self._prune_empty_dirs(path)
         return FileResult(path, COPIED if mode == COPY else MOVED, dest, why + " (moved as it is: no tags written)")
-
-    @staticmethod
-    def _same_device(src: str, dest: str) -> bool:
-        return os.stat(src).st_dev == os.stat(os.path.dirname(dest)).st_dev
-
-    @staticmethod
-    def _place_bytes(src: str, dest: str, move: bool) -> None:
-        """Put the bytes of ``src`` at ``dest`` without ever leaving a short file under the final name: a rename on one file system, else a
-        copy to a temporary name, checked for its size, then renamed over ``dest``; only then is the original removed (a move)."""
-        if move and Organizer._same_device(src, dest):
-            os.replace(src, dest)
-            return
-        tmp = dest + ".bdnex-tmp"
-        try:
-            shutil.copy2(src, tmp)
-            if os.path.getsize(tmp) != os.path.getsize(src):
-                raise OSError(errno.EIO, "the copy is not the size of the original")
-            os.replace(tmp, dest)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.remove(tmp)
-            raise
-        if move:
-            os.remove(src)
 
     # -------------------------------------------------------------- helpers
     def _destination(self, path: str, fmt: str, album_id: int, mode: str, spare: bool = False, as_is: bool = False):
@@ -1055,10 +987,8 @@ class Organizer:
             return
         if self._read_only(dest, MOVE):
             return
-        aside = str(trash.unique(Path(self._versions_path(dest))))
-        os.makedirs(os.path.dirname(aside), exist_ok=True)
         self._stage("moving the spare version out of the way")
-        self._place_bytes(dest, aside, move=True)
+        aside = str(fileops.move_to_free_name(dest, self._versions_path(dest), settings=self.settings))
         self.library.repoint_file(dest, aside)
         self.library.record_move(self.batch, dest, aside)
 
@@ -1125,7 +1055,7 @@ class Organizer:
                 return False
             if self.settings.write.use_trash:
                 return "trash"  # moved once the library knows the new path
-        os.remove(src)
+        fileops.delete(src, settings=self.settings)
         return True
 
     def _remember_copy(self, source: str, dest: str, mode: str) -> None:
@@ -1148,20 +1078,10 @@ class Organizer:
         except Exception:
             root = None
         inside = root is not None and folder.startswith(root + os.sep)
-        while folder and folder != root and os.path.dirname(folder) != folder:
-            try:
-                names = os.listdir(folder)
-                if any(name not in JUNK_FILES and not name.startswith("._") for name in names):
-                    return
-                for name in names:
-                    os.remove(os.path.join(folder, name))
-                os.rmdir(folder)
-            except OSError:
-                return  # not empty after all, a folder inside, or no right to: leave it
-            logger.debug(f"removed the empty folder {folder}")
-            if not inside:
-                return
-            folder = os.path.dirname(folder)
+        if folder == root:
+            return
+        for removed in fileops.remove_empty_folders(folder, stop=root, climb=inside):
+            logger.debug(f"removed the empty folder {removed}")
 
     def _confirm(self, message: str) -> bool:
         return bool(self.prompter and not self.force and self.prompter.confirm(message))

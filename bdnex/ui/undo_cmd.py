@@ -5,10 +5,9 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
-import shutil
 import sys
 
-from bdnex import trash
+from bdnex import fileops, trash
 from bdnex.library import Library
 from bdnex.organizer import archive
 from bdnex.organizer.organizer import Organizer
@@ -44,20 +43,15 @@ def _problem_write(library, path: str, after) -> str | None:
     return None if current == after else "its tags were changed again since: they are left as they are"
 
 
-def _put_tags_back(path: str, before) -> None:
+def _put_tags_back(path: str, before, settings) -> None:
     """Rebuild the CBZ with the old ComicInfo.xml (none: without one), through a verified temporary file."""
     entries, _ = archive.read_entries(path, "cbz")
-    tmp = path + ".bdnex-tmp"
-    try:
+
+    def write(tmp: str) -> None:
         archive.write_cbz(tmp, entries, before)
         archive.verify_cbz(tmp, entries, before)
-        with contextlib.suppress(OSError):
-            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        raise
+
+    fileops.build(path, write, settings=settings, replace=True)
 
 
 def _problem_convert(library, settings, old: str, new: str, trash_id) -> str | None:
@@ -79,7 +73,7 @@ def _take_back(op: dict, library, settings, organizer, pretend: bool) -> tuple[s
         lines = ["the tags it wrote are replaced by the ones the file had" if op["before"] is not None else "the ComicInfo.xml it added is removed"]
         if not problem and not pretend:
             try:
-                _put_tags_back(new, op["before"])
+                _put_tags_back(new, op["before"], settings)
                 library.refresh_file(new)
                 library.mark_undone(op["id"])
             except Exception as err:
@@ -94,7 +88,7 @@ def _take_back(op: dict, library, settings, organizer, pretend: bool) -> tuple[s
                 if restored is None:
                     return "convert", lines, "the original is no longer in the trash"
                 library.remove_file(new)
-                os.remove(new)
+                fileops.delete(new, settings=settings)
                 library.mark_undone(op["id"])
             except Exception as err:
                 return "convert", lines, f"could not restore the original: {err}"
@@ -103,8 +97,7 @@ def _take_back(op: dict, library, settings, organizer, pretend: bool) -> tuple[s
     lines = [f"from  {new}", f"to    {old}"]
     if not problem and not pretend:
         try:
-            os.makedirs(os.path.dirname(old), exist_ok=True)
-            shutil.move(new, old)
+            fileops.move(new, old, settings=settings)
         except OSError as err:  # nothing moved: the library is as it was
             return "move", lines, f"could not move it back: {err}"
         try:
@@ -112,7 +105,7 @@ def _take_back(op: dict, library, settings, organizer, pretend: bool) -> tuple[s
             library.mark_undone(op["id"])
         except Exception as err:  # the disk moved and the library did not: put the file back, so that the two agree again
             with contextlib.suppress(OSError):
-                shutil.move(old, new)
+                fileops.move(old, new, settings=settings)
             return "move", lines, f"the library could not follow ({err}): the file stays where it was"
         organizer._prune_empty_dirs(new)
     return "back", lines, problem

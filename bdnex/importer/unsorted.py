@@ -12,15 +12,13 @@ from __future__ import annotations
 
 import logging
 import os
-import shutil
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from bdnex import trash
+from bdnex import fileops, trash
 from bdnex.library.scan import COMIC_EXTENSIONS, iter_comic_files
 
 logger = logging.getLogger(__name__)
-JUNK = {".DS_Store", "Thumbs.db", "desktop.ini"}
 
 
 class Refused(ValueError):
@@ -120,16 +118,8 @@ def park(library, settings, path: str) -> dict[str, Any]:
     problem = damage(src)
     if problem:
         raise Refused(f"{path} is damaged ({problem}): it stays where it is")
-    dest = trash.unique(home / source.alias / os.path.relpath(src, source.folder))
-    dest.parent.mkdir(parents=True, exist_ok=True)
     stat = os.stat(src)
-    if source.mode == "copy":
-        part = dest.with_name(dest.name + ".part")
-        shutil.copy2(src, part)  # (a half-written copy never has the name of a comic: nothing reads it)
-        os.replace(part, dest)
-    else:
-        shutil.move(src, str(dest))
-        prune(os.path.dirname(src), source.folder)
+    dest = _into(home, source, src, settings)
     try:
         library.add_file(str(dest))
         if source.mode == "copy":
@@ -137,6 +127,16 @@ def park(library, settings, path: str) -> dict[str, Any]:
     except Exception as err:  # the file is where it should be: the next `check` finds it; do not undo a good placement
         logger.warning(f"{dest}: put in the holding folder, but the library could not record it: {err}")
     return {"path": str(dest), "how": "copied" if source.mode == "copy" else "moved"}
+
+
+def _into(home: Path, source, src: str, settings) -> Path:
+    """Put the bytes of a file of ``source`` in the holding folder (moved, or copied out of a ``copy`` source). Returns where they are."""
+    wanted = home / source.alias / os.path.relpath(src, source.folder)
+    if source.mode == "copy":
+        return fileops.copy_to_free_name(src, wanted, settings=settings)
+    dest = fileops.move_to_free_name(src, wanted, settings=settings)
+    prune(os.path.dirname(src), source.folder)
+    return dest
 
 
 def stage(library, settings, path: str) -> dict[str, Any]:
@@ -152,16 +152,8 @@ def stage(library, settings, path: str) -> dict[str, Any]:
     src = os.path.abspath(path)
     if not os.path.isfile(src) or library.get_file(src) is None:
         raise Refused(f"{path} is not a file of the library that is there")
-    dest = trash.unique(home / source.alias / os.path.relpath(src, source.folder))
-    dest.parent.mkdir(parents=True, exist_ok=True)
     stat = os.stat(src)
-    if source.mode == "copy":
-        part = dest.with_name(dest.name + ".part")
-        shutil.copy2(src, part)
-        os.replace(part, dest)
-    else:
-        shutil.move(src, str(dest))
-        prune(os.path.dirname(src), source.folder)
+    dest = _into(home, source, src, settings)
     try:
         library.repoint_file(src, str(dest))  # (the row keeps its album, its marks and its log; the bytes are the same: nothing is read again)
         if source.mode == "copy":
@@ -187,19 +179,9 @@ def leftovers(library, settings) -> list[str]:
 
 def prune(start: str, root: str) -> None:
     """Remove ``start`` and the folders above it that a file left empty (system leftovers ignored), up to but never including ``root``."""
-    folder_ = os.path.abspath(start)
-    root = os.path.abspath(root)
-    while folder_ != root and folder_.startswith(root + os.sep):
-        try:
-            names = os.listdir(folder_)
-            if any(name not in JUNK and not name.startswith("._") for name in names):
-                return
-            for name in names:
-                os.remove(os.path.join(folder_, name))
-            os.rmdir(folder_)
-        except OSError:
-            return
-        folder_ = os.path.dirname(folder_)
+    start, root = os.path.abspath(start), os.path.abspath(root)
+    if start.startswith(root + os.sep):
+        fileops.remove_empty_folders(start, stop=root)
 
 
 def clearable(library, source, path: str) -> Optional[dict[str, Any]]:
