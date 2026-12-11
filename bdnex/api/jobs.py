@@ -35,6 +35,7 @@ class Busy(RuntimeError):
 
 from bdnex.api import memtrace  # noqa: E402
 from bdnex.formatting import give_back_memory, malloc_in_big_blocks, mebibytes, object_growth, process_memory  # noqa: E402
+from bdnex.importer import textmodel  # noqa: E402  (light: the model's packages are imported only when it is loaded)
 
 logger = logging.getLogger("bdnex.api.jobs")
 task_logger = logging.getLogger("bdnex.task")
@@ -626,6 +627,12 @@ class JobManager:
             for old in finished[:-KEEP_FINISHED]:
                 del self.jobs[old.id]
 
+    def _release_the_model(self) -> None:
+        """The language model of the matcher goes when the last task is over, whether it worked or not. Not while another one runs or waits: it may
+        be using it, and would read it again at its next file."""
+        if not any(job.status in ("running", "queued") for job in list(self.jobs.values())) and textmodel.release():
+            logger.info("the language model was let go (the next import reads it again)")
+
     def _finish(self, job: Job, log, status: str) -> None:
         """Put away a run that is over. A cancel injects ``KeyboardInterrupt`` into the job's thread at any moment: one sent just as the
         run ended could land in here and leave the slot taken (every later job "busy") or the status at "running" for ever. So no
@@ -645,6 +652,7 @@ class JobManager:
                         self._running[job.lane].release()
                 job.status = status
                 before = process_memory() or "?"
+                self._release_the_model()  # (before the memory is handed back to the system: it is most of what a task leaves)
                 kept, alive, in_use, blocks = give_back_memory()
                 big, big_blocks = malloc_in_big_blocks()
                 logger.warning("task %s: #%s %s (%.0f s, server memory %s, %s after giving back what is free, %s Python objects alive, %s malloc in use, %s of it in %s big blocks, %s Python blocks)",

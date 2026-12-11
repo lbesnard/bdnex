@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **The server gives back the memory of the language model** (about 450 MB) once its tasks are over, instead of holding it until it is restarted; the next import reads it again.
+
 - **A series page whose volume numbers fit none of the files** (a second cycle numbered from 1 again) no longer stops at an error: every file can be given an album of the page by hand.
 
 - **← and → go to the previous and next file** while a file's details are open in the Library.

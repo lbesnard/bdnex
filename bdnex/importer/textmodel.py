@@ -177,3 +177,13 @@ def load(folder: str) -> Optional[TextModel]:
                 logger.warning("match.text_model %s is not used: %s", folder, err)
                 _LOADED[key] = None
         return _LOADED[key]
+
+
+def release() -> bool:
+    """Let go of the loaded model: about 450 MB that a server would otherwise hold until it is restarted, for work it only does during an import. The
+    next :func:`load` reads it again (under a second). Whoever is using it keeps it until they are done. True when there was one."""
+    with _LOAD_LOCK:
+        held = [key for key, model in _LOADED.items() if model is not None]  # (a failure to load is kept: not tried, and warned about, again and again)
+        for key in held:
+            del _LOADED[key]
+        return bool(held)
