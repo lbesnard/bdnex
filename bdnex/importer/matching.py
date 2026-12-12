@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Optional
 
+from bdnex.importer import ranker
 from bdnex.importer.source import Candidate
 
 logger = logging.getLogger(__name__)
@@ -43,6 +44,7 @@ class Match:
     doubt: str = ""  # why it must not be applied unasked even with a strong score ("" = no reason to doubt it)
     parts: tuple[str, ...] = ()  # what moved the score after the title score, in words (`bdnex candidates` shows them)
     ceiling: float = 100.0  # what no later bonus (a year, an author) may lift the score above: the caps of a wrong or missing volume
+    chance: float = 0.0  # how likely the ranker (``ranker.py``) thinks this is the album, 0-1; 0: it was not asked
     title_number: bool = False  # the number the file has is a word of this album's title, not a volume (`La Légende des 20 siècles`): its volume is not held against it
 
 
@@ -482,7 +484,9 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     if facts_of is not None:
         matches = adjust_by_facts(matches, path, embedded, facts_of, source)
     before_model = {m.candidate.source_id: m.score for m in matches}
+    word_order = sorted(matches, key=lambda m: m.score, reverse=True)
     matches = adjust_by_text_model(matches, path, source)
+    matches = ranker.reorder(matches, word_order, path, source)  # (another candidate may come first, and be asked about; never a higher score)
     matches = _doubts(source, path, matches, embedded, named, margins=before_model)
     if named is not None:  # the file itself names its album: that is the first choice, whatever the file name says
         matches = [Match(named, 100.0, 100.0)] + [m for m in matches if m.candidate.source_id != named.source_id]
@@ -514,6 +518,8 @@ def _doubts(source, path: str, matches: list[Match], embedded: Optional[dict], n
                - max((was.get(m.candidate.source_id, m.score) for m in matches[1:] if m.candidate.source_id != first.candidate.source_id), default=-1e9))
         if gap < margin:
             reason = f"another album is only {max(gap, 0):.0f} point(s) behind"
+    if not reason:
+        reason = ranker.doubt(matches, source)
     if not reason:
         from bdnex.importer import confirm
 
