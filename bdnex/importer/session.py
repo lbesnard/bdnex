@@ -713,6 +713,9 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
                      "read ahead" if path in self._analysed else "read here")
         if not info.readable or (info.corrupted and self.park):  # (the watch never imports a damaged file: it is rejected once, and not read again until it changes)
             reason = info.problem or "unreadable archive"
+            if self._written_since(path, info):  # (a copy that ended after the read: the next run reads it whole, it is not rejected for good)
+                self._unsettled.add(path)
+                return ImportResult(path, SKIPPED, note=f"it changed while it was read ({reason}): left for the next run")
             self._log(path, REJECTED, note=reason)
             return ImportResult(path, FAILED, note=reason if not info.readable else f"damaged ({reason}): rejected, never imported")
         damaged = f"archive damaged ({info.problem}): `bdnex repair` can try to fix it" if info.corrupted else ""
@@ -889,6 +892,17 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         if found is None or isinstance(found, Exception):
             return analyse_file(path)
         return found
+
+    @staticmethod
+    def _written_since(path: str, info) -> bool:
+        """Is the file not what it was when ``info`` read it (another size or modification time, or gone)? A copy still running at the read looks
+        truncated; the settled wait only covers a copy that was quiet for a while, not one that finished while the file was being read or queued. A
+        rejection is for good (until the file changes), so it must be of the bytes that were read."""
+        try:
+            stat = os.stat(path)
+        except OSError:
+            return True
+        return stat.st_size != info.size or stat.st_mtime != info.mtime
 
     def _duplicate_file(self, path, md5: Optional[str] = None) -> Optional[ImportResult]:
         """Same bytes already registered under another path."""

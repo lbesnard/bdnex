@@ -359,6 +359,47 @@ def test_a_file_rejected_as_damaged_is_not_read_again_until_it_changes(env, tmp_
         assert [r.outcome for r in third.results] == ["failed"]  # looked at again
 
 
+@pytest.mark.parametrize("what", ["size only", "time only"])
+def test_a_copy_that_ends_while_the_file_is_read_is_not_rejected_for_good(env, tmp_path, monkeypatch, what):
+    """A file read half copied looks damaged. If the copy ends after the read but before the verdict is logged, nothing later "changes" the file (its
+    time is older than the log's), so the rejection used to stand for ever. Now the verdict is only for the bytes that were read."""
+    from helpers import FakeSource
+
+    from bdnex.importer import session as session_module
+
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "move")
+    whole = comic(tmp_path / "elsewhere", "whole.cbz").read_bytes()
+    book = inbox / "arriving.cbz"
+    book.write_bytes(whole[: len(whole) // 2])  # (the copy is half done)
+    real = session_module.analyse_file
+
+    def read_then_finish(path):
+        found = real(path)
+        if Path(path) == book:
+            before = os.stat(book)
+            if what == "size only":  # (a copy tool that keeps the file's time: only the size tells)
+                book.write_bytes(whole)
+                os.utime(book, ns=(before.st_atime_ns, before.st_mtime_ns))
+            else:  # (the same number of bytes written over: only the time tells)
+                book.write_bytes(b"x" * before.st_size)
+                os.utime(book, (before.st_mtime - 3600, before.st_mtime - 3600))
+        return found
+
+    monkeypatch.setattr(session_module, "analyse_file", read_then_finish)
+    with Library.for_settings(on) as lib:
+        source = FakeSource(lib, {})
+        source.prepare()
+        first = ImportSession(lib, source=source, settings=on, park=True, steps={"match"}, workers=1).run([str(inbox)])
+        assert [r.outcome for r in first.results] == ["skipped"] and "changed while it was read" in first.results[0].note
+        assert lib.last_import(str(book)) is None  # (nothing logged: no verdict at all)
+        assert book.exists()  # and it is not parked as if it needed you
+        monkeypatch.setattr(session_module, "analyse_file", real)
+        again = ImportSession(lib, source=source, settings=on, park=True, steps={"match"}, workers=1).run([str(inbox)])
+        if what == "size only":  # (it is a whole book now: read again, it is no longer called damaged)
+            assert "rejected" not in (again.results[0].note or "") and (lib.last_import(str(book)) or {}).get("outcome") != "rejected"
+
+
 def test_files_an_earlier_import_registered_where_they_were_are_staged_with_the_rest(env, tmp_path):
     """Library files that are still at `@inbox/...` (an interrupted run, an older version) showed in the Library tree and nowhere else: the watch stages them too."""
     from bdnex.ui import import_cmd

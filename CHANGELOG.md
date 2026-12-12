@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **The folder watch no longer rejects for good a file it read while it was still being copied.** The watch reads a file, and if it looks damaged logs it as rejected and does not read it again until it is written to. A copy that ended after the read but before the verdict was logged left a modification time older than the log, so the whole file stayed rejected. The verdict is now only given for the bytes that were read: a file whose size or time changed since is left for the next run (not logged, not parked).
+
 - **`bdnex komga push` and `show` use half the memory**: a series' record (every album the site lists) was held once per album, and each album's whole page dump too. On a library of 18,000 albums the push peaked at 840 MB; it is now 410 MB, with the same output.
 
 - **Filter the Library by rating**: a Rating group in Filters (4.5 and up, 4 to 4.5, 3 to 4, below 3, not rated), and `rating:3.5..4.2` in the search box (an album nobody rated is no longer "under 3").
