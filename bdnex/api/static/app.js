@@ -220,8 +220,18 @@ const seriesPageLink = name => el("a", { href: "#/series?name=" + encodeURICompo
 
 // The source's rating of an album (out of 5) and the votes it rests on: the stars and the number, or (`ratingMini`, beside a colour dot) one star with the number under it.
 const STARS = r => { const n = Math.min(5, Math.round(r)); return "★".repeat(n) + "☆".repeat(5 - n); };
-const ratingText = (r, votes) => r > 0 ? `${STARS(r)} ${r.toFixed(1)}` + (votes ? ` (${votes} vote${votes === 1 ? "" : "s"})` : "") : "";
-const ratingMini = (r, votes, flat = false) => r > 0 ? el("span", { class: "rating-mini" + (flat ? " flat" : ""), title: ratingText(r, votes) }, el("span", { class: "star", "aria-hidden": "true" }, "★"), el("small", {}, r.toFixed(1))) : null;
+// Two numbers: the site's rating, and the weighted one (the same pulled toward the library's mean the fewer votes it rests on, so 5.0 from two votes does not beat
+// 4.6 from three hundred). Which one is shown, and sorted on, is a choice kept in the browser (`ratingMode`); the tooltip always says both.
+const ratingMode = () => localStorage.getItem("bdnex.rating") === "site" ? "site" : "weighted";
+const ratingShown = (r, w) => ratingMode() === "weighted" && w > 0 ? w : r;
+const ratingSortKey = () => ratingMode() === "weighted" ? "weighted" : "rating";
+const votesText = votes => votes ? ` (${votes} vote${votes === 1 ? "" : "s"})` : "";
+const ratingTip = (r, votes, w) => !(r > 0) ? "" : w > 0 ? `Weighted ${w.toFixed(1)} (the site's ${r.toFixed(1)}${votes ? ` from ${votes} vote${votes === 1 ? "" : "s"}` : ""}, pulled toward the library's mean the fewer votes it has)` : `The site's rating ${r.toFixed(1)}${votesText(votes)}`;
+const ratingText = (r, votes, w) => { const n = ratingShown(r, w); return n > 0 ? `${STARS(n)} ${n.toFixed(1)}` + (n.toFixed(1) === r.toFixed(1) ? votesText(votes) : ` · site ${r.toFixed(1)}${votesText(votes)}`) : ""; };
+const ratingMini = (r, votes, flat = false, w) => { const n = ratingShown(r, w); return n > 0 ? el("span", { class: "rating-mini" + (flat ? " flat" : ""), title: ratingTip(r, votes, w) }, el("span", { class: "star", "aria-hidden": "true" }, "★"), el("small", {}, n.toFixed(1))) : null; };
+// The little box that picks which one; `after` redraws what is on the page.
+const ratingModeSelect = after => { const box = el("select", { class: "rating-mode", "aria-label": "which rating to show and sort by", title: "Which rating to show and sort by. Weighted: the site's rating pulled toward the library's mean when few people voted.",
+  onchange: () => { localStorage.setItem("bdnex.rating", box.value); after(); } }, el("option", { value: "weighted" }, "weighted"), el("option", { value: "site" }, "site")); box.value = ratingMode(); return box; };
 
 const REVIEW_CHUNK = 20;
 // Copy a text to the clipboard (a plain page on http has no navigator.clipboard: a hidden field and the old command do it)
@@ -338,7 +348,7 @@ const VIEWS = {
     const list = el("div", { class: "series" }), status = el("p", { class: "hint", role: "status" });
     const search = el("input", { type: "search", placeholder: "words of the series name", value: name, "aria-label": "series name" });
     const pick = (label, options, value, set) => { const x = el("select", { "aria-label": label, onchange: () => { set(x.value); load(); } }, options.map(([v, t]) => el("option", { value: v }, t))); x.value = value; return x; };
-    const sortBox = pick("sort by", [["name", "Name"], ["missing", "Albums missing"], ["owned", "Albums you have"], ["complete", "Share you have"], ["year", "Latest year"], ["rating", "Rating (average of its albums)"]], ui.sort, v => { ui.sort = v; remember(); });
+    const sortBox = pick("sort by", [["name", "Name"], ["missing", "Albums missing"], ["owned", "Albums you have"], ["complete", "Share you have"], ["year", "Latest year"], ["weighted", "Weighted rating (average of its albums)"], ["rating", "Site rating (average of its albums)"]], ui.sort, v => { ui.sort = v; remember(); });
     const way = el("button", { type: "button", title: "Ascending or descending", onclick: () => { ui.desc = !ui.desc; remember(); way.textContent = ui.desc ? "↓" : "↑"; load(); } }, ui.desc ? "↓" : "↑");
     const genreBox = pick("genre", [["", "All genres"]], "", v => { genre = v; });
     const yearBox = pick("year", [["", "All years"]], "", v => { year = v; });
@@ -360,7 +370,7 @@ const VIEWS = {
       } }, el("strong", {}, s.name), copyButton(s.name, "series name"),
         el("span", { class: "tag " + (s.complete || (s.known != null && !s.missing.length) ? "ok" : s.known == null ? "" : "warn"), title: s.complete ? "You said this series is complete" : "" },
           s.complete ? "complete (by you)" : s.known == null ? "list unknown" : s.missing.length ? `missing ${s.missing.length}` : "complete"),
-        s.rating ? el("span", { class: "rating", title: `The average of the ${s.rated} album${s.rated === 1 ? "" : "s"} of it that the site rated${s.votes ? `, ${s.votes} votes in all` : ""}` }, ratingText(s.rating, s.votes)) : null,
+        s.rating ? el("span", { class: "rating", title: `The average of the ${s.rated} album${s.rated === 1 ? "" : "s"} of it that the site rated${s.votes ? `, ${s.votes} votes in all` : ""}. ` + ratingTip(s.rating, null, s.weighted) }, ratingText(s.rating, s.votes, s.weighted)) : null,
         el("div", { class: "meter" + (s.missing && s.missing.length ? " partial" : "") }, el("i", { style: `width:${pct}%` })),
         el("span", { class: "hint", style: "margin:0;min-width:64px;text-align:right" }, s.known == null ? `${s.owned}` : `${s.owned} / ${s.known}`));
       return el("div", { class: "panel" }, head, body);
@@ -384,7 +394,7 @@ const VIEWS = {
     }
     let typing = 0;
     search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => load(), 300); });
-    const form = el("form", { class: "row wish-filters", onsubmit: e => { e.preventDefault(); clearTimeout(typing); load(); } }, search, el("label", { class: "hint" }, "Sort "), sortBox, way, genreBox, yearBox);
+    const form = el("form", { class: "row wish-filters", onsubmit: e => { e.preventDefault(); clearTimeout(typing); load(); } }, search, el("label", { class: "hint" }, "Sort "), sortBox, way, ratingModeSelect(() => { if (ui.sort === "rating" || ui.sort === "weighted") { ui.sort = ratingSortKey(); sortBox.value = ui.sort; remember(); } load(); }), genreBox, yearBox);
     render(...header("Series", "Click a series to see which volumes you have."), form, ticks, status, list);
     await load(openId);
   } },
@@ -983,7 +993,7 @@ async function albumDialog(id, note) {
     return el("span", {}, filterLink("author", name, name, `All the albums ${name} worked on, in any role`),
       ROLE_FIELDS.has(field) ? el("small", { class: "hint" }, " (", filterLink(field, name, "as " + role.toLowerCase(), `Only the albums where ${name} is ${role.toLowerCase()}`), ")") : null);
   }))]);
-  const rows = [["Series", a.series ? [filterLink("series", a.series), " · ", seriesPageLink(a.series)] : null], ["Year", a.year], ["Language", a.language], ["Rating", ratingText(a.rating, a.extra && a.extra.rating_votes) || null],
+  const rows = [["Series", a.series ? [filterLink("series", a.series), " · ", seriesPageLink(a.series)] : null], ["Year", a.year], ["Language", a.language], ["Rating", ratingText(a.rating, a.extra && a.extra.rating_votes, a.weighted) || null],
     ["Publisher", a.publisher ? filterLink("publisher", a.publisher) : null], ["ISBN", a.isbn],
     ["Genres", (a.genres || []).length ? joined(a.genres.map(g => filterLink("genre", g))) : null], ...credits];
   const dialog = $("#dialog");
@@ -1054,7 +1064,7 @@ async function seriesVolumes(id, redraw, without = []) {  // `without`: the spec
   const shown = s.volumes.filter(v => v.owned || !(v.special || []).some(k => without.includes(k))), hidden = s.volumes.length - shown.length;
   const tiles = shown.map(v => {
     const text = v.volume != null ? String(v.volume) : "·";
-    const tip = `${v.title || ""}${v.owned ? "" : " (missing)"}${v.rating ? " · " + ratingText(v.rating, v.votes) : ""}`;
+    const tip = `${v.title || ""}${v.owned ? "" : " (missing)"}${v.rating ? " · " + ratingText(v.rating, v.votes, v.weighted) : ""}`;
     if (v.owned && v.album_id) return el("button", { class: "vol", title: tip, onclick: () => albumDialog(v.album_id) }, text);
     const page = el(safeUrl(v.url) ? "a" : "span", { class: "vol missing" + (v.wanted ? " wanted" : ""), title: tip, href: safeUrl(v.url), target: safeUrl(v.url) ? "_blank" : null, rel: safeUrl(v.url) ? "noopener" : null }, text);
     if (!v.url) return page;

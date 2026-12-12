@@ -443,6 +443,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         if found is None:
             raise HTTPException(404, f"no album {album_id}")
         found["files"] = lib.files_for_album(album_id)
+        found["weighted"] = ratings.weighted(found.get("rating"), ratings.votes_of(found), ratings.library_mean(lib.conn))
         from bdnex.library.models import effective
 
         found["in_use"] = {key: effective(found, key) for key in ("collection", "cycle")}  # what the edit form shows: yours, else the site's
@@ -708,7 +709,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     def series(name: str = Query("", description="words of the series name"), missing: bool = False,
                genre: str = Query("", max_length=100, description="a genre of the albums you have of it"),
                year: Optional[int] = Query(None, description="a year of the albums you have of it"),
-               sort: str = Query("name", description="name, missing, owned, complete (share you have), year (latest) or rating (the average of its albums)"), desc: bool = False,
+               sort: str = Query("name", description="name, missing, owned, complete (share you have), year (latest) or rating (the average of its albums) or weighted (the same with few votes counting for less)"), desc: bool = False,
                without: str = Query("", description="`integrale`, `hs`, `other` (comma-separated): left out of the counts and of what is missing"),
                lib: Library = Depends(library)):
         try:
@@ -745,6 +746,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             "SELECT a.id, a.source_id, a.title, a.volume, a.alternate_number, a.cover_file, a.url, a.rating, json_extract(a.extra, '$.rating_votes') AS votes, "
             "(SELECT COUNT(*) FROM files f WHERE f.album_id = a.id) AS files FROM albums a WHERE a.series_id = ?", (series_id,))}
         wished = lib.wished_ids()
+        mean = ratings.library_mean(lib.conn)
         volumes = []
         for entry in known if known is not None else []:
             have = mine.pop(str(entry["source_id"]), None)
@@ -752,12 +754,14 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                             "special": sorted(series_list.special_kinds(entry.get("volume"), entry.get("title"))),
                             "album_id": have["id"] if have else None, "owned": bool(have and have["files"]),
                             "wanted": bool(have and have["id"] in wished), "has_cover": bool(have and have["cover_file"]),
-                            "rating": ratings.rated(have["rating"]) if have else None, "votes": have["votes"] if have and isinstance(have["votes"], int) else None})
+                            "rating": ratings.rated(have["rating"]) if have else None, "votes": have["votes"] if have and isinstance(have["votes"], int) else None,
+                            "weighted": ratings.weighted(have["rating"], have["votes"] if isinstance(have["votes"], int) else None, mean) if have else None})
         for have in mine.values():  # albums of the series the source's list does not show (or no list at all)
             volumes.append({"volume": have["volume"], "title": have["title"], "url": have["url"], "album_id": have["id"],
                             "special": sorted(series_list.special_kinds(have["volume"], have["alternate_number"])),
                             "owned": bool(have["files"]), "wanted": have["id"] in wished, "has_cover": bool(have["cover_file"]),
-                            "rating": ratings.rated(have["rating"]), "votes": have["votes"] if isinstance(have["votes"], int) else None})
+                            "rating": ratings.rated(have["rating"]), "votes": have["votes"] if isinstance(have["votes"], int) else None,
+                            "weighted": ratings.weighted(have["rating"], have["votes"] if isinstance(have["votes"], int) else None, mean)})
         volumes.sort(key=lambda v: (v["volume"] is None, v["volume"] or 0, v["title"] or ""))
         return {"id": row["id"], "name": row["name"], "url": row["url"], "list_known": known is not None, "complete": bool(row["complete"]), "volumes": volumes}
 

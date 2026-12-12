@@ -63,3 +63,38 @@ def test_every_sortable_column_runs(library):
     settings = build_settings({"config_version": 2, "collection_path": str(root)})[0]
     for column in browse.SORTABLE:
         assert len(browse.rows_for_many(lib, settings, [], None, 100, 0, column, True)) == 6
+
+
+@pytest.fixture
+def voted(tmp_path):
+    """Two albums of one rating: the one with few votes is pulled toward the mean, the other is not."""
+    lib = Library(tmp_path / "v.sqlite")
+    root = tmp_path / "comics"
+    root.mkdir()
+    for name, mark, votes in (("thin", 5.0, 2), ("solid", 4.6, 300), ("mid", 3.0, 40), ("unvoted", 4.0, None)):
+        (root / f"{name}.cbz").write_bytes(name.encode())
+        album = lib.add_album(AlbumInfo("bedetheque", name, name.title(), series=SeriesInfo("bedetheque", name, name), volume=1, rating=mark,
+                                        extra={"rating_votes": votes} if votes is not None else {}))
+        lib.add_file(str(root / f"{name}.cbz"), album)
+    return lib, root
+
+
+def test_the_weighted_rating_can_be_sorted_and_searched(voted):
+    lib, root = voted
+    settings = build_settings({"config_version": 2, "collection_path": str(root)})[0]
+    names = lambda **kw: [r.path.rsplit("/", 1)[-1][:-4] for r in browse.rows_for_many(lib, settings, [], None, 100, 0, **kw)]  # noqa: E731
+    assert names(sort="rating", desc=True) == ["thin", "solid", "unvoted", "mid"]  # (the site's number: the two votes win)
+    assert names(sort="weighted", desc=True) == ["solid", "thin", "unvoted", "mid"]  # (the weighted one: the three hundred votes win, and two votes are pulled down from 5.0 to 4.3)
+    assert titles(lib.query(["weighted:4.5.."])) == ["Solid"]
+    assert titles(lib.query(["rating:4.5.."])) == ["Solid", "Thin"]
+
+
+def test_a_row_carries_the_weighted_rating(voted):
+    from bdnex import ratings
+
+    lib, root = voted
+    settings = build_settings({"config_version": 2, "collection_path": str(root)})[0]
+    rows = {r.path.rsplit("/", 1)[-1][:-4]: r for r in browse.rows_for_many(lib, settings, [], None, 100, 0)}
+    mean = ratings.library_mean(lib.conn)
+    assert rows["thin"].weighted == pytest.approx(ratings.weighted(5.0, 2, mean)) and rows["thin"].weighted < rows["thin"].rating
+    assert rows["unvoted"].weighted == 4.0

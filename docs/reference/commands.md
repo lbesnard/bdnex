@@ -370,7 +370,7 @@ corrupted, cover, coverartist, cycle, dpi, edition, embedded, fileid, filename,
 filepages, files, format, genre, id, inker, isbn, kind, language, letterer, md5,
 metadata, pages, partial, path, penciller, publisher, rating, relation, review,
 series, size, source, spare, staged, subseries, summary, tagged, title, url, volume,
-writer, year
+weighted, writer, year
 
 Examples:
   bdnex ls series:nains                                           the albums of a series

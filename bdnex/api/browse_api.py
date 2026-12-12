@@ -208,7 +208,7 @@ def row_json(row) -> dict[str, Any]:
             "album_id": row.album_id, "album_url": row.album_url, "score": row.score, "cover": row.cover, "link": row.link,
             "level": browse.level_of(row.link, row.previous), "review": row.previous, "why": row.why, "facts": row.facts,
             "dest": row.dest, "spare": row.spare, "format": row.format, "edition": row.edition, "kind": row.album_kind, "volume": row.volume, "category": row.category,
-            "rating": row.rating, "votes": row.votes}
+            "rating": row.rating, "votes": row.votes, "weighted": row.weighted}
 
 
 def details_of(file: dict[str, Any], album: Optional[dict[str, Any]], cover_exists: bool = False) -> dict[str, Any]:
@@ -377,7 +377,10 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
 
         options = editions.editions_of(lib, album)  # offline: the album's data or its stored page
         chosen = editions.find(options, file.get("edition"))
-        return {**details_of(file, album), "favorite": file_id in browse.favorite_ids(lib, [file_id]), "same_album": twins.same_album(lib, file),  # (its album's other files and version links, to go there)
+        shown = details_of(file, album)
+        if shown["album"]:
+            shown["album"]["weighted"] = ratings.weighted(album.get("rating"), ratings.votes_of(album), ratings.library_mean(lib.conn))
+        return {**shown, "favorite": file_id in browse.favorite_ids(lib, [file_id]), "same_album": twins.same_album(lib, file),  # (its album's other files and version links, to go there)
                 "editions": {"count": len(options), "chosen": editions.name(chosen) if chosen else None, "chosen_id": str(chosen["id"]) if chosen else None,
                              "chosen_cover": bool(chosen and album and editions.cover_file(settings, album, chosen))}}  # (the card shows that edition's cover once it is on disk)
 

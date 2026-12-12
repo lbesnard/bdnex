@@ -76,3 +76,23 @@ def test_the_files_list_sorts_on_the_server(rated):
     asc = [i["rating"] for i in web.get("/api/browse/files", params={"sort": "rating"}).json()["items"]]
     desc = [i["rating"] for i in web.get("/api/browse/files", params={"sort": "rating", "desc": "true"}).json()["items"]]
     assert asc == sorted(asc, key=lambda r: (r in (None, 0), r or 0)) and len(asc) == len(desc)
+
+
+def test_the_weighted_rating_is_in_the_files_the_series_the_volumes_and_the_album(rated):
+    from bdnex import ratings
+
+    settings, path, album = rated
+    web = client(settings)
+    with Library.for_settings(settings, readonly=True) as lib:
+        mean = ratings.library_mean(lib.conn)
+    series = by_name(web)
+    assert series["Bon"]["weighted"] == pytest.approx(ratings.weighted_average([(4.5, 20), (3.5, 10)], mean))
+    assert series["Autre"]["weighted"] is None
+    # a series with one rating from two votes goes under one with many votes, only in the weighted order
+    names = lambda sort: [s["name"] for s in web.get("/api/series", params={"sort": sort, "desc": "true"}).json()["items"]]  # noqa: E731
+    assert names("weighted")[:2] == ["Bon", "Moyen"]
+    volumes = web.get(f"/api/series/{series['Bon']['id']}").json()["volumes"]
+    assert volumes[0]["weighted"] == pytest.approx(ratings.weighted(4.5, 20, mean))
+    item = next(i for i in web.get("/api/browse/files").json()["items"] if i["path"].endswith(path.rsplit("/", 1)[-1]))
+    assert "weighted" in item
+    assert "weighted" in web.get(f"/api/albums/{album}").json()

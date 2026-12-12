@@ -772,7 +772,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
-          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), ratingMini(item.rating, item.votes, true), readOver(item), heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
+          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted), readOver(item), heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
       el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
       state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
     table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
@@ -786,7 +786,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("td", { onclick: e => { if (!modified(e)) e.stopPropagation(); } }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
         onclick: e => tick(index, e.target.checked, e.shiftKey) })),
-      el("td", {}, dot(item.level), ratingMini(item.rating, item.votes, true)),
+      el("td", {}, dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted)),
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
       el("td", {}, heart(item, drawTable), formatBadge(item.format), " ", item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
         el("div", { class: "sub" }, item.album || "no album"), item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : null),
@@ -795,7 +795,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       el("td", { class: "dest" }, item.dest || "")));
     table.replaceChildren(el("table", { class: "lib-table" }, el("thead", {}, el("tr", {}, el("th", {}, el("input", { type: "checkbox", "aria-label": "tick the files shown", checked: state.items.length && state.items.every(i => state.ticked.has(i.file_id)),
         onclick: e => { state.items.forEach(i => e.target.checked ? state.ticked.add(i.file_id) : state.ticked.delete(i.file_id)); drawTable(); drawBar(); } })),
-      el("th", {}, sortHead("colour", "●", "colour"), " ", sortHead("rating", "★", "star rating")),
+      el("th", {}, sortHead("colour", "●", "colour"), " ", sortHead(ratingSortKey(), "★", "rating"), " ", ratingModeSelect(changedRating)),
       ...[["file", "File"], ["album", "Album"], ["link", "Link"], ["score", "Score"], ["review", "Review"], ["", "Would go to"]].map(([key, h]) => el("th", {}, key ? sortHead(key, h, h.toLowerCase()) : h)))),
       el("tbody", {}, rows)));
     drawBar();
@@ -808,6 +808,11 @@ async function drawLibrary(params, page = { id: "library" }) {
     return el("button", { class: "sort-head" + (on ? " on" : ""), title: "Sort by " + what + (on ? (state.desc ? " (now Z→A, click for the path order)" : " (now A→Z, click to turn it round)") : ""), "aria-sort": on ? (state.desc ? "descending" : "ascending") : "none",
       onclick: e => { e.stopPropagation(); if (!on) { state.sort = key; state.desc = false; } else if (!state.desc) state.desc = true; else { state.sort = ""; state.desc = false; } load(false); } },
       label, on ? (state.desc ? " ▼" : " ▲") : "");
+  }
+
+  // The little box of the ★ header changed which rating is shown: what is sorted by a rating follows, and the stars everywhere are drawn again.
+  function changedRating() {
+    if (state.sort === "rating" || state.sort === "weighted") { state.sort = ratingSortKey(); load(false); } else { drawTable(); drawDetail(); }
   }
 
   // ---------------------------------------------------------------- ticking files
@@ -957,10 +962,10 @@ async function drawLibrary(params, page = { id: "library" }) {
         el("figure", { class: "has-read" }, el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover`, "file"), readOver(item)), el("figcaption", {}, "the file")),
         albumFigure),
       el("div", { class: "r-text" },
-        el("h3", {}, dot(item.level), ratingMini(item.rating, item.votes), " ", item.album || "(no album)", " ", heart(item, () => { drawDetail(); drawTable(); })),
+        el("h3", {}, dot(item.level), ratingMini(item.rating, item.votes, false, item.weighted), " ", item.album || "(no album)", " ", heart(item, () => { drawDetail(); drawTable(); })),
         // the folder of the file is a link: the Library lists that folder, to see that every file in it is matched
         el("p", { class: "path" }, item.folder != null ? [el("a", { href: "#/library?folder=" + encodeURIComponent(item.folder), title: "Every file of this folder, in the Library" }, item.path.slice(0, item.path.length - item.name.length - 1) || "/"), "/" + item.name] : item.path),
-        item.rating ? el("p", { class: "rating" }, ratingText(item.rating, item.votes)) : null,
+        item.rating ? el("p", { class: "rating", title: ratingTip(item.rating, item.votes, item.weighted) }, ratingText(item.rating, item.votes, item.weighted)) : null,
         sameBox,
         editionBox,
         factBox,
