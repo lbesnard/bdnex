@@ -947,9 +947,10 @@ async function drawLibrary(params, page = { id: "library" }) {
         el("figure", { class: "has-read" }, el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover`, "file"), readOver(item)), el("figcaption", {}, "the file")),
         albumFigure),
       el("div", { class: "r-text" },
-        el("h3", {}, dot(item.level), " ", item.album || "(no album)", " ", heart(item, () => { drawDetail(); drawTable(); })),
+        el("h3", {}, dot(item.level), ratingMini(item.rating, item.votes), " ", item.album || "(no album)", " ", heart(item, () => { drawDetail(); drawTable(); })),
         // the folder of the file is a link: the Library lists that folder, to see that every file in it is matched
         el("p", { class: "path" }, item.folder != null ? [el("a", { href: "#/library?folder=" + encodeURIComponent(item.folder), title: "Every file of this folder, in the Library" }, item.path.slice(0, item.path.length - item.name.length - 1) || "/"), "/" + item.name] : item.path),
+        item.rating ? el("p", { class: "rating" }, ratingText(item.rating, item.votes)) : null,
         sameBox,
         editionBox,
         factBox,

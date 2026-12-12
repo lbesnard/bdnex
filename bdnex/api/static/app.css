@@ -803,3 +803,10 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 /* one tick, on the line of its text: every `.done` button gets one drawn before it, and `.tick` is also the row of a checkbox */
 .admin-menu .admin-backup.done::before { content: none; }
 .admin-menu .admin-backup .tick { display: inline; }
+
+/* the source's rating: one star over the number beside a colour dot, and the stars in a line */
+.rating-mini { display: inline-flex; flex-direction: column; align-items: center; line-height: 1; margin: 0 6px; vertical-align: middle; }
+.rating-mini .star { color: #d9a400; font-size: 0.9em; }
+.rating-mini small { font-size: 0.65em; font-weight: normal; opacity: 0.85; }
+.rating { color: #d9a400; white-space: nowrap; }
+.s-head .rating { margin: 0 8px; font-size: 0.85em; }

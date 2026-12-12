@@ -16,6 +16,7 @@ from typing import Any, Optional
 from fastapi import Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
+from bdnex import ratings
 from bdnex.library import Library, browse, bulk, folders, journal, labels, manual
 from bdnex.organizer import template as tpl
 
@@ -206,7 +207,8 @@ def row_json(row) -> dict[str, Any]:
     return {"file_id": row.file_id, "path": row.path, "name": row.path.rsplit("/", 1)[-1], "folder": row.stored_folder, "album": row.album,
             "album_id": row.album_id, "album_url": row.album_url, "score": row.score, "cover": row.cover, "link": row.link,
             "level": browse.level_of(row.link, row.previous), "review": row.previous, "why": row.why, "facts": row.facts,
-            "dest": row.dest, "spare": row.spare, "format": row.format, "edition": row.edition, "kind": row.album_kind, "volume": row.volume, "category": row.category}
+            "dest": row.dest, "spare": row.spare, "format": row.format, "edition": row.edition, "kind": row.album_kind, "volume": row.volume, "category": row.category,
+            "rating": row.rating, "votes": row.votes}
 
 
 def details_of(file: dict[str, Any], album: Optional[dict[str, Any]], cover_exists: bool = False) -> dict[str, Any]:
@@ -226,7 +228,8 @@ def details_of(file: dict[str, Any], album: Optional[dict[str, Any]], cover_exis
         out["album"] = {"id": album.get("id"), "title": album.get("title"), "series": (album.get("series_record") or {}).get("name") or album.get("series"),
                         "volume": album.get("volume"), "year": album.get("year"), "publisher": album.get("publisher"), "language": album.get("language"),
                         "pages": album.get("pages"), "authors": credits_line(album), "credits": credit_list(album), "summary": (album.get("summary") or "")[:400], "url": album.get("url"),
-                        "has_cover": cover_exists}
+                        "has_cover": cover_exists,
+                        "rating": album.get("rating") or None, "votes": ratings.votes_of(album)}
     return out
 
 

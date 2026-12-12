@@ -40,6 +40,10 @@ OTHERS = (("duplicates", "several files for one album"), ("versions", "a version
           ("Komga to update", "the album changed since the book was sent to Komga (`komga push`): send it again"))
 FAVORITE = (("yes", "the files you marked with the heart (the mark `favorite`)"), ("no", "the others"))
 FAVORITE_SQL = {"yes": "f.id IN (SELECT file_id FROM file_attrs WHERE key = 'favorite')", "no": "f.id NOT IN (SELECT file_id FROM file_attrs WHERE key = 'favorite')"}
+RATING = (("4.5 and up", "the site's rating of the album, out of 5"), ("4 to 4.5", "at least 4, under 4.5"), ("3 to 4", "at least 3, under 4"),
+          ("below 3", "rated, under 3"), ("not rated", "no album, or nobody rated it"))
+RATING_SQL = {"4.5 and up": "a.rating >= 4.5", "4 to 4.5": "(a.rating >= 4 AND a.rating < 4.5)", "3 to 4": "(a.rating >= 3 AND a.rating < 4)",
+              "below 3": "(a.rating > 0 AND a.rating < 3)", "not rated": "COALESCE(a.rating, 0) = 0"}
 ADDED = (("last day", "put in the library in the last 24 hours"), ("last 7 days", "put in the library in the last week"),
          ("last 30 days", "put in the library in the last month"))
 ADDED_SQL = {"last day": "f.added >= datetime('now', '-1 day')", "last 7 days": "f.added >= datetime('now', '-7 days')",
@@ -74,8 +78,8 @@ def imported_where(scoped: str) -> str:
     return "(" + " OR ".join(parts) + ")"
 
 
-DESCRIBED = {name: text for group in (LINKS, COLOURS, REVIEWS, OTHERS, FAVORITE, ADDED, QUALITY) for name, text in group}
-NO_LETTERS = ("Colour", "Link", "Review", "Favorite", "Other", "Added", "Quality")  # short groups: always a plain list, with what each value means
+DESCRIBED = {name: text for group in (LINKS, COLOURS, REVIEWS, OTHERS, FAVORITE, ADDED, RATING, QUALITY) for name, text in group}
+NO_LETTERS = ("Colour", "Link", "Review", "Favorite", "Other", "Added", "Rating", "Quality")  # short groups: always a plain list, with what each value means
 LATEST_CHANGE = ("(CASE WHEN a.changed_at IS NULL THEN f.changed_at WHEN f.changed_at IS NULL THEN a.changed_at "
                  "WHEN a.changed_at > f.changed_at THEN a.changed_at ELSE f.changed_at END)")  # when the album or the file last changed (NULL: not since schema v23)
 OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM files WHERE album_id IS NOT NULL GROUP BY album_id HAVING COUNT(*) > 1))",
@@ -85,7 +89,7 @@ OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM 
              "tags to write": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.written_at IS NULL OR {LATEST_CHANGE} > f.written_at))",
              "Komga to update": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.komga_at IS NULL OR {LATEST_CHANGE} > f.komga_at))"}
 JOINS = "FROM files f LEFT JOIN albums a ON a.id = f.album_id LEFT JOIN series s ON s.id = a.series_id"
-GROUPS = ("Colour", "Link", "Review", "Favorite", "Other", "Added", "Quality", "Kind", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
+GROUPS = ("Colour", "Link", "Review", "Favorite", "Other", "Added", "Rating", "Quality", "Kind", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
 COLOUR_OF = {"auto matched": "cyan", "manual": "cyan", "medium match": "orange", "doubtful": "red", "no album": "red"}  # for a file not confirmed
 
 
@@ -162,6 +166,8 @@ def _text_condition(group: str, value: str, strong: float = 90.0) -> tuple[str, 
         return FAVORITE_SQL[value], []
     if group == "Added":
         return ADDED_SQL[value], []
+    if group == "Rating":
+        return RATING_SQL[value], []
     if group == "Imported":  # (only ever built by the Imports page's scope, never typed)
         return imported_where(value), []
     if group == "Quality":
@@ -201,6 +207,7 @@ def facets(library, strong: float = 90.0, scope: Optional[str] = None) -> dict[s
     found["Other"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {OTHER_SQL[name]}").fetchone()[0]) for name, _ in OTHERS]
     found["Favorite"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {FAVORITE_SQL[name]}").fetchone()[0]) for name, _ in FAVORITE]
     found["Added"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {ADDED_SQL[name]}").fetchone()[0]) for name, _ in ADDED]
+    found["Rating"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {RATING_SQL[name]}").fetchone()[0]) for name, _ in RATING]
     found["Quality"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {_text_condition('Quality', name)[0]}", _text_condition("Quality", name)[1]).fetchone()[0])
                         for name, _ in QUALITY]
     rows = lambda sql: [(r[0], r[1]) for r in conn.execute(sql) if r[0] is not None]  # noqa: E731
@@ -292,7 +299,7 @@ def _rows(library, rows, planned: Optional[dict[int, str]]) -> Batch:
         row = Row(path, folder_of(path), _label(r), r["album_id"], r["url"], r["score"], r["cover_score"], kind, why, r["id"],
                   previous=r["checked"] or "", dest=(planned or {}).get(r["id"], ""), album_kind=r["kind"] or "", volume=r["volume"],
                   category=r["category"] or "", spare=bool(r["spare"]), link=r["link"], edition=r["edition"], format=r["format"] or "",
-                  stored_folder=folder_of_stored(r["path"]))
+                  rating=r["rating"] or None, votes=r["votes"] if isinstance(r["votes"], int) else None, stored_folder=folder_of_stored(r["path"]))
         from bdnex.formatting import human_size
 
         row.facts = (f"file: {(r['format'] or '').upper()} · {r['page_count'] or '?'} pages" + (f" · {human_size(r['size'])}" if r["size"] else "")
@@ -303,7 +310,7 @@ def _rows(library, rows, planned: Optional[dict[int, str]]) -> Batch:
 
 def select_sql(strong: float) -> str:
     return (f"SELECT f.id, f.path, f.album_id, f.review, f.cover_score, f.spare, f.corrupted, f.format, f.page_count, f.size, f.edition, "
-            "a.kind, a.volume, a.title, a.alternate_number, a.category, a.url, s.name AS series, "
+            "a.kind, a.volume, a.title, a.alternate_number, a.category, a.url, s.name AS series, a.rating, json_extract(a.extra, '$.rating_votes') AS votes, "
             f"(SELECT value FROM file_attrs x WHERE x.file_id = f.id AND x.key = 'checked') AS checked, {SCORE_SQL} AS score, "
             f"{link_sql(strong)} AS link {JOINS}")
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable, Optional
 
+from bdnex import ratings
 from bdnex.library.query import fold
 
 SPECIALS = ("integrale", "hs", "other")
@@ -44,7 +45,8 @@ SORTS = {"name": lambda r: (fold(r["name"]),),
          "missing": lambda r: (len(r["missing"] or []), fold(r["name"])),
          "owned": lambda r: (r["owned"], fold(r["name"])),
          "complete": lambda r: (_share(r), fold(r["name"])),
-         "year": lambda r: (r["year"] or 0, fold(r["name"]))}
+         "year": lambda r: (r["year"] or 0, fold(r["name"])),
+         "rating": lambda r: (r["rating"] or 0, r["votes"], fold(r["name"]))}  # (a series nobody rated is last when it is the best that is asked for)
 
 
 def listing(library, words: Iterable[str] = (), missing: bool = False, genre: str = "", year: Optional[int] = None,
@@ -69,9 +71,14 @@ def listing(library, words: Iterable[str] = (), missing: bool = False, genre: st
         years.setdefault(series_id, set()).add(y)
 
     every = library.series_overview(without=without)
+    marks: dict[int, list[tuple[float, Optional[int]]]] = {}
+    for series_id, mark, votes in library.conn.execute(
+            "SELECT series_id, rating, json_extract(extra, '$.rating_votes') FROM albums WHERE series_id IS NOT NULL AND rating > 0"):
+        marks.setdefault(series_id, []).append((mark, votes if isinstance(votes, int) else None))
     genre_count: dict[str, int] = {}
     year_count: dict[int, int] = {}
     for row in every:
+        row["rating"], row["rated"], row["votes"] = ratings.average(marks.get(row["id"], ()))  # (the albums the library knows: not the ones of the site's list)
         row["genres"] = sorted(genres.get(row["id"], ()), key=fold)
         mine = years.get(row["id"], set())
         row["year"] = max(mine, default=None)

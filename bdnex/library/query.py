@@ -94,7 +94,7 @@ TEXT_FIELDS = {"title": "a.title", "series": "s.name", "publisher": "pub.name", 
                "collection": "a.collection", "cycle": "a.cycle", "category": "a.category", "relation": "a.relation"}
 FILE_TEXT_FIELDS = {"path": "f.path", "filename": "basename(f.path)", "format": "f.format", "md5": "f.md5",
                     "embedded": "COALESCE(f.embedded, '')", "edition": "COALESCE(f.edition, '')"}
-NUMERIC_FIELDS = {"id": "a.id", "year": "a.year", "volume": "a.volume", "pages": "a.pages", "rating": "a.rating"}
+NUMERIC_FIELDS = {"id": "a.id", "year": "a.year", "volume": "a.volume", "pages": "a.pages", "rating": "NULLIF(a.rating, 0)"}  # (0: nobody rated it)
 FILE_NUMERIC_FIELDS = {"fileid": "f.id", "size": "f.size", "filepages": "f.page_count", "cover": "f.cover_score", "dpi": "f.dpi"}
 BOOL_FIELDS = {"partial": "COALESCE(json_extract(a.extra, '$.partial'), 0)",
                "complete": "(1 - COALESCE(json_extract(a.extra, '$.partial'), 0))"}  # its page was read

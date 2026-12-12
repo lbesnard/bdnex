@@ -218,6 +218,11 @@ function filterLink(field, value, text, hint) {
 const seriesPageLink = name => el("a", { href: "#/series?name=" + encodeURIComponent(name), class: "series-page-link", title: `${name}: which volumes you have and which are missing`,
   onclick: () => { const d = $("#dialog"); if (d.open) d.close(); } }, "what’s missing?");
 
+// The source's rating of an album (out of 5) and the votes it rests on: the stars and the number, or (`ratingMini`, beside a colour dot) one star with the number under it.
+const STARS = r => { const n = Math.min(5, Math.round(r)); return "★".repeat(n) + "☆".repeat(5 - n); };
+const ratingText = (r, votes) => r > 0 ? `${STARS(r)} ${r.toFixed(1)}` + (votes ? ` (${votes} vote${votes === 1 ? "" : "s"})` : "") : "";
+const ratingMini = (r, votes) => r > 0 ? el("span", { class: "rating-mini", title: ratingText(r, votes) }, el("span", { class: "star", "aria-hidden": "true" }, "★"), el("small", {}, r.toFixed(1))) : null;
+
 const REVIEW_CHUNK = 20;
 // Copy a text to the clipboard (a plain page on http has no navigator.clipboard: a hidden field and the old command do it)
 async function copyText(text, said) {  // `said`: what the toast says (a long text is not repeated)
@@ -333,7 +338,7 @@ const VIEWS = {
     const list = el("div", { class: "series" }), status = el("p", { class: "hint", role: "status" });
     const search = el("input", { type: "search", placeholder: "words of the series name", value: name, "aria-label": "series name" });
     const pick = (label, options, value, set) => { const x = el("select", { "aria-label": label, onchange: () => { set(x.value); load(); } }, options.map(([v, t]) => el("option", { value: v }, t))); x.value = value; return x; };
-    const sortBox = pick("sort by", [["name", "Name"], ["missing", "Albums missing"], ["owned", "Albums you have"], ["complete", "Share you have"], ["year", "Latest year"]], ui.sort, v => { ui.sort = v; remember(); });
+    const sortBox = pick("sort by", [["name", "Name"], ["missing", "Albums missing"], ["owned", "Albums you have"], ["complete", "Share you have"], ["year", "Latest year"], ["rating", "Rating (average of its albums)"]], ui.sort, v => { ui.sort = v; remember(); });
     const way = el("button", { type: "button", title: "Ascending or descending", onclick: () => { ui.desc = !ui.desc; remember(); way.textContent = ui.desc ? "↓" : "↑"; load(); } }, ui.desc ? "↓" : "↑");
     const genreBox = pick("genre", [["", "All genres"]], "", v => { genre = v; });
     const yearBox = pick("year", [["", "All years"]], "", v => { year = v; });
@@ -355,6 +360,7 @@ const VIEWS = {
       } }, el("strong", {}, s.name), copyButton(s.name, "series name"),
         el("span", { class: "tag " + (s.complete || (s.known != null && !s.missing.length) ? "ok" : s.known == null ? "" : "warn"), title: s.complete ? "You said this series is complete" : "" },
           s.complete ? "complete (by you)" : s.known == null ? "list unknown" : s.missing.length ? `missing ${s.missing.length}` : "complete"),
+        s.rating ? el("span", { class: "rating", title: `The average of the ${s.rated} album${s.rated === 1 ? "" : "s"} of it that the site rated${s.votes ? `, ${s.votes} votes in all` : ""}` }, ratingText(s.rating, s.votes)) : null,
         el("div", { class: "meter" + (s.missing && s.missing.length ? " partial" : "") }, el("i", { style: `width:${pct}%` })),
         el("span", { class: "hint", style: "margin:0;min-width:64px;text-align:right" }, s.known == null ? `${s.owned}` : `${s.owned} / ${s.known}`));
       return el("div", { class: "panel" }, head, body);
@@ -977,7 +983,7 @@ async function albumDialog(id, note) {
     return el("span", {}, filterLink("author", name, name, `All the albums ${name} worked on, in any role`),
       ROLE_FIELDS.has(field) ? el("small", { class: "hint" }, " (", filterLink(field, name, "as " + role.toLowerCase(), `Only the albums where ${name} is ${role.toLowerCase()}`), ")") : null);
   }))]);
-  const rows = [["Series", a.series ? [filterLink("series", a.series), " · ", seriesPageLink(a.series)] : null], ["Year", a.year], ["Language", a.language],
+  const rows = [["Series", a.series ? [filterLink("series", a.series), " · ", seriesPageLink(a.series)] : null], ["Year", a.year], ["Language", a.language], ["Rating", ratingText(a.rating, a.extra && a.extra.rating_votes) || null],
     ["Publisher", a.publisher ? filterLink("publisher", a.publisher) : null], ["ISBN", a.isbn],
     ["Genres", (a.genres || []).length ? joined(a.genres.map(g => filterLink("genre", g))) : null], ...credits];
   const dialog = $("#dialog");
@@ -1048,7 +1054,7 @@ async function seriesVolumes(id, redraw, without = []) {  // `without`: the spec
   const shown = s.volumes.filter(v => v.owned || !(v.special || []).some(k => without.includes(k))), hidden = s.volumes.length - shown.length;
   const tiles = shown.map(v => {
     const text = v.volume != null ? String(v.volume) : "·";
-    const tip = `${v.title || ""}${v.owned ? "" : " (missing)"}`;
+    const tip = `${v.title || ""}${v.owned ? "" : " (missing)"}${v.rating ? " · " + ratingText(v.rating, v.votes) : ""}`;
     if (v.owned && v.album_id) return el("button", { class: "vol", title: tip, onclick: () => albumDialog(v.album_id) }, text);
     const page = el(safeUrl(v.url) ? "a" : "span", { class: "vol missing" + (v.wanted ? " wanted" : ""), title: tip, href: safeUrl(v.url), target: safeUrl(v.url) ? "_blank" : null, rel: safeUrl(v.url) ? "noopener" : null }, text);
     if (!v.url) return page;

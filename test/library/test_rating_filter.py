@@ -1,0 +1,41 @@
+"""Filtering on the site's rating: the query language (`rating:4..`) and the Library's Filters group."""
+
+import pytest
+
+from bdnex.config import build_settings
+from bdnex.library import AlbumInfo, Library, SeriesInfo, browse
+
+
+@pytest.fixture
+def library(tmp_path):
+    lib = Library(tmp_path / "lib.sqlite")
+    root = tmp_path / "comics"
+    root.mkdir()
+    paths = {}
+    for name, mark in (("top", 4.8), ("good", 4.2), ("fair", 3.5), ("poor", 2.0), ("zero", 0.0), ("none", None)):
+        paths[name] = str(root / f"{name}.cbz")
+        (root / f"{name}.cbz").write_bytes(name.encode())
+        album = lib.add_album(AlbumInfo("bedetheque", name, name.title(), series=SeriesInfo("bedetheque", name, name), volume=1, rating=mark))
+        lib.add_file(paths[name], album)
+    return lib, root, paths
+
+
+def titles(rows):
+    return sorted(r["title"] for r in rows)
+
+
+def test_rating_ranges_in_the_query_language(library):
+    lib, _, _ = library
+    assert titles(lib.query(["rating:4.."])) == ["Good", "Top"]
+    assert titles(lib.query(["rating:..3"])) == ["Poor"]          # 0 means nobody rated it: it is not "under 3"
+    assert titles(lib.query(["rating:3..4.5"])) == ["Fair", "Good"]
+    assert titles(lib.query(["rating:4.2"])) == ["Good"]
+
+
+def test_the_rating_filter_counts_and_lists_the_files(library):
+    lib, root, paths = library
+    settings = build_settings({"config_version": 2, "collection_path": str(root)})[0]
+    assert dict(browse.facets(lib)["Rating"]) == {"4.5 and up": 1, "4 to 4.5": 1, "3 to 4": 1, "below 3": 1, "not rated": 2}
+    for value, name in (("4.5 and up", "top"), ("4 to 4.5", "good"), ("3 to 4", "fair"), ("below 3", "poor")):
+        assert [r.path for r in browse.rows_for(lib, settings, "facet", ("Rating", value))] == [paths[name]]
+    assert sorted(r.path for r in browse.rows_for(lib, settings, "facet", ("Rating", "not rated"))) == sorted([paths["zero"], paths["none"]])

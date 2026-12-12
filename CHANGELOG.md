@@ -6,6 +6,10 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **Filter the Library by rating**: a Rating group in Filters (4.5 and up, 4 to 4.5, 3 to 4, below 3, not rated), and `rating:3.5..4.2` in the search box (an album nobody rated is no longer "under 3").
+
+- **The site's star rating is shown on the web page**: `★★★★☆ 4.1 (87 votes)` in an album's window, one star with its number beside the colour dot in the Library's file card, and in `bdnex ls -l`. The Series page shows each series' rating (the average of its albums' ratings) and can sort by it, to complete the best series first. The votes are kept with each rating; a rating of 0 (nobody voted) is shown as none.
+
 - **A learned ranker puts the right album first more often** (`match.ranker`, on by default; it needs the language model). It weighs 32 numbers per candidate (the word score, the volume, how much of the name the address covers, the model's similarity...), fitted on 4,400 confirmed files. On 2,188 files of series it had never seen, the first choice was right 93.0% of the time instead of 92.7%, with the same files applied unasked and the same wrong ones. It only reorders: it never raises a score. `match.ranker_confidence` (0 by default) also makes bdnex ask about a first choice the ranker doubts: 0.9 asks about 10% more files and avoids a quarter of the wrong matches.
 
 - **The right volume is found when the address has no `-Tome-N`** (`Château des Animaux 05 - La Gazette du Château n°5`): a dozen albums of one series scored the same and the wanted one was cut. A number in the title now orders them. On 252 files matched by hand it puts the right album first for 8 more (237 of 252) and finds 8 more at all; on 1,500 checked files no first choice got worse.
