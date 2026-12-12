@@ -569,9 +569,12 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
 .nav-extras { display: none; }
 @media (max-width: 800px) {
   .topright { right: 60px; }
+  .gsearch input { width: min(34vw, calc(100vw - 275px)); min-width: 44px; max-width: none; }  /* what the logo, three icons and the menu button leave */
+  .side .history { display: none; }  /* ← → sat under the search box and could not be seen: they are the first row of the menu now */
   .topright #theme-toggle { display: none !important; }
   .topright .icon-btn { width: 32px; height: 32px; }
-  body.nav-open #nav .nav-extras { display: flex; gap: 8px; padding: 8px 4px 10px; border-bottom: 1px solid var(--line); }
+  body.nav-open #nav .nav-extras { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 4px 10px; border-bottom: 1px solid var(--line); }
+  .nav-extra.half { flex: 1 1 40%; text-align: center; }
   .nav-extra { flex: 1; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; font-size: 15px; cursor: pointer; text-align: left; }
 }
 

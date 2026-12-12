@@ -180,7 +180,7 @@
   }
 
   const seen = new Map();  // every wish loaded so far, by album id: a ticked one stays downloadable after a filter hides it
-  const FIELDS = ["label", "series", "volume", "year", "publisher", "authors", "genres", "url", "added"];
+  const FIELDS = ["label", "series", "volume", "year", "publisher", "authors", "genres", "rating", "votes", "weighted", "url", "added"];
   // the ticked albums as a file the browser saves (nothing goes to the server)
   function saveAs(items, format) {
     const rows = items.map(i => Object.fromEntries(FIELDS.map(f => [f, f === "genres" ? i.genres.join("; ") : (i[f] ?? "")])));
@@ -195,8 +195,8 @@
   const picked = new Set();  // the wishes ticked to be taken off (by album id)
   // what you looked at last (kept across redraws and visits): how it is sorted and filtered. The sorting, the filters and the paging are the server's, on the
   // whole list, so the albums that load as you scroll go on from the same order.
-  const SORTS = [["added", "Date added"], ["title", "Title"], ["series", "Series"], ["year", "Year"], ["authors", "Author"], ["publisher", "Publisher"]];
-  const ui = (() => { try { return { sort: "added", desc: true, ...JSON.parse(localStorage.getItem("bdnex.wishlist") || "{}"), q: "", genre: "", year: "", kind: "", origin: "" }; } catch (e) { return { sort: "added", desc: true, q: "", genre: "", year: "", kind: "", origin: "" }; } })();
+  const SORTS = [["added", "Date added"], ["title", "Title"], ["series", "Series"], ["year", "Year"], ["authors", "Author"], ["publisher", "Publisher"], ["rating", "Rating"]];  // (the rating sort reads the number chosen by the box next to it)
+  const ui = (() => { try { return { sort: "added", desc: true, ...JSON.parse(localStorage.getItem("bdnex.wishlist") || "{}"), q: "", genre: "", year: "", kind: "", origin: "", rating: "" }; } catch (e) { return { sort: "added", desc: true, q: "", genre: "", year: "", kind: "", origin: "", rating: "" }; } })();
   const remember = () => { try { localStorage.setItem("bdnex.wishlist", JSON.stringify({ sort: ui.sort, desc: ui.desc })); } catch (e) {} };
   const PAGE = 60;
 
@@ -233,7 +233,8 @@
           el("a", { href: "#/albums/" + item.album_id, class: "wish-title", title: "Authors, genres, summary…", onclick: open(item) }, item.label),
           copyButton(item.label)),
         el("div", { class: "wish-facts" }, ...[item.authors, item.year, item.publisher].filter(Boolean).flatMap((f, n) => n ? [" · ", String(f)] : [String(f)])),
-        el("div", { class: "wish-tags" }, ...item.genres.map(g => el("span", { class: "tag" }, g)), el("span", { class: "hint" }, `wished on ${item.added || "?"}`),
+        el("div", { class: "wish-tags" }, item.rating ? el("span", { class: "rating", title: ratingTip(item.rating, item.votes, item.weighted) }, ratingText(item.rating, item.votes, item.weighted)) : null,
+          ...item.genres.map(g => el("span", { class: "tag" }, g)), el("span", { class: "hint" }, `wished on ${item.added || "?"}`),
           item.read ? null : el("span", { class: "tag", title: "its page is read by a task: press “Fetch missing details”" }, "details not read yet"))),
       el("div", { class: "hit-act" }, safeUrl(item.url) ? el("a", { href: safeUrl(item.url), target: "_blank", rel: "noopener", title: "open its page on the site" }, "page ↗") : null,
         el("button", { type: "button", disabled: !canChange(), onclick: remove(item) }, "Remove")));
@@ -249,6 +250,10 @@
       [["", "Series and one-shots"], ["series", "Series only"], ["oneshot", "One-shots only"]].map(([v, t]) => el("option", { value: v }, t)));
     kindBox.value = ui.kind;
     const originBox = el("select", { "aria-label": "origin", onchange: () => { ui.origin = originBox.value; load(false); } }, el("option", { value: "" }, "All origins"));
+    const ratingBox = el("select", { "aria-label": "rating", title: "Only the albums with at least this many stars (on the number chosen by the box beside the sort)", onchange: () => { ui.rating = ratingBox.value; load(false); } },
+      [["", "Any rating"], ["4.5", "4.5 stars and up"], ["4", "4 and up"], ["3.5", "3.5 and up"], ["3", "3 and up"], ["none", "Not rated"]].map(([v, t]) => el("option", { value: v }, t)));
+    ratingBox.value = ui.rating;
+    const shownRating = ratingModeSelect(() => { load(false); });  // which number is shown, sorted and filtered on
     let typing = 0;
     search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { ui.q = search.value.trim(); load(false); }, 300); });
     const facets = (box, all, pairs, current) => { box.replaceChildren(el("option", { value: "" }, all), ...pairs.map(([v, n]) => el("option", { value: String(v) }, `${v} (${n})`))); if (current && !pairs.some(([v]) => String(v) === current)) box.append(el("option", { value: current }, current)); box.value = current; };
@@ -264,6 +269,8 @@
       if (ui.year) params.year = ui.year;
       if (ui.kind) params.kind = ui.kind;
       if (ui.origin) params.origin = ui.origin;
+      if (ui.sort === "rating") params.sort = ratingSortKey();  // (the weighted one or the site's, as the box says)
+      if (ui.rating) { params.rating = ui.rating; params.rating_on = ratingSortKey(); }
       if (!live) fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), " Loading the wishlist…");
       let got;
       try { got = await api("/api/wishlist", { params }); } catch (e) { loading = false; if (!live) { status.className = "hint err"; status.textContent = e.message; } return; }
@@ -308,7 +315,7 @@
         el("button", { type: "button", class: "primary", disabled: !canChange(), title: canChange() ? "" : "Read-only server: `api.allow_changes` lets you add", onclick: () => addDialog(drawWishlist) }, "Add albums…"),
         el("button", { type: "button", disabled: !canChange(), title: canChange() ? "The readers' favourites of a month or a year on bdgest.com, and the albums the editors reviewed: you see the covers and untick" : "Read-only server: `api.allow_changes` lets you add",
           onclick: () => topsDialog(drawWishlist) }, "Add from BDGest tops…"), details),
-      el("div", { class: "row wish-filters" }, search, el("label", { class: "hint" }, "Sort "), sortBox, way, genreBox, yearBox, originBox, kindBox),
+      el("div", { class: "row wish-filters" }, search, el("label", { class: "hint" }, "Sort "), sortBox, way, shownRating, ratingBox, genreBox, yearBox, originBox, kindBox),
       progress, coverLine, status, removeBar, listBox, empty, more);
     autoLoad(more);  // "Show more" presses itself when the end of the list comes near
     load(false);

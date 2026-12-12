@@ -1392,6 +1392,8 @@ async function refreshBadge() {
 function drawNav() {
   const here = ((location.hash.slice(2).split("?")[0] || "overview").split("/")[0]).replace("albums", "library");
   $("#nav").replaceChildren(el("div", { class: "nav-extras" },
+    el("button", { type: "button", class: "nav-extra half", onclick: () => { document.body.classList.remove("nav-open"); history.back(); } }, "← Back"),  // (the bar has no room for them on a phone)
+    el("button", { type: "button", class: "nav-extra half", onclick: () => { document.body.classList.remove("nav-open"); history.forward(); } }, "Forward →"),
     el("button", { type: "button", class: "nav-extra", onclick: () => { const t = $("#theme-toggle"); if (t) { t.click(); drawNav(); } } },
       "◐ Theme: " + ({ light: "day", dark: "night" }[(() => { try { return localStorage.getItem("bdnex.theme"); } catch (e) { return null; } })()] || "system")),
     ...(app.overview && app.overview.login_required ? [el("button", { type: "button", class: "nav-extra", onclick: logout }, "⎋ Log out")] : [])),
