@@ -93,7 +93,7 @@ A word before a colon that is not a field name (as in `Tintin: Le Lotus`) is sea
   `subseries` (a hand-set subfolder inside the series, `bdnex edit`, for an album the site does not list),
   `collection`, `cycle` (a hand-set override, `bdnex edit`, of the site's own Collection/Cycle: searches the override only, not the site's value),
   `category` (a hand-set kind of publication, `bdnex edit`: BD, Manga, Comics...), `relation` (`version` or `child`: the album is another version of, or a child of, another album).
-- **Numbers:** `id` (the album's number, as the web page and `bdnex edit` know it), `year`, `volume`, `pages`, `rating`, `files` (files per album; `files:0` finds albums without a file).
+- **Numbers:** `id` (the album's number, as the web page and `bdnex edit` know it), `year`, `volume`, `pages`, `rating` (out of 5: `rating:4..`, `rating:..3`, `rating:3..4.5`; an album nobody rated has none, so it is in no range), `files` (files per album; `files:0` finds albums without a file).
 - **Yes/no:** `complete` (the album page was read; `partial` is its opposite).
 - **File fields:** `path`, `filename`, `format` (`cbz`, `cbr`, `pdf`), `md5`, `edition` (the number of the edition of its album the file is, when you or a cover check chose one: see [Editions](checking-matches.md#editions)), `embedded` (what the file's own `ComicInfo.xml` says), `size`, `fileid` (the file's number), `filepages` (pages of the file), `dpi` (how sharp it is: `dpi:..150` finds the soft ones; a CBZ / CBR's is an estimate, see [Quality](checking-matches.md#quality-how-sharp-a-file-is)),
   `corrupted`, `review` (the match waits for `bdnex review`), `metadata` (file already has a `ComicInfo.xml`), `tagged` (only with `--files`),
