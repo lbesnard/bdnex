@@ -13,6 +13,7 @@ import datetime
 import logging
 from typing import Any, Callable, Optional
 
+from bdnex import ratings
 from bdnex.library import Library
 from bdnex.library.query import fold
 
@@ -137,10 +138,14 @@ def _all(library: Library) -> list[dict[str, Any]]:
     for album_id, name in conn.execute("SELECT ag.album_id, g.name FROM album_genres ag JOIN genres g ON g.id = ag.genre_id "
                                        "WHERE ag.album_id IN (SELECT album_id FROM album_attrs WHERE key = ?) ORDER BY g.name", (MARK,)):
         genres.setdefault(album_id, []).append(name)
+    marks = {r[0]: (ratings.rated(r[1]), r[2] if isinstance(r[2], int) else None) for r in conn.execute(
+        "SELECT id, rating, json_extract(extra, '$.rating_votes') FROM albums WHERE id IN (SELECT album_id FROM album_attrs WHERE key = ?)", (MARK,))}
+    mean = ratings.library_mean(conn)
     found = []
     for row in library.query([f"attr:{MARK}"], files=False):
         album_id = row["id"]
-        found.append({"album_id": album_id, "label": describe(row), "series": row.get("series"), "volume": row.get("volume"), "year": row.get("year"),
+        rating, votes = marks.get(album_id, (None, None))
+        found.append({"album_id": album_id, "rating": rating, "votes": votes, "weighted": ratings.weighted(rating, votes, mean), "label": describe(row), "series": row.get("series"), "volume": row.get("volume"), "year": row.get("year"),
                       "publisher": row.get("publisher"), "authors": row.get("authors") or None, "genres": genres.get(album_id, []), "url": row.get("url"),
                       "origin": origins.get(album_id), "has_cover": album_id in covered, "added": added.get(album_id, ""), "read": not row.get("partial"),
                       "to_fetch": bool(row.get("partial")) or album_id in uncovered})
@@ -157,30 +162,50 @@ SORTS = {"added": lambda r: (r["added"], r["album_id"]),
          "series": lambda r: (fold(r["series"] or r["label"]), r["volume"] if r["volume"] is not None else 10**6, fold(r["label"])),
          "year": lambda r: (r["year"] is None, r["year"] or 0, fold(r["label"])),
          "authors": lambda r: (not r["authors"], fold(r["authors"] or ""), fold(r["label"])),
-         "publisher": lambda r: (not r["publisher"], fold(r["publisher"] or ""), fold(r["label"]))}
+         "publisher": lambda r: (not r["publisher"], fold(r["publisher"] or ""), fold(r["label"])),
+         "rating": lambda r: (r["rating"] or 0, r["votes"] or 0, fold(r["label"])),  # (an album nobody rated is last, whichever way: see `listing`)
+         "weighted": lambda r: (r["weighted"] or 0, r["votes"] or 0, fold(r["label"]))}
+RATED_SORTS = ("rating", "weighted")
+RATING_FILTERS = ("3", "3.5", "4", "4.5", "none")  # at least this many stars, or "none": nobody rated it
+
+
+def _rating_ok(row: dict[str, Any], rating: str, on: str) -> bool:
+    value = row[on]
+    return value is None if rating == "none" else value is not None and value >= float(rating)
 
 
 def listing(library: Library, sort: str = "added", desc: bool = False, q: str = "", genre: str = "", year: Optional[int] = None,
-            limit: int = 100, offset: int = 0, kind: str = "", origin: str = "") -> dict[str, Any]:
+            limit: int = 100, offset: int = 0, kind: str = "", origin: str = "", rating: str = "", rating_on: str = "weighted") -> dict[str, Any]:
     """The wishlist as the page shows it: filtered (words of the title, series, authors or publisher, one genre, one year), sorted, and cut into a
     page. The sort and the filters are done here, on the whole list, so that a page loaded later (the list loads as you scroll) goes on from the same
     order. ``genres`` and ``years`` count what the whole wishlist holds, for the page's filters. ``kind``: ``series`` (an album of a series) or ``oneshot`` (an album
     with no series), empty for both. ``origin``: Franco-Belge, Manga or Comics (what a Top 5 page said when the album was wished for), ``none`` for the albums with none
-    known, empty for all. Raises ``ValueError`` for an unknown sort, kind or origin."""
+    known, empty for all. ``rating``: ``3``, ``3.5``, ``4`` or ``4.5`` (at least that many stars) or ``none`` (nobody rated it), empty for all; ``rating_on`` is the number it
+    reads, ``weighted`` or ``rating`` (the site's own). A sort on a rating puts the albums nobody rated last, whichever way. Raises ``ValueError`` for an unknown sort,
+    kind, origin or rating."""
     if sort not in SORTS:
         raise ValueError(f"sort by {', '.join(SORTS)}")
     if kind not in ("", "series", "oneshot"):
         raise ValueError("kind is series or oneshot")
     if origin not in ("", "none", *ORIGINS):
         raise ValueError(f"origin is {', '.join(ORIGINS)} or none")
+    if rating not in ("", *RATING_FILTERS):
+        raise ValueError(f"rating is {', '.join(RATING_FILTERS)}")
+    if rating_on not in RATED_SORTS:
+        raise ValueError(f"rating_on is {' or '.join(RATED_SORTS)}")
     every = _all(library)
     words = [fold(w) for w in q.split()]
     shown = [r for r in every
              if all(w in fold(" ".join(filter(None, [r["label"], r["series"], r["authors"], r["publisher"]]))) for w in words)
              and (not genre or genre in r["genres"]) and (year is None or r["year"] == year)
              and (not kind or bool(r["series"]) == (kind == "series"))
-             and (not origin or (r["origin"] is None if origin == "none" else r["origin"] == origin))]
-    shown.sort(key=SORTS[sort], reverse=desc)
+             and (not origin or (r["origin"] is None if origin == "none" else r["origin"] == origin))
+             and (not rating or _rating_ok(r, rating, rating_on))]
+    if sort in RATED_SORTS:
+        rated = sorted((r for r in shown if r[sort] is not None), key=SORTS[sort], reverse=desc)
+        shown = rated + sorted((r for r in shown if r[sort] is None), key=lambda r: fold(r["label"]))
+    else:
+        shown.sort(key=SORTS[sort], reverse=desc)
     genres: dict[str, int] = {}
     years: dict[int, int] = {}
     origins: dict[str, int] = {}

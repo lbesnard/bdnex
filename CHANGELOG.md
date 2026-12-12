@@ -6,6 +6,10 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **The Wishlist shows each album's rating, sorts on it and filters on it.** The stars and number (the weighted rating, or the Bédéthèque's own: the same small box as in the Library, here next to the sort) under each title with the votes in its tooltip; *Rating* in the sort (albums nobody rated come last either way); a filter *4.5 stars and up / 4 / 3.5 / 3 / not rated*. `/api/wishlist` takes `sort=rating|weighted`, `rating=` and `rating_on=`, and the CSV/JSON download has `rating`, `votes` and `weighted`.
+
+- **Phone: the top bar no longer hides the ← → buttons behind the search box.** The search box overlapped them and the logo. On a phone ← Back and Forward → are now the first row of the menu (☰), and the search takes what the logo and the icons leave.
+
 - **Phone: the menu's last links (Tasks, Files, Trash) are no longer hidden under the "changes allowed" badge and the notification button.** That block is now a strip fixed to the bottom of the screen with its own background, and the list has room under its last link, so every link can be scrolled into view.
 
 - **The Library table's columns can be resized like in a spreadsheet**: drag the right edge of a header; a double-click on an edge puts every column back. The widths are kept in the browser. Wide screens only (a phone shows its own three columns).
