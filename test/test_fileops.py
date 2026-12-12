@@ -189,10 +189,11 @@ def test_a_build_that_fails_leaves_the_file_that_was_there(tmp_path):
 def test_a_move_that_fails_gives_the_name_back(tmp_path, monkeypatch):
     source = file(tmp_path / "a.cbz", "x")
 
-    def fails(a, b):
+    def fails(a, b, **kw):
         raise PermissionError("no")
 
     monkeypatch.setattr(os, "replace", fails)
+    monkeypatch.setattr(os, "link", fails)
     with pytest.raises(PermissionError):
         fileops.move(source, tmp_path / "b.cbz")
     assert os.listdir(tmp_path) == ["a.cbz"]
@@ -225,3 +226,154 @@ def test_the_free_space_of_a_folder_that_is_not_there_yet_is_its_disk_s(tmp_path
     asked = []
     monkeypatch.setattr(fileops.shutil, "disk_usage", lambda path: asked.append(path) or type("Usage", (), {"free": 7})())
     assert fileops.free_space(tmp_path / "not" / "yet") == 7 and asked == [str(tmp_path)]
+
+
+# ------------------------------------------------------- edge cases of the disk
+def name_limit(folder) -> int:
+    return os.pathconf(folder, "PC_NAME_MAX")
+
+
+@pytest.mark.parametrize("operation", ["build", "copy", "move"])
+def test_a_name_as_long_as_the_disk_allows_can_still_be_written(tmp_path, operation):
+    """The temporary file used to be ``<name>.bdnex-tmp``: longer than the longest name the disk takes, so the file could not be written."""
+    limit = name_limit(tmp_path)
+    there = tmp_path / "out" / ("é" * ((limit - 4) // 2) + ".cbz")
+    assert len(there.name.encode()) <= limit
+    source = file(tmp_path / "a.cbz", "new")
+    {"build": lambda: fileops.build(there, written("new")), "copy": lambda: fileops.copy(source, there),
+     "move": lambda: fileops.move(source, there)}[operation]()
+    assert there.read_text() == "new"
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == [there.name]
+
+
+def test_a_name_is_cut_to_fit_the_disk_keeping_the_ending(tmp_path):
+    limit = name_limit(tmp_path)
+    fitted = fileops.fit_name(tmp_path, "é" * 300, reserve=10)
+    assert len(fitted.encode()) <= limit - 10 and fitted.startswith("é") and fitted == fitted.strip()
+    assert fileops.fit_name(tmp_path, "short", reserve=10) == "short"  # (left alone when it fits)
+    cut = fileops.fit_name(tmp_path, "a" * 300 + " ", reserve=0)
+    assert not cut.endswith(" ")
+    odd = fileops.fit_name(tmp_path, "日本語" * 100, reserve=0)  # three bytes each: never cut in the middle of one
+    odd.encode()
+    assert len(odd.encode()) <= limit
+
+
+def test_a_name_that_the_disk_takes_is_never_visible_as_an_empty_file(tmp_path, monkeypatch):
+    """The name used to be claimed with an empty file and the finished one renamed over it: a crash between the two left a 0-byte comic."""
+    seen = []
+    for name in ("link", "replace"):
+        real = getattr(os, name)
+
+        def spy(ready, dest, real=real, name=name, **kw):
+            seen.append((name, os.path.lexists(dest)))
+            return real(ready, dest, **kw)
+
+        monkeypatch.setattr(os, name, spy)
+    source = file(tmp_path / "a.cbz", "new")
+    fileops.move(source, tmp_path / "b.cbz")
+    fileops.build(tmp_path / "c.cbz", written("new"))
+    fileops.copy(tmp_path / "b.cbz", tmp_path / "d.cbz")
+    assert seen and all(not there for _, there in seen)
+    assert [p.read_text() for p in (tmp_path / "b.cbz", tmp_path / "c.cbz", tmp_path / "d.cbz")] == ["new"] * 3
+
+
+@pytest.mark.parametrize("operation", ["move", "copy", "build"])
+def test_a_disk_without_hard_links_still_gets_the_file_and_is_still_not_written_over(tmp_path, monkeypatch, operation):
+    def no_links(a, b, **kw):
+        raise PermissionError(errno.EPERM, "no hard links here")
+
+    monkeypatch.setattr(os, "link", no_links)
+    source, there = file(tmp_path / "a.cbz", "new"), file(tmp_path / "b.cbz", "precious")
+    call = {"move": lambda dest: fileops.move(source, dest), "copy": lambda dest: fileops.copy(source, dest),
+            "build": lambda dest: fileops.build(dest, written("new"))}[operation]
+    call(tmp_path / "c.cbz")
+    assert (tmp_path / "c.cbz").read_text() == "new"
+    with pytest.raises(FileExistsError):
+        call(there)
+    assert there.read_text() == "precious"
+
+
+def test_two_builds_of_one_name_do_not_share_a_temporary_file(tmp_path):
+    """The temporary name used to be the same for everyone: a second writer of one file wrote into, then took away, the first one's."""
+    there = tmp_path / "a.cbz"
+    seen = []
+
+    def inner(tmp):
+        seen.append(tmp)
+        Path(tmp).write_text("inner")
+
+    def outer(tmp):
+        seen.append(tmp)
+        Path(tmp).write_text("outer")
+        fileops.build(there, inner, replace=True)  # (another writer, in the middle of this one)
+
+    fileops.build(there, outer, replace=True)
+    assert there.read_text() == "outer" and len(set(seen)) == 2 and all(s.endswith(fileops.TMP_SUFFIX) for s in seen)
+    assert os.listdir(tmp_path) == ["a.cbz"]
+
+
+@pytest.mark.parametrize("operation", ["move", "copy"])
+def test_a_copy_between_disks_is_on_the_disk_before_the_original_goes(tmp_path, monkeypatch, operation):
+    flushed = []
+    monkeypatch.setattr(fileops, "_same_device", lambda a, b: False)
+    real = fileops._flush
+    monkeypatch.setattr(fileops, "_flush", lambda path: (flushed.append((os.path.basename(path), os.path.exists(tmp_path / "a.cbz"))), real(path)))
+    source = file(tmp_path / "a.cbz", "new")
+    getattr(fileops, operation)(source, tmp_path / "b.cbz")
+    assert len(flushed) == 1 and flushed[0][0].endswith(fileops.TMP_SUFFIX) and flushed[0][1]  # (flushed while the original is still there)
+
+
+def test_a_move_between_disks_that_cannot_remove_the_original_puts_everything_back(tmp_path, monkeypatch):
+    """The copy was in place, the original could not be removed: two files, and the next run took the copy for a clash. Now nothing happened."""
+    monkeypatch.setattr(fileops, "_same_device", lambda a, b: False)
+    source = file(tmp_path / "a.cbz", "new")
+    real = os.remove
+
+    def stuck(path):
+        if os.fspath(path) == str(source):
+            raise PermissionError(errno.EACCES, "busy")
+        return real(path)
+
+    monkeypatch.setattr(os, "remove", stuck)
+    with pytest.raises(PermissionError):
+        fileops.move(source, tmp_path / "b.cbz")
+    assert sorted(os.listdir(tmp_path)) == ["a.cbz"] and source.read_text() == "new"
+
+
+def test_a_name_that_is_not_utf8_is_skipped_with_a_warning_and_the_rest_is_kept(tmp_path, caplog):
+    """The library cannot store such a name (SQLite refuses it): one old file made the whole scan stop."""
+    import zipfile
+
+    from bdnex.library import Library
+
+    def comic(path):
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("1.jpg", b"x")
+
+    comic(tmp_path / "good.cbz")
+    comic(os.fsdecode(os.path.join(os.fsencode(tmp_path), b"caf\xe9.cbz")))
+    with Library(":memory:") as lib:
+        assert lib.scan(tmp_path)["added"] == 1 and lib.stats()["files"] == 1
+    assert "not valid UTF-8" in caplog.text
+
+
+def test_a_name_taken_at_the_last_moment_is_not_written_over_on_a_disk_without_hard_links(tmp_path, monkeypatch):
+    """The fallback (an empty file claims the name) is what keeps a rename from writing over a file that appeared meanwhile."""
+    def no_links(a, b, **kw):
+        raise PermissionError(errno.EPERM, "no hard links here")
+
+    monkeypatch.setattr(os, "link", no_links)
+    source, there = file(tmp_path / "a.cbz", "new"), file(tmp_path / "b.cbz", "theirs")
+    monkeypatch.setattr(fileops.os.path, "lexists", lambda p: False)  # (the look found the name free; the file came after it)
+    with pytest.raises(FileExistsError):
+        fileops.move(source, there)
+    assert there.read_text() == "theirs" and source.read_text() == "new"
+
+
+def test_fit_name_keeps_what_fits_to_the_byte_and_works_for_a_folder_not_made_yet(tmp_path):
+    limit = name_limit(tmp_path)
+    exact = "a" * (limit - 10)
+    assert fileops.fit_name(tmp_path, exact, reserve=10) == exact
+    assert fileops.fit_name(tmp_path, exact + "a", reserve=10) == exact  # one byte more: cut by one
+    later = tmp_path / "not" / "there" / "yet"
+    assert fileops.fit_name(later, "a" * 300, reserve=0) == "a" * limit  # (the disk of the nearest folder that exists)
