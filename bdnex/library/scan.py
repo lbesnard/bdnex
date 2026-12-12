@@ -86,10 +86,20 @@ def iter_comic_files(root) -> Iterator[str]:
     Hidden folders (``.bdnex-trash``...) are not searched: what is in them is not part of the collection.
     """
     # os.walk reads the kind of each entry from the directory listing itself: no stat() per file, which is what makes a folder of thousands on a network mount slow.
-    paths = []
+    paths, odd = [], []
     for folder, dirs, names in os.walk(os.fspath(root)):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
-        paths.extend(os.path.join(os.path.abspath(folder), n) for n in names if n.lower().endswith(COMIC_EXTENSIONS))
+        for name in names:
+            if name.lower().endswith(COMIC_EXTENSIONS):
+                path = os.path.join(os.path.abspath(folder), name)
+                try:
+                    path.encode("utf-8")
+                except UnicodeEncodeError:  # (an old name in another encoding: the library cannot hold it, and one such file stopped the whole scan)
+                    odd.append(path)
+                else:
+                    paths.append(path)
+    if odd:
+        logger.warning("%d file(s) skipped: the name is not valid UTF-8 (rename them, for example with `convmv`), first: %s", len(odd), os.fsencode(odd[0]).decode("utf-8", "replace"))
     yield from sorted(paths)
 
 

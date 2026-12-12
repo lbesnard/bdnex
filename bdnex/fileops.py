@@ -3,9 +3,11 @@
 Every command that touches a comic goes through here (``test/test_fileops.py`` fails when other code does it by hand), so that these
 rules hold everywhere, including in what is written next year:
 
-* **Nothing is written over** unless the caller says ``replace=True``. A free name is *taken* (an empty file, made exclusively)
-  before it is used, so two processes can never get the same one.
-* **No half file under a real name**: the bytes are made under a temporary name, then renamed into place.
+* **Nothing is written over** unless the caller says ``replace=True``. A free name is *taken* before it is used, so two processes can
+  never get the same one: the finished file is hard-linked to its name (all or nothing, never an empty file under the real name), or,
+  on a disk without hard links, an empty file is made exclusively and renamed over.
+* **No half file under a real name**: the bytes are made under a temporary name of their own (short, so it fits whatever the real name
+  does, and never shared with another writer), then put in place.
 * **The original goes last**: a move to another disk removes it only when the copy is whole and in place.
 * **A read-only (``copy``) source is never changed**. The one exception is asked for by name (``in_source=True``).
 * **A copy needs room**: ``write.min_free_space`` stays free on the disk.
@@ -20,6 +22,7 @@ import contextlib
 import errno
 import os
 import shutil
+import uuid
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -95,6 +98,20 @@ def _into_place(ready: str, dest: str, replace: bool) -> None:
     """Rename ``ready`` to ``dest``. Without ``replace``, the name is taken first: a rename alone would write over whatever is there."""
     taken = False
     if not replace:
+        try:  # the name is taken by the file itself: it is there whole or not at all
+            os.link(ready, dest, follow_symlinks=False)
+        except FileExistsError:
+            raise
+        except OSError:  # (a disk without hard links, a folder, a missing file: claimed with an empty file, as before)
+            pass
+        else:
+            try:
+                os.remove(ready)
+            except OSError:
+                with contextlib.suppress(OSError):
+                    os.remove(dest)
+                raise
+            return
         _take(dest)
         taken = True
     try:
@@ -104,6 +121,29 @@ def _into_place(ready: str, dest: str, replace: bool) -> None:
             with contextlib.suppress(OSError):
                 os.remove(dest)
         raise
+
+
+def _tmp_for(dest: str) -> str:
+    """A temporary name beside ``dest``: its own for every call, and short, so that it fits where ``dest`` does."""
+    return os.path.join(os.path.dirname(dest), f".{uuid.uuid4().hex[:16]}{TMP_SUFFIX}")
+
+
+def fit_name(folder, name: str, reserve: int = 0) -> str:
+    """``name`` cut so that it, and ``reserve`` bytes more (an extension, a number), fit in a file name on the disk of ``folder`` (the longest
+    name it takes: 255 bytes on most, less on some network and encrypted ones). Never cut in the middle of a character, nor left ending in a
+    space or a dot."""
+    where = os.path.abspath(str(folder))
+    while where and not os.path.exists(where) and os.path.dirname(where) != where:
+        where = os.path.dirname(where)
+    try:
+        limit = min(os.pathconf(where, "PC_NAME_MAX"), 255)
+    except (OSError, ValueError, AttributeError):
+        limit = 255
+    room = max(limit - reserve, 1)
+    raw = name.encode("utf-8", "surrogateescape")
+    if len(raw) <= room:
+        return name
+    return raw[:room].decode("utf-8", "ignore").rstrip(" .") or name[:1]
 
 
 def _same_file(a: str, b: str) -> bool:
@@ -127,7 +167,7 @@ def build(dest, write: Callable[[str], None], *, settings=None, replace: bool = 
     if not replace and os.path.lexists(dest):
         raise FileExistsError(errno.EEXIST, "there is a file there already: nothing was written", dest)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
-    tmp = dest + TMP_SUFFIX
+    tmp = _tmp_for(dest)
     try:
         write(tmp)
         if stage:
@@ -163,9 +203,10 @@ def copy(src, dest, *, settings=None, replace: bool = False) -> None:
 
 
 def _copy_into_place(src: str, dest: str, replace: bool) -> None:
-    tmp = dest + TMP_SUFFIX
+    tmp = _tmp_for(dest)
     try:
         shutil.copy2(src, tmp)
+        _flush(tmp)  # on the disk before the original can go
         if os.path.getsize(tmp) != os.path.getsize(src):
             raise OSError(errno.EIO, "the copy is not the size of the original")
         _into_place(tmp, dest, replace)
@@ -196,7 +237,13 @@ def move(src, dest, *, settings=None, replace: bool = False, in_source: bool = F
                 raise
     _room_for(src, dest, settings)
     _copy_into_place(src, dest, replace)
-    os.remove(src)
+    try:
+        os.remove(src)
+    except OSError:
+        if not replace:  # two files would be left and the next run would take the copy for a clash: put it back as it was
+            with contextlib.suppress(OSError):
+                os.remove(dest)
+        raise
 
 
 def copy_to_free_name(src, wanted, *, settings=None) -> Path:
