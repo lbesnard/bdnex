@@ -1719,3 +1719,16 @@ def test_a_lone_spare_whose_place_is_taken_by_another_album_stays_put(tmp_path, 
         results = Organizer(lib, settings_for(tmp_path), FakePrompter(), force=True).run(lib.query([], files=True), MOVE)
         assert [r.outcome for r in results] == [UNCHANGED, UNCHANGED]
         assert os.path.exists(placed) and lib.get_file(placed) is not None
+
+
+def test_a_title_longer_than_the_disk_allows_is_cut_and_the_file_is_moved(tmp_path, lib, make_cbz):
+    """The template keeps a name to 120 *characters*, but a file name is limited in *bytes*: 120 Japanese or Cyrillic-and-accent letters are over 255, and the move failed."""
+    settings = settings_for(tmp_path)
+    org = Organizer(lib, settings, FakePrompter(), force=True)
+    row = registered(lib, make_cbz("a.cbz", pages=3), add_series_album(lib, title="日" * 120))
+    result = org.process(row, MOVE)
+    assert result.outcome == MOVED, result.note
+    limit = os.pathconf(tmp_path, "PC_NAME_MAX")
+    assert os.path.exists(result.dest) and len(os.path.basename(result.dest).encode()) <= limit - 5
+    again = Organizer(lib, settings, FakePrompter(), force=True).run(lib.query([], files=True), MOVE)
+    assert [r.outcome for r in again] == [UNCHANGED]  # (and it stays where it is: the cut name is the same every time)

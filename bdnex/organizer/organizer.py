@@ -867,7 +867,13 @@ class Organizer:
             return FileResult(path, SKIPPED, note=f"no value for `{rendered.skipped_field}` in the path template")
         if not rendered.parts:
             return FileResult(path, SKIPPED, note="the path template is empty")
-        return rendered.parts
+        return self._fitted(rendered.parts)
+
+    def _fitted(self, parts: list[str]) -> list[str]:
+        """The folders and the name cut to what the disk takes as a file name (a long title with accents is over 255 bytes): the name keeps room for
+        its extension and a number (``(2)``)."""
+        root = self.settings.require_collection()
+        return [fileops.fit_name(root, part, reserve=0 if index < len(parts) - 1 else len(".cbz") + len(" (99)")) for index, part in enumerate(parts)]
 
     def _another_edition_here(self, path: str, album: dict, album_id: int, mine: Optional[str], folders: list, name: str) -> Optional[str]:
         """Another main file of the album, a different edition, that the template sends to the very same name (the template has no ``$edition``): the
