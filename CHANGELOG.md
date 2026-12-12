@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **Phone: the menu's last links (Tasks, Files, Trash) are no longer hidden under the "changes allowed" badge and the notification button.** That block is now a strip fixed to the bottom of the screen with its own background, and the list has room under its last link, so every link can be scrolled into view.
+
 - **The Library table's columns can be resized like in a spreadsheet**: drag the right edge of a header; a double-click on an edge puts every column back. The widths are kept in the browser. Wide screens only (a phone shows its own three columns).
 
 - **A one-letter button under the ★ of the Library table's header** (W: weighted, B: the Bédéthèque's own number; a click switches) in place of the select box, so the column stays narrow. On the series page the select reads "Bédéthèque" instead of "site".
