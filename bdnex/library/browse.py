@@ -17,6 +17,7 @@ import json
 import os
 from typing import Any, Optional
 
+from bdnex import ratings
 from bdnex import quality as _quality
 from bdnex.library import inherit
 from bdnex.library.review_batch import CHECKED, Batch, Row, folder_of
@@ -292,6 +293,7 @@ def _rows(library, rows, planned: Optional[dict[int, str]]) -> Batch:
     from bdnex.library.folders import folder_of_stored
 
     out = Batch()
+    mean = ratings.library_mean(library.conn) if rows else 0.0
     for r in rows:
         path = library._resolve(r["path"])
         kind = "unmatched" if r["album_id"] is None else ("unconfirmed" if (r["review"] or r["link"] == "medium match") else "ok")
@@ -299,7 +301,8 @@ def _rows(library, rows, planned: Optional[dict[int, str]]) -> Batch:
         row = Row(path, folder_of(path), _label(r), r["album_id"], r["url"], r["score"], r["cover_score"], kind, why, r["id"],
                   previous=r["checked"] or "", dest=(planned or {}).get(r["id"], ""), album_kind=r["kind"] or "", volume=r["volume"],
                   category=r["category"] or "", spare=bool(r["spare"]), link=r["link"], edition=r["edition"], format=r["format"] or "",
-                  rating=r["rating"] or None, votes=r["votes"] if isinstance(r["votes"], int) else None, stored_folder=folder_of_stored(r["path"]))
+                  rating=r["rating"] or None, votes=r["votes"] if isinstance(r["votes"], int) else None,
+                  weighted=ratings.weighted(r["rating"], r["votes"] if isinstance(r["votes"], int) else None, mean), stored_folder=folder_of_stored(r["path"]))
         from bdnex.formatting import human_size
 
         row.facts = (f"file: {(r['format'] or '').upper()} · {r['page_count'] or '?'} pages" + (f" · {human_size(r['size'])}" if r["size"] else "")
@@ -409,13 +412,13 @@ def search_file_ids(conn, terms: list[str]) -> list[int]:
         raise ValueError(f"bad query: {err}") from err
 
 
-def sort_sql(sort: str, strong: float) -> dict[str, str]:
+def sort_sql(sort: str, strong: float, mean: float = 0.0) -> dict[str, str]:
     """What each sortable column of the Library table orders by (*Would go to* is not here: it is worked out per page, not stored)."""
     return {"file": "LOWER(REPLACE(f.path, RTRIM(f.path, REPLACE(f.path, '/', '')), ''))", "album": "LOWER(a.title)", "link": link_sql(strong),
-            "score": SCORE_SQL, "review": "f.review", "colour": level_sql(strong), "rating": "NULLIF(a.rating, 0)", "volume": "a.volume"}
+            "score": SCORE_SQL, "review": "f.review", "colour": level_sql(strong), "rating": "NULLIF(a.rating, 0)", "weighted": ratings.weighted_sql(mean), "volume": "a.volume"}
 
 
-SORTABLE = ("file", "album", "link", "score", "review", "colour", "rating")
+SORTABLE = ("file", "album", "link", "score", "review", "colour", "rating", "weighted")
 
 
 def rows_for_many(library, settings, selections: list, planned: Optional[dict[int, str]] = None, limit: int = LIMIT, offset: int = 0,
@@ -464,7 +467,7 @@ def rows_for_many(library, settings, selections: list, planned: Optional[dict[in
     total = conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where}", params).fetchone()[0]
     order = "f.path"
     if sort:  # (what has no value goes last whichever way; the path breaks ties so pages never overlap)
-        expr = sort_sql(sort, strong)[sort]
+        expr = sort_sql(sort, strong, ratings.library_mean(conn) if sort == "weighted" else 0.0)[sort]
         order = f"({expr}) IS NULL, {expr} {'DESC' if desc else 'ASC'}, f.path"
     rows = conn.execute(f"{select_sql(strong)} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?", [*params, limit, offset]).fetchall()
     batch = _rows(library, rows, planned)

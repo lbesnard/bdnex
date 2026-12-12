@@ -51,6 +51,7 @@ class Row:
     edition: Optional[str] = None  # the site edition chosen for this file (None: the original's facts)
     rating: Optional[float] = None  # the source's score of the album, out of 5 (``None``: none, or 0 = nobody rated it)
     votes: Optional[int] = None  # how many votes it rests on
+    weighted: Optional[float] = None  # that rating pulled toward the library's mean by how few votes it has (``ratings.weighted``)
     stored_folder: str = ""  # the whole folder as the library stores it: what the tree and a folder selection go by (set by `browse`)
 
 

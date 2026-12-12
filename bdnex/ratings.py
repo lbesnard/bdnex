@@ -7,6 +7,8 @@ from __future__ import annotations
 from typing import Any, Iterable, Optional
 
 MAX = 5
+PRIOR_VOTES = 10  # the "weighted" rating counts this many votes at the library's mean: about the median number of votes an album has on the site
+VOTES_SQL = "json_extract({album}.extra, '$.rating_votes')"
 
 
 def rated(rating: Any) -> Optional[float]:
@@ -50,3 +52,37 @@ def average(pairs: Iterable[tuple[Any, Optional[int]]]) -> tuple[Optional[float]
     if not values:
         return None, 0, 0
     return sum(r for r, _ in values) / len(values), len(values), sum(v for _, v in values)
+
+
+# ------------------------------------------------------------------ the weighted rating
+# A 5.0 from two votes is not better than a 4.6 from three hundred. The weighted rating (a Bayesian average) pulls a rating toward the mean of the
+# library's ratings, the less so the more votes it rests on: ``(votes * rating + PRIOR_VOTES * mean) / (votes + PRIOR_VOTES)``. With no vote count
+# read, the site's rating is kept as it is.
+def library_mean(conn) -> float:
+    """The mean of the ratings of the albums the library knows (0 when none is rated)."""
+    row = conn.execute("SELECT AVG(rating) FROM albums WHERE rating > 0").fetchone()
+    return float(row[0]) if row and row[0] is not None else 0.0
+
+
+def weighted(rating: Any, votes: Optional[int], mean: float) -> Optional[float]:
+    """The weighted rating of one album, or ``None`` when it has no rating."""
+    value = rated(rating)
+    if value is None:
+        return None
+    if votes is None or mean <= 0:
+        return value
+    return (votes * value + PRIOR_VOTES * mean) / (votes + PRIOR_VOTES)
+
+
+def weighted_sql(mean: Any, album: str = "a") -> str:
+    """The same as an SQL expression (NULL when not rated), for a sort or a query; ``mean`` is a number (written into the text) or an SQL expression."""
+    rating, votes = f"{album}.rating", VOTES_SQL.format(album=album)
+    mean = mean if isinstance(mean, str) else repr(float(mean))
+    return (f"(CASE WHEN {rating} > 0 THEN CASE WHEN {votes} IS NULL THEN {rating} "
+            f"ELSE ({votes} * {rating} + {PRIOR_VOTES} * {mean}) / ({votes} + {PRIOR_VOTES}) END END)")
+
+
+def weighted_average(pairs: Iterable[tuple[Any, Optional[int]]], mean: float) -> Optional[float]:
+    """A series' weighted rating: the mean of its albums' weighted ratings (each album once)."""
+    values = [w for w in (weighted(r, v, mean) for r, v in pairs) if w is not None]
+    return sum(values) / len(values) if values else None
