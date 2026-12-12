@@ -85,6 +85,15 @@ def test_unknown_words_fall_back_to_a_full_scan(source):
     assert source.candidates("zzzz qqqq")  # never raises, still returns the nearest names
 
 
+def test_volume_in_the_title_decides_among_albums_with_no_tome_in_the_address(tmp_path):
+    # `BD-Chateau-des-Animaux-05-La-Gazette-du-Chateau-n5`: no `-Tome-N`, so no volume; the number in the title is all there is
+    src = Bedetheque(Library(tmp_path / "lib.sqlite"))
+    src._index = [Candidate(str(i), f"https://x/{i}", f"chateau animaux {i:02d} gazette chateau n{i}", None) for i in range(1, 14)]
+    ranked = src.candidates("Château Des Animaux Le 05 La Gazette Du Château N°5 2020", limit=3)
+    assert ranked[0][0].source_id == "5"
+    assert ranked[0][1] < 80  # the reported score is not raised by the tie-break: only the order is
+
+
 def test_series_and_volume_find_the_right_tome_among_many(tmp_path):
     src = Bedetheque(Library(tmp_path / "lib.sqlite"))
     src._index = [Candidate(str(i), f"https://x/{i}", f"loup noir taupinambour {i}", i) for i in range(1, 14)]
