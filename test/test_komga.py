@@ -623,3 +623,34 @@ def test_the_authors_sent_to_komga_are_first_name_first_like_the_comicinfo_says(
     """`Rochette, Jean-Marc` as one author's name would show as "Rochette, Jean-Marc" next to the "Jean-Marc Rochette" Komga makes from the file."""
     authors = komga.authors_of({"credits": {"Writer": ["Rochette, Jean-Marc", "Hergé"]}})
     assert [(a["name"], a["role"]) for a in authors] == [("Jean-Marc Rochette", "writer"), ("Hergé", "writer")]
+
+
+def test_albums_of_one_series_share_its_record_and_carry_no_page_dump(tmp_path, monkeypatch, make_cbz):
+    """A series record holds every album the site lists (up to 100 KB), an album's `extra` the whole page: held once per album they made a push of a
+    big library take 840 MB, held once per series (and not at all for `extra`, which no Komga field is made of) about half."""
+    import os
+
+    db, conf = tmp_path / "lib.sqlite", tmp_path / "bdnex.yaml"
+    conf.write_text(yaml.safe_dump({"config_version": 2, "library": str(db), "komga": {"url": "http://k:25600", "api_key": "KEY"}}))
+    monkeypatch.setenv("BDNEX_CONFIG", str(conf))
+    books = []
+    with Library(db) as lib:
+        for name, volume in (("Nains", 1), ("Nains", 2), ("Elfes", 1)):
+            path = make_cbz(f"{name} T0{volume}.cbz", pages=volume + 1)
+            album = lib.add_album(AlbumInfo("b", f"{name}{volume}", f"{name} {volume}", series=SeriesInfo("b", name, name, extra={"albums": []}), volume=volume,
+                                            extra={"page": "x" * 1000}))
+            lib.add_file(path, album)
+            books.append(book(f"b-{name}{volume}", f"/komga/{name} T0{volume}.cbz", os.path.getsize(path), series=name))
+    seen = {}
+    real_plan = komga_cmd._plan
+
+    def spy(client, pairs, albums, args, lock):
+        seen.update(albums)
+        return real_plan(client, pairs, albums, args, lock)
+
+    monkeypatch.setattr(komga_cmd, "_plan", spy)
+    assert komga_cmd.run(["push", "-n"], out=io.StringIO(), session=FakeSession(books, series_meta={})) == 0
+    records = {a["series"]: a["series_record"] for a in seen.values()}
+    first, second = [a["series_record"] for a in seen.values() if a["series"] == "Nains"]
+    assert len(seen) == 3 and first is second and records["Nains"]["name"] == "Nains" and records["Elfes"]["name"] == "Elfes"
+    assert all("extra" not in a for a in seen.values())
