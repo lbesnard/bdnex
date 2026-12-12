@@ -19,6 +19,8 @@ match:
   text_model_url: https://github.com/lbesnard/bdnex/releases/download/text-model-v1/bdnex-text-model-v1.tar.gz                    # `text_model: auto` downloads the model from here once (https, a .tar.gz with model.onnx and tokenizer.json) into `text-model` beside the library
   text_model_sha256: 32044098f12ee01d2c06e42a3fe25ca45992b80ba7ecb3f7daa6db53b07dee8f                 # the checksum that file must have: without it nothing is downloaded
   text_model_penalty: 100               # points taken off an album for a whole point (1.0) of similarity it is behind the closest one (0: the model is read and does nothing)
+  ranker: true                          # a learned second opinion on which album a file is (needs the language model): it can put another album first and ask about a first choice it doubts; it never raises a score
+  ranker_confidence: 0                  # a first choice the ranker gives less of a chance than this (0-1) is asked about, not applied unasked (0: it only orders; 0.9 asks about 10% more files and avoids a quarter of the wrong ones)
   min_margin: 10                         # a first choice with another album fewer points behind is asked about, not applied unasked (0: off)
   strong_threshold: 90                   # applied without asking when import.auto is true
   medium_threshold: 70                   # between medium and strong: ask

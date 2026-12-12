@@ -10,6 +10,12 @@ command runs, never while an import is fetching).
 
 - **The site's star rating is shown on the web page**: `★★★★☆ 4.1 (87 votes)` in an album's window, one star with its number beside the colour dot in the Library's file card, and in `bdnex ls -l`. The Series page shows each series' rating (the average of its albums' ratings) and can sort by it, to complete the best series first. The votes are kept with each rating; a rating of 0 (nobody voted) is shown as none.
 
+- **A learned ranker puts the right album first more often** (`match.ranker`, on by default; it needs the language model). It weighs 32 numbers per candidate (the word score, the volume, how much of the name the address covers, the model's similarity...), fitted on 4,400 confirmed files. On 2,188 files of series it had never seen, the first choice was right 93.0% of the time instead of 92.7%, with the same files applied unasked and the same wrong ones. It only reorders: it never raises a score. `match.ranker_confidence` (0 by default) also makes bdnex ask about a first choice the ranker doubts: 0.9 asks about 10% more files and avoids a quarter of the wrong matches.
+
+- **The right volume is found when the address has no `-Tome-N`** (`Château des Animaux 05 - La Gazette du Château n°5`): a dozen albums of one series scored the same and the wanted one was cut. A number in the title now orders them. On 252 files matched by hand it puts the right album first for 8 more (237 of 252) and finds 8 more at all; on 1,500 checked files no first choice got worse.
+
+- **"OS" and a scan group's `9-art-BD` tag are no longer searched as words of the title**: `Un Père - OS - (2025)@9-art-BD` had its album 51st in the search and now finds it first. On the files whose names say OS, INT or HS: three more strong matches, none worse; no first choice got worse on 1,500 checked files.
+
 - **A site that keeps failing is left alone for a while** (a minute, longer each time, or as long as it asks), instead of being asked again and again. Covers it did not give are fetched at a later import. Every web request now has a time limit and a size limit.
 
 - **The library is never left half updated**: what belongs together (a file's new place, its spare mark and what `undo` needs; which file of an album is the main one) is now saved at once, or not at all.

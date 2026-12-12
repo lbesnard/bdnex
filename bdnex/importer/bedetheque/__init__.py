@@ -28,6 +28,7 @@ def create_source(library, settings):
 
     source.text_model_folder = textmodel.resolve(settings.match, settings.library_path, say=lambda text: print(text, file=sys.stderr))
     source.text_model_penalty = settings.match.text_model_penalty
+    source.ranker, source.ranker_confidence = settings.match.ranker, settings.match.ranker_confidence
     from bdnex.config import MATCH_WEIGHTS
 
     source.weights = {name: getattr(settings.match, option) for option, name in MATCH_WEIGHTS.items()}

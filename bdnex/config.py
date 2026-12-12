@@ -80,6 +80,8 @@ class Match(_Section):
     text_model_url: str = ""  # where `text_model: auto` downloads the model from (https, a .tar.gz)
     text_model_sha256: str = ""  # the checksum the download must have: without it nothing is downloaded
     text_model_penalty: float = Field(default=100, ge=0, le=300)  # points off per whole point of similarity behind the closest candidate
+    ranker: bool = True  # a learned second opinion on which candidate is the album (`importer/ranker.py`); needs the language model
+    ranker_confidence: float = Field(default=0, ge=0, le=1)  # a first choice the ranker gives less of a chance than this is asked about, not applied unasked (0: it never asks)
     min_margin: float = Field(ge=0, le=100)  # a first choice this close to another album is not applied unasked
     strong_threshold: float = Field(ge=0, le=100)
     medium_threshold: float = Field(ge=0, le=100)

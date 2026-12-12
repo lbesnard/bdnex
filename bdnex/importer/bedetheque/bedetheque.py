@@ -790,6 +790,16 @@ class Bedetheque:
             return 0.0, []
         return self._score_parts(words, cand)
 
+    @staticmethod
+    def _has_volume(cand: Candidate, volumes: list[int]) -> bool:
+        """The album is one of the wanted volumes: by its ``-Tome-N``, or else by a number in its title (``05-La-Gazette-n5``)."""
+        if cand.volume in volumes:
+            return True
+        if cand.volume is not None:
+            return False
+        numbers = {int(w.lstrip("n") or 0) for w in cand.name.split() if (w.isdigit() or re.fullmatch(r"n\d+", w)) and len(w.lstrip("n")) <= 3}
+        return any(v in numbers for v in volumes)
+
     def candidates(self, name: str, limit: int = 5) -> list[tuple[Candidate, float]]:
         """Best matches for ``name`` (score 0-100). No network access.
 
@@ -803,7 +813,7 @@ class Bedetheque:
             if pool:
                 # a series has many albums with the same title score: keep the wanted volume in the cut
                 scored = sorted(((self._score(words, index[pos]), pos) for pos in pool),
-                                key=lambda sp: sp[0] + (VOLUME_TIEBREAK if index[sp[1]].volume in volumes else 0),
+                                key=lambda sp: sp[0] + (VOLUME_TIEBREAK if self._has_volume(index[sp[1]], volumes) else 0),
                                 reverse=True)
                 return [(index[pos], score) for score, pos in scored[:limit]]
         query = sitemap.remove_common_words(name)
