@@ -341,7 +341,8 @@ details.job[open] { grid-column: 1 / -1; }
   body.nav-open #nav { display: flex; position: fixed; top: 56px; left: 0; right: 0; bottom: 0; z-index: 19; background: var(--panel);
                        flex-direction: column; gap: 2px; padding: 10px 12px; overflow-y: auto; }
   body.nav-open #nav a { padding: 14px 12px; font-size: 17px; }
-  body.nav-open .mode { display: block; position: fixed; left: 14px; bottom: 12px; z-index: 20; }
+  body.nav-open .mode { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
+  body.nav-open #nav { padding-bottom: 140px; }  /* room under the last link for the strip above (it is fixed to the bottom), so Files and Trash can scroll clear of it */
   /* windows fill the screen, with a cross that stays in view while the content scrolls */
   dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; border: 0; }
   #dialog { max-height: 100dvh; }
