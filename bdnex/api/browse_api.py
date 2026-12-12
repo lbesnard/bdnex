@@ -350,10 +350,12 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
                      facet: list[str] = Query([], description="`Group:value`, repeat for several"),
                      q: str = Query("", description="a search in the language of `bdnex ls` (`series:nains year:2010..2015`): only the files of the albums it finds"),
                      scope: str = Query("", description="only the files added in this window (`last day`, `last 7 days`, `last 30 days`)"),
+                     sort: str = Query("", description="a column to order by: " + ", ".join(browse.SORTABLE) + " (default: the path)"),
+                     desc: bool = Query(False, description="the other way round"),
                      limit: int = Query(100, ge=1, le=max_limit), offset: int = Query(0, ge=0), lib: Library = Depends(library_dep)):
         selections = [("folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
         try:
-            rows = browse.rows_for_many(lib, settings, selections, None, limit, offset)
+            rows = browse.rows_for_many(lib, settings, selections, None, limit, offset, sort, desc)
         except ValueError as err:
             raise HTTPException(400, str(err)) from err
         browse.fill_destinations(lib, settings, rows)

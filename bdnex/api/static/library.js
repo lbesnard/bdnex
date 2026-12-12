@@ -489,7 +489,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   const isRun = v => /^run:[\d.]+:[\d.]+$/.test(v || "");
   komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
   const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
-  const state = { treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (scoped || (params.getAll("facet").length && !params.getAll("folder").length)) ? "filters" : "folders", scope: scoped ? (scopes.includes(params.get("scope")) || isRun(params.get("scope")) ? params.get("scope") : "to check") : "",
+  const state = { sort: "", desc: false, treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (scoped || (params.getAll("facet").length && !params.getAll("folder").length)) ? "filters" : "folders", scope: scoped ? (scopes.includes(params.get("scope")) || isRun(params.get("scope")) ? params.get("scope") : "to check") : "",
                   items: [], count: 0, current: null, ticked: new Set(), last: null,
                   view: ["details", "small", "large", "compare"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
   // (a scoped page has no tree: it is not asked for, which on a big library is the slowest part of opening the page)
@@ -581,6 +581,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
     if (state.search) q.set("q", state.search);
     if (scoped && state.scope !== "any time") q.set("scope", state.scope);
+    if (state.sort) { q.set("sort", state.sort); if (state.desc) q.set("desc", "true"); }
     return q.toString();
   };
 
@@ -678,7 +679,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     drawTree(tree);
     const keep = state.current && state.current.file_id, shown = Math.max(100, state.items.length);
     const data = await api("/api/browse/files?" + (() => { const q = new URLSearchParams({ limit: String(Math.min(shown, 1000)), offset: "0" });
-      state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope); return q.toString(); })());
+      state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope); if (state.sort) { q.set("sort", state.sort); if (state.desc) q.set("desc", "true"); } return q.toString(); })());
     state.items = data.items; state.count = data.count;
     state.current = state.items.find(i => i.file_id === keep) || null;
     drawTable(); drawDetail();
@@ -794,10 +795,19 @@ async function drawLibrary(params, page = { id: "library" }) {
       el("td", { class: "dest" }, item.dest || "")));
     table.replaceChildren(el("table", { class: "lib-table" }, el("thead", {}, el("tr", {}, el("th", {}, el("input", { type: "checkbox", "aria-label": "tick the files shown", checked: state.items.length && state.items.every(i => state.ticked.has(i.file_id)),
         onclick: e => { state.items.forEach(i => e.target.checked ? state.ticked.add(i.file_id) : state.ticked.delete(i.file_id)); drawTable(); drawBar(); } })),
-      ...["", "File", "Album", "Link", "Score", "Review", "Would go to"].map(h => el("th", {}, h)))),
+      el("th", {}, sortHead("colour", "●", "colour"), " ", sortHead("rating", "★", "star rating")),
+      ...[["file", "File"], ["album", "Album"], ["link", "Link"], ["score", "Score"], ["review", "Review"], ["", "Would go to"]].map(([key, h]) => el("th", {}, key ? sortHead(key, h, h.toLowerCase()) : h)))),
       el("tbody", {}, rows)));
     drawBar();
     more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
+  }
+
+  // A header you can click: sorts the whole selection by it (on the server, the page only holds 100 rows), again to turn it round, a third time to go back to the path order.
+  function sortHead(key, label, what) {
+    const on = state.sort === key;
+    return el("button", { class: "sort-head" + (on ? " on" : ""), title: "Sort by " + what + (on ? (state.desc ? " (now Z→A, click for the path order)" : " (now A→Z, click to turn it round)") : ""), "aria-sort": on ? (state.desc ? "descending" : "ascending") : "none",
+      onclick: e => { e.stopPropagation(); if (!on) { state.sort = key; state.desc = false; } else if (!state.desc) state.desc = true; else { state.sort = ""; state.desc = false; } load(false); } },
+      label, on ? (state.desc ? " ▼" : " ▲") : "");
   }
 
   // ---------------------------------------------------------------- ticking files

@@ -409,9 +409,21 @@ def search_file_ids(conn, terms: list[str]) -> list[int]:
         raise ValueError(f"bad query: {err}") from err
 
 
-def rows_for_many(library, settings, selections: list, planned: Optional[dict[int, str]] = None, limit: int = LIMIT, offset: int = 0) -> Batch:
+def sort_sql(sort: str, strong: float) -> dict[str, str]:
+    """What each sortable column of the Library table orders by (*Would go to* is not here: it is worked out per page, not stored)."""
+    return {"file": "LOWER(REPLACE(f.path, RTRIM(f.path, REPLACE(f.path, '/', '')), ''))", "album": "LOWER(a.title)", "link": link_sql(strong),
+            "score": SCORE_SQL, "review": "f.review", "colour": level_sql(strong), "rating": "NULLIF(a.rating, 0)", "volume": "a.volume"}
+
+
+SORTABLE = ("file", "album", "link", "score", "review", "colour", "rating")
+
+
+def rows_for_many(library, settings, selections: list, planned: Optional[dict[int, str]] = None, limit: int = LIMIT, offset: int = 0,
+                  sort: str = "", desc: bool = False) -> Batch:
     """The files of several selections: folders (and organised folders) are alternatives, the values of one filter group are alternatives, and
-    different kinds go together (these folders AND this genre AND not reviewed yet)."""
+    different kinds go together (these folders AND this genre AND not reviewed yet). ``sort`` is a column of :data:`SORTABLE` (else the path order)."""
+    if sort and sort not in SORTABLE:
+        raise ValueError(f"cannot sort by {sort!r} (one of {', '.join(SORTABLE)})")
     conn = library.conn
     strong = strong_of(settings)
     asked = [value for kind, value in selections if kind == "folder"]
@@ -432,7 +444,7 @@ def rows_for_many(library, settings, selections: list, planned: Optional[dict[in
     if moves:
         prefixes = [move.rstrip("/") + "/" if move else "" for move in moves]
         ids = [i for i, dest in (planned or {}).items() if any(not prefix or dest.startswith(prefix) for prefix in prefixes)]
-        if not parts and not groups:
+        if not parts and not groups and not sort:
             return _planned_rows(library, ids, planned or {}, limit, offset, strong)  # only organised folders: in the order a move would give
         conn.execute("CREATE TEMP TABLE IF NOT EXISTS plansel(id INTEGER PRIMARY KEY)")
         conn.execute("DELETE FROM plansel")
@@ -450,7 +462,11 @@ def rows_for_many(library, settings, selections: list, planned: Optional[dict[in
         parts.append("(" + " OR ".join(conditions) + ")")
     where = " AND ".join(parts) or "1"
     total = conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where}", params).fetchone()[0]
-    rows = conn.execute(f"{select_sql(strong)} WHERE {where} ORDER BY f.path LIMIT ? OFFSET ?", [*params, limit, offset]).fetchall()
+    order = "f.path"
+    if sort:  # (what has no value goes last whichever way; the path breaks ties so pages never overlap)
+        expr = sort_sql(sort, strong)[sort]
+        order = f"({expr}) IS NULL, {expr} {'DESC' if desc else 'ASC'}, f.path"
+    rows = conn.execute(f"{select_sql(strong)} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?", [*params, limit, offset]).fetchall()
     batch = _rows(library, rows, planned)
     batch.total = total
     fill_destinations(library, settings, batch)
