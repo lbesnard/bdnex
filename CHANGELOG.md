@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **The Docker image build survives a slow connection to PyPI.** `pip install` now waits up to 120 s per read (it gave up after 15 s) and retries 10 times, and the downloaded packages are kept in BuildKit's cache (not in the image), so building again after a failure continues instead of downloading everything from the start.
+
 - **The Library table's columns can be resized like in a spreadsheet**: drag the right edge of a header; a double-click on an edge puts every column back. The widths are kept in the browser. Wide screens only (a phone shows its own three columns).
 
 - **A one-letter button under the ★ of the Library table's header** (W: weighted, B: the Bédéthèque's own number; a click switches) in place of the select box, so the column stays narrow. On the series page the select reads "Bédéthèque" instead of "site".
