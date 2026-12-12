@@ -822,4 +822,6 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 
 .rating-mode { font-size: 0.75em; padding: 0; margin: 2px 0 0; }
 .rating-head > div { white-space: nowrap; }
+.rating-mode-toggle { font: inherit; font-size: 0.7em; font-weight: bold; padding: 0 4px; margin-left: 2px; border: 1px solid currentColor; border-radius: 4px; background: none; color: inherit; cursor: pointer; opacity: 0.75; }
+.rating-mode-toggle:hover { opacity: 1; }
 .rating-head { font-weight: normal; }

@@ -795,7 +795,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       el("td", { class: "dest" }, item.dest || "")));
     table.replaceChildren(el("table", { class: "lib-table" }, el("thead", {}, el("tr", {}, el("th", {}, el("input", { type: "checkbox", "aria-label": "tick the files shown", checked: state.items.length && state.items.every(i => state.ticked.has(i.file_id)),
         onclick: e => { state.items.forEach(i => e.target.checked ? state.ticked.add(i.file_id) : state.ticked.delete(i.file_id)); drawTable(); drawBar(); } })),
-      el("th", { class: "rating-head" }, el("div", {}, sortHead("colour", "●", "colour"), " ", sortHead(ratingSortKey(), "★", "rating")), ratingModeSelect(changedRating)),  // (the box under the two, not beside: the column stays narrow)
+      el("th", { class: "rating-head" }, el("div", {}, sortHead("colour", "●", "colour"), " ", sortHead(ratingSortKey(), "★", "rating"), " ", ratingModeToggle(changedRating))),  // (one letter, not a box: the column stays narrow)
       ...[["file", "File"], ["album", "Album"], ["link", "Link"], ["score", "Score"], ["review", "Review"], ["", "Would go to"]].map(([key, h]) => el("th", {}, key ? sortHead(key, h, h.toLowerCase()) : h)))),
       el("tbody", {}, rows)));
     drawBar();
