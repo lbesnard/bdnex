@@ -231,7 +231,7 @@ const ratingText = (r, votes, w) => { const n = ratingShown(r, w); return n > 0 
 const ratingMini = (r, votes, flat = false, w) => { const n = ratingShown(r, w); return n > 0 ? el("span", { class: "rating-mini" + (flat ? " flat" : ""), title: ratingTip(r, votes, w) }, el("span", { class: "star", "aria-hidden": "true" }, "★"), el("small", {}, n.toFixed(1))) : null; };
 // The little box that picks which one; `after` redraws what is on the page.
 const ratingModeSelect = after => { const box = el("select", { class: "rating-mode", "aria-label": "which rating to show and sort by", title: "Which rating to show and sort by. Weighted: the site's rating pulled toward the library's mean when few people voted.",
-  onchange: () => { localStorage.setItem("bdnex.rating", box.value); after(); } }, el("option", { value: "weighted" }, "weighted"), el("option", { value: "site" }, "site")); box.value = ratingMode(); return box; };
+  onchange: () => { localStorage.setItem("bdnex.rating", box.value); after(); } }, el("option", { value: "weighted" }, "weighted"), el("option", { value: "site" }, "Bédéthèque")); box.value = ratingMode(); return box; };
 
 const REVIEW_CHUNK = 20;
 // Copy a text to the clipboard (a plain page on http has no navigator.clipboard: a hidden field and the old command do it)
