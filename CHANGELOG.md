@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **The folder watch no longer rejects for good a file it read while it was still being copied.** The watch reads a file, and if it looks damaged logs it as rejected and does not read it again until it is written to. A copy that ended after the read but before the verdict was logged left a modification time older than the log, so the whole file stayed rejected. The verdict is now only given for the bytes that were read: a file whose size or time changed since is left for the next run (not logged, not parked).
+
 - **`move` no longer renames a spare version back and forth.** Two albums that get the same name: the second one's file is kept in the spare versions folder. Being alone on its album, every `move` made it the main file again, found the place taken and numbered it against itself, so it went `name.cbz` → `name (2).cbz` → `name.cbz` on every run (no data lost, but a rename and a library change each time). It now stays where it was put. Found by running `move` on a mock of a real library. Also: the changelog's leftover merge markers and repeated entries are removed.
 
 - **Click a column header of the Library table to sort by it** (file, album, link, score, review, colour, star rating): once for A→Z, again to turn it round, a third time for the path order. The server sorts the whole selection, not just the 100 rows on screen; files with no value stay last either way. *Would go to* is not sortable (it is worked out per page). The API takes `sort=` and `desc=` on `/api/browse/files`.
