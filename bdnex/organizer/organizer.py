@@ -818,7 +818,19 @@ class Organizer:
         if spare or album.get("relation") == "version":  # an extra version of the album (or an album that is a version of another): in the spare versions folder
             wanted = self._spare_path(root, folders, name + extension)
             return os.path.abspath(path) if self._is_numbered(path, wanted) else wanted
+        if self._parked_for_another(path, album, main_path, root, folders, name + extension):
+            return os.path.abspath(path)
         return main_path
+
+    def _parked_for_another(self, path: str, album: dict, main_path: str, root: Path, folders: list[str], filename: str) -> bool:
+        """The file is already in the spare versions folder, alone on its album (so `_settle_spares` made it the main file again), and the
+        place of the main file is held by a file of *another* album: it was put there for that reason, and is not moved again. Moved, it was
+        numbered against its own path, ``name.cbz`` then ``name (2).cbz`` then ``name.cbz``, on every run."""
+        taken = self.library.get_file(main_path)
+        if taken is None or taken.get("album_id") == album.get("id") or os.path.abspath(taken["path"]) == os.path.abspath(path):
+            return False
+        wanted = self._spare_path(root, folders, filename)
+        return os.path.abspath(path) == os.path.abspath(wanted) or self._is_numbered(path, wanted)
 
     @staticmethod
     def _is_numbered(path: str, wanted: str) -> bool:

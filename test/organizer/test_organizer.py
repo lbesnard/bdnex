@@ -1705,3 +1705,17 @@ def test_a_file_that_can_not_be_trashed_leaves_nothing_behind(tmp_path, lib, mon
         trash_module.move_to_trash(lib, settings, str(tmp_path / "a.cbz"), "test")
     assert (tmp_path / "a.cbz").read_text() == "a" and lib.trash_entries() == []
     assert not [p for p in settings.trash_path.rglob("*") if p.is_file()]
+
+
+def test_a_lone_spare_whose_place_is_taken_by_another_album_stays_put(tmp_path, lib, make_cbz):
+    """Two albums with one name: the second one's file is kept as a spare. It is alone on its album, so each `move` made it the main file again,
+    found the place taken, and numbered it against its own path: ``name.cbz`` then ``name (2).cbz`` then ``name.cbz``, on every run."""
+    org = Organizer(lib, settings_for(tmp_path), FakePrompter(), force=True)
+    org.process(registered(lib, make_cbz("a.cbz", pages=3), add_series_album(lib)), MOVE)
+    second = registered(lib, make_cbz("b.cbz", pages=5), add_series_album(lib, source_id="2"))
+    placed = org.process(second, MOVE).dest
+    assert os.sep + "_versions" + os.sep in placed
+    for _ in range(4):
+        results = Organizer(lib, settings_for(tmp_path), FakePrompter(), force=True).run(lib.query([], files=True), MOVE)
+        assert [r.outcome for r in results] == [UNCHANGED, UNCHANGED]
+        assert os.path.exists(placed) and lib.get_file(placed) is not None
