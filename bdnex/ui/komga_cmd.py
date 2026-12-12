@@ -72,11 +72,15 @@ def run(argv: list[str], out=sys.stdout, prompter=None, session=None) -> int:
             print(f"Reading the books of Komga ({client.base})...", file=sys.stderr if args.action == "show" else out)
             books = list(client.books())
             found = komga.match(rows, books)
-            albums = {}
+            albums, records = {}, {}
             for file, _, _ in found["pairs"]:
                 if file["id"] not in albums:
                     albums[file["id"]] = library.get_album(file["id"])
-                    albums[file["id"]]["series_record"] = library.series_record(file["id"])
+                    albums[file["id"]].pop("extra", None)  # the album page's whole harvest (about 10 KB in memory each): Komga's fields are not taken from it
+                    record = library.series_record(file["id"])
+                    if record is not None:  # one copy per series: it holds every album the site lists (up to 100 KB), and a series has many albums
+                        record = records.setdefault(record["id"], record)
+                    albums[file["id"]]["series_record"] = record
             if args.action == "show":
                 return _inspect(client, found, books, albums, args, out, on)
             plan = _plan(client, found["pairs"], albums, args, lock)
