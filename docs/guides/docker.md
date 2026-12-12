@@ -37,6 +37,11 @@ An import needs about 1.5 GB plus 0.7 GB per matching worker (with the language 
 much smaller). The default number of workers follows the container's CPU quota (`cpus`) and the memory still free, so leave `import.workers` at 0. Run
 **one import at a time** in a container: a second one (a preview `-n` included) is a second pool of workers inside the same memory limit.
 
+```{note}
+The first build downloads a few hundred megabytes of Python packages (OpenCV, PyMuPDF, the text model's runtime...). On a slow connection a package can time out
+(`ReadTimeoutError ... files.pythonhosted.org`): run the same `docker compose build` again, the packages already downloaded are kept in the build cache and it carries on.
+```
+
 ## The library file and Docker volumes
 
 **SQLite.** The image builds its own SQLite (3.55.0, pinned by its checksum) instead of using Debian's 3.46.1: SQLite 3.7.0 to 3.51.2 have a bug

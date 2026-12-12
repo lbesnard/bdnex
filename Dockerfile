@@ -42,7 +42,9 @@ COPY pyproject.toml README.md LICENSE ./
 COPY bdnex ./bdnex
 # OpenCV (the cover check, about 100 MB) is a normal dependency
 ARG EXTRAS=api,comicvine,text-model
-RUN pip install --no-cache-dir ".[${EXTRAS}]" && rm -rf /src
+# A slow or flaky connection to PyPI must not sink the build: a long read timeout and more retries, and the downloaded wheels kept in BuildKit's own cache
+# (outside the image, so it stays small): a build run again after a failure picks up where it stopped instead of downloading everything.
+RUN --mount=type=cache,target=/root/.cache/pip PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 pip install ".[${EXTRAS}]" && rm -rf /src
 
 # The container runs as the user and group the compose file gives (PUID / PGID), so the files it writes in
 # your comics folder belong to you. Nothing of bdnex lives under the home folder: it only has to be writable.
