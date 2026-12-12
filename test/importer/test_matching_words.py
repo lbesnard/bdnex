@@ -16,6 +16,8 @@ from bdnex.library import Library
     ("Fog 02 Bonin Fr", ["fog", "bonin"], [2]),                    # "Fr" is noise
     ("L'Enfant de l'Orage v01 ALB 003", ["enfant", "orage"], [1]),  # v01 is a volume, ALB is noise
     ("Léonard 18 Génie en sous sol", ["leonard", "genie", "sous", "sol"], [18]),
+    ("Un Père OS @9 art BD", ["pere"], []),                         # OS (one-shot) and a scan group's tag are not title words
+    ("Rébétissa - OS - [Prudhomme] 2025@9-art-BD", ["rebetissa", "prudhomme", "2025"], []),
     ("Mutafukaz Mutafukaz Meta", ["mutafukaz", "meta"], []),         # repeated words once
     ("La Vie Prive\\201e des Hommes", ["vie", "privee", "hommes"], []),  # escape left by a bad decode
 ])

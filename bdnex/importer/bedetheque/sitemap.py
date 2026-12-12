@@ -98,7 +98,8 @@ def is_empty_sitemap(content: bytes | str) -> bool:
 # Words in file names that say nothing about the album (language, format, scan group, ...).
 NOISE_WORDS = frozenset(["fr", "en", "vf", "vo", "eng", "fra", "digital", "ebook", "officiel", "comics",
                          "hd", "cbz", "cbr", "pdf", "alb", "tpb", "scan", "scans", "bd", "num",
-                         "numerique", "zip", "rar", "complet", "tomes"])
+                         "numerique", "zip", "rar", "complet", "tomes", "os"])  # os: one-shot, the file says it is a single album
+SCAN_TAGS = re.compile(r"\b9[\s_.-]*art[\s_.-]*bd\b", re.I)  # a scan group's tag (`@9-art-BD`), not words of the title
 _VOLUME_WORDS = frozenset(["t", "v", "tome", "vol", "volume", "no", "n", "#"])
 
 
@@ -117,6 +118,7 @@ def query_tokens(text: str) -> tuple[list[str], list[int]]:
     volumes. Without such a marker, a bare number of up to three digits counts as the volume.
     """
     text = re.sub(r"\\\d{3}", "", text)  # escapes left by badly decoded archive names
+    text = SCAN_TAGS.sub(" ", text)
     raw = re.sub(r"[^a-z0-9#]+", " ", fold(text).replace("'", " ").replace("\u2019", " ")).split()
     words: list[str] = []
     volumes: list[int] = []
