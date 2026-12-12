@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 
+from bdnex import ratings
 from bdnex.library.models import effective
 from typing import Any, Optional
 
@@ -88,7 +89,7 @@ def long(album: dict[str, Any], files: list[dict[str, Any]]) -> str:
     add("published", date_of(album))
     add("pages", album.get("pages"))
     add("genres", ", ".join(album.get("genres") or []))
-    add("rating", f"{album['rating']} / 5" if album.get("rating") is not None else None)
+    add("rating", ratings.text(album.get("rating"), ratings.votes_of(album)) or None)
     add("isbn", album.get("isbn"))
     add("format", album.get("format"))
     extra = album.get("extra") or {}

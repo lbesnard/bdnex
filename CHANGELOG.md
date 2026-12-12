@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **The site's star rating is shown on the web page**: `★★★★☆ 4.1 (87 votes)` in an album's window, one star with its number beside the colour dot in the Library's file card, and in `bdnex ls -l`. The Series page shows each series' rating (the average of its albums' ratings) and can sort by it, to complete the best series first. The votes are kept with each rating; a rating of 0 (nobody voted) is shown as none.
+
 - **A site that keeps failing is left alone for a while** (a minute, longer each time, or as long as it asks), instead of being asked again and again. Covers it did not give are fetched at a later import. Every web request now has a time limit and a size limit.
 
 - **The library is never left half updated**: what belongs together (a file's new place, its spare mark and what `undo` needs; which file of an album is the main one) is now saved at once, or not at all.
