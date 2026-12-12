@@ -229,9 +229,14 @@ const votesText = votes => votes ? ` (${votes} vote${votes === 1 ? "" : "s"})` :
 const ratingTip = (r, votes, w) => !(r > 0) ? "" : w > 0 ? `Weighted ${w.toFixed(1)} (the site's ${r.toFixed(1)}${votes ? ` from ${votes} vote${votes === 1 ? "" : "s"}` : ""}, pulled toward the library's mean the fewer votes it has)` : `The site's rating ${r.toFixed(1)}${votesText(votes)}`;
 const ratingText = (r, votes, w) => { const n = ratingShown(r, w); return n > 0 ? `${STARS(n)} ${n.toFixed(1)}` + (n.toFixed(1) === r.toFixed(1) ? votesText(votes) : ` · site ${r.toFixed(1)}${votesText(votes)}`) : ""; };
 const ratingMini = (r, votes, flat = false, w) => { const n = ratingShown(r, w); return n > 0 ? el("span", { class: "rating-mini" + (flat ? " flat" : ""), title: ratingTip(r, votes, w) }, el("span", { class: "star", "aria-hidden": "true" }, "★"), el("small", {}, n.toFixed(1))) : null; };
+// A one-letter button for a tight header: W (weighted) or B (Bédéthèque's own number); a click switches. `after` redraws what is on the page.
+const ratingModeToggle = after => { const letter = () => ratingMode() === "weighted" ? "W" : "B";
+  const tip = () => ratingMode() === "weighted" ? "Showing the weighted rating (the Bédéthèque's rating pulled toward the library's mean when few voted). Click for the Bédéthèque's own number." : "Showing the Bédéthèque's own rating. Click for the weighted one.";
+  const button = el("button", { type: "button", class: "rating-mode-toggle", "aria-label": "which rating to show and sort by", title: tip(), onclick: e => { e.stopPropagation();
+    localStorage.setItem("bdnex.rating", ratingMode() === "weighted" ? "site" : "weighted"); button.textContent = letter(); button.title = tip(); after(); } }, letter()); return button; };
 // The little box that picks which one; `after` redraws what is on the page.
 const ratingModeSelect = after => { const box = el("select", { class: "rating-mode", "aria-label": "which rating to show and sort by", title: "Which rating to show and sort by. Weighted: the site's rating pulled toward the library's mean when few people voted.",
-  onchange: () => { localStorage.setItem("bdnex.rating", box.value); after(); } }, el("option", { value: "weighted" }, "weighted"), el("option", { value: "site" }, "site")); box.value = ratingMode(); return box; };
+  onchange: () => { localStorage.setItem("bdnex.rating", box.value); after(); } }, el("option", { value: "weighted" }, "weighted"), el("option", { value: "site" }, "Bédéthèque")); box.value = ratingMode(); return box; };
 
 const REVIEW_CHUNK = 20;
 // Copy a text to the clipboard (a plain page on http has no navigator.clipboard: a hidden field and the old command do it)
