@@ -771,7 +771,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
-          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), readOver(item), heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
+          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), ratingMini(item.rating, item.votes, true), readOver(item), heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
       el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
       state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
     table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
@@ -785,7 +785,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("td", { onclick: e => { if (!modified(e)) e.stopPropagation(); } }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
         onclick: e => tick(index, e.target.checked, e.shiftKey) })),
-      el("td", {}, dot(item.level)),
+      el("td", {}, dot(item.level), ratingMini(item.rating, item.votes, true)),
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
       el("td", {}, heart(item, drawTable), formatBadge(item.format), " ", item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
         el("div", { class: "sub" }, item.album || "no album"), item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : null),

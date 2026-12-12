@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **The star rating is in the Library's lists too**: in the table, `★ 4.1` right of the colour dot of each file; on a card, a small pill under the tick box (it was only in the file's detail card).
+
 - **Filter the Library by rating**: a Rating group in Filters (4.5 and up, 4 to 4.5, 3 to 4, below 3, not rated), and `rating:3.5..4.2` in the search box (an album nobody rated is no longer "under 3").
 
 - **The site's star rating is shown on the web page**: `★★★★☆ 4.1 (87 votes)` in an album's window, one star with its number beside the colour dot in the Library's file card, and in `bdnex ls -l`. The Series page shows each series' rating (the average of its albums' ratings) and can sort by it, to complete the best series first. The votes are kept with each rating; a rating of 0 (nobody voted) is shown as none.
