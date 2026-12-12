@@ -67,3 +67,12 @@ def test_a_zero_rating_is_no_rating(env):
         lib.add_album(AlbumInfo("bedetheque", "10", "Un autre album", series=SeriesInfo("bedetheque", "1", "Autre"), volume=3, year=2001, rating=0.0))
     item = next(i for i in client(settings).get("/api/browse/files").json()["items"] if i["path"].endswith(path.rsplit("/", 1)[-1]))
     assert item["rating"] is None
+
+
+def test_the_files_list_sorts_on_the_server(rated):
+    settings, _, _ = rated
+    web = client(settings)
+    assert web.get("/api/browse/files", params={"sort": "bogus"}).status_code == 400
+    asc = [i["rating"] for i in web.get("/api/browse/files", params={"sort": "rating"}).json()["items"]]
+    desc = [i["rating"] for i in web.get("/api/browse/files", params={"sort": "rating", "desc": "true"}).json()["items"]]
+    assert asc == sorted(asc, key=lambda r: (r in (None, 0), r or 0)) and len(asc) == len(desc)

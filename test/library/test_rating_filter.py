@@ -39,3 +39,27 @@ def test_the_rating_filter_counts_and_lists_the_files(library):
     for value, name in (("4.5 and up", "top"), ("4 to 4.5", "good"), ("3 to 4", "fair"), ("below 3", "poor")):
         assert [r.path for r in browse.rows_for(lib, settings, "facet", ("Rating", value))] == [paths[name]]
     assert sorted(r.path for r in browse.rows_for(lib, settings, "facet", ("Rating", "not rated"))) == sorted([paths["zero"], paths["none"]])
+
+
+def test_the_table_sorts_by_a_column_with_unrated_files_last_either_way(library):
+    lib, root, paths = library
+    settings = build_settings({"config_version": 2, "collection_path": str(root)})[0]
+    names = lambda **kw: [r.path.rsplit("/", 1)[-1][:-4] for r in browse.rows_for_many(lib, settings, [], None, 100, 0, **kw)]  # noqa: E731
+    assert names() == ["fair", "good", "none", "poor", "top", "zero"]  # (the path order)
+    assert names(sort="rating") == ["poor", "fair", "good", "top", "none", "zero"]
+    assert names(sort="rating", desc=True) == ["top", "good", "fair", "poor", "none", "zero"]  # (nobody's vote stays last, not first)
+    assert names(sort="file", desc=True) == ["zero", "top", "poor", "none", "good", "fair"]
+    assert names(sort="album")[:2] == ["fair", "good"]
+    assert len(names(sort="rating", desc=True)) == 6
+    # a page of a sorted list goes on where the last one stopped
+    page = lambda offset: [r.path for r in browse.rows_for_many(lib, settings, [], None, 2, offset, "rating", True)]  # noqa: E731
+    assert page(0) + page(2) + page(4) == [paths[n] for n in ("top", "good", "fair", "poor", "none", "zero")]
+    with pytest.raises(ValueError):
+        browse.rows_for_many(lib, settings, [], None, 10, 0, "nonsense")
+
+
+def test_every_sortable_column_runs(library):
+    lib, root, _ = library
+    settings = build_settings({"config_version": 2, "collection_path": str(root)})[0]
+    for column in browse.SORTABLE:
+        assert len(browse.rows_for_many(lib, settings, [], None, 100, 0, column, True)) == 6

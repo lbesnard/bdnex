@@ -6,6 +6,10 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **Click a column header of the Library table to sort by it** (file, album, link, score, review, colour, star rating): once for A→Z, again to turn it round, a third time for the path order. The server sorts the whole selection, not just the 100 rows on screen; files with no value stay last either way. *Would go to* is not sortable (it is worked out per page). The API takes `sort=` and `desc=` on `/api/browse/files`.
+
+- **The star rating is in the Library's lists too**: in the table, `★ 4.1` right of the colour dot of each file; on a card, a small pill under the tick box (it was only in the file's detail card).
+
 - **`bdnex komga push` and `show` use half the memory**: a series' record (every album the site lists) was held once per album, and each album's whole page dump too. On a library of 18,000 albums the push peaked at 840 MB; it is now 410 MB, with the same output.
 
 - **Filter the Library by rating**: a Rating group in Filters (4.5 and up, 4 to 4.5, 3 to 4, below 3, not rated), and `rating:3.5..4.2` in the search box (an album nobody rated is no longer "under 3").
