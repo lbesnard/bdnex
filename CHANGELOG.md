@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **Phone: the top bar no longer hides the ← → buttons behind the search box.** The search box overlapped them and the logo. On a phone ← Back and Forward → are now the first row of the menu (☰), and the search takes what the logo and the icons leave.
+
 - **Phone: the menu's last links (Tasks, Files, Trash) are no longer hidden under the "changes allowed" badge and the notification button.** That block is now a strip fixed to the bottom of the screen with its own background, and the list has room under its last link, so every link can be scrolled into view.
 
 - **The Library table's columns can be resized like in a spreadsheet**: drag the right edge of a header; a double-click on an edge puts every column back. The widths are kept in the browser. Wide screens only (a phone shows its own three columns).
