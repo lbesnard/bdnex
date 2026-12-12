@@ -221,7 +221,7 @@ const seriesPageLink = name => el("a", { href: "#/series?name=" + encodeURICompo
 // The source's rating of an album (out of 5) and the votes it rests on: the stars and the number, or (`ratingMini`, beside a colour dot) one star with the number under it.
 const STARS = r => { const n = Math.min(5, Math.round(r)); return "★".repeat(n) + "☆".repeat(5 - n); };
 const ratingText = (r, votes) => r > 0 ? `${STARS(r)} ${r.toFixed(1)}` + (votes ? ` (${votes} vote${votes === 1 ? "" : "s"})` : "") : "";
-const ratingMini = (r, votes) => r > 0 ? el("span", { class: "rating-mini", title: ratingText(r, votes) }, el("span", { class: "star", "aria-hidden": "true" }, "★"), el("small", {}, r.toFixed(1))) : null;
+const ratingMini = (r, votes, flat = false) => r > 0 ? el("span", { class: "rating-mini" + (flat ? " flat" : ""), title: ratingText(r, votes) }, el("span", { class: "star", "aria-hidden": "true" }, "★"), el("small", {}, r.toFixed(1))) : null;
 
 const REVIEW_CHUNK = 20;
 // Copy a text to the clipboard (a plain page on http has no navigator.clipboard: a hidden field and the old command do it)
