@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **The Library table's columns can be resized like in a spreadsheet**: drag the right edge of a header; a double-click on an edge puts every column back. The widths are kept in the browser. Wide screens only (a phone shows its own three columns).
+
 - **A one-letter button under the ★ of the Library table's header** (W: weighted, B: the Bédéthèque's own number; a click switches) in place of the select box, so the column stays narrow. On the series page the select reads "Bédéthèque" instead of "site".
 
 - **A weighted rating, shown instead of the site's by default.** A 5.0 from two votes is not better than a 4.6 from three hundred: the weighted rating pulls the site's rating toward the mean of your library's ratings, the more so the fewer votes it rests on (`(votes × rating + 10 × mean) / (votes + 10)`; the site's number is kept when the votes were not read). Shown in the Library (table, cards, card), the series page (a series is the mean of its albums') and the album window, with the site's number in the tooltip; sort on it (`sort=weighted`, the ★ header, the series sort) and search it (`weighted:4.5..`). A little box next to the ★ of the Library table, and by the series sort, switches back to the site's own number (kept in the browser). The Rating filter group still reads the site's rating.

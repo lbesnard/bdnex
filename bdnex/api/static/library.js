@@ -793,13 +793,44 @@ async function drawLibrary(params, page = { id: "library" }) {
       el("td", {}, item.album || el("span", { class: "hint" }, "no album")),
       el("td", {}, item.link || ""), el("td", {}, item.score != null ? item.score.toFixed(0) : ""), el("td", {}, item.review ? item.review.replace(/^checked=/, "") : ""),
       el("td", { class: "dest" }, item.dest || "")));
-    table.replaceChildren(el("table", { class: "lib-table" }, el("thead", {}, el("tr", {}, el("th", {}, el("input", { type: "checkbox", "aria-label": "tick the files shown", checked: state.items.length && state.items.every(i => state.ticked.has(i.file_id)),
+    const sized = columnWidths();
+    table.replaceChildren(el("table", { class: "lib-table" + (sized ? " sized" : ""), style: sized ? `width:${sized.reduce((a, b) => a + b, 0)}px` : null }, sized ? el("colgroup", {}, sized.map(w => el("col", { style: `width:${w}px` }))) : null, el("thead", {}, el("tr", {}, el("th", {}, el("input", { type: "checkbox", "aria-label": "tick the files shown", checked: state.items.length && state.items.every(i => state.ticked.has(i.file_id)),
         onclick: e => { state.items.forEach(i => e.target.checked ? state.ticked.add(i.file_id) : state.ticked.delete(i.file_id)); drawTable(); drawBar(); } })),
       el("th", { class: "rating-head" }, el("div", {}, sortHead("colour", "●", "colour"), " ", sortHead(ratingSortKey(), "★", "rating"), " ", ratingModeToggle(changedRating))),  // (one letter, not a box: the column stays narrow)
       ...[["file", "File"], ["album", "Album"], ["link", "Link"], ["score", "Score"], ["review", "Review"], ["", "Would go to"]].map(([key, h]) => el("th", {}, key ? sortHead(key, h, h.toLowerCase()) : h)))),
       el("tbody", {}, rows)));
+    table.querySelectorAll("thead th").forEach((th, index) => th.append(columnGrip(index)));
     drawBar();
     more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
+  }
+
+  // Column widths, as in a spreadsheet: drag the right edge of a header; a double-click on an edge puts them all back. Kept in the browser. Only on a wide screen (a phone
+  // shows three columns, sized by the page); a table never sized keeps its automatic widths.
+  const WIDTHS_KEY = "bdnex.libcols", MIN_COLUMN = 36, COLUMNS = 8;
+  const wide = () => window.matchMedia("(min-width: 901px)").matches;
+  function columnWidths() {
+    if (!wide()) return null;
+    try { const found = JSON.parse(localStorage.getItem(WIDTHS_KEY) || "null"); return Array.isArray(found) && found.length === COLUMNS && found.every(w => w >= MIN_COLUMN) ? found : null; } catch (e) { return null; }
+  }
+  function columnGrip(index) {
+    const start = e => {
+      if (e.button !== undefined && e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const tbl = table.querySelector("table"), heads = [...tbl.querySelectorAll("thead th")];
+      const widths = columnWidths() || heads.map(th => Math.round(th.getBoundingClientRect().width));
+      if (!tbl.classList.contains("sized")) {  // the first drag fixes every column where it is now, so that only the dragged one moves
+        tbl.classList.add("sized");
+        tbl.prepend(el("colgroup", {}, widths.map(w => el("col", { style: `width:${w}px` }))));
+      }
+      const cols = [...tbl.querySelectorAll("col")], from = e.clientX, was = widths[index];
+      const move = ev => { widths[index] = Math.max(MIN_COLUMN, Math.round(was + ev.clientX - from)); cols[index].style.width = widths[index] + "px"; tbl.style.width = widths.reduce((a, b) => a + b, 0) + "px"; };
+      const stop = () => { document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", stop); document.body.classList.remove("col-resizing");
+        localStorage.setItem(WIDTHS_KEY, JSON.stringify(widths)); };
+      document.body.classList.add("col-resizing");
+      document.addEventListener("pointermove", move); document.addEventListener("pointerup", stop);
+    };
+    return el("span", { class: "col-grip", title: "Drag to resize the column; double-click to put every column back", "aria-hidden": "true", onpointerdown: start, onclick: e => e.stopPropagation(),
+      ondblclick: e => { e.stopPropagation(); localStorage.removeItem(WIDTHS_KEY); drawTable(); } });
   }
 
   // A header you can click: sorts the whole selection by it (on the server, the page only holds 100 rows), again to turn it round, a third time to go back to the path order.

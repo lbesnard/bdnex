@@ -825,3 +825,12 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 .rating-mode-toggle { font: inherit; font-size: 0.7em; font-weight: bold; padding: 0 4px; margin-left: 2px; border: 1px solid currentColor; border-radius: 4px; background: none; color: inherit; cursor: pointer; opacity: 0.75; }
 .rating-mode-toggle:hover { opacity: 1; }
 .rating-head { font-weight: normal; }
+
+/* the Library table's columns can be dragged wider or narrower (the grip is the right edge of a header) */
+.lib-table th { position: relative; }
+.lib-table.sized { table-layout: fixed; width: auto; }
+.lib-table.sized td, .lib-table.sized th { max-width: none; }
+.col-grip { position: absolute; top: 0; right: -3px; width: 7px; height: 100%; cursor: col-resize; z-index: 2; touch-action: none; }
+.col-grip:hover, body.col-resizing .col-grip { background: var(--accent); opacity: 0.35; }
+body.col-resizing { cursor: col-resize; user-select: none; }
+@media (max-width: 900px) { .col-grip { display: none; } }
