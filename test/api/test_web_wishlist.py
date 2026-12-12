@@ -468,3 +468,61 @@ def test_albums_wished_before_the_origin_was_noted_get_it_from_the_top_pages_the
     monkeypatch.setattr(wishlist, "stored_origins", lambda library: {number: "Comics"})  # now a stored page that does
     got = web.get("/api/wishlist?origin=Comics").json()
     assert got["count"] == 1 and got["items"][0]["origin"] == "Comics"
+
+
+@pytest.fixture
+def rated_wishes(env):
+    """Four wished albums: a 5.0 from two votes, a 4.6 from three hundred, a 3.2 from forty, and one nobody rated."""
+    from bdnex.library import AlbumInfo, SeriesInfo
+
+    settings, _, _ = env
+    spec = [("Mince", 5.0, 2), ("Solide", 4.6, 300), ("Moyen", 3.2, 40), ("Inconnu", None, None)]
+    with Library.for_settings(settings) as lib:
+        for n, (title, mark, votes) in enumerate(spec):
+            info = AlbumInfo("bedetheque", f"7{n}", title, series=SeriesInfo("bedetheque", f"r{n}", title), volume=1, rating=mark,
+                             extra={"rating_votes": votes} if votes else {}, url=f"https://www.bedetheque.com/BD-R-7{n}.html")
+            lib.set_attr("album", lib.add_album(info), "wanted", f"2026-02-0{n + 1}")
+    return settings
+
+
+def test_a_wish_carries_its_rating_votes_and_weighted_rating(rated_wishes):
+    from bdnex import ratings
+
+    web = client(rated_wishes)
+    items = {i["label"].split(" - ")[0]: i for i in web.get("/api/wishlist").json()["items"]}
+    assert (items["Solide"]["rating"], items["Solide"]["votes"]) == (4.6, 300) and items["Inconnu"]["rating"] is None and items["Inconnu"]["weighted"] is None
+    assert items["Mince"]["weighted"] < items["Mince"]["rating"] < 5.01 and items["Mince"]["weighted"] < items["Solide"]["weighted"]
+    with Library.for_settings(rated_wishes, readonly=True) as lib:
+        assert items["Moyen"]["weighted"] == pytest.approx(ratings.weighted(3.2, 40, ratings.library_mean(lib.conn)))
+
+
+def test_the_wishlist_sorts_on_a_rating_with_the_unrated_last_either_way(rated_wishes):
+    web = client(rated_wishes)
+    order = lambda **p: [i["label"].split(" - ")[0] for i in web.get("/api/wishlist", params=p).json()["items"]]  # noqa: E731
+    assert order(sort="rating", desc="true") == ["Mince", "Solide", "Moyen", "Inconnu"]  # the site's number: two votes win
+    assert order(sort="weighted", desc="true") == ["Solide", "Mince", "Moyen", "Inconnu"]  # the weighted one: three hundred votes win
+    assert order(sort="weighted") == ["Moyen", "Mince", "Solide", "Inconnu"]  # (worst first: the unrated still last)
+
+
+def test_the_wishlist_is_filtered_by_stars_on_either_number(rated_wishes):
+    web = client(rated_wishes)
+    names = lambda **p: sorted(i["label"].split(" - ")[0] for i in web.get("/api/wishlist", params=p).json()["items"])  # noqa: E731
+    assert names(rating="4.5", rating_on="rating") == ["Mince", "Solide"]  # the site's 5.0 from two votes
+    assert names(rating="4.5", rating_on="weighted") == ["Solide"]  # pulled down: it is not 4.5 any more
+    assert names(rating="3") == ["Mince", "Moyen", "Solide"]  # (every rated one, the unrated not)
+    assert names(rating="4") == ["Mince", "Solide"] and names(rating="4", rating_on="rating") == ["Mince", "Solide"]
+    assert names(rating="3.5", rating_on="rating") == ["Mince", "Solide"] and names(rating="3.5") == ["Mince", "Solide"]  # (the 3.2 is under, on both)
+    assert names(rating="none") == ["Inconnu"]
+    assert web.get("/api/wishlist", params={"rating": "9"}).status_code == 400
+    assert web.get("/api/wishlist", params={"rating": "4", "rating_on": "x"}).status_code == 400
+
+
+def test_a_rating_filter_includes_the_stars_it_names(rated_wishes):
+    from bdnex.library import AlbumInfo, SeriesInfo
+
+    with Library.for_settings(rated_wishes) as lib:
+        info = AlbumInfo("bedetheque", "79", "Pile", series=SeriesInfo("bedetheque", "r9", "Pile"), volume=1, rating=4.0, extra={"rating_votes": 50},
+                         url="https://www.bedetheque.com/BD-R-79.html")
+        lib.set_attr("album", lib.add_album(info), "wanted", "2026-02-09")
+    got = client(rated_wishes).get("/api/wishlist", params={"rating": "4", "rating_on": "rating"}).json()["items"]
+    assert "Pile" in [i["label"].split(" - ")[0] for i in got]  # exactly 4.0: "4 and up" has it
