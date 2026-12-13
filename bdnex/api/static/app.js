@@ -1013,7 +1013,7 @@ async function albumDialog(id, note) {
         // an album you only want: say so, and say when its details (authors, genres, summary) are still to be read
         wished ? el("div", { class: "panel setup" }, el("div", {}, el("b", {}, `On your wishlist since ${a.marks.wanted || "?"}`),
           el("p", { class: "hint" }, partial ? "Its details are not read yet: the Wishlist page’s “Fetch missing details” does it." : "You have no file for it yet. A file linked to it takes it off the list by itself.")),
-          canChange() ? el("button", { type: "button", busy: "Removing…", onclick: async () => { await api(`/api/wishlist/${id}`, { method: "DELETE" }); dialog.close(); route(); } }, "Take it off the wishlist") : null) : null,
+          canChange() ? el("button", { type: "button", busy: "Removing…", onclick: async () => { await api(`/api/wishlist/${id}`, { method: "DELETE" }); dialog.close(); await addressBack(); route(); } }, "Take it off the wishlist") : null) : null,
         el("dl", {}, rows.filter(r => r[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, Array.isArray(v) || v instanceof Node ? v : String(v))])),
         a.summary ? el("p", {}, a.summary) : null, el("h3", {}, `Files (${a.files.length})`),
         a.files.map(f => el("div", { style: "margin:4px 0" }, el("div", { class: "hint" }, formatBadge(f.format), ` ${size(f.size)} — ${f.path}`), editionLine(f, a), f.id != null ? komgaButton(f.id) : null)))));
@@ -1027,6 +1027,11 @@ async function albumDialog(id, note) {
 let albumOpen = null;      // the id of the album whose address is in the bar because the popup is open
 let albumPushed = false;   // the popup added a history entry (so closing it must take it away)
 let skipRoute = false;     // the next `hashchange` is our own `history.back()`: the page is already as it should be
+// After the popup closed, its `history.back()` lands a moment later: redraw the page behind it only once the address is that page's again
+// (route() at once would read `#/albums/<id>` and open the Library instead).
+async function addressBack() {
+  for (let i = 0; i < 50 && location.hash.startsWith("#/albums/"); i++) await new Promise(r => setTimeout(r, 20));
+}
 function albumAddress(id, dialog) {
   const mine = `#/albums/${id}`;
   if (location.hash !== mine) {
@@ -1392,6 +1397,8 @@ async function refreshBadge() {
 function drawNav() {
   const here = ((location.hash.slice(2).split("?")[0] || "overview").split("/")[0]).replace("albums", "library");
   $("#nav").replaceChildren(el("div", { class: "nav-extras" },
+    el("button", { type: "button", class: "nav-extra half", onclick: () => { document.body.classList.remove("nav-open"); history.back(); } }, "← Back"),  // (the bar has no room for them on a phone)
+    el("button", { type: "button", class: "nav-extra half", onclick: () => { document.body.classList.remove("nav-open"); history.forward(); } }, "Forward →"),
     el("button", { type: "button", class: "nav-extra", onclick: () => { const t = $("#theme-toggle"); if (t) { t.click(); drawNav(); } } },
       "◐ Theme: " + ({ light: "day", dark: "night" }[(() => { try { return localStorage.getItem("bdnex.theme"); } catch (e) { return null; } })()] || "system")),
     ...(app.overview && app.overview.login_required ? [el("button", { type: "button", class: "nav-extra", onclick: logout }, "⎋ Log out")] : [])),
