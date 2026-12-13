@@ -148,10 +148,10 @@ Only what differs from Komga's current value is sent, so a second run says `alre
 **locked** (`komga.lock`, `--no-lock` to skip) so that a Komga rescan does not replace them with what it reads in the
 file.
 
-A field that **is already locked in Komga** and differs from the library's value is **left alone**: someone locked it there on purpose,
-or an earlier push locked it and it was changed since. The summary says how many were left (`N field(s) locked in Komga left alone`);
-`--overwrite-locked` changes them too (after you edited the library on purpose: bdnex's own earlier push locked the fields it sent, so a
-changed value needs it once). A push is not one transaction (Komga takes one request per book or series): what was sent stays, it stops after
+Every field that differs is sent, **locked ones too**: a lock only keeps a Komga *rescan* from replacing a value with what the file says
+(Komga's own screens and API still change it), and bdnex's own earlier pushes set those locks, so a corrected value must be able to replace
+the old one. `--keep-locked` leaves a locked field that differs alone instead (to protect something you typed in Komga); the summary then says how
+many were left (`N field(s) locked in Komga left alone`). The flag older versions needed to change locked fields is still accepted and does nothing more. A push is not one transaction (Komga takes one request per book or series): what was sent stays, it stops after
 five failures in a row (a server that is down), and running it again finishes the rest, since it only sends what still differs.
 
 Note that, for a book, the roles the library has names for (writer, penciller...) are replaced by the library's list (a role

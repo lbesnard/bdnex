@@ -457,31 +457,39 @@ def test_a_komga_folder_that_holds_several_series_gets_no_series_data():
     assert "2 different series" in out.getvalue()  # and it is said, not counted as "already up to date"
 
 
-# ------------------------------------------------------------------- a field locked in Komga, and a push that stops
-def test_a_field_locked_in_komga_that_differs_is_left_alone_unless_told_otherwise():
+# ------------------------------------------------------------------- a field locked in Komga: sent anyway, unless asked to keep it
+def test_a_field_locked_in_komga_that_differs_is_sent_unless_asked_to_keep_it():
     current = {"title": "Chosen in Komga", "titleLock": True, "summary": "old", "summaryLock": False}
     fields = {"title": "Redwin", "summary": "Un nain."}
+    payload, differing = komga.changes(fields, current, komga.BOOK_LOCKS, True, False)  # the default: every difference is sent
+    assert payload["title"] == "Redwin" and payload["titleLock"] is True and set(differing) == {"title", "summary"}
     locked: list[str] = []
-    payload, differing = komga.changes(fields, current, komga.BOOK_LOCKS, True, True, locked)
-    assert "title" not in payload and locked == ["title"]  # someone locked it there: not overwritten
-    assert payload["summary"] == "Un nain." and payload["summaryLock"] is True and differing == ["summary"]
-    payload, differing = komga.changes(fields, current, komga.BOOK_LOCKS, True, False)  # --overwrite-locked
-    assert payload["title"] == "Redwin" and "title" in differing
+    payload, differing = komga.changes(fields, current, komga.BOOK_LOCKS, True, True, locked)  # --keep-locked
+    assert "title" not in payload and locked == ["title"]
+    assert payload["summary"] == "Un nain." and differing == ["summary"]
     same = {"title": "Redwin", "titleLock": True}
-    assert komga.changes({"title": "Redwin"}, same, komga.BOOK_LOCKS, True, True, locked)[0] == {}  # the same value: nothing, locked or not
+    assert komga.changes({"title": "Redwin"}, same, komga.BOOK_LOCKS, True, False)[0] == {}  # the same value: nothing, locked or not
 
 
-def test_the_plan_counts_the_locked_fields_it_left_alone_and_the_flag_changes_them():
+def test_the_plan_changes_a_locked_field_by_default_and_keeps_it_with_the_flag():
     meta = {"title": "Chosen in Komga", "titleLock": True}
     session = FakeSession([], series_meta={"title": "Nains"})
     client = komga.Client(Komga(url="http://k", api_key="K", username=None, password=None, lock=True, timeout=5), session)
     pair = [(file("/c/a.pdf", 1), book("b1", "/k/a.pdf", 1, metadata=meta), "name and size")]
-    args = type("A", (), {"only": "books", "wanted": (None, None), "overwrite_locked": False})()
-    plan = komga_cmd._plan(client, pair, {1: ALBUM}, args, True)
-    assert plan[0]["locked"] == ["title"] and "title" not in plan[0]["payload"]
-    args.overwrite_locked = True
+    args = type("A", (), {"only": "books", "wanted": (None, None)})()  # (no flag at all)
     plan = komga_cmd._plan(client, pair, {1: ALBUM}, args, True)
     assert plan[0]["locked"] == [] and plan[0]["payload"]["title"] == "Redwin"
+    args.keep_locked = True
+    plan = komga_cmd._plan(client, pair, {1: ALBUM}, args, True)
+    assert plan[0]["locked"] == ["title"] and "title" not in plan[0]["payload"]
+
+
+def test_the_old_flag_is_still_accepted():
+    from bdnex.ui.komga_cmd import run
+    import pytest
+    with pytest.raises(SystemExit) as exit_:  # (--help exits 0: the parser built, and the hidden flag does not break it)
+        run(["push", "--overwrite-locked", "--help"])
+    assert exit_.value.code == 0
 
 
 def test_a_push_stops_after_five_failures_in_a_row_and_says_how_to_finish_it():
@@ -654,3 +662,26 @@ def test_albums_of_one_series_share_its_record_and_carry_no_page_dump(tmp_path, 
     first, second = [a["series_record"] for a in seen.values() if a["series"] == "Nains"]
     assert len(seen) == 3 and first is second and records["Nains"]["name"] == "Nains" and records["Elfes"]["name"] == "Elfes"
     assert all("extra" not in a for a in seen.values())
+
+
+# ------------------------------------------------------------------- accents and other systems' paths
+def test_a_name_written_decomposed_pairs_with_the_composed_one_by_name_and_size():
+    import unicodedata
+    composed = "/c/Série/Les Années Cœur - T01 (Étienne).cbz"
+    decomposed = unicodedata.normalize("NFD", "/books/Série/Les Années Cœur - T01 (Étienne).cbz")
+    assert composed != decomposed
+    found = komga.match([file(composed, 10)], [book("b1", decomposed, 10)])
+    assert [(f["path"], b["id"], how) for f, b, how in found["pairs"]] == [(composed, "b1", "name and size")]
+
+
+def test_the_folders_of_the_by_name_fallback_are_compared_composed_and_whatever_the_separator():
+    import unicodedata
+    # the file changed since Komga scanned it (another size): only its name and the two folders above it can say it is the same one
+    mine = "/c/Séries/Étoile Rouge (Léo)/01.cbz"
+    for theirs in (unicodedata.normalize("NFD", "/books/Séries/Étoile Rouge (Léo)/01.cbz"),  # a folder typed on a Mac
+                   "D:\\books\\Séries\\Étoile Rouge (Léo)\\01.cbz",  # a Komga server on Windows
+                   "/books/SÉRIES/ÉTOILE ROUGE (LÉO)/01.cbz"):  # another case
+        found = komga.match([file(mine, 10)], [book("b1", theirs, 99)])
+        assert [how for _, _, how in found["pairs"]] == ["name"], theirs
+    other = komga.match([file(mine, 10)], [book("b1", "/books/Autre/Dossier/01.cbz", 99)])  # another series' `01.cbz`: still not paired
+    assert other["pairs"] == [] and len(other["no_book"]) == 1
