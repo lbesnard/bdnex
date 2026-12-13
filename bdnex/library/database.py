@@ -22,7 +22,7 @@ from bdnex.library.query import FROM_JOINS, build_sql, compile_query, fold, regi
 from bdnex.library.series_list import special_kinds
 from bdnex.library.models import LEGACY_ROLES, AlbumInfo, SeriesInfo
 from bdnex.library.scan import inspect_file, iter_comic_files
-from bdnex.library.schema import MIGRATIONS, ORIGINAL_NAMES_IN
+from bdnex.library.schema import AUTHOR_IDS_IN, MIGRATIONS, ORIGINAL_NAMES_IN
 
 SCHEMA_VERSION = len(MIGRATIONS)
 PAGES_COMPRESSED_IN = 11  # the schema version whose upgrade compresses the stored pages (see `_compress_stored_pages`)
@@ -291,6 +291,34 @@ class Library:
             self._compress_stored_pages()
         if current and current < ORIGINAL_NAMES_IN <= SCHEMA_VERSION:
             self._fill_original_names()
+        if current and current < AUTHOR_IDS_IN <= SCHEMA_VERSION:
+            self._fill_author_ids()
+
+    def _fill_author_ids(self) -> None:
+        """Part of the upgrade to the schema with ``people.bedetheque_id`` (once): every album page already stored says who its credits are (each name links to
+        the author's page, whose address holds the id). No request is made."""
+        from bdnex.importer.bedetheque.parser import author_ids
+
+        urls = [row["url"] for row in self.conn.execute("SELECT url FROM source_cache WHERE source = 'bedetheque' AND kind = 'album'")]
+        found = 0
+        with self.conn:
+            for url in urls:
+                page = self.cache_get("bedetheque", "album", url)
+                if page:
+                    found += self.note_author_ids(author_ids(page.decode("utf-8", "replace")))
+        if found:
+            logger.info(f"Found the site's id of {found:,} author(s) in the {len(urls):,} album pages stored")
+
+    def note_author_ids(self, ids: dict[str, int]) -> int:
+        """Remember the site's id of the people an album page credits (``{credited name: id}``). Only a person with no id yet takes one, and a name no person
+        has (nor an alias of one: a name split between several people says nothing about either) is passed over. How many people took an id."""
+        taken = 0
+        for name, site_id in ids.items():
+            person = self.conn.execute("SELECT id FROM people WHERE name = ?", (name,)).fetchone() \
+                or self.conn.execute("SELECT person_id AS id FROM person_aliases WHERE alias = ?", (name,)).fetchone()  # (never makes a person: an old page may name one no longer here)
+            if person:
+                taken += self.conn.execute("UPDATE people SET bedetheque_id = ? WHERE id = ? AND bedetheque_id IS NULL", (int(site_id), person["id"])).rowcount
+        return taken
 
     def _fill_original_names(self) -> None:
         """Part of the upgrade to the schema with ``files.original_name`` (once): the name each file had before bdnex moved or renamed it,
@@ -637,6 +665,8 @@ class Library:
                 self.conn.execute("UPDATE OR IGNORE person_splits SET person_id = ? WHERE person_id = ?", (keep["id"], other_id))
                 self.conn.execute("DELETE FROM person_splits WHERE person_id = ?", (other_id,))
                 self.conn.execute("INSERT OR REPLACE INTO person_aliases(alias, person_id) VALUES (?, ?)", (other["name"], keep["id"]))
+                self.conn.execute("UPDATE people SET bedetheque_id = (SELECT bedetheque_id FROM people WHERE id = ?) WHERE id = ? AND bedetheque_id IS NULL",
+                                  (other_id, keep["id"]))  # (the merged person's id, when the kept one had none)
                 self.conn.execute("DELETE FROM people WHERE id = ?", (other_id,))
             self.conn.execute("DELETE FROM person_aliases WHERE alias = ?", (keep["name"],))  # (his own name needs no alias)
         return {"merged": len(others), "credits": moved}
@@ -847,6 +877,7 @@ class Library:
                 self.conn.execute("DELETE FROM album_credits WHERE album_id = ?", (album_id,))
                 for person_id, role in sorted(credits):
                     self.conn.execute("INSERT OR IGNORE INTO album_credits(album_id, person_id, role) VALUES (?, ?, ?)", (album_id, person_id, role))
+            self.note_author_ids({name: site_id for name, site_id in (info.extra.get("auteur_ids") or {}).items() if isinstance(site_id, int)})
             genres = {self._get_or_create("genres", genre) for genre in info.genres}
             had_genres = {r["genre_id"] for r in self.conn.execute("SELECT genre_id FROM album_genres WHERE album_id = ?", (album_id,))}
             if genres != had_genres:
@@ -1982,9 +2013,9 @@ class Library:
         total = self.conn.execute(f"SELECT COUNT(*) FROM people p {where} AND EXISTS (SELECT 1 FROM album_credits c WHERE c.person_id = p.id)",
                                   likes).fetchone()[0]
         rows = self.conn.execute(
-            f"SELECT p.id, p.name, COUNT(DISTINCT c.album_id) AS albums FROM people p JOIN album_credits c ON c.person_id = p.id {where} "
+            f"SELECT p.id, p.name, p.bedetheque_id, COUNT(DISTINCT c.album_id) AS albums FROM people p JOIN album_credits c ON c.person_id = p.id {where} "
             "GROUP BY p.id ORDER BY albums DESC, p.name LIMIT ? OFFSET ?", (*likes, limit, offset)).fetchall()
-        items = [{"id": r["id"], "name": r["name"], "albums": r["albums"], "roles": {}, "also": []} for r in rows]
+        items = [{"id": r["id"], "name": r["name"], "bedetheque_id": r["bedetheque_id"], "albums": r["albums"], "roles": {}, "also": []} for r in rows]
         by_id = {item["id"]: item for item in items}
         if by_id:
             marks = ",".join("?" * len(by_id))
