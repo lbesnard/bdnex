@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **`komga push` now changes every field that differs, locked or not.** A field locked in Komga used to be skipped, so a value pushed by an older bdnex (authors as `Lepage, Emmanuel`, which Komga reads as two people) could never be corrected: the push said "nothing to update". The lock only protects a value from Komga's own rescan, so it is no reason to keep a wrong one. `--keep-locked` brings the old behaviour back; the old `--overwrite-locked` flag still works and is now what push does anyway. Pairing files with Komga books also compares the folders composed and lower case, and accepts `\` paths (a Komga server on Windows), as it already did for the file name.
+
 - **The Docker image build survives a slow connection to PyPI.** `pip install` now waits up to 120 s per read (it gave up after 15 s) and retries 10 times, and the downloaded packages are kept in BuildKit's cache (not in the image), so building again after a failure continues instead of downloading everything from the start.
 
 - **Fixed: "Take it off the wishlist" in an album's popup no longer sends you elsewhere.** The page behind the popup was redrawn before the popup's own Back step had finished, so it opened the Library after a few seconds. It now waits and stays on the Wishlist, with the album gone.

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from collections import Counter
 from typing import Any, Iterable, Optional
 
@@ -176,9 +175,16 @@ def valid_isbn(text) -> Optional[str]:
 
 
 # --------------------------------------------------------------------------------------------------- matching
+def _parts(path: str) -> list[str]:
+    """A path's names, last first, written the way names are compared: composed, lower case, and `\\` (a Komga server on Windows) as a separator."""
+    import unicodedata
+
+    return unicodedata.normalize("NFC", path).lower().replace("\\", "/").split("/")[::-1]
+
+
 def _common_tail(a: str, b: str) -> int:
     """How many trailing folders and the name two paths share (more = more likely the same file)."""
-    left, right = a.lower().split("/")[::-1], b.lower().split("/")[::-1]
+    left, right = _parts(a), _parts(b)
     count = 0
     for x, y in zip(left, right):
         if x != y:
@@ -188,11 +194,9 @@ def _common_tail(a: str, b: str) -> int:
 
 
 def _name(path: str) -> str:
-    """A file name to compare: Unicode-composed (a name typed on one system and one scanned on another differ only in how `é` is written)
-    and lower case."""
-    import unicodedata
-
-    return unicodedata.normalize("NFC", os.path.basename(path)).lower()
+    """A file name to compare: Unicode-composed (a name typed on one system and one scanned on another differ only in how `é` is written),
+    lower case, whatever separator the path uses."""
+    return _parts(path)[0]
 
 
 def match(files: list[dict[str, Any]], books: list[dict[str, Any]]) -> dict[str, list]:

@@ -36,9 +36,10 @@ def run(argv: list[str], out=sys.stdout, prompter=None, session=None) -> int:
     parser.add_argument("--with-review", action="store_true",
                         help="push: also send the files whose match waits for a look (`bdnex review`); by default they are "
                              "left out, so that a doubtful match never puts wrong metadata (and a lock) in Komga")
-    parser.add_argument("--overwrite-locked", action="store_true",
-                        help="push: also change the fields that are locked in Komga (by default a locked field that differs is left alone: "
-                             "someone locked it there on purpose, or an earlier push did and it was changed since)")
+    parser.add_argument("--keep-locked", action="store_true",
+                        help="push: leave alone a field that is locked in Komga and differs (by default every field that differs is "
+                             "sent: a lock only keeps a Komga rescan from replacing a value, and bdnex's own earlier push set it)")
+    parser.add_argument("--overwrite-locked", action="store_true", help=argparse.SUPPRESS)  # the old flag: now what push does anyway
     parser.add_argument("--json", action="store_true", help="show: print what Komga holds as JSON")
     parser.add_argument("--missing", action="store_true",
                         help="show: list the Komga books that no library file matches (instead of the matches)")
@@ -253,7 +254,7 @@ def _plan(client, pairs, albums, args, lock) -> list[dict]:
         current = book.get("metadata") or {}
         locked: list[str] = []
         payload, differing = komga.changes(_only(komga.book_fields(album, current), args.wanted[0]), current,
-                                           komga.BOOK_LOCKS, lock, not getattr(args, "overwrite_locked", False), locked)
+                                           komga.BOOK_LOCKS, lock, bool(getattr(args, "keep_locked", False)), locked)
         plan.append({"kind": "book", "id": book["id"], "label": _label(album), "how": how, "payload": payload,
                      "differing": differing, "current": book.get("metadata") or {}, "locked": locked})
     if args.only != "books" and not (args.wanted[1] is not None and not args.wanted[1]):
@@ -268,7 +269,7 @@ def _plan(client, pairs, albums, args, lock) -> list[dict]:
             fields = komga.series_fields(group, current)
             locked = []
             payload, differing = komga.changes(_only(fields, args.wanted[1]), current, komga.SERIES_LOCKS, lock,
-                                               not getattr(args, "overwrite_locked", False), locked)
+                                               bool(getattr(args, "keep_locked", False)), locked)
             plan.append({"kind": "series", "id": series_id, "label": fields["title"], "how": "", "payload": payload,
                          "differing": differing, "current": current, "locked": locked})
     return plan
@@ -298,7 +299,7 @@ def _show(plan, found, args, out, on) -> None:
     parts = [(f"{n_books} book(s) and {n_series} series to update", "would update"),
              (f"{same} already up to date", "unchanged")]
     if held:
-        parts.append((f"{held} field(s) locked in Komga left alone (`--overwrite-locked` changes them)", "skipped"))
+        parts.append((f"{held} field(s) locked in Komga left alone (`--keep-locked`; without it they are changed)", "skipped"))
     if found["no_book"]:
         parts.append((f"{len(found['no_book'])} file(s) not in Komga (not scanned yet, or another size)", "skipped"))
     if found["ambiguous"]:
