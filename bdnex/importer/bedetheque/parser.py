@@ -65,6 +65,19 @@ def parse_album_page(html: str, album_url: str) -> tuple[dict[str, Any], Optiona
     return _parse_album_page_mobile(html, album_url)
 
 
+# A credit on an album page: `<a href=".../auteur-416-BD-Lepage-Emmanuel.html">Lepage, Emmanuel</a> <small>(Scénario)</small>`. The number in the address is
+# the author's id on the site: the one thing that tells two authors of the same name apart (the site writes `Lepage, Emmanuel (2)`, but that is a label).
+_CREDIT_LINK = re.compile(r'<a\s+href="[^"]*/auteur-(\d+)-[^"]*"[^>]*>([^<]+)</a>\s*<small>')
+
+
+def author_ids(html: str) -> dict[str, int]:
+    """``{credited name: the author's id on the site}`` for the credits of an album page (a regular expression, not a parse: the library reads every stored
+    page with it once, thousands of them). A name the page links twice has one id."""
+    import html as htmllib
+
+    return {htmllib.unescape(name).strip(): int(found) for found, name in _CREDIT_LINK.findall(html)}
+
+
 def _meta(soup, prop):
     node = soup.find(attrs={"itemprop": prop})
     if node is None:
@@ -178,6 +191,8 @@ def _parse_album_page_desktop(html: str, album_url: str) -> tuple[dict[str, Any]
         fields["Origine"] = origin if rest else ""
         fields["Style"] = rest or genre
 
+    if ids := author_ids(html):
+        fields["auteur_ids"] = ids  # kept with the page's other fields (the album's `extra`); the library notes them on the people
     credits: dict[str, list[str]] = {}
     for span in header.select(".bdt-ah-auteurs > span"):
         name = span.find("a")
