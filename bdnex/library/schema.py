@@ -424,5 +424,14 @@ MIGRATIONS = [
     """
     ALTER TABLE files ADD COLUMN original_name TEXT;
     """,
+    # --- version 29 ------------------------------------------------------
+    # `people.bedetheque_id`: the person's id on the site (the number in `auteur-416-BD-...html`), read from the credits of an album page. NULL for a person
+    # no page named (a name from a file's tags, a hand edit). Not unique: the site renamed some authors (`Vincent`, `Vincent (1)`), and two spellings of
+    # one person can both be in the library. The upgrade fills it once from the album pages already stored (`database._fill_author_ids`), no request.
+    """
+    ALTER TABLE people ADD COLUMN bedetheque_id INTEGER;
+    CREATE INDEX idx_people_bedetheque ON people(bedetheque_id);
+    """,
 ]
 ORIGINAL_NAMES_IN = 28  # the upgrade that fills `files.original_name` once, from the library's own records
+AUTHOR_IDS_IN = 29  # the upgrade that fills `people.bedetheque_id` once, from the album pages already stored

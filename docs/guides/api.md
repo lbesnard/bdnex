@@ -96,7 +96,7 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | endpoint | returns |
 | --- | --- |
 | `/api/albums?q=&limit=&offset=` | albums matching `q`, paged (`limit` up to 1000, 100 by default): `count` is how many match in all, `items` one window (cut in the database, so a big library is not read to show 100 albums) |
-| `/api/people?q=&limit=&offset=` | every credited name once (a name is one row of the library's `people` table), most albums first, with the number of albums by role and the other spellings (`also`) |
+| `/api/people?q=&limit=&offset=` | every credited name once (a name is one row of the library's `people` table), most albums first, with the number of albums by role, the other spellings (`also`) and `bedetheque_id` (the author's id on the site, `null` when no page named them) |
 | `POST /api/people/rename` `{id, name}` | **change**: another name for a person; the old one is remembered; a name already taken makes the two one person. One undoable step; waits behind a running task (`{"queued": job}`) |
 | `POST /api/people/merge` `{keep_id, ids}` | **change**: make `ids` the person `keep_id` (their credits become his, their names his other spellings). One undoable step; waits behind a running task |
 | `POST /api/people/split` `{id, names}` | **change**: one person who is really several becomes the people `names` (2 or more; each gets every credit, a name already a person is that person); his name is remembered as standing for all of them (`person_splits`). One undoable step; waits behind a running task |
