@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **The Docker image build survives a slow connection to PyPI.** `pip install` now waits up to 120 s per read (it gave up after 15 s) and retries 10 times, and the downloaded packages are kept in BuildKit's cache (not in the image), so building again after a failure continues instead of downloading everything from the start.
+
 - **Fixed: "Take it off the wishlist" in an album's popup no longer sends you elsewhere.** The page behind the popup was redrawn before the popup's own Back step had finished, so it opened the Library after a few seconds. It now waits and stays on the Wishlist, with the album gone.
 
 - **The Wishlist shows each album's rating, sorts on it and filters on it.** The stars and number (the weighted rating, or the Bédéthèque's own: the same small box as in the Library, here next to the sort) under each title with the votes in its tooltip; *Rating* in the sort (albums nobody rated come last either way); a filter *4.5 stars and up / 4 / 3.5 / 3 / not rated*. `/api/wishlist` takes `sort=rating|weighted`, `rating=` and `rating_on=`, and the CSV/JSON download has `rating`, `votes` and `weighted`.
