@@ -58,6 +58,7 @@ class JobRequest(BaseModel):
     query: list[str] = []
     paths: list[str] = []
     copy_files: bool = False    # `move` leaves the originals where they are
+    as_is: bool = False         # `move` only puts the files in place: no tags, no conversion, nothing rebuilt
     batch: Optional[str] = None
     interactive: bool = False   # a real run asks its questions on the page (else it never asks)
     delete_originals: bool = False  # write / move / convert, not asking: a converted original goes to the trash
@@ -1171,7 +1172,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         if not body.preview:  # the real run is a change: all the safeguards apply
             can_change(request)
         try:
-            options = {"preview": body.preview, "query": body.query, "paths": body.paths, "copy": body.copy_files,
+            options = {"preview": body.preview, "query": body.query, "paths": body.paths, "copy": body.copy_files, "as_is": body.as_is,
                        "batch": body.batch,
                        "interactive": body.interactive, "steps": body.steps, "auto": body.auto, "files": body.files, "force": body.force,
                        "formats": body.formats, "older_than": body.older_than, "id": body.id, "place": body.place, "old": body.old, "new": body.new,

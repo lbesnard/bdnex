@@ -137,6 +137,7 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex move -n", "preview: where each file would go in the collection"),
         ("bdnex move series:nains", "write tags and rename the files into the tree"),
         ("bdnex move --copy series:nains", "copy them in and leave the originals untouched"),
+        ("bdnex move --as-is series:nains", "only put the files where the template says: no tags, no conversion, nothing rebuilt"),
     ],
     "repair": [
         ("bdnex repair -n", "preview: which archives are damaged"),

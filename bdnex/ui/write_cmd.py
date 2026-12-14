@@ -33,7 +33,8 @@ def _parser(command: str) -> argparse.ArgumentParser:
                "converted to CBZ next to the original (see write.cbr / write.pdf).")
     else:
         doc = ("Write ComicInfo.xml and rename the files into the library tree "
-               "(`collection_path`, `paths` in the config).")
+               "(`collection_path`, `paths` in the config). A CBR or PDF is converted to CBZ on the way; a CBZ whose tags are already right is "
+               "only moved, not rebuilt; `--as-is` moves every file without touching its content.")
     parser = argparse.ArgumentParser(prog=f"bdnex {command}", description=doc)
     parser.add_argument("query", nargs="*", help="files to process, same terms as `bdnex ls --files`")
     add_pretend(parser)
@@ -49,6 +50,9 @@ def _parser(command: str) -> argparse.ArgumentParser:
     if command == "move":
         parser.add_argument("--copy", action="store_true",
                             help="leave the source files untouched; the copy is what the database tracks")
+        parser.add_argument("--as-is", dest="as_is", action="store_true",
+                            help="only put the files where the template says, byte for byte: no tags written, no CBR or PDF converted, "
+                                 "nothing rebuilt (fast; for a change of folders)")
     add_verbosity(parser)
     return parser
 
@@ -222,7 +226,7 @@ def run(command: str, argv: list[str], out=sys.stdout) -> int:
         if args.force and args.delete_originals:
             settings.write.delete_original = "yes"
         organizer = Organizer(library, settings, prompter=None if args.force else new_prompter(),
-                              pretend=args.pretend, force=args.force)
+                              pretend=args.pretend, force=args.force, as_is=command == "move" and args.as_is)
         workers = args.workers if args.workers is not None else settings.write.workers
         results = _run_files(organizer, rows, mode, out, settings.collection_path, command,
                              workers or auto_workers(rows), repair=command == "repair")

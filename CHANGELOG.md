@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **Changed: `move` says what it does, and does less when it can.** A CBZ whose tags are already right is now only moved: the archive is no longer read, rebuilt and checked just to change its folder (the preview says `(as it is: the archive is not rebuilt)`). New `bdnex move --as-is` (web page: *Only move the files*) puts files where the template says byte for byte, with no tags written and no CBR or PDF converted, for a change of folders. The web page's buttons and help now name the three things a move can do (write the tags, convert, move), and the guide has a table of what happens to each kind of file.
+
 - **New: Komga is scanned after a write or move.** When `komga.url` and a login are set, a `write` / `move` task (CLI, web page, review screen) asks Komga to scan once it is done and changed a file (`komga.scan`, on by default; the account needs the administrator role). The library is the one in `komga.scan_libraries`, else the only one, else the one whose folder looks like `collection_path`; if none does, nothing is scanned and one line says so. A Komga that is down or refuses never fails the task. New command `bdnex komga scan [-n] [--deep] [--library NAME]`.
 
 - **Fixed: Save in the edit form for many files did nothing while a task ran.** The form answered "a task is running: wait for it" and stayed open. The edit now waits its turn behind the running task, like confirming or unlinking files, and is done by itself (the page follows it and says when it is done). A form that would be refused (a value that is not a year, a series with no name) is still refused at once, queued or not.

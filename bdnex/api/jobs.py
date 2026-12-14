@@ -94,6 +94,8 @@ def _write_command(command: str):
                 argv = ["--delete-originals", *argv]  # the converted original goes to the trash, as the page said
         if command == "move" and options.get("copy"):
             argv = ["--copy", *argv]
+        if command == "move" and options.get("as_is"):
+            argv = ["--as-is", *argv]
         if command == "convert":
             formats = options.get("formats") or []
             if not isinstance(formats, list) or any(fmt not in ("pdf", "cbr") for fmt in formats):

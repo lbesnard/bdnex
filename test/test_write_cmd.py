@@ -331,3 +331,18 @@ def test_main_dispatches_convert(monkeypatch, tmp_path):
     with pytest.raises(SystemExit):
         ui.main(["convert"])
     assert seen == ["convert"]
+
+
+def test_as_is_is_an_option_of_move_only(env):
+    import pytest as _pytest
+
+    with _pytest.raises(SystemExit):
+        write_cmd._parser("write").parse_args(["--as-is"])
+    assert write_cmd._parser("move").parse_args(["--as-is"]).as_is is True
+
+
+def test_move_as_is_puts_the_file_in_place_and_writes_no_tags(env):
+    tmp, files = env
+    code, text = run("move", "--force", "--as-is", "volume:1")
+    dest = tmp / "comics" / "Series" / "Nains" / "Nains - T01 - Redwin de la Forge.cbz"
+    assert code == 0 and dest.exists() and not has_comicinfo(str(dest)) and "1 moved" in text

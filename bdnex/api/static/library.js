@@ -39,8 +39,8 @@ function komgaButton(fileId) {
 // What the toolbar's Actions menu offers for the ticked files (or the whole view): the tasks of the Tasks page that take "only these files" (`fileid:`
 // terms, which the review screen uses as well), like the review screen's Actions panel. A preview first for the ones that change something.
 const ACTIONS = [
-  { command: "write", icon: "✎", label: "Write the tags into the files", help: "`bdnex write`: the album's values go into each file's ComicInfo.xml (a PDF keeps its own metadata)." },
-  { command: "move", icon: "➜", label: "Write the tags and move the files into place", help: "`bdnex move`: as Write, then each file goes where the `paths` template puts it. `bdnex undo` takes a run back." },
+  { command: "write", icon: "✎", label: "Write the tags into the files", help: "`bdnex write`: the album's values go into each file's ComicInfo.xml. A CBZ is rewritten; a CBR or PDF becomes a CBZ next to the original, and the original goes to the trash. Nothing moves. A file whose tags are already right is left alone." },
+  { command: "move", icon: "➜", label: "Write the tags, convert and move the files into place", help: "`bdnex move` does three things, and only the ones a file needs: it writes the tags, converts a CBR or PDF to CBZ (the original goes to the trash), then puts the file where the `paths` template says. A CBZ whose tags are already right is only moved, not rebuilt. The preview says, for each file, what it would do. `bdnex undo` takes a run back.", asIs: true },
   { command: "repair", icon: "🛠", label: "Repair the damaged files", help: "`bdnex repair`: rebuilds the damaged archives among them (the original goes to the trash)." },
   { command: "convert", icon: "⇄", label: "Convert PDFs or CBRs to CBZ", help: "`bdnex convert`: lossless; the original goes to the trash.", formats: true },
   { command: "komga-push", icon: "komga", label: "Send the metadata to Komga", help: "`bdnex komga push`: title, summary, credits and the rest, for the books Komga also holds (paired by file name and size). Only what differs is sent, and the fields sent are locked in Komga. No comic file is changed.", komga: true },
@@ -60,9 +60,11 @@ function actionDialog(action, ids, what, truncated) {
   const withReview = action.command === "komga-push" ? el("input", { type: "checkbox" }) : null;
   const writes = !action.command.endsWith("show");
   const asking = ["write", "move", "convert"].includes(action.command) ? el("input", { type: "checkbox" }) : null;
+  const asIs = action.asIs ? el("input", { type: "checkbox" }) : null;  // `move --as-is`: only the place changes
   const run = preview => {
     // By default nothing is asked: a run of 58 files must not wait on 58 questions. The tick brings the questions back.
     const options = { query: ["fileid:" + ids.join(",")], preview, interactive: !!(asking && asking.checked), delete_originals: true };
+    if (asIs && asIs.checked) options.as_is = true;
     if (formats) options.formats = formats.value.split(",");
     if (only && only.value) options.only = only.value;
     if (withReview) options.with_review = withReview.checked;
@@ -80,6 +82,7 @@ function actionDialog(action, ids, what, truncated) {
       action.komga ? el("p", { class: "hint" }, "Komga needs ", el("code", {}, "komga.url"), " and an API key: ", el("a", { href: "#/settings", onclick: () => dialog.close() }, "the settings"), ".") : null,
       asking ? el("p", { class: "hint" }, "Nothing is asked: the database wins, name clashes get a number, a converted original goes to the trash. ",
         el("label", { class: "tick" }, asking, " Ask me about each file instead")) : null,
+      asIs ? el("p", { class: "hint" }, el("label", { class: "tick" }, asIs, " Only move the files: write no tags, convert nothing, rebuild nothing (a CBR stays a CBR). Quick; for a change of folders.")) : null,
       formats || only || withReview ? el("div", { class: "row" }, formats, only ? el("label", {}, "Send ", only) : null,
         withReview ? el("label", { class: "tick" }, withReview, " also the files whose match waits for a review") : null) : null,
       el("div", { class: "row d-actions" },
@@ -915,7 +918,7 @@ async function drawLibrary(params, page = { id: "library" }) {
           [CONFIRMED, NOT_CONFIRMED, " only confirmed", "List only the files you have confirmed (the filter Review: confirmed): the ones to tick and push to Komga, for example"]].map(([mine, other, label, title]) =>
         el("label", { class: "tick", title },
           el("input", { type: "checkbox", checked: state.facets.has(mine), onchange: e => { state.facets.delete(other); e.target.checked ? state.facets.add(mine) : state.facets.delete(mine); changed(); } }), label))),
-      scoped && state.scope === "to check" ? el("button", { class: "primary", disabled: !n || !canChange(), title: canChange() ? "Write the tags and move the ticked files: their tags are written and they move from the holding folder into the collection, where the `paths` template puts them (`bdnex undo` takes it back)" : "Read-only server: `api.allow_changes` lets you do this",
+      scoped && state.scope === "to check" ? el("button", { class: "primary", disabled: !n || !canChange(), title: canChange() ? "Write the tags, convert and move the ticked files: their tags are written (a CBR or PDF becomes a CBZ) and they move from the holding folder into the collection, where the `paths` template puts them (`bdnex undo` takes it back)" : "Read-only server: `api.allow_changes` lets you do this",
         onclick: () => actionDialog(ACTIONS.find(a => a.command === "move"), [...state.ticked], `the ${n} ticked file(s)`, false) }, n ? `Write and move the ${n} ticked` : "Write and move the ticked") : null,
       el("button", { disabled: !target.length || !canChange(), title: "Choose the album of the ticked files (or of the file you are looking at): search, an address, a whole series by volume, Comic Vine",
         onclick: () => linkDialog(target) }, n > 1 ? `Match the ${n} ticked with an album…` : "Match with an album…"),
