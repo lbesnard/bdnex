@@ -25,6 +25,7 @@ def run(argv: list[str], out=None) -> int:
     parser.add_argument("--id", type=int, metavar="N", help="the person's number in this library (the People page and `--json` show it), when a name fits several")
     parser.add_argument("--read", action="store_true", help="fetch the author's page if it was not read yet")
     parser.add_argument("--refresh", action="store_true", help="fetch the author's page again, even if it was read (implies --read)")
+    parser.add_argument("--series", type=int, metavar="N", help="with --read: read the page of this series of the author's bibliography (its number on the site) instead, to see its volumes")
     parser.add_argument("--all", action="store_true", help="also list the series you have nothing of, the other languages and the documents (by default: the main French series)")
     parser.add_argument("--json", action="store_true", help="print everything as JSON")
     args = parser.parse_args(argv)
@@ -41,7 +42,7 @@ def run(argv: list[str], out=None) -> int:
         if person is None:
             return 2
         if args.read or args.refresh:
-            code = read_page(library, settings, person, refresh=args.refresh, say=lambda line: print(line, file=sys.stderr))
+            code = read_page(library, settings, person, refresh=args.refresh, say=lambda line: print(line, file=sys.stderr), series=args.series)
             if code:
                 return code
         found = authors.overview(library, person)
@@ -52,14 +53,17 @@ def run(argv: list[str], out=None) -> int:
     return 0
 
 
-def read_page(library: Library, settings, person_id: int, refresh: bool = False, say=print) -> int:
-    """Fetch and keep the author's page (``0``: done or already there; ``1``: no id on the site, or the page did not come)."""
+def read_page(library: Library, settings, person_id: int, refresh: bool = False, say=print, series: Optional[int] = None) -> int:
+    """Fetch and keep the author's page, or with ``series`` the page of one series of it (``0``: done or already there; ``1``: no id on the site, or the
+    page did not come)."""
     from bdnex.importer.registry import UnknownSource, create_source
 
     url = authors.address(library, person_id)
     if url is None:
         say("The library does not know this author's id on the site (their name did not come from an album page): nothing to read.")
         return 1
+    if series is not None:
+        return _read_series(library, settings, person_id, series, say)
     if not refresh and authors.stored_page(library, person_id) is not None:
         return 0
     try:
@@ -77,6 +81,33 @@ def read_page(library: Library, settings, person_id: int, refresh: bool = False,
         say(f"The page is not available: {err}")
         return 1
     say(f"{page['name']}: {len(page['series'])} series")
+    return 0
+
+
+def _read_series(library: Library, settings, person_id: int, series: int, say) -> int:
+    """Fetch and keep the page of one series listed on the author's page (never another address: the address comes from the stored author page)."""
+    from bdnex.importer.registry import UnknownSource, create_source
+
+    page = authors.stored_page(library, person_id)
+    listed = {s["id"]: s for s in (page or {}).get("series", [])}
+    if series not in listed:
+        say(f"Series {series} is not on this author's page (read their page first).")
+        return 1
+    try:
+        source = create_source(settings.source, library, settings)
+    except UnknownSource as err:
+        say(str(err))
+        return 1
+    if not hasattr(source, "series_albums"):
+        say(f"The source {settings.source!r} has no series pages to read.")
+        return 1
+    say(f"Reading {listed[series]['url']}")
+    try:
+        albums = source.series_albums(listed[series]["url"])
+    except source.fetch_errors as err:
+        say(f"The page is not available: {err}")
+        return 1
+    say(f"{listed[series]['name']}: {len(albums)} album(s)")
     return 0
 
 

@@ -79,6 +79,7 @@ class JobRequest(BaseModel):
     all: bool = False            # update: read every file again, not only the changed ones
     check_formats: list[str] = []  # update: only `cbz` and / or `cbr` files
     not_read_for: str = ""       # update: skip the files read in the last `30m` / `10h` / `2d`
+    series: Optional[int] = None  # author-read: read the page of this series (its number on the site) of the author's page, not the author's own
     person: Optional[int] = None  # author-read: the person (their number in the library) whose page on the site is read
     refresh: bool = False        # author-read: ask the site again, even if the page was read
     queue: bool = False          # another job runs: wait for it (status `queued`) instead of being refused
@@ -1172,7 +1173,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                        "formats": body.formats, "older_than": body.older_than, "id": body.id, "place": body.place, "old": body.old, "new": body.new,
                        "album": body.album, "only": body.only, "fields": body.fields, "with_review": body.with_review,
                        "delete_originals": body.delete_originals, "all": body.all, "check_formats": body.check_formats, "not_read_for": body.not_read_for,
-                       "backup": body.backup, "person": body.person, "refresh": body.refresh}
+                       "backup": body.backup, "person": body.person, "refresh": body.refresh, "series": body.series}
             job = jobs.start(body.command, options, allow_changes=allow_changes, queue=body.queue)
             request.state.detail = {"command": body.command, "arguments": job.argv, "preview": body.preview}
         except JobError as err:
