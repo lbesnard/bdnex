@@ -41,7 +41,9 @@ class IncompletePage(OSError):
 
 
 # `/cdn-cgi/challenge-platform/h/` is what a challenge page loads; the `/scripts/jsd/` snippet Cloudflare injects into ORDINARY pages is not one
-CHALLENGE_MARKERS = (b"<title>Just a moment", b"window._cf_chl_opt", b"/cdn-cgi/challenge-platform/h/")
+# A fetcher that drives a browser can hand back the browser's own error page ("This site can't be reached") as if it were the page: it is no more a page
+# of the site than a challenge, and stored it would make an empty album that nothing ever reads again.
+CHALLENGE_MARKERS = (b"<title>Just a moment", b"window._cf_chl_opt", b"/cdn-cgi/challenge-platform/h/", b'"errorCode":"ERR_', b'"errorCode": "ERR_')
 
 
 def looks_blocked(status_code: int, content: bytes) -> bool:
@@ -885,6 +887,9 @@ class Bedetheque:
         ``album_fresh``: the album page was just downloaded (``prefetch``), only the series page is asked for again."""
         html = self._get("album", url, recache and not album_fresh).decode("utf-8", errors="replace")
         fields, series_href = parser.parse_album_page(html, url)
+        if set(fields) <= {"album_url"}:  # nothing of an album in it (a page cut short, an error page we do not know): never keep it, never make an empty album of it
+            self.library.cache_delete(SOURCE, "album", url)
+            raise BlockedError(f"{url}: the page holds no album (an error page, or the site changed). Nothing was stored.")
 
         abstract, series_extra, series_failed = None, {}, False
         if series_href and fields.get("Tome") is not None:

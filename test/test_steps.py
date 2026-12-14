@@ -474,3 +474,44 @@ def test_a_file_registered_without_being_read_is_completed_by_the_import(cli):
     with Library(db) as lib:
         file = lib.get_file(path)
         assert not file["md5"].startswith("unread:") and file["page_count"] and file["album_id"] == album
+
+
+# ------------------------------------------------------------------ a page that is a browser's error, not the site's
+CHROME_ERROR = (b'<html dir="ltr" lang="en"><head><title>www.bedetheque.com</title></head><body><script>var loadTimeDataRaw = {"errorCode":"ERR_CERT_VERIFIER_CHANGED",'
+                b'"heading":{"msg":"This site can\xe2\x80\x99t be reached"}};</script></body></html>')
+
+
+def test_a_browser_error_page_is_never_kept_as_the_album_page(cli):
+    web, db, make_cbz = cli
+    init()
+    path = make_cbz(FILE)
+    good = web.pages[ALBUM_URL]
+    web.pages[ALBUM_URL] = CHROME_ERROR  # the fetcher's browser could not reach the site and handed its own error page back
+    run_import(path)
+    with Library(db) as lib:
+        assert lib.cache_get("bedetheque", "album", ALBUM_URL) is None  # not stored as the album's page
+        album = lib.get_album(lib.get_file(path)["album_id"])
+        assert album is None or len(album["extra"]) > 1 or album["extra"].get("partial")  # and no empty album was made of it: at most the list's record, still to be read
+    web.pages[ALBUM_URL] = good
+    code, text = run_import(path)  # the site answers again: the file is read now
+    with Library(db) as lib:
+        album = lib.get_album(lib.get_file(path)["album_id"])
+        assert len(album["extra"]) > 1 and not album["extra"].get("partial")  # (read for real: more than the address)
+
+
+def test_an_album_made_empty_by_such_a_page_is_read_again_by_the_next_import(cli):
+    web, db, make_cbz = cli
+    init()
+    path = make_cbz(FILE)
+    run_import(path)
+    with Library(db) as lib:  # what the bug left: no title, no `partial` mark, an error page as the stored page
+        album_id = lib.get_file(path)["album_id"]
+        lib.conn.execute("UPDATE albums SET title = '', extra = '{\"album_url\": \"x\"}' WHERE id = ?", (album_id,))
+        lib.conn.commit()
+        lib.cache_put("bedetheque", "album", ALBUM_URL, CHROME_ERROR)
+    code, text = run_import(path)
+    assert code == 0, text
+    with Library(db) as lib:
+        album = lib.get_album(lib.get_file(path)["album_id"])
+        assert len(album["extra"]) > 1 and b"ERR_" not in lib.cache_get("bedetheque", "album", ALBUM_URL)  # the bad copy was dropped, the real page fetched
+        assert lib.get_album(album["id"])["source_id"] == "245127"
