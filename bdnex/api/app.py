@@ -740,6 +740,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                offset: int = Query(0, ge=0), lib: Library = Depends(library)):
         return {**lib.people_summary(q, limit, offset), "offset": offset, "limit": limit}
 
+    @app.get("/api/categories", dependencies=guarded, summary="The categories in use (Manga, Comics, BD...), each with its number of albums")
+    def categories(lib: Library = Depends(library)):
+        return {"categories": lib.category_counts()}
+
     @app.get("/api/series/{series_id}", dependencies=guarded, summary="One series: each volume, owned or missing")
     def series_detail(series_id: int, lib: Library = Depends(library)):
         row = lib.conn.execute("SELECT * FROM series WHERE id = ?", (series_id,)).fetchone()

@@ -2021,6 +2021,13 @@ class Library:
         return destination
 
     # ----------------------------------------------------------------- stats
+    def category_counts(self) -> list[dict[str, Any]]:
+        """The categories in use (the hand-set one of an album: Manga, Comics, BD...) with the number of albums of each, most used first.
+        Spelled exactly as stored: `Manga` and `manga` are two rows, so the page can warn about the second."""
+        rows = self.conn.execute("SELECT category AS value, COUNT(*) AS albums FROM albums WHERE category IS NOT NULL AND category != '' "
+                                 "GROUP BY category ORDER BY albums DESC, category COLLATE NOCASE").fetchall()
+        return [{"value": r["value"], "albums": r["albums"]} for r in rows]
+
     def people_summary(self, text: str = "", limit: int = 100, offset: int = 0) -> dict[str, Any]:
         """The people credited in the library (each name is one row of ``people``), most albums first, with the albums
         they have by role. ``text`` filters by name (case and accents do not matter)."""
