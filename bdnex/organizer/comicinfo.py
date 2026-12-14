@@ -90,6 +90,7 @@ def build_xml(fields: dict[str, str], keep: Optional[bytes] = None) -> bytes:
         try:
             for child in ET.fromstring(keep):
                 if len(child) > 0 and root.find(child.tag) is None:
+                    _lowercase_booleans(child)
                     root.append(child)
         except ET.ParseError:
             pass  # unreadable: nothing to carry over
@@ -97,6 +98,15 @@ def build_xml(fields: dict[str, str], keep: Optional[bytes] = None) -> bytes:
     data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     _validate(root)
     return data
+
+
+def _lowercase_booleans(element: ET.Element) -> None:
+    """``DoublePage="False"`` (written by tools that print a Python boolean) is not an XML boolean: the schema takes ``false`` / ``true`` (or
+    0 / 1) and refused the whole file for it. A kept element gets the standard spelling; nothing else in it changes."""
+    for node in element.iter():
+        for name, value in node.attrib.items():
+            if value in ("True", "False", "TRUE", "FALSE"):
+                node.set(name, value.lower())
 
 
 def _validate(root: ET.Element) -> None:
