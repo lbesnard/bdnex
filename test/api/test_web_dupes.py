@@ -197,3 +197,18 @@ def test_the_staged_filter_lists_only_pairs_with_a_file_waiting_in_the_holding_f
         lib.conn.commit()
     got = web.get("/api/dupes", params={"staged": "true"}).json()
     assert [sorted(f["file_id"] for f in i["files"]) for i in got["items"]] == [sorted(ids)]
+
+
+def test_unlink_is_an_answer_of_the_page_and_undo_takes_it_back(twins):
+    settings, album, paths, ids = twins
+    web = client(settings, allow_changes=True)
+    key = web.get("/api/dupes").json()["items"][0]["key"]
+    body = {"key": key, "choices": [{"file_id": ids[0], "action": "unlink"}, {"file_id": ids[1], "action": "keep"}]}
+    done = web.post("/api/dupes/resolve", json=body, headers=HEADERS)
+    assert done.status_code == 200 and done.json()["unlinked"] == 1 and done.json()["trashed"] == 0
+    assert all(os.path.exists(p) for p in paths)  # an unlink moves and deletes nothing
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_file(paths[0])["album_id"] is None and lib.get_file(paths[1])["album_id"] == album
+    assert web.post("/api/undo", headers=HEADERS).status_code == 200
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_file(paths[0])["album_id"] == album  # back on its album

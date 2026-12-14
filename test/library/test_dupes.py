@@ -1,6 +1,7 @@
 """The duplicates page's logic: the groups with facts and a suggestion, the decision checked first and applied, the resolved mark."""
 
 import json
+import os
 import shutil
 
 import pytest
@@ -345,3 +346,42 @@ def test_the_duplicates_command_and_the_page_take_the_same_choice(env, make_cbz,
     duplicates_cmd.run([], out=plain)
     duplicates_cmd.run(["--editions"], out=with_editions)
     assert "h1.cbz" not in plain.getvalue() and "h1.cbz" in with_editions.getvalue() and "h2.cbz" in with_editions.getvalue()
+
+
+def test_a_file_can_be_unlinked_from_the_album_and_stays_where_it_is(env):
+    settings, library, album, paths, ids = env
+    key = dupes.key_of([library.file_by_id(i) for i in ids])
+    rows = [library.file_by_id(i) for i in ids]
+    done = dupes.apply(library, settings, rows, {ids[0]: {"action": "keep"}, ids[1]: {"action": "unlink"}, ids[2]: {"action": "spare"}}, key)
+    assert done["unlinked"] == 1 and done["main"] == 1 and done["spare"] == 1 and done["trashed"] == 0
+    gone = library.get_file(paths[1])
+    assert gone is not None and gone["album_id"] is None and gone["spare"] == 0 and os.path.exists(paths[1])  # on disk, in the library, nobody's
+    assert library.get_file(paths[0])["album_id"] == album and library.get_file(paths[2])["spare"] == 1
+    assert library.trash_entries() == []  # nothing was trashed: an unlink is not a delete
+
+
+def test_unlinking_a_spare_version_leaves_no_spare_without_an_album(env):
+    settings, library, album, paths, ids = env
+    library.set_file_fields(paths[1], spare=1)
+    rows = [library.file_by_id(i) for i in ids]
+    key = dupes.key_of(rows)
+    dupes.apply(library, settings, rows, {ids[0]: {"action": "keep"}, ids[1]: {"action": "unlink"}, ids[2]: {"action": "trash"}}, key)
+    assert library.get_file(paths[1])["spare"] == 0 and library.get_file(paths[1])["album_id"] is None  # (a spare flag with no album would be a card of its own)
+
+
+def test_unlinking_the_main_file_lets_another_take_its_place(env):
+    settings, library, album, paths, ids = env
+    library.set_file_fields(paths[1], spare=1)
+    library.set_file_fields(paths[2], spare=1)
+    rows = [library.file_by_id(i) for i in ids]
+    dupes.apply(library, settings, rows, {ids[0]: {"action": "unlink"}, ids[1]: {"action": "keep"}, ids[2]: {"action": "spare"}}, dupes.key_of(rows))
+    assert library.get_file(paths[0])["album_id"] is None
+    assert [library.get_file(p)["spare"] for p in paths[1:]] == [0, 1]  # the album still has its one main file
+
+
+def test_a_file_with_no_album_has_none_to_leave_and_nothing_is_changed(env):
+    settings, library, album, paths, ids = env
+    library.set_file_album(paths[2], None)
+    rows = [library.file_by_id(i) for i in ids]
+    with pytest.raises(dupes.Refused, match="no album"):
+        dupes.check(library, rows, {ids[0]: {"action": "keep"}, ids[1]: {"action": "trash"}, ids[2]: {"action": "unlink"}})

@@ -17,7 +17,7 @@ DISMISSALS = ("not a duplicate", "kept as they are")
 
 class Choice(BaseModel):
     file_id: int
-    action: str = Field(description="`keep` (the main file), `spare` (a spare version of the same album), `version` (an album of its own) or `trash`")
+    action: str = Field(description="`keep` (the main file), `spare` (a spare version of the same album), `version` (an album of its own), `trash`, or `unlink` (it stays on the disk with no album)")
     note: str = Field("", description="for `version`: what sets it apart (`N&B`, `Scénario`)")
 
 
