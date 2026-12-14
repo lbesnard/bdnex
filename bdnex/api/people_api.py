@@ -8,7 +8,7 @@ from __future__ import annotations
 from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from bdnex.library import Library, journal
+from bdnex.library import Library, authors, journal
 
 MAX_PEOPLE = 200  # people merged in one go
 
@@ -48,6 +48,14 @@ def register(app, settings, guarded, can_change, jobs, library_dep=None) -> None
             request.state.detail = {"queued": True, "job": job.id}
             return {"queued": job.id}
         return do()
+
+    @app.get("/api/people/{person_id}/author", dependencies=guarded,
+             summary="One author: what you have of them by role and, once their page on the site was read (task `author-read`), each series of their bibliography with what you have of it")
+    def people_author(person_id: int, lib: Library = Depends(library_dep)):
+        found = authors.overview(lib, person_id)
+        if found is None:
+            raise HTTPException(404, f"no person {person_id}")
+        return found
 
     @app.post("/api/people/rename", dependencies=guarded,
               summary="**Change:** another name for a person (the old one is remembered; a name already taken makes the two one person)")

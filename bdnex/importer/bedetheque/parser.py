@@ -642,3 +642,53 @@ def partial_album_info(candidate) -> AlbumInfo:
                          extra={"partial": True})
     return AlbumInfo(source=SOURCE, source_id=candidate.source_id, title=slug.replace("-", " "),
                      language="fr", url=candidate.url, extra={"partial": True})
+
+
+# --------------------------------------------------------------------------------------------------- an author's page
+AUTHOR_ROLES = {"s": "Writer", "d": "Penciller", "c": "Colorist"}  # the letters of `data-roles` on a bibliography row
+AUTHOR_GROUPS = (("Séries principales", "main"), ("Autres collaborations", "other"), ("Documents", "documents"))  # the captions of its three tables
+
+
+def parse_author_page(html: str) -> dict[str, Any]:
+    """An author's page (``bedetheque.com/auteur-416-BD-Lepage-Emmanuel.html``): who they are and every series of their bibliography.
+
+    ``{"id", "name", "url", "roles": [...], "born", "activity", "series": [{"id", "name", "url", "language": "fr"|"autre", "from", "to", "roles",
+    "popular", "group": "main"|"other"|"documents", "child_of"}]}``. The page lists SERIES (and documents), not albums: which volumes are missing from
+    one is the series' own page. A row indented under another (``child_of``) is that series in another language. ``{}`` when the page is not an author's."""
+    soup = BeautifulSoup(html, "lxml")
+    name = soup.select_one(".bdt-auh-name h1")
+    if name is None:
+        return {}
+    ident = soup.select_one("#IdAuteur")
+    canonical = soup.select_one('link[rel="canonical"]')
+    facts = {dt.get_text(strip=True): dt.find_next_sibling("dd") for dt in soup.select(".bdt-auh-facts dt")}
+    page: dict[str, Any] = {
+        "id": _int(ident.get("value")) if ident is not None else None, "name": name.get_text(strip=True),
+        "url": canonical.get("href") if canonical is not None else None,
+        "roles": [tag.get_text(strip=True) for tag in soup.select(".bdt-auh-roles .bdt-tag")],
+        "born": " ".join(facts["Naissance"].get_text(" ", strip=True).split()) if facts.get("Naissance") is not None else None,
+        "activity": facts["Activité"].get_text(strip=True) if facts.get("Activité") is not None else None,
+        "series": [],
+    }
+    for table in soup.select("table.bdt-biblio"):
+        caption = table.find("caption")
+        title = caption.get_text(" ", strip=True) if caption is not None else ""
+        group = next((key for text, key in AUTHOR_GROUPS if title.startswith(text)), "other")
+        parent = None
+        for row in table.select("tr[data-nom]"):
+            link = row.select_one("td.bdt-biblio-titre a[href]")
+            found = re.search(r"/serie-(\d+)-", link["href"]) if link is not None else None
+            if found is None:
+                continue
+            child = "bdt-biblio-enfant" in (row.get("class") or [])
+            cells = row.select("td.n")
+            roles = [AUTHOR_ROLES[letter] for letter in (row.get("data-roles") or "").split() if letter in AUTHOR_ROLES]
+            roles += [text.get_text(strip=True) for text in row.select(".bdt-role-texte")]  # `Préface`, `Couverture`: a role with no letter
+            entry = {"id": int(found.group(1)), "name": link.get_text(strip=True), "url": link["href"], "language": row.get("data-langue") or "fr",
+                     "from": _int(cells[0].get_text(strip=True)) if cells else None, "to": _int(cells[1].get_text(strip=True)) if len(cells) > 1 else None,
+                     "roles": roles, "popular": row.select_one("td.trophee .fa-trophy") is not None, "group": group,
+                     "child_of": parent if child else None}
+            if not child:
+                parent = entry["name"]
+            page["series"].append(entry)
+    return page

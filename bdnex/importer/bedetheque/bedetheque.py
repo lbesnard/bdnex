@@ -653,6 +653,16 @@ class Bedetheque:
         albums = [c for c in (self.candidate_from_url(a["url"]) for a in details.get("albums", [])) if c is not None]
         return match.group(1), match.group(2).replace("-", " "), albums
 
+    def author_page(self, url: str, refresh: bool = False) -> dict:
+        """An author's page, parsed (see ``parser.parse_author_page``): from the library, or fetched once and kept (``refresh``: asked again). It lists the
+        author's SERIES; the volumes of one are on the series' own page. ``FileNotFoundError`` when the address is not an author's page (nothing is kept)."""
+        html = self._get("author", url, recache=refresh).decode("utf-8", errors="replace")
+        page = parser.parse_author_page(html)
+        if not page:
+            self.library.cache_delete(SOURCE, "author", url)
+            raise FileNotFoundError(f"{url} is not an author's page")
+        return page
+
     def candidate_for(self, text: str) -> Optional[Candidate]:
         """The album a user means by an address or an album number (``None``: neither is an album of the site).
 

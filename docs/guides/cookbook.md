@@ -381,6 +381,8 @@ bdnex missing                        # every series: the volumes you lack, with 
 bdnex missing --as list > wanted.txt # one line each, to print or paste: "Nains T04  Titre"
 bdnex missing --as markdown          # a checklist ("- [ ] Nains T04 ...") for your notes
 bdnex missing --new                  # only what appeared in your series in the last 60 days
+bdnex author lepage --read           # an author's whole bibliography on the site: which series you lack, and how many volumes of each
+bdnex author --id 1234 --refresh     # a person by their number in the library (the People page shows it), and ask the site again
 ```
 
 It lists the numbered volumes of the series whose page was read (`bdnex import --fetch`); the number of series without a list is

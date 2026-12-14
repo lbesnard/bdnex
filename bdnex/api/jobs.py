@@ -254,6 +254,14 @@ def _preview(options: dict) -> list[str]:
 SITE_ADDRESS = re.compile(r"^https?://(?:www\.|m\.)?(?:bedetheque|bdtheque)\.com/", re.I)
 
 
+def _person_id(options: dict) -> str:
+    """The person an `author-read` task reads the page of: their number in the library."""
+    person = options.get("person")
+    if isinstance(person, bool) or not isinstance(person, int) or person < 1:
+        raise JobError("`person` is the number of the person in the library (a whole number)")
+    return str(person)
+
+
 def _album_ref(options: dict) -> str:
     """The album an `apply-album` task uses: its number at the source, or its page address."""
     album = str(options.get("album") or "").strip()
@@ -362,6 +370,9 @@ SPECS: dict[str, Spec] = {
     "apply-album": Spec("Use this album for one file (import --album)", True,
                         lambda o, s: _import_args(["--album", _album_ref(o), "--database-only", *_preview(o)], _one_path(o, s)),
                         listed=False, lane="site"),
+    # an author's page on the site (what you lack of one author): one page, read once and kept; the author popup starts it and follows it
+    "author-read": Spec("Read an author's page on the site", True, _simple("author_cmd", lambda o, s: ["--id", _person_id(o), "--read", *(["--refresh"] if o.get("refresh") else [])]),
+                        preview=False, listed=False, lane="site"),
     "wish-fetch": Spec("Read the pages of the wanted albums (wish fetch)", True, _simple("wish_cmd", lambda o, s: ["fetch", "--no-covers"]),
                        preview=False, listed=False, lane="site"),
     "wish-covers": Spec("Download the covers of the wanted albums (wish covers)", True, _wish_covers, preview=False, listed=False, lane="covers"),
