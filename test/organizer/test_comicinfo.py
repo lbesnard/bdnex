@@ -144,3 +144,14 @@ def test_the_credits_of_an_album_split_into_the_same_people_as_the_library_has()
     komga_reads = lambda value: [p.strip() for p in value.split(",") if p.strip()]  # what Komga's ComicInfoProvider does
     assert komga_reads(fields["Writer"]) == ["Pierre Christin", "Hergé"] and komga_reads(fields["Colorist"]) == ["Jean-Marc Rochette"]
     assert comicinfo.album_to_fields(album, legacy=True)["Colorist"] == "Rochette, Jean-Marc"  # how bdnex wrote it before (two people to Komga)
+
+
+# The site writes `Lepage, Emmanuel (2)` for the second author of that name: a label of the library's person, not part of the name Komga should show.
+def test_the_sites_number_for_a_namesake_is_not_written_into_the_name():
+    assert comicinfo.person("Lepage, Emmanuel (2)") == "Emmanuel Lepage"
+    assert comicinfo.person("Dubois, Pierre (1)") == "Pierre Dubois"
+    assert comicinfo.person("Walter (1)") == "Walter" and comicinfo.person("Walter (12) ") == "Walter"  # no comma: the number still goes
+    assert comicinfo.person("Batet, François (2)") == "François Batet"
+    assert comicinfo.person("Zep (1998)") == "Zep (1998)" and comicinfo.person("Moi (A)") == "Moi (A)"  # a year or a word in brackets is part of the name
+    album = {**SERIES_ALBUM, "credits": {"Writer": ["Lepage, Emmanuel (2)"], "Penciller": ["Lepage, Emmanuel"]}}
+    assert comicinfo.album_to_fields(album)["Writer"] == comicinfo.album_to_fields(album)["Penciller"] == "Emmanuel Lepage"

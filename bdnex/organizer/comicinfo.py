@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 
 from bdnex.library.models import effective
@@ -15,10 +16,17 @@ SCHEMA_PATH = CONF_DIR / "ComicInfo.xsd"
 CREDIT_FIELDS = ("Writer", "Penciller", "Inker", "Colorist", "Letterer", "CoverArtist")
 
 
+# The site tells two authors of one name apart with a number: `Lepage, Emmanuel (2)`, `Walter (1)`. It labels a *person* in the library, but it is nobody's
+# name: a reader (Komga) would list `Emmanuel (2) Lepage` as one more author beside `Emmanuel Lepage`.
+_SITE_NUMBER = re.compile(r"\s*\(\d{1,2}\)\s*$")
+
+
 def person(name: str) -> str:
     """A name as ComicInfo and Komga want it: ``First Last``. The library keeps the site's ``Last, First`` (``Rochette, Jean-Marc``), but a comma
     is what separates two people in a ComicInfo field (the spec says so, and Komga splits on ``,`` only): ``Rochette, Jean-Marc`` is read as two
-    people, ``Rochette`` and ``Jean-Marc``. A name with no comma (``Hergé``, a studio) is left as it is."""
+    people, ``Rochette`` and ``Jean-Marc``. A name with no comma (``Hergé``, a studio) is left as it is.
+    The site's number for a namesake (``Lepage, Emmanuel (2)``) is not part of the name and is dropped."""
+    name = _SITE_NUMBER.sub("", name)
     last, comma, first = name.partition(",")
     if comma and last.strip() and first.strip() and "," not in first:
         return f"{first.strip()} {last.strip()}"
