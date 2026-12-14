@@ -247,6 +247,8 @@ class Komga(_Section):
     password: Optional[str] = None
     lock: bool  # lock the fields bdnex sets, so a Komga rescan does not undo them
     timeout: float = Field(gt=0, le=600)  # seconds to wait for each answer of Komga
+    scan: bool = True  # after a write / move task, ask Komga to scan its library (only when url and a login are set)
+    scan_libraries: list[str] = []  # the Komga libraries to scan, by name or id; empty: the one(s) that hold your collection
 
 
 class PathRule(_Section):

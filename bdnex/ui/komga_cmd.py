@@ -20,9 +20,10 @@ def run(argv: list[str], out=sys.stdout, prompter=None, session=None) -> int:
         epilog="Komga does not read the ComicInfo.xml inside a PDF, so `push` is how a PDF gets its title, summary, "
                "credits and the rest in Komga. A Komga book is matched to a library file by its file name and size "
                "(the folders may differ). No comic file is read or changed.")
-    parser.add_argument("action", choices=("show", "push"),
+    parser.add_argument("action", choices=("show", "push", "scan"),
                         help="show: what Komga holds for each file, next to the library's value (reads only); "
-                             "push: send the library's metadata to Komga")
+                             "push: send the library's metadata to Komga; "
+                             "scan: ask Komga to scan its library (a write or move does it for you: komga.scan)")
     parser.add_argument("query", nargs="*",
                         help="only the files of these albums, same terms as `bdnex ls`: format:pdf  author:uderzo  "
                              "series:nains  year:2010..2015")
@@ -40,6 +41,11 @@ def run(argv: list[str], out=sys.stdout, prompter=None, session=None) -> int:
                         help="push: leave alone a field that is locked in Komga and differs (by default every field that differs is "
                              "sent: a lock only keeps a Komga rescan from replacing a value, and bdnex's own earlier push set it)")
     parser.add_argument("--overwrite-locked", action="store_true", help=argparse.SUPPRESS)  # the old flag: now what push does anyway
+    parser.add_argument("--library", action="append", metavar="NAME",
+                        help="scan: the Komga library to scan, by name or id (repeat for several; default: komga.scan_libraries, "
+                             "else the one that holds your collection)")
+    parser.add_argument("--deep", action="store_true",
+                        help="scan: compare every book with Komga's records, not only the folders that changed (slower; for books Komga misses)")
     parser.add_argument("--json", action="store_true", help="show: print what Komga holds as JSON")
     parser.add_argument("--missing", action="store_true",
                         help="show: list the Komga books that no library file matches (instead of the matches)")
@@ -55,6 +61,10 @@ def run(argv: list[str], out=sys.stdout, prompter=None, session=None) -> int:
     settings = context.settings()
     if settings is None:
         return 1
+    if args.action == "scan":
+        if args.query:
+            parser.error("scan takes no query: it scans a whole Komga library")
+        return _scan(settings, args, out, session)
     lock = settings.komga.lock and not args.no_lock
     on = out.isatty() if hasattr(out, "isatty") else False
 
@@ -339,3 +349,27 @@ def _send(client, todo, out, on, done: Optional[set] = None) -> int:
     if failed or sent < len(todo):  # (a push is not one transaction: what was sent stays; `push` only sends what differs, so again finishes it)
         print(color.hints("Run `bdnex komga push` again: it sends only what still differs, so it finishes the rest.", on), file=out)
     return 1 if failed or sent < len(todo) else 0
+
+
+def _scan(settings, args, out, session=None) -> int:
+    """``bdnex komga scan``: which Komga libraries hold the collection, and one request to scan each (``-n`` only says which)."""
+    try:
+        client = komga.Client(settings.komga, session=session)
+        picked, why = komga.libraries_to_scan(client.libraries(), str(settings.collection_path), args.library or settings.komga.scan_libraries)
+        if why and picked:
+            print(f"Note: {why}", file=out)
+        if not picked:
+            print(f"Nothing to scan: {why}", file=out)
+            return 1
+        for library in picked:
+            if args.pretend:
+                print(f"would scan the Komga library {library.get('name')} ({library.get('root')})", file=out)
+                continue
+            client.scan(str(library["id"]), deep=args.deep)
+            print(f"scan asked for the Komga library {library.get('name')} ({library.get('root')}); Komga scans in the background", file=out)
+    except komga.KomgaError as err:
+        print(err, file=sys.stderr)
+        if out is not sys.stdout:
+            print(err, file=out)
+        return 1
+    return 0

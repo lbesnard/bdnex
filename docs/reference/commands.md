@@ -1104,16 +1104,18 @@ See what a Komga server holds for your files (show), or send it the library's me
 
 ```text
 usage: bdnex komga [-h] [--only {books,series}] [--fields LIST] [--no-lock]
-                   [--with-review] [--keep-locked] [--json] [--missing] [-y] [-n] [-v]
-                   [--log-file PATH]
-                   {show,push} [query ...]
+                   [--with-review] [--keep-locked] [--library NAME] [--deep] [--json]
+                   [--missing] [-y] [-n] [-v] [--log-file PATH]
+                   {show,push,scan} [query ...]
 
 ``bdnex komga``: see what a Komga server holds for your files, and send the library's
 metadata to it.
 
 positional arguments:
-  {show,push}           show: what Komga holds for each file, next to the library's
-                        value (reads only); push: send the library's metadata to Komga
+  {show,push,scan}      show: what Komga holds for each file, next to the library's
+                        value (reads only); push: send the library's metadata to
+                        Komga; scan: ask Komga to scan its library (a write or move
+                        does it for you: komga.scan)
   query                 only the files of these albums, same terms as `bdnex ls`:
                         format:pdf author:uderzo series:nains year:2010..2015
 
@@ -1135,6 +1137,11 @@ options:
                         (by default every field that differs is sent: a lock only
                         keeps a Komga rescan from replacing a value, and bdnex's own
                         earlier push set it)
+  --library NAME        scan: the Komga library to scan, by name or id (repeat for
+                        several; default: komga.scan_libraries, else the one that
+                        holds your collection)
+  --deep                scan: compare every book with Komga's records, not only the
+                        folders that changed (slower; for books Komga misses)
   --json                show: print what Komga holds as JSON
   --missing             show: list the Komga books that no library file matches
                         (instead of the matches)
@@ -1152,9 +1159,11 @@ file by its file name and size (the folders may differ). No comic file is read o
 changed.
 
 Examples:
-  bdnex komga show format:pdf      what Komga holds for these files, next to the library's values
-  bdnex komga push -n              preview what would be sent
-  bdnex komga push --fields title  send only some fields
+  bdnex komga show format:pdf               what Komga holds for these files, next to the library's values
+  bdnex komga push -n                       preview what would be sent
+  bdnex komga push --fields title           send only some fields
+  bdnex komga scan                          ask Komga to scan the library that holds your collection (a write or move does it for you)
+  bdnex komga scan --deep --library Comics  a deep scan of one library, by name
 ```
 
 ### `bdnex serve`

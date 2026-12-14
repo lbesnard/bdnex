@@ -116,6 +116,8 @@ komga:
   password: null
   lock: true                             # lock the fields bdnex sets, so a Komga rescan does not undo them
   timeout: 30                            # seconds to wait for each answer of Komga
+  scan: true                             # after a write / move task, ask Komga to scan its library, once (only when url and a login are set; the account needs the administrator role)
+  scan_libraries: []                     # the Komga libraries to scan, by name or id; empty: the only one, or the ones whose folder looks like collection_path
 
 write:
   format_preferred: cbz                  # cbz | none: convert other formats to CBZ (per cbr / pdf below), or never convert
