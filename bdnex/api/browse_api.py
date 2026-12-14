@@ -207,7 +207,7 @@ def row_json(row) -> dict[str, Any]:
     return {"file_id": row.file_id, "path": row.path, "name": row.path.rsplit("/", 1)[-1], "folder": row.stored_folder, "album": row.album,
             "album_id": row.album_id, "album_url": row.album_url, "score": row.score, "cover": row.cover, "link": row.link,
             "level": browse.level_of(row.link, row.previous), "review": row.previous, "why": row.why, "facts": row.facts,
-            "dest": row.dest, "spare": row.spare, "format": row.format, "edition": row.edition, "kind": row.album_kind, "volume": row.volume, "category": row.category,
+            "dest": row.dest, "spare": row.spare, "corrupted": row.corrupted, "format": row.format, "edition": row.edition, "kind": row.album_kind, "volume": row.volume, "category": row.category,
             "rating": row.rating, "votes": row.votes, "weighted": row.weighted}
 
 
@@ -219,7 +219,7 @@ def details_of(file: dict[str, Any], album: Optional[dict[str, Any]], cover_exis
     embedded = file.get("embedded") or {}
     changed = max([v for v in ((album or {}).get("changed_at"), file.get("changed_at")) if v], default=None)  # (when the album or the file last changed, as the filters read it)
     owed = lambda sent: bool(album) and bool(changed) and (not sent or changed > sent)  # noqa: E731
-    out: dict[str, Any] = {"file": {"size": file.get("size"), "pages": file.get("page_count"),
+    out: dict[str, Any] = {"file": {"corrupted": bool(file.get("corrupted")), "size": file.get("size"), "pages": file.get("page_count"),
                                     "says": {k: str(embedded[k])[:120] for k in ("Series", "Title", "Number", "Year", "Publisher", "Writer") if embedded.get(k)},
                                     "written": file.get("written_at"), "komga": file.get("komga_at"),
                                     "owed": {"tags": owed(file.get("written_at")), "komga": owed(file.get("komga_at"))}},

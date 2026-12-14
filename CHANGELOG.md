@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **New: a damaged archive is marked with a broken-page icon.** In the Library (small and large icons, the list and the file's card, which also says how to repair it), on the Files page and on the Duplicates cards, so a damaged file is seen at a glance instead of only through the *damaged* filter.
+
 - **New: an Unlink answer on the Duplicates page.** Under each book, next to Keep / Spare / Trash, *Unlink* takes the file off its album (a wrong match found while comparing) without touching the file: it stays with no album, to be matched again. A spare version that is unlinked stops being a spare, and unlinking the main file lets another file of the album take its place. One undo step.
 
 - **Fixed: a browser's error page was kept as an album's page, leaving a file linked to an empty album that import then called "already done".** A page fetcher that drives a browser can hand back the browser's own "This site can't be reached" page (`ERR_CERT_VERIFIER_CHANGED`...); only anti-bot challenges were recognised, so it was stored, parsed into nothing, and the album saved with no title and its "partial" mark removed (the file showed as *(no album)*, a move would put it under `Unknown`, and a rematch or import did nothing). Such pages are now refused when fetched and dropped when found stored, a page that holds no album is never kept, and an album that was made empty this way is read again by the next `import` of its file (no `--force` needed).

@@ -853,3 +853,9 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 .linklike { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-align: left; }
 .linklike:hover, .linklike:focus-visible { text-decoration: underline; }
 .d-back { position: absolute; top: 8px; left: 12px; border: 0; background: none; cursor: pointer; color: var(--accent); font: inherit; }
+
+/* the mark of a damaged archive (a page torn in two): small in the lists, in the corner of a picture, larger on the file's card */
+.broken-mark { display: inline-flex; align-items: center; color: #c92a2a; vertical-align: middle; margin-right: 4px; cursor: help; }
+.broken-mark svg { width: 16px; height: 16px; }
+.thumb > .broken-mark { position: absolute; bottom: 6px; right: 6px; z-index: 3; margin: 0; padding: 2px; border-radius: 4px; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+.broken-note { color: #c92a2a; } .broken-note .broken-mark svg { width: 20px; height: 20px; }

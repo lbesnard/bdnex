@@ -251,6 +251,11 @@ const TICK_PATH = "M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 
 const svgIcon = d => { const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
   svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("width", "14"); svg.setAttribute("height", "14"); svg.setAttribute("aria-hidden", "true"); svg.style.fill = "currentColor";
   path.setAttribute("d", d); svg.append(path); return svg; };
+// A page torn in two: the mark of an archive that did not open cleanly (`files.corrupted`). One drawing for every view, so a damaged file looks the same
+// in the Library (small icons, large icons, list, card), the Files page and the Duplicates cards.
+const BROKEN_PATH = "M3 1.5h4.9L6.4 5.6 8.9 8l-2.5 2.5 1.5 4H3ZM9.1 1.5H11l2 2v11H9.1l-1.5-4L10.1 8 7.6 5.6Z";
+const BROKEN_HINT = "The archive is damaged: it did not open cleanly. `bdnex repair` rebuilds it (Repair in the Library's actions), and a copy of the original goes to the trash first";
+const brokenMark = (hint = BROKEN_HINT) => el("span", { class: "broken-mark", role: "img", "aria-label": "damaged archive", title: hint }, svgIcon(BROKEN_PATH));
 // The little button that copies a title or a series name (the wishlist, the Series page). A click on it is only that: not one on the row under it.
 const copyButton = (text, what = "title") => {
   const b = el("button", { type: "button", class: "copy-title", title: `Copy the ${what}`, "aria-label": `copy the ${what}` }, svgIcon(COPY_PATH));
@@ -660,7 +665,7 @@ const VIEWS = {
       f.id ? el("button", { onclick: async () => (await askYes(`Forget which album ${f.path} belongs to?`, "Unlink", true)) && post(f, "unlink") }, "Unlink from its album") : null,
       el("button", { class: "danger", onclick: async () => (await askYes(`Move ${f.path} to the trash? (Restore it from the Trash page.)`, "Move to the trash", true)) && post(f, "trash", { reason: "moved to the trash from the Files page" }) }, "Move to the trash")));
     const rows = data.items.map(f => el("tr", {}, el("td", {}, f.path), el("td", {}, formatBadge(f.format)), el("td", {}, size(f.size)),
-      el("td", {}, f.corrupted ? el("span", { class: "tag bad" }, "damaged") : "", f.spare ? el("span", { class: "tag" }, "spare") : "", f.review ? el("span", { class: "tag warn" }, "to review") : ""),
+      el("td", {}, f.corrupted ? [brokenMark(), el("span", { class: "tag bad" }, "damaged")] : "", f.spare ? el("span", { class: "tag" }, "spare") : "", f.review ? el("span", { class: "tag warn" }, "to review") : ""),
       el("td", {}, actions(f))));
     const to = offset + data.items.length;
     render(...header("Files", `${data.count} file(s)`), searchBox("format:cbz corrupted:true tagged:false", q, v => VIEWS.files.draw(v, 0)),

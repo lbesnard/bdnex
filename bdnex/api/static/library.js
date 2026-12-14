@@ -752,7 +752,7 @@ async function drawLibrary(params, page = { id: "library" }) {
           el("figure", {}, el("div", { class: "thumb" }, coverChain([`/api/files/${item.file_id}/cover?width=260`]),
             el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: on,
               onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }),
-            dot(item.level), readOver(item), heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))), el("figcaption", {}, "your file")),
+            dot(item.level), readOver(item), heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format)), item.corrupted ? brokenMark() : null), el("figcaption", {}, "your file")),
           el("figure", {}, siteBox, said)),
         el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
         el("div", { class: "cap2" }, item.album || "no album"),
@@ -772,7 +772,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
-          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted), readOver(item), heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
+          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted), readOver(item), item.corrupted ? brokenMark() : null, heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
       el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
       state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
     table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
@@ -788,7 +788,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         onclick: e => tick(index, e.target.checked, e.shiftKey) })),
       el("td", {}, dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted)),
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
-      el("td", {}, heart(item, drawTable), formatBadge(item.format), " ", item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
+      el("td", {}, heart(item, drawTable), formatBadge(item.format), " ", item.corrupted ? brokenMark() : null, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
         el("div", { class: "sub" }, item.album || "no album"), item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : null),
       el("td", {}, item.album || el("span", { class: "hint" }, "no album")),
       el("td", {}, item.link || ""), el("td", {}, item.score != null ? item.score.toFixed(0) : ""), el("td", {}, item.review ? item.review.replace(/^checked=/, "") : ""),
@@ -994,6 +994,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         albumFigure),
       el("div", { class: "r-text" },
         el("h3", {}, dot(item.level), ratingMini(item.rating, item.votes, false, item.weighted), " ", item.album || "(no album)", " ", heart(item, () => { drawDetail(); drawTable(); })),
+        item.corrupted ? el("p", { class: "broken-note" }, brokenMark(), " This archive is damaged: it did not open cleanly. ", el("code", {}, "bdnex repair"), " rebuilds it (a copy of the original goes to the trash first).") : null,
         // the folder of the file is a link: the Library lists that folder, to see that every file in it is matched
         el("p", { class: "path" }, item.folder != null ? [el("a", { href: "#/library?folder=" + encodeURIComponent(item.folder), title: "Every file of this folder, in the Library" }, item.path.slice(0, item.path.length - item.name.length - 1) || "/"), "/" + item.name] : item.path),
         item.rating ? el("p", { class: "rating", title: ratingTip(item.rating, item.votes, item.weighted) }, ratingText(item.rating, item.votes, item.weighted)) : null,
