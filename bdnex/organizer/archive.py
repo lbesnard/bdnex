@@ -145,12 +145,14 @@ def _read_zip(path):
 
 def _read_rar(path):
     entries, info, budget, taken = [], None, _Budget(), set()
-    with rartool.RarFile(path) as rf:
+    with rartool.RarFile(path) as rf, rartool.OnePass(path, rf.infolist()) as stream:
         for item in rf.infolist():
             if item.is_dir():
                 continue
             budget.check(item.filename, item.file_size, getattr(item, "compress_size", 0))
-            data = _read_limited(lambda: rf.open(item), item.filename, budget)
+            data = stream.take(item)  # (None: the page by page way, as before)
+            if data is None:
+                data = _read_limited(lambda: rf.open(item), item.filename, budget)
             if _is_comicinfo(item.filename):
                 info = info or data
             else:
@@ -533,13 +535,15 @@ def _lenient_zip(path: str) -> LenientRead:
 def _lenient_rar(path: str) -> LenientRead:
     result = LenientRead([], None, [], [])
     budget, taken = _Budget(), set()
-    with rartool.RarFile(path) as rf:
+    with rartool.RarFile(path) as rf, rartool.OnePass(path, rf.infolist()) as stream:
         for info in rf.infolist():
             if info.is_dir():
                 continue
             budget.check(info.filename, info.file_size, getattr(info, "compress_size", 0))
             try:
-                data = _read_limited(lambda: rf.open(info), info.filename, budget)
+                data = stream.take(info)
+                if data is None:
+                    data = _read_limited(lambda: rf.open(info), info.filename, budget)
             except Exception as err:
                 result.lost.append(f"{info.filename}: {err}")
                 continue

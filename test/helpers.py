@@ -134,3 +134,20 @@ def recording_fetch(url):
     """A configured fetcher that would reach the network: tests assert it is never called."""
     FETCHED.append(url)
     return b"<html>should not be used</html>"
+
+
+def rar4(members):
+    """A RAR 4 archive of stored (not packed) files, byte by byte: a test needs no `rar` program to make a real one."""
+    import struct
+    import zlib
+
+    def block(body):
+        return struct.pack("<H", zlib.crc32(body) & 0xFFFF) + body
+
+    out = b"Rar!\x1a\x07\x00" + block(struct.pack("<BHHHI", 0x73, 0, 13, 0, 0))
+    for name, data in members:
+        raw = name.encode()
+        head = struct.pack("<BHH", 0x74, 0x8000, 32 + len(raw)) + struct.pack(
+            "<IIBIIBBHI", len(data), len(data), 3, zlib.crc32(data), 0, 20, 0x30, len(raw), 0x20) + raw
+        out += block(head) + data
+    return out + b"\xc4\x3d\x7b\x00\x40\x07\x00"
