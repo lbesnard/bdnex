@@ -298,6 +298,12 @@ function libraryDialogs(host) {
       try {
         const done = await api("/api/browse/bulk", { method: "POST", body: { file_ids: ids, values, kind, volumes, specials,
           restore: [...restored].filter(k => !(k in values)), mark: mark.checked, version, only_these: form.shared_with > 0 && only.checked } });
+        if (done.queued) {  // a task is running: the edit waits its turn behind it and is done by itself (a form that would be refused was refused above)
+          dialog.close(); state.ticked.clear(); drawTable(); drawBar();
+          if (version) await versions.keep();
+          followOperation(done.queued, `Editing ${ids.length} file(s)`);
+          return;
+        }
         dialog.close(); state.ticked.clear();
         if (version) await versions.keep();  // a new name: kept for next time when the box was ticked
         await reloadAll(); refreshBadge();
@@ -654,7 +660,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       try { await reloadAll(); refreshBadge(); } catch (e) { return; }
       const r = job.result || {};
       status.className = job.status === "done" ? "hint ok" : "hint warn";
-      status.replaceChildren(job.status === "done" ? `\u2713 ${text}: done${r.linked != null ? ` (${r.linked} linked)` : r.done != null ? ` (${r.done})` : ""}. `
+      status.replaceChildren(job.status === "done" ? `\u2713 ${text}: done${r.linked != null ? ` (${r.linked} linked)` : r.changed != null ? ` (${r.changed} album(s) changed)` : r.done != null ? ` (${r.done})` : ""}. `
         : `${text}: it did not finish (${job.status}). `, el("a", { href: "#/tasks?job=" + id }, "See the task"));
       if (job.status === "done" && r.job) followJob(r.job);  // the pages of the new albums are read by a task: refresh again when it ends
       return;
