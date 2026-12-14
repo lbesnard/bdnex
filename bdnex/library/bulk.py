@@ -80,7 +80,7 @@ def _doc(values: dict[str, str]) -> dict[str, Any]:
 
 def apply(library, targets: list[Target], values: dict[str, str], kind: Optional[str] = None,
           volumes: Optional[dict[str, Optional[int]]] = None, mark: Optional[bool] = None, specials: Optional[dict[str, Optional[str]]] = None,
-          restore: Optional[list[str]] = None, site_of=None, own: bool = False) -> Outcome:
+          restore: Optional[list[str]] = None, site_of=None, own: bool = False, check_only: bool = False) -> Outcome:
     """Set ``values`` (only the fields to change; an empty text clears a field) on the albums of ``targets``.
 
     ``kind``: ``"series"`` (the albums join the series named in ``values["series"]``), ``"oneshot"`` (they leave their series) or ``None``
@@ -93,7 +93,8 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
     volume, the kind): a category, a collection or a publisher says nothing about the match, so those edits never confirm anything. ``restore``: fields to put back to what the site says, for each album its own (``site_of(album_id)``: the form's values read from the
     stored page, or ``None``: that album is left alone). ``own``: a file that shares its album with files outside the selection gets an album of its
     own (a copy) first, so only the selection changes; a *number* typed for such a file does it anyway (another number is another book).
-    Nothing is written when something is refused."""
+    Nothing is written when something is refused. ``check_only``: stop there, with the problems found (a library opened read-only is enough): the
+    web page checks a form this way before it queues the change behind a running task."""
     from bdnex.ui import edit_cmd
 
     out = Outcome()
@@ -151,6 +152,8 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
         return out
     if not plan:
         out.problems.append("nothing to change")
+        return out
+    if check_only:
         return out
     if mark is None:  # a form that says which album the files are is a review of the match; a category is not
         mark = bool(volumes or specials or kind or "series" in values or "title" in values or any(album is None for _, album, _ in plan))

@@ -477,33 +477,54 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
               summary="**Change:** set what the form changed on every ticked file, as the review screen's `E` (everything is checked first: one refusal writes nothing)")
     def bulk_apply(body: BulkChange, request: Request):
         can_change(request)
-        if jobs.busy():
-            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
         what = [*sorted(body.values), *(["kind"] if body.kind else []), *(["volumes"] if body.volumes or body.specials else []),
                 *([f"version {body.version.strip()}"] if body.version.strip() else []), *(["confirm"] if body.mark else [])]
-        with Library.for_settings(settings) as lib, journal.record(lib, f"Edit {len(body.file_ids)} file(s): {', '.join(what)[:80]}"):  # one step for undo and redo
-            targets = targets_of(lib, body.file_ids)
+
+        def change(lib, targets, check_only=False):
             by_path = {t.path: t.file_id for t in targets}
             path_of = {file_id: path for path, file_id in by_path.items()}
             try:
                 out = bulk.apply(lib, targets, body.values, body.kind or None,
                                  {path_of[i]: v for i, v in body.volumes.items() if i in path_of},
                                  mark=body.mark, specials={path_of[i]: v for i, v in body.specials.items() if i in path_of},
-                                 restore=body.restore or None, site_of=lambda album_id: manual.site_form(settings, lib, album_id), own=body.only_these)
+                                 restore=body.restore or None, site_of=lambda album_id: manual.site_form(settings, lib, album_id), own=body.only_these,
+                                 check_only=check_only)
             except (ValueError, KeyError) as err:
                 raise HTTPException(400, str(err)) from err
             if not out.ok:
                 raise HTTPException(400, "nothing written: " + "; ".join(out.problems[:5]))
-            made, failed = 0, []
-            if body.version.strip():  # each file becomes another version of its album: its own album `Title (Noir et blanc)`, linked to the first
-                from bdnex.library import twins
+            return out
 
-                for t in targets:
-                    try:
-                        twins.keep_as_version(lib, t.path, "version", body.version.strip())
-                        made += 1
-                    except ValueError as err:  # (a file with no album: said, the others go on)
-                        failed.append(f"{_name_of(t.path)}: {err}")
-            request.state.detail = {"files": len(targets), "fields": sorted(body.values), "kind": body.kind, "changed": out.changed, "version": body.version.strip()}
-            return {"changed": out.changed, "created": out.created, "marked": out.marked, "skipped": len(out.skipped), "skipped_names": out.skipped[:5],
-                    "versions": made, "version_failed": failed[:5]}
+        def apply_all() -> dict[str, Any]:
+            with Library.for_settings(settings) as lib, journal.record(lib, f"Edit {len(body.file_ids)} file(s): {', '.join(what)[:80]}"):  # one step for undo and redo
+                targets = targets_of(lib, body.file_ids)
+                out = change(lib, targets)
+                made, failed = 0, []
+                if body.version.strip():  # each file becomes another version of its album: its own album `Title (Noir et blanc)`, linked to the first
+                    from bdnex.library import twins
+
+                    for t in targets:
+                        try:
+                            twins.keep_as_version(lib, t.path, "version", body.version.strip())
+                            made += 1
+                        except ValueError as err:  # (a file with no album: said, the others go on)
+                            failed.append(f"{_name_of(t.path)}: {err}")
+                return {"changed": out.changed, "created": out.created, "marked": out.marked, "skipped": len(out.skipped), "skipped_names": out.skipped[:5],
+                        "versions": made, "version_failed": failed[:5]}
+
+        if jobs.busy() or jobs.queued():  # a task is running: the edit waits its turn behind it, like a confirm or an unlink
+            with Library.for_settings(settings, readonly=True) as lib:  # a form that would be refused is refused now, not found out in the queue
+                change(lib, targets_of(lib, body.file_ids), check_only=True)
+
+            def later(log) -> dict[str, Any]:
+                try:
+                    return apply_all()
+                except HTTPException as err:  # (said by the task: nobody waits on the answer of this request any more)
+                    raise RuntimeError(str(err.detail)) from err
+
+            job = jobs.submit(f"Edit {len(body.file_ids)} file(s)", later)
+            request.state.detail = {"queued": True, "job": job.id, "files": len(body.file_ids), "fields": sorted(body.values)}
+            return {"queued": job.id}
+        result = apply_all()
+        request.state.detail = {"files": len(body.file_ids), "fields": sorted(body.values), "kind": body.kind, "changed": result["changed"], "version": body.version.strip()}
+        return result
