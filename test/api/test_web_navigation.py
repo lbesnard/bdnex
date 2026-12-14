@@ -410,7 +410,7 @@ def test_the_name_fields_of_the_forms_suggest_the_people_of_the_library():
     app, lib, css = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
     assert "function personPicker(input)" in app and '"/api/people", { params: { q: typed, limit: 8 } }' in app and 'input.value.lastIndexOf(";")' in app
     assert ", r, personPicker(n)));" in app  # (the credit rows of the album's form)
-    assert 'person ? personPicker(input) : input' in lib and '"writer", "artist", "inker", "colorist", "letterer", "coverartist"' in lib
+    assert 'person ? personPicker(input) : f.key === "category" ? categoryPicker(input) : input' in lib and '"writer", "artist", "inker", "colorist", "letterer", "coverartist"' in lib
     assert ".combo-list" in css
 
 

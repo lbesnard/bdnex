@@ -343,7 +343,7 @@ The site does not say whether an album is a manga, a comic or a BD, and it is no
 is **yours**: the **category**. You set it on the albums you choose, and the path templates can use it (`$category`).
 
 1. **Set the category.** In the web page: **Library**, choose the folder or the filter (a Series folder, a *Genre*, a publisher), **Tick all**, then
-   **Edit the N ticked…**, type `Manga` in *Category* and **Save**. In the review screen: `space` marks files (`m` marks all the files not decided yet), `E`,
+   **Edit the N ticked…**, choose `Manga` in *Category* (the box lists the categories you already have, with their number of albums; typing a new name adds it, and a spelling that differs only by its capitals warns you) and **Save**. In the review screen: `space` marks files (`m` marks all the files not decided yet), `E`,
    *Category*. From the command line: `bdnex edit --set category=Manga 'series:/^(naruto|bleach)$/' -y`. Only the fields you type change: the series, titles,
    volumes and authors of the albums stay as they are, files that have no album are left alone (and named), and a category never confirms a match.
    Nothing is written into the comic files and nothing moves yet.
