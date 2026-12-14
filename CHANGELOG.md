@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **Fixed: a file whose `ComicInfo.xml` says `DoublePage="False"` could not be written.** Some tools print a Python boolean (`False`, `True`) in the `Pages` element, which the ComicInfo schema refuses (`'False' is not a boolean value`), so `write` / `move` failed on the file. The kept pages now get the XML spelling (`false`, `true`); their page types and every other value are unchanged.
+
 - **Fixed: converting a solid CBR was very slow.** Each page of a CBR was read by its own `unrar` run, and every run starts from the top of the archive: in a solid RAR (most scans) it unpacked all the earlier pages again, so a 40 MB volume took about 100 s where `unrar p` prints it whole in 0.3 s. `write`, `move`, `convert` and `repair` now read the archive in one run of `unrar p`; each page is checked against its stored CRC, and anything that does not fit falls back to the old page-by-page read (never a wrong page).
 
 - **New: the Category box is a picker.** In the album's edit form and in the form for many files (Library, *Edit the N ticked…*) the box opens a list of the categories already in your library with their number of albums; typing narrows it and the last line adds a new one. A category that differs from an existing one only by its capitals (`manga` for `Manga`) gets a warning with the existing spelling to click, so a collection stops drifting into `Manga`, `manga`, `Mangas`. New route `GET /api/categories`. No database change.

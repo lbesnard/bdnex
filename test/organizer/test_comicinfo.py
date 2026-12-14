@@ -155,3 +155,17 @@ def test_the_sites_number_for_a_namesake_is_not_written_into_the_name():
     assert comicinfo.person("Zep (1998)") == "Zep (1998)" and comicinfo.person("Moi (A)") == "Moi (A)"  # a year or a word in brackets is part of the name
     album = {**SERIES_ALBUM, "credits": {"Writer": ["Lepage, Emmanuel (2)"], "Penciller": ["Lepage, Emmanuel"]}}
     assert comicinfo.album_to_fields(album)["Writer"] == comicinfo.album_to_fields(album)["Penciller"] == "Emmanuel Lepage"
+
+
+def test_a_python_style_boolean_in_the_kept_pages_does_not_refuse_the_file():
+    """A file whose Pages say DoublePage="False" (a tool that prints a Python boolean) failed with "'False' is not a boolean value": the whole file
+    could not be written. The kept pages get the XML spelling; their page types and every other value stay."""
+    from xml.etree import ElementTree as ET
+
+    existing = (b'<ComicInfo><Pages><Page DoublePage="False" Image="0" ImageHeight="3300" Type="FrontCover"/>'
+                b'<Page DoublePage="True" Image="1" Type="Story"/><Page DoublePage="false" Image="2"/></Pages></ComicInfo>')
+    root = ET.fromstring(comicinfo.build_xml({"Title": "New"}, keep=existing))
+    pages = list(root.find("Pages"))
+    assert [p.get("DoublePage") for p in pages] == ["false", "true", "false"]
+    assert [p.get("Type") for p in pages] == ["FrontCover", "Story", None] and pages[0].get("ImageHeight") == "3300"  # nothing else touched
+    assert root.find("Title").text == "New"
