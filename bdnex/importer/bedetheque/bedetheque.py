@@ -653,6 +653,15 @@ class Bedetheque:
         albums = [c for c in (self.candidate_from_url(a["url"]) for a in details.get("albums", [])) if c is not None]
         return match.group(1), match.group(2).replace("-", " "), albums
 
+    def series_albums(self, url: str) -> list[dict]:
+        """The albums a series page lists (``source_id``, ``url``, ``volume``, ``title``): from the library, or fetched once and kept like any series page.
+        Nothing else is stored: it makes no series of the library. ``FileNotFoundError`` when the address is not a series page."""
+        match = self.SERIES_PAGE.match((url or "").strip().split("#")[0].split("?")[0])
+        if match is None:
+            raise FileNotFoundError(f"{url} is not a series page")
+        html = self._get("series", url).decode("utf-8", errors="replace")
+        return parser.parse_series_details(html, match.group(2)).get("albums", [])
+
     def author_page(self, url: str, refresh: bool = False) -> dict:
         """An author's page, parsed (see ``parser.parse_author_page``): from the library, or fetched once and kept (``refresh``: asked again). It lists the
         author's SERIES; the volumes of one are on the series' own page. ``FileNotFoundError`` when the address is not an author's page (nothing is kept)."""

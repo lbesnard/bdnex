@@ -22,24 +22,77 @@
       return data;
     }
 
+    // Start the task that reads a page and wait for it: ``{status, output, id}`` (a task ahead of it in the queue may run a while).
+    async function runTask(extra) {
+      const job = await api("/api/jobs", { method: "POST", body: { command: "author-read", preview: false, queue: true, person: personId, ...extra } });
+      for (let waited = 0; waited < 900; waited++) {
+        await new Promise(r => setTimeout(r, 1000));
+        if (!dialog.open) return null;
+        const state = await api(`/api/jobs/${job.id}`, { params: { after: "0" } });
+        if (state.status !== "running" && state.status !== "queued") return { status: state.status, output: state.output || [], id: job.id };
+      }
+      return { status: "timeout", output: [], id: job.id };
+    }
+
+    // The volumes of a series with no row in the library (a series you lack, a one-shot, one whose page was not read): from its page on the site, read
+    // on demand and kept; each volume you lack has the wishlist heart, like the Series page.
+    async function siteVolumes(s) {
+      const box = el("div", {});
+      const show = async () => {
+        const got = await api(`/api/people/${personId}/author/series/${s.id}`);
+        if (got.volumes) { box.replaceChildren(...(got.volumes.length ? [volumeTiles(got.volumes)] : [el("p", { class: "hint" }, "The page lists no album.")])); return; }
+        if (!canChange()) { box.replaceChildren(el("p", { class: "hint" }, "This series' page was not read yet. Turn on `api.allow_changes` to read it from here.")); return; }
+        const go = el("button", { type: "button", class: "primary", onclick: async () => {
+          box.replaceChildren(el("p", { class: "author-busy", role: "status" }, el("span", { class: "spin", "aria-hidden": "true" }), " Reading the series' page on the site…"));
+          try {
+            const done = await runTask({ series: s.id });
+            if (done && done.status === "done") await show();
+            else if (done) box.replaceChildren(el("p", { class: "hint warn" }, "The page could not be read: " + (done.output.filter(Boolean).slice(-1)[0] || done.status) + ". ", el("a", { href: "#/tasks?job=" + done.id }, "See the task")));
+          } catch (err) { box.replaceChildren(el("p", { class: "hint warn" }, err.message)); }
+        } }, "Read this series' page");
+        box.replaceChildren(el("p", { class: "hint" }, "The volumes of this series are listed on its page, which was not read yet."), go);
+      };
+      await show();
+      return box;
+    }
+
+    function volumeTiles(volumes) {
+      return el("div", { class: "volumes" }, ...volumes.map(v => {
+        const text = v.volume != null ? String(v.volume) : "·";
+        const tip = `${v.title || ""}${v.owned ? "" : " (missing)"}`;
+        if (v.owned && v.album_id) return el("button", { class: "vol", title: tip, onclick: () => albumDialog(v.album_id) }, text);
+        const page = el(safeUrl(v.url) ? "a" : "span", { class: "vol missing" + (v.wanted ? " wanted" : ""), title: tip, href: safeUrl(v.url), target: safeUrl(v.url) ? "_blank" : null, rel: "noopener" }, text);
+        if (!v.url || v.owned) return page;
+        const want = el("button", { type: "button", class: "heart small" + (v.wanted ? " on" : ""), "aria-pressed": String(!!v.wanted), disabled: !canChange(),
+          title: !canChange() ? "Read-only server: `api.allow_changes` lets you use the wishlist" : v.wanted ? "On your wishlist: click to take it off" : "Want it: put it on your wishlist",
+          onclick: async () => {
+            try {
+              if (v.wanted) await api(`/api/wishlist/${v.album_id}`, { method: "DELETE" });
+              else {
+                const got = await api("/api/wishlist", { method: "POST", body: { albums: [v.url], fetch: true } });
+                if (!got.added.length) { alert(got.messages.join("\n") || "Not added."); return; }
+                v.album_id = got.added[0].album_id;
+              }
+              v.wanted = !v.wanted;
+              want.classList.toggle("on", v.wanted); want.setAttribute("aria-pressed", String(v.wanted)); want.textContent = v.wanted ? "♥" : "♡"; page.classList.toggle("wanted", v.wanted);
+            } catch (err) { alert(err.message); }
+          } }, v.wanted ? "♥" : "♡");
+        return el("span", { class: "vol-wrap" }, page, want);
+      }));
+    }
+
     // Read the page with a task (the site is reached through your page fetcher: seconds), following it until it ends, then draw what came.
     async function read(data, refresh) {
       const me = ++reading;
       draw(data, "Reading their page on the site…");
       try {
-        const job = await api("/api/jobs", { method: "POST", body: { command: "author-read", preview: false, queue: true, person: personId, refresh: !!refresh } });
-        for (let waited = 0; waited < 900; waited++) {  // (a task ahead of it in the queue may run a while)
-          await new Promise(r => setTimeout(r, 1000));
-          if (me !== reading || !dialog.open) return;
-          const state = await api(`/api/jobs/${job.id}`, { params: { after: "0" } });
-          if (state.status === "running" || state.status === "queued") continue;
-          const fresh = await api(`/api/people/${personId}/author`);
-          if (state.status !== "done" || !fresh.page) {
-            const last = (state.output || []).filter(Boolean).slice(-1)[0] || "";
-            draw(fresh, null, "Their page could not be read" + (last ? `: ${last}` : "") + ". It stays as it was; try again later.", job.id);
-          } else draw(fresh);
-          return;
-        }
+        const done = await runTask({ refresh: !!refresh });
+        if (me !== reading || !done) return;
+        const fresh = await api(`/api/people/${personId}/author`);
+        if (done.status !== "done" || !fresh.page) {
+          const last = done.output.filter(Boolean).slice(-1)[0] || "";
+          draw(fresh, null, "Their page could not be read" + (last ? `: ${last}` : "") + ". It stays as it was; try again later.", done.id);
+        } else draw(fresh);
       } catch (err) {
         if (me === reading) draw(data, null, err.message);
       }
@@ -83,19 +136,17 @@
       for (const s of rows) {
         const [tone, words] = STATES[s.state];
         const detail = el("tr", { class: "author-detail", hidden: true }, el("td", { colspan: 4 }));
-        const open = s.library_id != null && s.state !== "absent";
-        const name = open
-          ? el("button", { type: "button", class: "linklike", "aria-expanded": "false", title: "Show the volumes", onclick: async e => {
-              const box = detail.firstChild;
-              if (detail.hidden) { box.replaceChildren(await seriesVolumes(s.library_id, () => 0)); detail.hidden = false; e.currentTarget.setAttribute("aria-expanded", "true"); }
-              else { detail.hidden = true; e.currentTarget.setAttribute("aria-expanded", "false"); }
-            } }, s.name)
-          : s.url ? el("a", { href: safeUrl(s.url), target: "_blank", rel: "noopener", title: "The series' page on the site" }, s.name + " ↗") : el("span", {}, s.name);
+        const name = el("button", { type: "button", class: "linklike", "aria-expanded": "false", title: "Show the volumes", onclick: async e => {
+          const box = detail.firstChild, button = e.currentTarget;
+          if (!detail.hidden) { detail.hidden = true; button.setAttribute("aria-expanded", "false"); return; }
+          if (!box.firstChild) box.replaceChildren(s.library_id != null ? await seriesVolumes(s.library_id, () => 0) : await siteVolumes(s));
+          detail.hidden = false; button.setAttribute("aria-expanded", "true");
+        } }, s.name);
         out.push(el("tr", {}, el("td", {}, name, ...(s.popular ? [el("span", { class: "hint", title: "Among the author's most collected series" }, " ★")] : []),
             ...(s.child_of ? [el("div", { class: "hint", style: "margin:0" }, `another edition of ${s.child_of}`)] : [])),
           el("td", { class: "hint" }, `${s.from || "?"}${s.to ? "–" + s.to : s.from ? "–" : ""}`),
           el("td", { class: "hint" }, s.roles.map(r => ROLE_WORDS[r] || r.toLowerCase()).join(", ") || "—"),
-          el("td", {}, el("span", { class: "tag " + tone }, s.state === "missing" ? `missing ${s.missing}` : words), ...(s.owned ? [el("span", { class: "hint" }, ` ${s.owned} owned`)] : []))), detail);
+          el("td", {}, el("span", { class: "tag " + tone }, s.state === "missing" ? `missing ${s.missing}` : s.oneshot ? "you have it (one-shot)" : words), ...(s.owned ? [el("span", { class: "hint" }, ` ${s.owned} owned`)] : []))), detail);
       }
       return el("div", { class: "scroll" }, el("table", { class: "author-table" },
         el("thead", {}, el("tr", {}, ["Series", "Years", "Role", "You have"].map(h => el("th", {}, h)))), el("tbody", {}, out)));

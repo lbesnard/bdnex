@@ -262,6 +262,14 @@ def _person_id(options: dict) -> str:
     return str(person)
 
 
+def _site_id(options: dict) -> str:
+    """The series of an author's page an `author-read` task reads: its number on the site."""
+    series = options.get("series")
+    if isinstance(series, bool) or not isinstance(series, int) or series < 1:
+        raise JobError("`series` is the number of the series on the site (a whole number)")
+    return str(series)
+
+
 def _album_ref(options: dict) -> str:
     """The album an `apply-album` task uses: its number at the source, or its page address."""
     album = str(options.get("album") or "").strip()
@@ -371,7 +379,8 @@ SPECS: dict[str, Spec] = {
                         lambda o, s: _import_args(["--album", _album_ref(o), "--database-only", *_preview(o)], _one_path(o, s)),
                         listed=False, lane="site"),
     # an author's page on the site (what you lack of one author): one page, read once and kept; the author popup starts it and follows it
-    "author-read": Spec("Read an author's page on the site", True, _simple("author_cmd", lambda o, s: ["--id", _person_id(o), "--read", *(["--refresh"] if o.get("refresh") else [])]),
+    "author-read": Spec("Read an author's page on the site", True, _simple("author_cmd", lambda o, s: ["--id", _person_id(o), "--read", *(["--refresh"] if o.get("refresh") else []),
+                                                                                   *(["--series", _site_id(o)] if o.get("series") is not None else [])]),
                         preview=False, listed=False, lane="site"),
     "wish-fetch": Spec("Read the pages of the wanted albums (wish fetch)", True, _simple("wish_cmd", lambda o, s: ["fetch", "--no-covers"]),
                        preview=False, listed=False, lane="site"),

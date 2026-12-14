@@ -21,7 +21,7 @@ EVERYTHING = {
     "unattended": True, "sources": True, "skipped": True, "files": "database_only", "force": True,
     "formats": ["pdf", "cbr"], "copy": True, "older_than": 30, "id": 3, "place": True, "batch": "last",
     "old": "/old", "new": "/new", "all": True, "check_formats": ["cbz", "cbr"], "not_read_for": "2d", "album": "245127", "only": "books", "fields": ["title", "summary"], "with_review": True,
-    "backup": "bdnex-20261207-013005.sqlite.gz", "person": 12, "refresh": True,
+    "backup": "bdnex-20261207-013005.sqlite.gz", "person": 12, "refresh": True, "series": 9206,
 }
 
 
