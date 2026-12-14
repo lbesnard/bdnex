@@ -46,6 +46,7 @@ class Row:
     volume: Optional[int] = None
     category: str = ""
     spare: bool = False
+    corrupted: bool = False  # the archive did not open cleanly when it was read (`bdnex repair` rebuilds it)
     link: str = ""  # how it was linked: auto matched | medium match | doubtful | no album | manual ("" = worked out by the screen from `kind`)
     format: str = ""  # cbz | cbr | pdf ...
     edition: Optional[str] = None  # the site edition chosen for this file (None: the original's facts)

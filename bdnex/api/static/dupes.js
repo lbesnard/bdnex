@@ -280,7 +280,7 @@ async function drawDupes() {
           el("button", { type: "button", class: "read-over", title: "Read this file", "aria-label": "Read " + file.name, onclick: () => readerDialog({ file_id: file.file_id, name: file.name }) },
             el("span", { class: "ro-icon", "aria-hidden": "true" }, "▶"), el("span", { class: "ro-text" }, " Read"))),
         el("div", { class: "dup-tags" }, best && files.length > 1 ? el("span", { class: "tag ok", title: item.suggest.reason }, "★ suggested") : null,
-          file.damaged ? el("span", { class: "tag bad" }, "damaged") : null, file.spare ? el("span", { class: "tag" }, "spare now") : null,
+          file.damaged ? el("span", { class: "tag bad" }, brokenMark(), " damaged") : null, file.spare ? el("span", { class: "tag" }, "spare now") : null,
           !file.exists ? el("span", { class: "tag bad" }, "not on the disk") : null),
         el("div", { class: "dup-name" }, file.name),
         different && file.album ? el("div", { class: "dup-album" }, el("b", {}, "album "), dupAlbumLabel(file.album), file.album.authors ? el("div", { class: "hint" }, file.album.authors) : null) : null,

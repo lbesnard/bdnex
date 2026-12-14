@@ -694,3 +694,28 @@ def test_the_folder_of_a_file_is_the_one_the_tree_knows_however_deep(shelf, make
     item = next(i for i in web.get("/api/browse/files", params={"folder": "", "limit": 100}).json()["items"] if i["name"] == "La Guigne.cbz")
     assert item["folder"] == folder
     assert "La Guigne.cbz" in names(web.get("/api/browse/files", params={"folder": item["folder"], "limit": 100}).json())
+
+
+def test_a_damaged_archive_is_marked_in_the_list_and_on_its_card(shelf):
+    settings, book, a, b = shelf
+    with Library.for_settings(settings) as lib:
+        lib.conn.execute("UPDATE files SET corrupted = 1 WHERE path = ?", (lib._store(a),))
+        lib.conn.commit()
+        damaged_id = lib.get_file(a)["id"]
+        fine_id = lib.get_file(b)["id"]
+    web = client(settings)
+    by = {item["name"]: item for item in web.get("/api/browse/files", params={"folder": "Series/Blueberry"}).json()["items"]}
+    assert by["Blueberry - T01.cbz"]["corrupted"] is True and by["Blueberry - T02.cbz"]["corrupted"] is False
+    assert web.get(f"/api/browse/file/{damaged_id}").json()["file"]["corrupted"] is True
+    assert web.get(f"/api/browse/file/{fine_id}").json()["file"]["corrupted"] is False
+    assert [i["name"] for i in web.get("/api/browse/files", params={"facet": "Other:damaged"}).json()["items"]] == ["Blueberry - T01.cbz"]  # (the filter already existed)
+
+
+def test_every_view_that_draws_a_file_draws_the_damaged_mark():
+    """The page has no test runner for its scripts: the mark is checked where it is drawn (a view that forgot it would show a damaged file as fine)."""
+    static = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "bdnex", "api", "static")
+    library = open(os.path.join(static, "library.js"), encoding="utf-8").read()
+    assert library.count("item.corrupted ? brokenMark()") == 3  # the large icons' pair, the icon grid, the list
+    assert 'item.corrupted ? el("p", { class: "broken-note" }' in library  # the card
+    assert "brokenMark()" in open(os.path.join(static, "dupes.js"), encoding="utf-8").read()
+    assert "brokenMark()" in open(os.path.join(static, "app.js"), encoding="utf-8").read()
