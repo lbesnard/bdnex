@@ -10,6 +10,7 @@ const DUP_ACTIONS = [
   ["spare", "Spare version", "Kept, as a spare version of the same album (the spare versions folder)"],
   ["version", "Another version…", "Its own album (N&B, Scénario, a dossier…), linked to the first as a version"],
   ["trash", "Trash", "Moves it to the trash (it can be restored from the Trash page)"],
+  ["unlink", "Unlink", "Not this album: the file stays where it is, with no album (the Review page and the Library list it, to match it again)"],
 ];
 const DUP_PAGE = 20;
 const DUP_RELATION = { identical: "the very same bytes: a true duplicate", "same book": "same page count and cover: the same book",
@@ -217,7 +218,7 @@ async function drawDupes() {
         const done = await api("/api/dupes/resolve", { method: "POST", body });
         if (done.queued) { queuedDecision(item, done.queued, "Decision"); return; }  // a task is running: it is done when the task ends
         for (const f of files) if (choice[f.file_id].action === "version") await versionOf[f.file_id].keep();  // a new name: kept for next time when asked
-        finish(item, `Resolved: ${[done.trashed ? done.trashed + " trashed" : "", done.main ? "1 kept" : "", done.spare ? done.spare + " spare" : "", done.versions ? done.versions + " version(s)" : ""].filter(Boolean).join(", ")}`);
+        finish(item, `Resolved: ${[done.trashed ? done.trashed + " trashed" : "", done.main ? "1 kept" : "", done.spare ? done.spare + " spare" : "", done.versions ? done.versions + " version(s)" : "", done.unlinked ? done.unlinked + " unlinked" : ""].filter(Boolean).join(", ")}`);
       } catch (e) { return fail(e); }
     } }, alone ? "Make it the main file" : "Resolve");
 
@@ -262,8 +263,9 @@ async function drawDupes() {
     }
     const column = file => {
       buttons[file.file_id] = {};
-      const offered = alone ? [["keep", "Make it the main file", "It is the only file of its album: it goes with the album, not in the spare versions folder"]] : DUP_ACTIONS;
-      const choices = el("div", { class: "dup-choices", role: "group", "aria-label": "what is " + file.name }, offered.map(([action, text, help]) => {
+      const offered = alone ? [["keep", "Make it the main file", "It is the only file of its album: it goes with the album, not in the spare versions folder"], DUP_ACTIONS.find(a => a[0] === "unlink")] : DUP_ACTIONS;
+      const offeredHere = file.album_id == null ? offered.filter(a => a[0] !== "unlink") : offered;  // a file with no album has none to leave
+      const choices = el("div", { class: "dup-choices", role: "group", "aria-label": "what is " + file.name }, offeredHere.map(([action, text, help]) => {
         const b = el("button", { type: "button", class: "dup-choice " + action, title: help, "aria-pressed": "false", disabled: item.resolved != null, onclick: () => toggle(file, action) }, text);
         buttons[file.file_id][action] = b;
         return b;

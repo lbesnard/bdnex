@@ -18,7 +18,7 @@ from bdnex import trash, versions
 from bdnex.library import editions, health, twins
 
 RESOLVED_KEY = "dupes.resolved"
-ACTIONS = ("keep", "spare", "version", "trash")
+ACTIONS = ("keep", "spare", "version", "trash", "unlink")  # (`unlink`: the file stays where it is, but is no longer that album's)
 WHY = ("identical content", "same album", "similar cover", "spare version", "spare without a main file")
 
 
@@ -352,6 +352,8 @@ def check(library, rows: list[dict[str, Any]], choices: dict[int, dict[str, Any]
     for row in rows:
         if choices[row["id"]]["action"] == "version" and row.get("album_id") is None:
             raise Refused("a file with no album cannot be a version of one: link it to an album first")
+        if choices[row["id"]]["action"] == "unlink" and row.get("album_id") is None:
+            raise Refused("a file with no album has none to leave")
 
 
 def apply(library, settings, rows: list[dict[str, Any]], choices: dict[int, dict[str, Any]], key: str) -> dict[str, Any]:
@@ -377,6 +379,13 @@ def apply(library, settings, rows: list[dict[str, Any]], choices: dict[int, dict
             else:
                 trash.move_to_trash(library, settings, path_of[row["id"]], "a duplicate (the duplicates page)", row=library.file_by_id(row["id"]))
             done["trashed"] += 1
+    for row in rows:
+        if choices[row["id"]]["action"] == "unlink":
+            from bdnex.ui.review_cmd import settle  # (the one place that unlinks a file: the review page and the terminal use it too)
+
+            settle(library, row, "unlink")
+            library.set_file_fields(path_of[row["id"]], spare=0)  # a file with no album is nobody's spare version
+            done["unlinked"] = done.get("unlinked", 0) + 1
     for row in rows:
         choice = choices[row["id"]]
         if choice["action"] in ("keep", "spare") and (row.get("album_id") is not None or choice["action"] == "keep"):

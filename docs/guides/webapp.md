@@ -76,6 +76,8 @@ When other files share the album, the form has an **Only this file** box: ticked
 **Another version…** (a black and white edition, a dossier) does the same and links the new album to the first as its version.
 A card's **Same album** section lists the other files of the album, main or spare.
 
+On the **Duplicates** page each book has **Unlink** among its answers: the file is not this album (the match was wrong). It stays where it is on the disk, with no album, and the Review page and the Library list it so you can match it again. It is not deleted; Undo puts the link back.
+
 ### Choose the edition of a file
 
 An album with several editions (the original and its reprints) shows, on each file's card, which edition it is and **Choose the edition…**: the file's cover
