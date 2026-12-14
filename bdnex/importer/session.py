@@ -46,6 +46,13 @@ from bdnex.importer.session_types import (  # noqa: E402,F401
 
 FOLDER_SAID_EVERY = 10  # files of a folder matched between two words of progress
 
+def unfinished(album: dict) -> bool:
+    """An album whose page still has to be read: known from the album list only (``partial``), or made from a page that held nothing (no title, no more than
+    its address: a browser's error page taken for the album's page). The second would otherwise look complete for ever."""
+    extra = album["extra"]
+    return bool(extra.get("partial")) or (not (album.get("title") or "").strip() and set(extra) <= {"album_url"})
+
+
 class ImportSession(EarlyFetch, CoverPass, CoverVote):
     """Import files in steps: ``match`` (file -> album, offline) and ``fetch`` (album -> metadata).
 
@@ -461,7 +468,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         if album is not None:
             if "match" in self.steps and (self.force or not self.settings.import_.resume):
                 return "match", album
-            partial = bool(album["extra"].get("partial"))
+            partial = unfinished(album)
             mine = album["source"] == self.source.name
             if "fetch" in self.steps and mine and (partial or self.force):
                 return "fetch", album
@@ -978,8 +985,7 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         sitemap (partial) and the caller completes it later.
         """
         existing = self.library.find_album(self.source.name, candidate.source_id)
-        existing_full = (existing is not None
-                         and not self.library.get_album(existing)["extra"].get("partial"))
+        existing_full = existing is not None and not unfinished(self.library.get_album(existing))
         if existing_full and not self.recache:
             self.detail("    album already complete in the library: nothing to fetch")
             return existing, False, "album already in library"
