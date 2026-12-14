@@ -530,7 +530,8 @@ Examples:
 What you have and what you lack of one author: the series of their bibliography, read from their page on the site.
 
 ```text
-usage: bdnex author [-h] [--id N] [--read] [--refresh] [--all] [--json] [name ...]
+usage: bdnex author [-h] [--id N] [--read] [--refresh] [--series N] [--all] [--json]
+                    [name ...]
 
 ``bdnex author``: what you have and what you lack of one author (their page on the
 site lists their series).
@@ -545,6 +546,8 @@ options:
               it), when a name fits several
   --read      fetch the author's page if it was not read yet
   --refresh   fetch the author's page again, even if it was read (implies --read)
+  --series N  with --read: read the page of this series of the author's bibliography
+              (its number on the site) instead, to see its volumes
   --all       also list the series you have nothing of, the other languages and the
               documents (by default: the main French series)
   --json      print everything as JSON

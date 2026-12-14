@@ -181,3 +181,106 @@ def test_the_task_that_reads_the_page_takes_a_person_and_nothing_else(env):
     for bad in (None, "12", "1; rm", 0, -3, True, 1.5):
         with pytest.raises(jobs.JobError):
             spec.build({"person": bad}, settings)
+
+
+# ------------------------------------------------------------------------------------------------ one-shots and series you have no row for
+AIRE_LIBRE = "https://www.bedetheque.com/serie-3168-BD-Aire-Libre.html"
+AIRE_PAGE = ('<html><body><h1>Aire Libre</h1><a href="https://www.bedetheque.com/BD-Aire-Libre-Tome-1-Un-titre-111.html">1</a> '
+             '<a href="https://www.bedetheque.com/BD-Aire-Libre-Tome-2-Autre-222.html">2</a></body></html>')
+
+
+def with_a_oneshot(lib, person):
+    """An album of Lepage with no volume number: the importer gives it no series, but its stored page links to the series on the site (Aire Libre, 3168)."""
+    one = AlbumInfo("bedetheque", "111", "Un titre", credits={"Writer": ["Lepage, Emmanuel"]}, url="https://www.bedetheque.com/BD-Aire-Libre-Tome-1-Un-titre-111.html")
+    album_id = lib.add_album(one)
+    lib.conn.execute("INSERT INTO files(path, md5, size, format, mtime, album_id) VALUES ('/c/one.cbz', 'z', 1, 'cbz', 0, ?)", (album_id,))
+    lib.conn.commit()
+    lib.cache_put("bedetheque", "album", one.url, f'<a href="{AIRE_LIBRE}">Aire Libre</a>')
+    return album_id
+
+
+def test_a_one_shot_you_have_is_not_shown_as_missing():
+    with Library(":memory:") as lib:
+        person = library_with_lepage(lib)
+        with_a_oneshot(lib, person)
+        lib.cache_put("bedetheque", "author", authors.address(lib, person), html())
+        found = authors.overview(lib, person)
+    row = {s["id"]: s for s in found["series"]}[3168]
+    assert (row["state"], row["owned"], row["missing"], row["oneshot"]) == ("complete", 1, 0, True)  # (it said "not in your library" before)
+    assert found["summary"]["absent"] == 0 and found["summary"]["complete"] == 2
+
+
+def test_the_albums_of_other_authors_are_not_looked_at():
+    with Library(":memory:") as lib:
+        person = library_with_lepage(lib)
+        other = AlbumInfo("bedetheque", "5", "Autre", credits={"Writer": ["Doe, Jane"]}, url="https://www.bedetheque.com/BD-Autre-5.html")
+        album_id = lib.add_album(other)
+        lib.conn.execute("INSERT INTO files(path, md5, size, format, mtime, album_id) VALUES ('/c/x.cbz', 'y', 1, 'cbz', 0, ?)", (album_id,))
+        lib.cache_put("bedetheque", "album", other.url, f'<a href="{AIRE_LIBRE}">x</a>')
+        assert authors.alone(lib, person) == {}
+
+
+def test_the_volumes_of_a_series_come_from_its_stored_page_with_what_you_have():
+    with Library(":memory:") as lib:
+        person = library_with_lepage(lib)
+        with_a_oneshot(lib, person)
+        assert authors.series_volumes(lib, AIRE_LIBRE) is None  # the page was never read
+        lib.cache_put("bedetheque", "series", AIRE_LIBRE, AIRE_PAGE)
+        volumes = authors.series_volumes(lib, AIRE_LIBRE)
+    assert [(v["volume"], v["owned"], v["wanted"]) for v in volumes] == [(1, True, False), (2, False, False)]
+    assert volumes[1]["url"].endswith("Autre-222.html") and volumes[0]["album_id"] is not None and volumes[1]["album_id"] is None
+
+
+def test_a_wished_volume_is_marked_and_the_volumes_come_in_order():
+    from bdnex import wishlist
+
+    page = ('<a href="https://www.bedetheque.com/BD-Aire-Libre-Hors-serie-444.html">special</a>'
+            '<a href="https://www.bedetheque.com/BD-Aire-Libre-Carnet-555.html">carnet</a>'
+            '<a href="https://www.bedetheque.com/BD-Aire-Libre-Tome-0-Zero-000.html">0</a>'
+            '<a href="https://www.bedetheque.com/BD-Aire-Libre-Tome-3-C-333.html">3</a><a href="https://www.bedetheque.com/BD-Aire-Libre-Tome-1-Un-titre-111.html">1</a>'
+            '<a href="https://www.bedetheque.com/BD-Aire-Libre-Tome-2-Autre-222.html">2</a>')
+    with Library(":memory:") as lib:
+        person = library_with_lepage(lib)
+        with_a_oneshot(lib, person)
+        lib.cache_put("bedetheque", "series", AIRE_LIBRE, page)
+        wished = lib.add_album(AlbumInfo("bedetheque", "222", "Autre", url="https://www.bedetheque.com/BD-Aire-Libre-Tome-2-Autre-222.html"))
+        lib.set_attr("album", wished, wishlist.MARK, "2026-01-01")
+        volumes = authors.series_volumes(lib, AIRE_LIBRE)
+    assert [(v["volume"], v["owned"], v["wanted"]) for v in volumes] == [(0, False, False), (1, True, False), (2, False, True), (3, False, False), (None, False, False), (None, False, False)]
+    assert [v["title"] for v in volumes[4:]] == ["Carnet", "Hors serie"]  # a page's order is not the volumes': specials last, by title
+
+
+def test_series_read_fetches_only_a_series_of_the_authors_page(env, monkeypatch, capsys):
+    settings, _, _ = env
+    asked = with_fake_site(monkeypatch, {URL: html(), AIRE_LIBRE: AIRE_PAGE})
+    with Library.for_settings(settings) as lib:
+        person = library_with_lepage(lib)
+    assert author_cmd.run(["--id", str(person), "--read", "--series", "3168"]) == 1  # the author's own page is not stored yet: nothing says where it is
+    assert asked == [] and "read their page first" in capsys.readouterr().err
+    assert author_cmd.run(["--id", str(person), "--read"]) == 0
+    assert author_cmd.run(["--id", str(person), "--read", "--series", "999"]) == 1 and asked == [URL]  # not on the page: no request
+    assert author_cmd.run(["--id", str(person), "--read", "--series", "3168"]) == 0 and asked == [URL, AIRE_LIBRE]
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert len(authors.series_volumes(lib, AIRE_LIBRE)) == 2
+        assert lib.conn.execute("SELECT COUNT(*) FROM series WHERE source_id = '3168'").fetchone()[0] == 0  # kept as a page only: no series made
+
+
+def test_the_series_endpoint_and_task(env):
+    settings, _, _ = env
+    with Library.for_settings(settings) as lib:
+        person = library_with_lepage(lib)
+        lib.cache_put("bedetheque", "author", authors.address(lib, person), html())
+    web = client(settings)
+    got = web.get(f"/api/people/{person}/author/series/3168").json()
+    assert got["volumes"] is None and got["name"] == "Aire Libre"  # not read yet
+    assert web.get(f"/api/people/{person}/author/series/1").status_code == 404  # not a series of this author's page
+    with Library.for_settings(settings) as lib:
+        lib.cache_put("bedetheque", "series", got["url"], AIRE_PAGE)
+    assert len(web.get(f"/api/people/{person}/author/series/3168").json()["volumes"]) == 2
+    from bdnex.api import jobs
+
+    _, argv = jobs.SPECS["author-read"].build({"person": person, "series": 3168}, settings)
+    assert argv == ["--id", str(person), "--read", "--series", "3168"]
+    for bad in ("3168", 0, True, -1):
+        with pytest.raises(jobs.JobError):
+            jobs.SPECS["author-read"].build({"person": person, "series": bad}, settings)

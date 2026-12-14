@@ -64,6 +64,47 @@ def owned_by_role(library: Library, person_id: int) -> dict[str, int]:
         "ORDER BY n DESC", (person_id,))}
 
 
+def _series_link(library: Library, url: str) -> Optional[str]:
+    """The site's id of the series an album's stored page links to (read from the page already kept: no request)."""
+    page = library.cache_get(SOURCE, "album", url)
+    found = re.search(r'href="https?://[^"/]*bedetheque\.com/serie-(\d+)-BD-[^"]*\.html"', page.decode("utf-8", "replace")) if page else None
+    return found.group(1) if found else None
+
+
+def alone(library: Library, person_id: int) -> dict[str, int]:
+    """``{site series id: albums you have}`` for this author's albums that belong to no series of the library. The importer keeps no series for an
+    album with no volume number (a one-shot): it is still in a series on the site, which its stored page links to. Only this author's albums are
+    looked at, so it stays quick."""
+    found: dict[str, int] = {}
+    for album in library.conn.execute(
+            "SELECT DISTINCT a.id, a.url FROM album_credits c JOIN albums a ON a.id = c.album_id JOIN files f ON f.album_id = a.id "
+            "WHERE c.person_id = ? AND a.source = ? AND a.series_id IS NULL AND a.url IS NOT NULL", (person_id, SOURCE)):
+        site_id = _series_link(library, album["url"])
+        if site_id:
+            found[site_id] = found.get(site_id, 0) + 1
+    return found
+
+
+def series_volumes(library: Library, series_url: str) -> Optional[list[dict[str, Any]]]:
+    """The volumes a stored series page lists, each with what you have of it (``owned``, ``wanted``, ``album_id``), or ``None`` when that page was never read."""
+    from bdnex.importer.bedetheque import parser as site
+
+    body = library.cache_get(SOURCE, "series", series_url)
+    if body is None:
+        return None
+    match = re.search(r"/serie-\d+-BD-([^/]+)\.html$", series_url)
+    listed = site.parse_series_details(body.decode("utf-8", "replace"), match.group(1) if match else "").get("albums", [])
+    wished = library.wished_ids()
+    out = []
+    for entry in listed:
+        album_id = library.find_album(SOURCE, str(entry["source_id"]))
+        owned = bool(album_id and library.files_for_album(album_id))
+        out.append({"volume": entry["volume"], "title": entry["title"], "url": entry["url"], "album_id": album_id, "owned": owned,
+                    "wanted": bool(album_id and album_id in wished and not owned)})
+    out.sort(key=lambda v: (v["volume"] is None, v["volume"] or 0, v["title"] or ""))
+    return out
+
+
 def status_of(site_series: dict[str, Any], mine: Optional[dict[str, Any]]) -> dict[str, Any]:
     """What you have of one series of the bibliography: ``state`` is ``complete``, ``missing`` (``count`` volumes you lack), ``unread`` (it is in the
     library but its page, which lists the volumes, was not read: what is missing is not known), ``absent`` (nothing of it in the library)."""
@@ -88,7 +129,13 @@ def overview(library: Library, person_id: int) -> Optional[dict[str, Any]]:
     if page is None:
         return out
     mine = library.series_by_site_id([s["id"] for s in page["series"]])
-    series = [{**s, **status_of(s, mine.get(str(s["id"])))} for s in page["series"]]
+    lone = alone(library, person_id)
+    series = []
+    for s in page["series"]:
+        found = status_of(s, mine.get(str(s["id"])))
+        if found["state"] == "absent" and str(s["id"]) in lone:  # a one-shot you have: no series of its own in the library, but one on the site
+            found = {"state": "complete", "owned": lone[str(s["id"])], "missing": 0, "oneshot": True}
+        series.append({**s, **found})
     out["page"] = {k: page[k] for k in ("name", "roles", "born", "activity", "fetched")}
     out["series"] = series
     main = [s for s in series if s["group"] == "main" and s["child_of"] is None and s["language"] == "fr"]  # the French series of the main table: what to count

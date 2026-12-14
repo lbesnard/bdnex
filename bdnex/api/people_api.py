@@ -57,6 +57,15 @@ def register(app, settings, guarded, can_change, jobs, library_dep=None) -> None
             raise HTTPException(404, f"no person {person_id}")
         return found
 
+    @app.get("/api/people/{person_id}/author/series/{site_id}", dependencies=guarded,
+             summary="The volumes of one series of an author's bibliography, from the series page when it was read (task `author-read` with `series`): `volumes` is null until then")
+    def people_author_series(person_id: int, site_id: int, lib: Library = Depends(library_dep)):
+        found = authors.overview(lib, person_id)
+        listed = {s["id"]: s for s in ((found or {}).get("series") or [])}
+        if site_id not in listed:
+            raise HTTPException(404, f"series {site_id} is not on this author's page")
+        return {"id": site_id, "name": listed[site_id]["name"], "url": listed[site_id]["url"], "volumes": authors.series_volumes(lib, listed[site_id]["url"])}
+
     @app.post("/api/people/rename", dependencies=guarded,
               summary="**Change:** another name for a person (the old one is remembered; a name already taken makes the two one person)")
     def people_rename(body: Rename, request: Request):
