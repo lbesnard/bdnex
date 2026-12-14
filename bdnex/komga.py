@@ -103,6 +103,15 @@ class Client:
                 return
             data = fetch(page)
 
+    def libraries(self) -> list[dict[str, Any]]:
+        """The libraries of the server (`id`, `name`, `root`: the folder as Komga sees it)."""
+        return self._call("GET", "/api/v1/libraries") or []
+
+    def scan(self, library_id: str, deep: bool = False) -> None:
+        """Ask Komga to scan one library. It answers at once (202) and scans in the background: there is no call to wait for its end. The
+        account needs the administrator role."""
+        self._call("POST", f"/api/v1/libraries/{library_id}/scan", params={"deep": "true" if deep else "false"})
+
     def series(self, series_id: str) -> dict[str, Any]:
         return self._call("GET", f"/api/v1/series/{series_id}")
 
@@ -373,3 +382,61 @@ def changes(fields: dict[str, Any], current: dict[str, Any], locks: dict[str, st
             if lock and key in locks:
                 payload[locks[key]] = True
     return payload, differing
+
+
+# --------------------------------------------------------------------------------------------------- scanning
+def _related(root: str, collection: str) -> bool:
+    """Whether a Komga library folder and the collection folder look like the same place. Komga often sees the folder under another path (a
+    container mount), so what is compared is the names, root first: the same path, one inside the other, or the same last folder name."""
+    a, b = _parts(root.rstrip("/\\"))[::-1], _parts(collection.rstrip("/\\"))[::-1]
+    if not any(a) or not any(b):
+        return False
+    return a == b or a[:len(b)] == b or b[:len(a)] == a or a[-1] == b[-1]
+
+
+def libraries_to_scan(libraries: list[dict[str, Any]], collection: str, wanted=()) -> tuple[list[dict[str, Any]], str]:
+    """``(the libraries to scan, why none)``. ``wanted`` (`komga.scan_libraries`, `--library`): names or ids, exactly those. Else the only
+    library; else the ones whose folder looks like the collection. Nothing is guessed beyond that: no match scans nothing and says so. A name
+    that matches nothing is said too, even when the others are found."""
+    if wanted:
+        names = {w.strip().lower() for w in wanted if w.strip()}
+        picked = [lib for lib in libraries if str(lib.get("id", "")).lower() in names or str(lib.get("name", "")).lower() in names]
+        known = {str(lib.get("id", "")).lower() for lib in picked} | {str(lib.get("name", "")).lower() for lib in picked}
+        missing = sorted(n for n in names if n not in known)
+        return picked, (f"no Komga library is named or numbered {', '.join(missing)}" if missing else "")  # (the others are still scanned)
+    if len(libraries) == 1:
+        return list(libraries), ""
+    picked = [lib for lib in libraries if _related(str(lib.get("root") or ""), collection)]
+    if picked:
+        return picked, ""
+    names = ", ".join(str(lib.get("name")) for lib in libraries) or "none"
+    return [], (f"none of the Komga libraries ({names}) looks like your collection ({collection}): "
+                "name the ones to scan in komga.scan_libraries")
+
+
+def scan_after(settings, changed: int, command: str, stream=None, session=None) -> int:
+    """After a `write` / `move` task (once, not per file): ask Komga to scan. Nothing happens when no file changed, `komga.scan` is off, or
+    Komga is not set up. Komga being down, refusing, or not telling which library never makes the task fail: one line says so.
+    Returns how many libraries were asked."""
+    import sys
+
+    config = settings.komga
+    if not changed or not config.scan or not config.url or not (config.api_key or (config.username and config.password)):
+        return 0
+    stream = stream or sys.stderr
+    try:
+        client = Client(config, session=session)
+        picked, why = libraries_to_scan(client.libraries(), str(settings.collection_path), config.scan_libraries)
+        if why:
+            print(f"Komga: {why}", file=stream)
+        if not picked:
+            print("Komga was not scanned.", file=stream)
+            return 0
+        for library in picked:
+            client.scan(str(library["id"]))
+    except KomgaError as err:
+        print(f"Komga was not scanned: {err}", file=stream)
+        return 0
+    print(f"Komga: a scan of {', '.join(str(lib.get('name')) for lib in picked)} was asked for after the {command} (it runs in Komga: the new files appear there in a moment).",
+          file=stream)
+    return len(picked)

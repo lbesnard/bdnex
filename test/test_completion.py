@@ -37,11 +37,11 @@ def test_the_command_prints_the_script(capsys):
 
 
 def test_the_words_after_komga_come_from_its_help():
-    assert completion_cmd.actions("komga") == ["show", "push"]
+    assert completion_cmd.actions("komga") == ["show", "push", "scan"]
     assert completion_cmd.actions("ls") == []  # its first word is a query, not a choice
 
 
 @pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])
-def test_show_and_push_are_offered_after_komga(shell):
+def test_show_push_and_scan_are_offered_after_komga(shell):
     text = completion_cmd.script(shell)
-    assert "show push" in text
+    assert "show push scan" in text

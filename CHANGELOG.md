@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **New: Komga is scanned after a write or move.** When `komga.url` and a login are set, a `write` / `move` task (CLI, web page, review screen) asks Komga to scan once it is done and changed a file (`komga.scan`, on by default; the account needs the administrator role). The library is the one in `komga.scan_libraries`, else the only one, else the one whose folder looks like `collection_path`; if none does, nothing is scanned and one line says so. A Komga that is down or refuses never fails the task. New command `bdnex komga scan [-n] [--deep] [--library NAME]`.
+
 - **Fixed: Save in the edit form for many files did nothing while a task ran.** The form answered "a task is running: wait for it" and stayed open. The edit now waits its turn behind the running task, like confirming or unlinking files, and is done by itself (the page follows it and says when it is done). A form that would be refused (a value that is not a year, a series with no name) is still refused at once, queued or not.
 
 - **Fixed: a file whose `ComicInfo.xml` says `DoublePage="False"` could not be written.** Some tools print a Python boolean (`False`, `True`) in the `Pages` element, which the ComicInfo schema refuses (`'False' is not a boolean value`), so `write` / `move` failed on the file. The kept pages now get the XML spelling (`false`, `true`); their page types and every other value are unchanged.

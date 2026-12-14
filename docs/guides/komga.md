@@ -17,6 +17,27 @@ komga:
 
 A user name and password (`komga.username`, `komga.password`) work too. The account must be allowed to edit metadata.
 
+## Scanning: new and moved files
+
+After a `write` or `move` task (once, when the whole task is done, and only if it changed a file; a preview never does) bdnex asks Komga to scan,
+so the new and moved files show up there. It needs `komga.url` and a login (the account must be an administrator, which is what Komga asks for a
+scan); without them nothing happens. `komga.scan: false` turns it off. The web page's Write and Move do the same.
+
+Which library is scanned: the ones named in `komga.scan_libraries` (names or ids) when you set them; else the only library Komga has; else the
+libraries whose folder looks like your `collection_path`. Komga often sees the folder under another path (a container mount), so what is compared is
+the names: the same path, one inside the other, or the same last folder name. If none looks right, nothing is scanned and one line says so: name the
+library in `komga.scan_libraries`.
+
+```text
+bdnex komga scan                          # the same by hand
+bdnex komga scan -n                       # which libraries it would scan
+bdnex komga scan --deep --library Comics  # a deep scan of one library, by name
+```
+
+Komga scans in the background and gives no way to ask when it is done, so the new files appear there a moment later. `komga push` pairs a book
+with a file by name and size: if you push right after a scan, the files Komga has not read yet are counted as unknown; run it again.
+`--deep` compares every book, not only the folders that changed; use it when Komga misses books.
+
 ## Look first: `bdnex komga show`
 
 ```{how} cli web

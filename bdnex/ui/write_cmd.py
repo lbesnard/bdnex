@@ -234,6 +234,9 @@ def run(command: str, argv: list[str], out=sys.stdout) -> int:
 
         done = sum(1 for r in results if r.outcome in (WRITTEN, MOVED, COPIED))
         run_hooks(settings, "after_write" if command == "write" else "after_move", done, command)
+        from bdnex import komga
+
+        komga.scan_after(settings, done, command)  # once for the whole task, after the hooks
     return code
 
 

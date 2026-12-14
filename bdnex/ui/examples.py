@@ -163,6 +163,8 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex komga show format:pdf", "what Komga holds for these files, next to the library's values"),
         ("bdnex komga push -n", "preview what would be sent"),
         ("bdnex komga push --fields title", "send only some fields"),
+        ("bdnex komga scan", "ask Komga to scan the library that holds your collection (a write or move does it for you)"),
+        ("bdnex komga scan --deep --library Comics", "a deep scan of one library, by name"),
     ],
     "serve": [
         ("bdnex serve", "open the library in a browser (read-only), at http://127.0.0.1:8765"),

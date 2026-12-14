@@ -230,6 +230,9 @@ class ReviewOrganise:
                 done = sum(1 for r in results if r.outcome in ("written", "moved", "copied"))
                 with contextlib.suppress(Exception):
                     hooked = run_hooks(self.settings, "after_write" if mode == "write" else "after_move", done, mode, stream=io.StringIO())
+                    from bdnex import komga
+
+                    komga.scan_after(self.settings, done, mode, stream=io.StringIO())
         except Exception as err:
             if not worker.is_cancelled:
                 self.call_from_thread(self.organise_failed, screen, str(err))
