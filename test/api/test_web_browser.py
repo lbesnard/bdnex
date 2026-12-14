@@ -719,3 +719,36 @@ def test_every_view_that_draws_a_file_draws_the_damaged_mark():
     assert 'item.corrupted ? el("p", { class: "broken-note" }' in library  # the card
     assert "brokenMark()" in open(os.path.join(static, "dupes.js"), encoding="utf-8").read()
     assert "brokenMark()" in open(os.path.join(static, "app.js"), encoding="utf-8").read()
+
+
+def test_the_categories_in_use_are_listed_with_their_albums_most_used_first(shelf):
+    settings, book, a, b = shelf
+    web = client(settings, allow_changes=True)
+    assert web.get("/api/categories").json() == {"categories": []}  # none set yet: the box offers only "Add"
+    with Library.for_settings(settings) as lib:
+        ids = [lib.get_file(p)["album_id"] for p in (a, b)]
+    assert web.post("/api/browse/bulk", json={"file_ids": [lib_id for lib_id in _file_ids(settings, (a, b))], "values": {"category": "Manga"}, "kind": None,
+                                              "volumes": {}, "specials": {}, "restore": []}, headers={"X-Requested-With": "bdnex"}).status_code == 200
+    with Library.for_settings(settings) as lib:
+        lib.conn.execute("UPDATE albums SET category = 'manga' WHERE id = ?", (ids[1],))  # (a second spelling: both are listed, so the page can warn)
+        lib.conn.commit()
+    got = web.get("/api/categories").json()["categories"]
+    assert sorted((c["value"], c["albums"]) for c in got) == [("Manga", 1), ("manga", 1)]
+    with Library.for_settings(settings) as lib:
+        lib.conn.execute("UPDATE albums SET category = 'Manga' WHERE id = ?", (ids[1],))
+        lib.conn.commit()
+    assert web.get("/api/categories").json()["categories"] == [{"value": "Manga", "albums": 2}]  # most used first, an empty one is not a category
+
+
+def _file_ids(settings, paths):
+    with Library.for_settings(settings, readonly=True) as lib:
+        return [lib.get_file(p)["id"] for p in paths]
+
+
+def test_the_category_boxes_are_a_picker_with_a_warning_for_a_different_spelling():
+    from pathlib import Path
+    static = Path(__file__).resolve().parents[2] / "bdnex" / "api" / "static"
+    app, library = (static / "app.js").read_text(), (static / "library.js").read_text()
+    assert "function categoryPicker(input)" in app and "/api/categories" in app
+    assert "opts.category ? categoryPicker(input) : input" in app and 'f.key === "category" ? categoryPicker(input)' in library  # the one album form and the many-files form
+    assert "already exists" in app and "toLowerCase()" in app  # `manga` for `Manga`

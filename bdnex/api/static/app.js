@@ -771,6 +771,49 @@ const splitList = text => text.split(";").map(s => s.trim()).filter(Boolean);
 // Names are separated by `;` (a name has a comma: `Serpieri, Paolo Eleuteri`), so the word being typed is what follows the last `;`. Choosing one puts
 // it there and a `; ` after it, ready for the next. A name that is not in the list is simply typed: it is a new person, and the last line says so.
 // Returns the box to put in the form (the input is inside it).
+// The Category box: a list of the categories already in the library (with their number of albums) opens when the box is focused; typing narrows it,
+// the last line adds what was typed as a new category. A category that differs from an existing one only by its capitals ("manga" for "Manga") gets a
+// warning with the existing spelling to click: a free text box made the inconsistent categories this is meant to prevent. The box stays the
+// value (Clear and Restore of the forms work on it as before).
+function categoryPicker(input) {
+  const list = el("ul", { class: "combo-list", role: "listbox", hidden: true });
+  const warn = el("small", { class: "hint warn", hidden: true });
+  const box = el("div", { class: "combo" }, input, list, warn);
+  let known = [], shown = [], at = -1;
+  input.setAttribute("autocomplete", "off");
+  api("/api/categories").then(got => { known = got.categories || []; check(); }).catch(() => {});
+  const same = typed => known.find(c => c.value.toLowerCase() === typed.toLowerCase());
+  const close = () => { list.hidden = true; at = -1; };
+  const take = value => { input.value = value; close(); input.dispatchEvent(new Event("input", { bubbles: true })); input.focus(); };
+  const check = () => {
+    const typed = input.value.trim(), twin = typed ? same(typed) : null;
+    warn.replaceChildren();
+    warn.hidden = !(twin && twin.value !== typed);
+    if (!warn.hidden) warn.append(`“${twin.value}” already exists (${twin.albums} album(s)): `, el("button", { type: "button", class: "linkish", onclick: () => take(twin.value) }, `use “${twin.value}”`));
+  };
+  const draw = () => {
+    const typed = input.value.trim(), low = typed.toLowerCase();
+    shown = known.filter(c => !typed || c.value.toLowerCase().includes(low)).map(c => ({ name: c.value, hint: `${c.albums} album(s)` }));
+    if (typed && !same(typed)) shown.push({ name: typed, hint: "new category", fresh: true });
+    list.replaceChildren(...shown.map(c => el("li", { role: "option", class: c.fresh ? "fresh" : "", onmousedown: e => { e.preventDefault(); take(c.name); } },
+      el("span", {}, c.fresh ? `Add “${c.name}”` : c.name), el("small", { class: "hint" }, c.hint))));
+    list.hidden = !shown.length; at = -1;
+  };
+  const mark = () => [...list.children].forEach((li, i) => li.classList.toggle("on", i === at));
+  input.addEventListener("input", () => { draw(); check(); });
+  input.addEventListener("focus", () => { draw(); check(); });
+  input.addEventListener("click", draw);
+  input.addEventListener("blur", () => setTimeout(close, 120));
+  input.addEventListener("keydown", e => {
+    if (list.hidden) { if (e.key === "ArrowDown") draw(); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); at = (at + 1) % shown.length; mark(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); at = (at - 1 + shown.length) % shown.length; mark(); }
+    else if (e.key === "Enter" && at >= 0) { e.preventDefault(); take(shown[at].name); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  });
+  return box;
+}
+
 function personPicker(input) {
   const list = el("ul", { class: "combo-list", role: "listbox", hidden: true });
   const box = el("div", { class: "combo" }, input, list);
@@ -839,14 +882,14 @@ function editForm(a, dialog, note, fileId) {
       undoMarks(); restored.add(key); input.value = site[key] ?? ""; input.classList.add("restoring"); restore.textContent = "Keep"; clear.textContent = "Clear";
     } }, "Restore") : null;
     const tools = key === "series" ? null : el("span", { class: "tools" }, clear, restore);  // (the series name is not emptied: Kind is how a one-shot is made)
-    return { key, input, wrap: el("label", { class: "f " + (opts.wide ? "wide" : "") + (inPaths.has(key) ? " in-paths" : ""), title: inPaths.has(key) ? PATH_HINT : null }, el("span", {}, name), input, tools, opts.hint ? el("small", { class: "hint" }, opts.hint) : null), number: opts.number };
+    return { key, input, wrap: el("label", { class: "f " + (opts.wide ? "wide" : "") + (inPaths.has(key) ? " in-paths" : ""), title: inPaths.has(key) ? PATH_HINT : null }, el("span", {}, name), opts.category ? categoryPicker(input) : input, tools, opts.hint ? el("small", { class: "hint" }, opts.hint) : null), number: opts.number };
   };
   const fields = [
     field("series", "Series", { hint: a.kind === "series" ? "Renames the series for all its albums." : "The series this album joins, when its kind is Series." }),
     field("title", "Title", { wide: true }), field("volume", "Volume", { number: true }), field("alternate_number", "Alternate number"),
     field("publisher", "Publisher"), field("year", "Year", { number: true }), field("month", "Month", { number: true }), field("day", "Day", { number: true }),
     field("pages", "Pages", { number: true }), field("language", "Language"), field("format", "Format"), field("isbn", "ISBN"),
-    field("category", "Category", { hint: "Yours: Manga, Comics, BD… the Paths page can put each category in its own folder." }),
+    field("category", "Category", { category: true, hint: "Yours: Manga, Comics, BD… the Paths page can put each category in its own folder." }),
     field("collection", "Collection"), field("cycle", "Cycle"),
     field("subseries", "Subseries", { hint: "A subfolder inside the series, for an extra the site does not list." }),
     field("summary", "Summary", { area: true, wide: true })];
