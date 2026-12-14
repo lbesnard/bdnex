@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **Changed: `write` / `move` of big archives are gentler on a small machine.** Up to four files were converted at once whatever their size, each held whole in memory (a 350 MB CBR needs about three times that while it is unpacked and rebuilt), at the same priority as everything else. The automatic number of workers (`write.workers: 0`) is now lowered to what the free memory (or the container's limit) holds for the biggest file, down to one at a time, and the workers run `nice`d below your other programs. A number you set is used as it is.
+
 - **New: a damaged archive is marked with a broken-page icon.** In the Library (small and large icons, the list and the file's card, which also says how to repair it), on the Files page and on the Duplicates cards, so a damaged file is seen at a glance instead of only through the *damaged* filter.
 
 - **New: an Unlink answer on the Duplicates page.** Under each book, next to Keep / Spare / Trash, *Unlink* takes the file off its album (a wrong match found while comparing) without touching the file: it stays with no album, to be matched again. A spare version that is unlinked stops being a spare, and unlinking the main file lets another file of the album take its place. One undo step.

@@ -33,7 +33,7 @@ above the bar: what happened, where it went, the steps, how long it took. Withou
 ### Several files at once
 
 `write`, `move` and `repair` work on several files at the same time (`write.workers`, or `--workers N` for one run; `0` is the
-cores less one, at most 4, and `1` is one by one). The bar then lists the files being worked on
+cores less one, at most 4, and `1` is one by one). A file is held whole in memory while it is rebuilt (a RAR is unpacked beside it), so with `0` the number is lowered when the free memory would not hold that many files of the size of the biggest one; a number you set is used as it is. The workers run at a lower priority than your other programs, so a long conversion slows them down rather than freezing the machine. The bar then lists the files being worked on
 (`file a.cbz · file b.cbz · file c.cbz  (3 at once)`) and the results still come in order. Files that need no answer from you
 are written in worker processes; a file that needs a decision (a ComicInfo.xml that disagrees with the library, a name
 that is taken, a missing value, a size that changed) is handed back and done in the main process, in its turn, with the

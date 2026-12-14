@@ -176,6 +176,9 @@ def _run_files(organizer, rows, mode, out, root, command: str, workers: int = 1,
     if workers > 1 and rows and not organizer.pretend:
         print(f"Working on up to {workers} files at a time (`--workers`, `write.workers`). A file that needs your answer "
               "waits for its turn.", file=sys.stderr, flush=True)
+    elif rows and not organizer.pretend and auto_workers() > workers == 1 and len(rows) > 1:
+        print("Working on one file at a time: a file is held whole in memory, and what is free would not hold more of this size "
+              "(`--workers N` or `write.workers` to choose).", file=sys.stderr, flush=True)
     try:
         return organizer.run(rows, mode, progress=starting, on_result=done, workers=workers, on_busy=busy, repair=repair, on_count=counted)
     finally:
@@ -222,7 +225,7 @@ def run(command: str, argv: list[str], out=sys.stdout) -> int:
                               pretend=args.pretend, force=args.force)
         workers = args.workers if args.workers is not None else settings.write.workers
         results = _run_files(organizer, rows, mode, out, settings.collection_path, command,
-                             workers or auto_workers(), repair=command == "repair")
+                             workers or auto_workers(rows), repair=command == "repair")
     code = summary(results, out)
     if organizer.aborted_at:
         print(aborted_message(organizer.aborted_at, command), file=out)

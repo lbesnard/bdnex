@@ -1732,3 +1732,31 @@ def test_a_title_longer_than_the_disk_allows_is_cut_and_the_file_is_moved(tmp_pa
     assert os.path.exists(result.dest) and len(os.path.basename(result.dest).encode()) <= limit - 5
     again = Organizer(lib, settings, FakePrompter(), force=True).run(lib.query([], files=True), MOVE)
     assert [r.outcome for r in again] == [UNCHANGED]  # (and it stays where it is: the cut name is the same every time)
+
+
+# ------------------------------------------------------------------ how many files at once
+def test_big_archives_get_fewer_workers_when_memory_is_short(monkeypatch):
+    from bdnex.importer import pipeline
+    from bdnex.organizer import organizer as org
+
+    monkeypatch.setattr(org.os, "cpu_count", lambda: 8)
+    monkeypatch.setattr(pipeline, "memory_limit_mb", lambda: 3000)  # a small machine: 3 GB
+    monkeypatch.setattr(pipeline, "memory_free_mb", lambda cgroup=None: None)
+    assert org.auto_workers() == 4  # nothing known of the files: the usual
+    small = [{"size": 10 * 2 ** 20}] * 6
+    big = [{"size": 350 * 2 ** 20}] * 6
+    assert org.auto_workers(small) == 4  # ten megabyte files fit four times over
+    assert org.auto_workers(big) < 4 and org.auto_workers(big) >= 1  # 350 MB x 3 each: three do not fit in 3 GB less what the system keeps
+    monkeypatch.setattr(pipeline, "memory_limit_mb", lambda: 400)
+    assert org.auto_workers(big) == 1  # never fewer than one
+
+
+def test_a_worker_runs_below_the_users_programs(monkeypatch, tmp_path):
+    from bdnex.organizer import organizer as org
+
+    niced = []
+    monkeypatch.setattr(org, "_WORKER", None)  # (put back when the test ends)
+    monkeypatch.setattr(org.os, "nice", lambda n: niced.append(n))
+    settings = build_settings({"config_version": 2, "collection_path": str(tmp_path), "library": str(tmp_path / "l.sqlite")})[0]
+    org._init_worker(settings, True, "batch")
+    assert niced == [org.WORKER_NICE] and org.WORKER_NICE > 0
