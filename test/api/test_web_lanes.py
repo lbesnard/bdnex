@@ -190,3 +190,46 @@ def test_three_queues_run_side_by_side_and_the_covers_follow_the_pages(env, gate
     for gate in (gates["site"], held, gates["library"]):
         gate.set()
     assert all(wait(web, i)["status"] == "done" for i in (pages, covers, library))
+
+
+# ------------------------------------------------------------------------------------- editing many files while a task runs
+def bulk(web, settings, path, **values):
+    return web.post("/api/browse/bulk", json={"file_ids": [file_id(settings, path)], "values": values, "kind": None, "volumes": {}, "specials": {}, "restore": []}, headers=HEADERS)
+
+
+def category(settings, path):
+    with Library.for_settings(settings, readonly=True) as lib:
+        return lib.get_album(lib.get_file(path)["album_id"]).get("category")
+
+
+def test_an_edit_of_many_files_waits_behind_a_running_task_instead_of_being_refused(env, gates):
+    """Save of the form for many files said "a task is running: wait for it" and did nothing. Now it is queued like a confirmation: done by itself when
+    its turn comes, in order."""
+    settings, path, _ = env
+    web = client(settings, allow_changes=True)
+    first = start(web, "slow-alone")  # a task that runs alone, say a move
+    assert status(web, first) == "running"
+    got = bulk(web, settings, path, category="Manga")
+    assert got.status_code == 200 and got.json()["queued"]  # not a 409
+    assert category(settings, path) in (None, "")  # nothing yet: the task is still running
+    gates["alone"].set()
+    job = wait(web, got.json()["queued"])
+    assert job["status"] == "done" and job["result"]["changed"] == 1
+    assert category(settings, path) == "Manga"
+
+
+def test_a_form_that_would_be_refused_is_refused_at_once_even_when_a_task_runs(env, gates):
+    settings, path, _ = env
+    web = client(settings, allow_changes=True)
+    start(web, "slow-alone")
+    refused = bulk(web, settings, path, year="not a year")
+    assert refused.status_code == 400 and "nothing written" in refused.json()["detail"]  # said now, not found out in the queue
+    assert category(settings, path) in (None, "")
+
+
+def test_an_edit_with_no_task_running_is_done_at_once_as_before(env, gates):
+    settings, path, _ = env
+    web = client(settings, allow_changes=True)
+    got = bulk(web, settings, path, category="Comics")
+    assert got.status_code == 200 and "queued" not in got.json() and got.json()["changed"] == 1
+    assert category(settings, path) == "Comics"
