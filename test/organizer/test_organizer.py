@@ -1760,3 +1760,99 @@ def test_a_worker_runs_below_the_users_programs(monkeypatch, tmp_path):
     settings = build_settings({"config_version": 2, "collection_path": str(tmp_path), "library": str(tmp_path / "l.sqlite")})[0]
     org._init_worker(settings, True, "batch")
     assert niced == [org.WORKER_NICE] and org.WORKER_NICE > 0
+
+
+# ------------------------------------------------ `move` does only what a file needs, and `--as-is` only moves
+def _tagged_in_place(lib, make_cbz, tmp_path, name="a.cbz"):
+    """A CBZ whose tags are already right, in a folder that is not where the template puts it."""
+    src = make_cbz(name, pages=3)
+    row = registered(lib, src, add_series_album(lib))
+    assert Organizer(lib, settings_for(tmp_path)).process(row, WRITE).outcome == WRITTEN
+    return src, lib.get_file(src)
+
+
+def _no_rebuild(monkeypatch):
+    """Anything that reads the pictures or writes an archive fails the test."""
+    def boom(*args, **kwargs):
+        raise AssertionError("the archive was rebuilt")
+    monkeypatch.setattr(archive, "read_entries", boom)
+    monkeypatch.setattr(Organizer, "_build", boom)
+
+
+def test_a_cbz_whose_tags_are_up_to_date_is_moved_not_rebuilt(lib, make_cbz, tmp_path, monkeypatch):
+    src, row = _tagged_in_place(lib, make_cbz, tmp_path)
+    before = file_md5(src)
+    _no_rebuild(monkeypatch)
+    result = Organizer(lib, settings_for(tmp_path)).process(row, MOVE)
+    expected = str(tmp_path / "library" / "Series" / "Nains" / "Nains - T01 - Redwin de la Forge.cbz")
+    assert result.outcome == MOVED and result.dest == expected and "not rebuilt" in result.note
+    assert file_md5(expected) == before and not os.path.exists(src)  # the same bytes
+    assert lib.get_file(expected)["md5"] == before and lib.get_file(src) is None  # the library follows
+    assert comicinfo_of(expected)["Series"] == "Nains"
+
+
+def test_a_cbz_whose_tags_changed_is_still_rebuilt_on_a_move(lib, make_cbz, tmp_path, monkeypatch):
+    src = make_cbz("stale.cbz", pages=3)  # never written: no ComicInfo.xml
+    row = registered(lib, src, add_series_album(lib))
+    built = []
+    real = Organizer._build
+    monkeypatch.setattr(Organizer, "_build", lambda self, *a, **k: built.append(a[0]) or real(self, *a, **k))
+    result = Organizer(lib, settings_for(tmp_path)).process(row, MOVE)
+    assert result.outcome == MOVED and len(built) == 1 and "not rebuilt" not in result.note
+    assert comicinfo_of(result.dest)["Series"] == "Nains"  # tags written on the way
+
+
+def test_the_preview_says_whether_the_archive_would_be_rebuilt(lib, make_cbz, tmp_path):
+    src, row = _tagged_in_place(lib, make_cbz, tmp_path)
+    assert "the archive is not rebuilt" in Organizer(lib, settings_for(tmp_path), pretend=True).process(row, MOVE).note
+    stale = registered(lib, make_cbz("stale.cbz", pages=2), add_series_album(lib, source_id="2", volume=2))
+    note = Organizer(lib, settings_for(tmp_path), pretend=True).process(stale, MOVE).note
+    assert "write ComicInfo.xml" in note and "not rebuilt" not in note
+
+
+def test_as_is_moves_a_cbz_byte_for_byte_and_writes_no_tags(lib, make_cbz, tmp_path, monkeypatch):
+    src = make_cbz("plain.cbz", pages=3)  # no ComicInfo.xml
+    before = file_md5(src)
+    row = registered(lib, src, add_series_album(lib))
+    _no_rebuild(monkeypatch)
+    result = Organizer(lib, settings_for(tmp_path), as_is=True).process(row, MOVE)
+    assert result.outcome == MOVED and "--as-is" in result.note and file_md5(result.dest) == before
+    assert "ComicInfo.xml" not in zip_names(result.dest) and not os.path.exists(src)
+    assert result.dest.endswith("Nains - T01 - Redwin de la Forge.cbz")  # in the place the template says
+
+
+def test_as_is_keeps_a_cbr_a_cbr_even_when_the_config_converts_them(lib, tmp_path, monkeypatch):
+    settings = settings_for(tmp_path)
+    assert settings.write.cbr == "convert" and settings.write.format_preferred == "cbz"
+    src = tmp_path / "inbox" / "x.cbr"
+    src.parent.mkdir()
+    src.write_bytes(b"Rar!\x1a\x07\x00" + b"\0" * 64)  # looks like a RAR; it is never opened
+    row = registered(lib, str(src), add_series_album(lib))
+    _no_rebuild(monkeypatch)
+    result = Organizer(lib, settings, as_is=True).process(row, MOVE)
+    assert result.outcome == MOVED and result.dest.endswith(".cbr") and os.path.exists(result.dest) and not src.exists()
+
+
+def test_as_is_preview_says_so_and_changes_nothing(lib, make_cbz, tmp_path):
+    src = make_cbz("plain.cbz", pages=3)
+    row = registered(lib, src, add_series_album(lib))
+    result = Organizer(lib, settings_for(tmp_path), pretend=True, as_is=True).process(row, MOVE)
+    assert result.outcome == PRETEND and "move as it is" in result.note and os.path.exists(src)
+
+
+def test_as_is_leaves_a_write_alone(lib, make_cbz, tmp_path):
+    row = registered(lib, make_cbz("plain.cbz", pages=3), add_series_album(lib))
+    assert Organizer(lib, settings_for(tmp_path), as_is=True).process(row, WRITE).outcome == SKIPPED
+
+
+
+
+
+def test_a_damaged_cbz_is_never_moved_as_it_is_because_its_tags_look_right(lib, make_damaged_cbz, tmp_path, monkeypatch):
+    """The quick way of a CBZ with up-to-date tags looks at its headers only: a file marked damaged must be repaired first, never just moved."""
+    path, _ = make_damaged_cbz()
+    monkeypatch.setattr(archive, "peek", lambda *a, **k: (_ for _ in ()).throw(AssertionError("a damaged file took the quick way")))
+    result = Organizer(lib, settings_for(tmp_path)).process(damaged_row(lib, path), MOVE)
+    assert result.outcome == MOVED
+    with zipfile.ZipFile(result.dest) as zf:
+        assert zf.testzip() is None  # repaired on the way

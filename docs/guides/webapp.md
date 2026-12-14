@@ -100,8 +100,8 @@ a **search of the whole album list** (offline, words in any order), an **address
 
 | Action | What it does | Command |
 |---|---|---|
-| **Write the tags into the files** | puts the library's metadata in each file's `ComicInfo.xml` (the file is rewritten, nothing moves) | `bdnex write` |
-| **Write the tags and move the files into place** | the same, and renames and moves each file to where your path templates say (see the **Paths** view) | `bdnex move` |
+| **Write the tags into the files** | puts the library's metadata in each file's `ComicInfo.xml`; a CBZ is rewritten, a CBR or PDF becomes a CBZ next to the original (the original goes to the trash); nothing moves | `bdnex write` |
+| **Write, convert and move** | the same, then each file goes where your path templates say (see the **Paths** view). A CBZ whose tags are already right is only moved, not rebuilt. Tick **Only move the files** to skip the tags and the conversion for this run (a CBR stays a CBR) | `bdnex move` (`--as-is`) |
 | **Send the metadata to Komga** / **Compare with Komga** | updates the books in Komga through its API, only what differs (needs `komga.url` and `komga.api_key`) | `bdnex komga push` / `show` |
 | Repair, convert PDF or CBR to CBZ | | `bdnex repair`, `convert` |
 | Update the albums from their stored pages, read changed files again | | `bdnex reparse`, `update` |

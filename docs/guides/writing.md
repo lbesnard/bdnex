@@ -6,6 +6,7 @@ The library database holds the metadata. Two commands push it into your files:
 |---|---|
 | `bdnex write [query]` | write `ComicInfo.xml` where the files are; CBR and PDF files become a CBZ next to the original |
 | `bdnex move [query]` | the same, then rename into the library tree (`collection_path` + `paths` in the config) |
+| `bdnex move --as-is [query]` | only rename into the library tree: the files are moved byte for byte, no tags written, no CBR or PDF converted, nothing rebuilt |
 | `bdnex convert [query]` | convert the PDFs (`--from cbr` also CBRs) of the library to CBZ, next to the original, whatever `write.pdf` says |
 | `bdnex repair [query]` | rebuild damaged archives as clean CBZ files, nothing else |
 | `bdnex move --copy [query]` | as `move`, but the source stays untouched; the **copy** is what the database tracks |
@@ -13,6 +14,21 @@ The library database holds the metadata. Two commands push it into your files:
 `query` selects files with the same terms as [`bdnex ls --files`](queries.md); only files already
 matched to an album are processed (`bdnex import` first). Options: `-n/--pretend` shows what would
 happen and changes nothing, `--force` never asks (the original of a converted file stays), `--delete-originals` with it sends that original to the trash. The web page's Write and Move use both unless you tick "Ask me about each file".
+
+## What `move` does to a file
+
+`move` is not only a rename. For each file it does the parts that file needs, and no more:
+
+| The file is | `write` | `move` | `move --as-is` |
+|---|---|---|---|
+| a CBZ whose tags are already right | nothing (it is up to date) | **moved as it is**: the archive is not read or rebuilt | moved as it is |
+| a CBZ whose tags differ from the library | rewritten with the new `ComicInfo.xml` | rewritten, then moved | moved as it is (tags stay as they are) |
+| a CBR or PDF | converted to a CBZ next to the original (the original goes to the trash) | converted, then moved | moved as it is: a CBR stays a CBR |
+
+A rebuilt archive is read whole, written again, checked against the original and only then put in place, which is what takes the time (a
+CBR is also unpacked first). A preview (`-n`, or **Preview** on the page) says per file which it would do: `keep ComicInfo.xml; move to … (as it
+is: the archive is not rebuilt)` or `convert cbr -> cbz; write ComicInfo.xml; move to …`. To change the folders of many files without touching
+their content, use `move --as-is` (on the page: **Only move the files**); the tags can be written later.
 
 ## What you see while it runs
 

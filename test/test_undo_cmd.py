@@ -169,3 +169,25 @@ def test_a_converted_original_that_left_the_trash_cannot_come_back(env):
     os.remove(entry)
     code, text = undo("last")
     assert code == 1 and "no longer in the trash" in text and (tmp / "three.cbz").exists()
+
+
+def test_a_move_that_did_not_rebuild_the_file_is_taken_back_too(env):
+    """The tags were already written: the next `move` only moves the file (not rebuilt), and `undo` puts it back, tags and all."""
+    tmp, files = env
+    run("write", "--force", "volume:1")
+    written = tags_of(files["a"])
+    code, text = run("move", "--force", "volume:1")
+    dest = tmp / "comics" / "Series" / "Nains" / "Nains - T01 - Redwin de la Forge.cbz"
+    assert dest.exists() and tags_of(str(dest)) == written and "not rebuilt" in text
+    code, text = undo("last")  # (the write and the move may share a batch: it is the place that is checked)
+    assert code == 0 and os.path.exists(files["a"]) and not dest.exists()
+
+
+def test_an_as_is_move_is_taken_back(env):
+    tmp, files = env
+    before = tags_of(files["a"])
+    code, text = run("move", "--force", "--as-is", "volume:1")
+    dest = tmp / "comics" / "Series" / "Nains" / "Nains - T01 - Redwin de la Forge.cbz"
+    assert code == 0 and dest.exists() and tags_of(str(dest)) == before and "--as-is" in text  # no tags written
+    assert undo("last")[0] == 0
+    assert os.path.exists(files["a"]) and not dest.exists()

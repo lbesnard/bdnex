@@ -173,13 +173,14 @@ def auto_workers(rows: Optional[list[dict[str, Any]]] = None) -> int:
 
 class Organizer:
     def __init__(self, library: Library, settings: Settings, prompter: Optional[Prompter] = None,
-                 pretend: bool = False, force: bool = False):
+                 pretend: bool = False, force: bool = False, as_is: bool = False):
         self.library = library
         self.settings = settings
         self.prompter = prompter
         self.aborted_at: Optional[str] = None  # the file being handled when the user aborted
         self.pretend = pretend
         self.force = force
+        self.as_is = as_is  # `move --as-is`: files are only put in place, byte for byte: no tags, no conversion, nothing rebuilt
         self.batch = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")  # what `bdnex undo` takes back together
         self.on_stage: Optional[Callable[[str, str], None]] = None  # (file, what is happening), for a live display
         self._current = ""
@@ -367,6 +368,8 @@ class Organizer:
         if not os.path.exists(path):
             return FileResult(path, FAILED, note="file not found")
         spare = bool(row.get("spare"))
+        if self.as_is:  # asked for this run: only the place changes (a `write` has nothing to do then)
+            return self._move_as_is(path, fmt, album_id, mode, spare, "as it is (--as-is)", "moved as it is (--as-is): no tags written, nothing converted")
         left_as_is = self._left_as_is(fmt)
         if self._tags_in_place(fmt):
             return self._tag_pdf(row, mode, album_id, spare)
@@ -383,9 +386,16 @@ class Organizer:
         dest = self._destination(path, fmt, album_id, mode, spare)
         if isinstance(dest, FileResult):
             return dest
-        if not self.pretend:
-            self._stage("reading the archive" + (" (a PDF: page by page)" if fmt == "pdf" else ""))
-        entries, existing, pages = self._read(path, fmt, recovered)
+        # a CBZ is first looked at without reading its pictures (as a preview does): when its tags are already what they should be, a `move`
+        # only has to put it in place, not read it whole and write it again
+        light = fmt == "cbz" and recovered is None and not self.pretend and mode != WRITE
+        if light:
+            entries = None
+            existing, pages = archive.peek(path, fmt)
+        else:
+            if not self.pretend:
+                self._stage("reading the archive" + (" (a PDF: page by page)" if fmt == "pdf" else ""))
+            entries, existing, pages = self._read(path, fmt, recovered)
         self._existing_xml = existing  # `bdnex undo` puts it back
         album = editions.album_for_file(self.library, row, self.library.get_album(album_id))  # reload (a prompt may have completed it), as its edition
         xml = self._resolve_xml(path, existing, comicinfo.album_to_fields(album, pages or 0), album_id,
@@ -397,6 +407,12 @@ class Organizer:
         same_place = os.path.abspath(dest) == os.path.abspath(path)
         if same_place and not converted and xml == existing and not repaired_pages:
             return FileResult(path, UNCHANGED, dest, "ComicInfo.xml already up to date")
+        if light and xml == existing:
+            return self._move_as_is(path, fmt, album_id, mode, spare, "ComicInfo.xml already up to date",
+                                    "ComicInfo.xml already up to date: moved as it is, the archive was not rebuilt", dest=dest)
+        if light:  # the tags change: now the pictures are read
+            self._stage("reading the archive")
+            entries, _, _ = self._read(path, fmt, recovered)
 
         steps = self._plan(fmt, entries, xml != existing, repaired_pages, dest, mode, same_place)
         if self.pretend:
@@ -494,7 +510,8 @@ class Organizer:
             if mode == WRITE:  # the converted file sits next to the original: nothing moves
                 steps.append(f"save as {os.path.basename(dest)} (same folder)")
             else:
-                steps.append(f"{'copy' if mode == COPY else 'move'} to {dest}")
+                as_is = " (as it is: the archive is not rebuilt)" if fmt == "cbz" and not xml_changes and not repaired_pages else ""
+                steps.append(f"{'copy' if mode == COPY else 'move'} to {dest}{as_is}")
         return steps
 
     @staticmethod
@@ -758,18 +775,20 @@ class Organizer:
             return FileResult(path, SKIPPED, note=note + " (left as it is)")
         return self._move_as_is(path, fmt, album_id, mode, bool(row.get("spare")), note)
 
-    def _move_as_is(self, path: str, fmt: str, album_id: int, mode: str, spare: bool, why: str) -> FileResult:
+    def _move_as_is(self, path: str, fmt: str, album_id: int, mode: str, spare: bool, why: str, done: Optional[str] = None,
+                    dest: Optional[str] = None) -> FileResult:
         """Put a file we can not tag (damaged, or left in its format by the config) where it belongs, byte for
         byte and with its own extension. A tags-only run (`write`) just leaves it."""
         if mode == WRITE:
             return FileResult(path, SKIPPED, note=why)
-        dest = self._destination(path, fmt, album_id, mode, spare, as_is=True)
-        if isinstance(dest, FileResult):
-            return dest
+        if dest is None:  # (the shortcut of a tagged CBZ passes the one it already worked out: a tag conflict settled since may change a title)
+            dest = self._destination(path, fmt, album_id, mode, spare, as_is=True)
+            if isinstance(dest, FileResult):
+                return dest
         if os.path.abspath(dest) == os.path.abspath(path):
             return FileResult(path, UNCHANGED, dest, why + " (already in place)")
         if self.pretend:
-            return FileResult(path, PRETEND, dest, f"would: move as it is, no tags written ({why})")
+            return FileResult(path, PRETEND, dest, f"would: {'copy' if mode == COPY else 'move'} as it is, no tags written ({why})")
         self._replacing, self._replace_backup = None, None
         if not spare:
             self._make_way(path, dest, mode)
@@ -804,7 +823,7 @@ class Organizer:
                 self.library.record_move(self.batch, path, dest)
         if mode == MOVE:
             self._prune_empty_dirs(path)
-        return FileResult(path, COPIED if mode == COPY else MOVED, dest, why + " (moved as it is: no tags written)")
+        return FileResult(path, COPIED if mode == COPY else MOVED, dest, done or why + " (moved as it is: no tags written)")
 
     # -------------------------------------------------------------- helpers
     def _destination(self, path: str, fmt: str, album_id: int, mode: str, spare: bool = False, as_is: bool = False):

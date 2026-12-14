@@ -882,12 +882,14 @@ Examples:
 Write tags and rename files into the library tree (--copy keeps the originals).
 
 ```text
-usage: bdnex move [-h] [-n] [--workers N] [--force] [--delete-originals] [--copy] [-v]
-                  [--log-file PATH]
+usage: bdnex move [-h] [-n] [--workers N] [--force] [--delete-originals] [--copy]
+                  [--as-is] [-v] [--log-file PATH]
                   [query ...]
 
 Write ComicInfo.xml and rename the files into the library tree (`collection_path`,
-`paths` in the config).
+`paths` in the config). A CBR or PDF is converted to CBZ on the way; a CBZ whose tags
+are already right is only moved, not rebuilt; `--as-is` moves every file without
+touching its content.
 
 positional arguments:
   query               files to process, same terms as `bdnex ls --files`
@@ -904,6 +906,9 @@ options:
                       nobody watches
   --copy              leave the source files untouched; the copy is what the database
                       tracks
+  --as-is             only put the files where the template says, byte for byte: no
+                      tags written, no CBR or PDF converted, nothing rebuilt (fast;
+                      for a change of folders)
   -v, --verbose       more detail: -v what is decided and why (every file), -vv how
                       (reads, cache, requests, threads), -vvv everything, libraries
                       and SQL included
@@ -911,9 +916,10 @@ options:
                       this file (for a long run)
 
 Examples:
-  bdnex move -n                   preview: where each file would go in the collection
-  bdnex move series:nains         write tags and rename the files into the tree
-  bdnex move --copy series:nains  copy them in and leave the originals untouched
+  bdnex move -n                    preview: where each file would go in the collection
+  bdnex move series:nains          write tags and rename the files into the tree
+  bdnex move --copy series:nains   copy them in and leave the originals untouched
+  bdnex move --as-is series:nains  only put the files where the template says: no tags, no conversion, nothing rebuilt
 ```
 
 ### `bdnex repair`
