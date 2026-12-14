@@ -119,6 +119,10 @@ _STATE = None  # shared memory, one byte per file: 0 waiting, 1 being worked on,
 
 def _init_worker(settings, force: bool, batch: str) -> None:
     global _WORKER
+    try:
+        os.nice(WORKER_NICE)  # (its subprocesses, `unrar` among them, inherit it)
+    except OSError:
+        pass
     library = Library.for_settings(settings)  # its own connection: a connection is not shared with a forked process
     _WORKER = Organizer(library, settings, prompter=None if force else _Deferring(), force=force)
     _WORKER.batch = batch
@@ -150,12 +154,21 @@ def _work(task):
         _STATE[index] = 2
 
 
-def auto_workers() -> int:
-    """How many files are worked on at once when nothing says: the cores less one, at most 4 (a file is held in memory)."""
-    return max(1, min(4, (os.cpu_count() or 2) - 1))
+ARCHIVE_COPIES = 3  # an archive is read whole, a RAR is unpacked beside it, and the new one is built: about this many times its size in memory per worker
+WORKER_NICE = 10    # workers run below your other programs: converting a big archive is all CPU and disk, and must not freeze the machine
 
 
+def auto_workers(rows: Optional[list[dict[str, Any]]] = None) -> int:
+    """How many files are worked on at once when nothing says: the cores less one, at most 4, and no more than the free memory allows when ``rows`` are
+    given (a file is held whole in memory: four workers on 350 MB archives are over a GB each with the unpacking, and a machine that swaps is a machine
+    that does not answer). A number you set (``write.workers``, ``--workers``) is used as it is."""
+    workers = max(1, min(4, (os.cpu_count() or 2) - 1))
+    biggest = max((row.get("size") or 0 for row in rows or ()), default=0)
+    if workers > 1 and biggest:
+        from bdnex.importer.pipeline import resolve_workers
 
+        workers = max(1, min(workers, resolve_workers(0, max(1, biggest * ARCHIVE_COPIES // 1048576))))
+    return workers
 
 
 class Organizer:
