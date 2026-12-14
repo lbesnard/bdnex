@@ -6,6 +6,8 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+- **Fixed: converting a solid CBR was very slow.** Each page of a CBR was read by its own `unrar` run, and every run starts from the top of the archive: in a solid RAR (most scans) it unpacked all the earlier pages again, so a 40 MB volume took about 100 s where `unrar p` prints it whole in 0.3 s. `write`, `move`, `convert` and `repair` now read the archive in one run of `unrar p`; each page is checked against its stored CRC, and anything that does not fit falls back to the old page-by-page read (never a wrong page).
+
 - **Changed: `write` / `move` of big archives are gentler on a small machine.** Up to four files were converted at once whatever their size, each held whole in memory (a 350 MB CBR needs about three times that while it is unpacked and rebuilt), at the same priority as everything else. The automatic number of workers (`write.workers: 0`) is now lowered to what the free memory (or the container's limit) holds for the biggest file, down to one at a time, and the workers run `nice`d below your other programs. A number you set is used as it is.
 
 - **New: a damaged archive is marked with a broken-page icon.** In the Library (small and large icons, the list and the file's card, which also says how to repair it), on the Files page and on the Duplicates cards, so a damaged file is seen at a glance instead of only through the *damaged* filter.

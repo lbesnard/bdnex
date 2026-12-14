@@ -116,6 +116,73 @@ class _Page:
         self.close()
 
 
+class OnePass:
+    """The pages of a RAR read in ONE run of ``unrar p`` instead of one process per page.
+
+    ``rarfile`` starts a program for every page, and each run starts from the top of the archive: in a *solid* RAR (all the pages packed as one
+    block, as most scans are) it has to unpack every earlier page again to reach the one it wants, so a volume of 200 pages is unpacked 200 times
+    (100 s for a 40 MB file that ``unrar p`` prints whole in 0.3 s). Here the program prints every file once, in the order of the listing, and
+    each page is cut out by the size its header declares and checked against its CRC. Anything that does not fit (a size, a checksum, an unrar that
+    stops, a header with no CRC) switches this off and ``take`` answers ``None``: the caller then reads that page and the next ones the old way,
+    so the worst case is the old speed, never a wrong page.
+    """
+
+    def __init__(self, path: str, infos: list) -> None:
+        self._process = None
+        self._infos = [info for info in infos if not info.is_dir()]
+        self._next = 0
+        tool = shutil.which("unrar")
+        if tool is None or not self._infos or any(getattr(info, "CRC", None) is None for info in self._infos):
+            return
+        try:
+            self._process = subprocess.Popen([tool, "p", "-inul", "-p-", "-y", "--", path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                             stderr=subprocess.DEVNULL)
+        except OSError:
+            self._process = None
+
+    def take(self, info) -> "bytes | None":
+        """The next page, when ``info`` is the one expected (the pages are asked for in the order of the listing), else ``None``."""
+        if self._process is None:
+            return None
+        if self._next >= len(self._infos) or self._infos[self._next] is not info:
+            self.close()  # asked out of order: the stream cannot be rewound
+            return None
+        size = info.file_size
+        data = bytearray()
+        try:
+            while len(data) < size:
+                chunk = self._process.stdout.read(min(size - len(data), 1 << 20))
+                if not chunk:
+                    break
+                data += chunk
+        except (OSError, ValueError):
+            data = bytearray()
+        if len(data) != size or (zlib.crc32(data) & 0xFFFFFFFF) != info.CRC:
+            logger.debug("one pass: %s did not read whole or its checksum differs: back to page by page", info.filename)
+            self.close()
+            return None
+        self._next += 1
+        return bytes(data)
+
+    def close(self) -> None:
+        process, self._process = self._process, None
+        if process is None:
+            return
+        try:
+            process.stdout.close()
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    def __enter__(self) -> "OnePass":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+
 class _Reader(rarfile.RarFile):
     """A ``rarfile.RarFile`` whose pages fall back on the other programs that read a RAR when the first one fails on one."""
 
