@@ -804,27 +804,44 @@ class Library:
         for series in self.conn.execute("SELECT * FROM series ORDER BY name"):
             if not all(t in fold(series["name"]) for t in wanted):
                 continue
-            mine = self.conn.execute(
-                """SELECT DISTINCT a.source_id, a.volume, a.alternate_number FROM albums a JOIN files f ON f.album_id = a.id
-                   WHERE a.series_id = ?""", (series["id"],)).fetchall()
-            owned = {r["source_id"] for r in mine}
-            if not owned and not self.conn.execute(f"SELECT 1 FROM albums WHERE series_id = ? AND id NOT IN ({self.WISHED})", (series["id"],)).fetchone():
-                continue  # a series nothing is linked to (an album you only want does not make it yours)
-            extra = json.loads(series["extra"])  # once: a series page can list hundreds of albums
-            known = extra.get("albums")
-            if without:
-                left_out = {r["source_id"] for r in mine if special_kinds(r["volume"], r["alternate_number"]) & without}
-                if known is not None:
-                    left_out |= {str(a["source_id"]) for a in known if special_kinds(a.get("volume"), a.get("title")) & without}
-                    known = [a for a in known if str(a["source_id"]) not in left_out]
-                owned -= left_out
-            missing = None if known is None else [a for a in known if str(a["source_id"]) not in owned]
-            if series["complete"]:  # you said so: nothing is missing, whatever the site lists
-                missing = []
-            rows.append({"id": series["id"], "name": series["name"], "url": series["url"], "owned": len(owned), "complete": bool(series["complete"]),
-                         "known": None if known is None else len(known), "missing": missing,
-                         "extra": {k: v for k, v in extra.items() if k != "albums"}})
+            row = self._series_row(series, without)
+            if row is not None:
+                rows.append(row)
         return rows
+
+    def series_by_site_id(self, source_ids: Iterable[str], source: str = "bedetheque") -> dict[str, dict[str, Any]]:
+        """``{site id: the series' row of :meth:`series_overview`}`` for these series of the library (the ones you have something of; the others are
+        not in the answer). The same numbers as the Series page: an author's page names series by their id on the site."""
+        ids = [str(i) for i in source_ids]
+        found = {}
+        for series in self.conn.execute(f"SELECT * FROM series WHERE source = ? AND source_id IN ({','.join('?' * len(ids))})", (source, *ids)) if ids else ():
+            row = self._series_row(series, set())
+            if row is not None:
+                found[str(series["source_id"])] = row
+        return found
+
+    def _series_row(self, series, without: set) -> Optional[dict[str, Any]]:
+        """One row of :meth:`series_overview` (``None``: a series nothing is linked to)."""
+        mine = self.conn.execute(
+            """SELECT DISTINCT a.source_id, a.volume, a.alternate_number FROM albums a JOIN files f ON f.album_id = a.id
+               WHERE a.series_id = ?""", (series["id"],)).fetchall()
+        owned = {r["source_id"] for r in mine}
+        if not owned and not self.conn.execute(f"SELECT 1 FROM albums WHERE series_id = ? AND id NOT IN ({self.WISHED})", (series["id"],)).fetchone():
+            return None  # a series nothing is linked to (an album you only want does not make it yours)
+        extra = json.loads(series["extra"])  # once: a series page can list hundreds of albums
+        known = extra.get("albums")
+        if without:
+            left_out = {r["source_id"] for r in mine if special_kinds(r["volume"], r["alternate_number"]) & without}
+            if known is not None:
+                left_out |= {str(a["source_id"]) for a in known if special_kinds(a.get("volume"), a.get("title")) & without}
+                known = [a for a in known if str(a["source_id"]) not in left_out]
+            owned -= left_out
+        missing = None if known is None else [a for a in known if str(a["source_id"]) not in owned]
+        if series["complete"]:  # you said so: nothing is missing, whatever the site lists
+            missing = []
+        return {"id": series["id"], "name": series["name"], "url": series["url"], "owned": len(owned), "complete": bool(series["complete"]),
+                "known": None if known is None else len(known), "missing": missing,
+                "extra": {k: v for k, v in extra.items() if k != "albums"}}
 
     # ---------------------------------------------------------------- albums
     def add_album(self, info: AlbumInfo) -> int:
@@ -1566,7 +1583,7 @@ class Library:
         return self.conn.execute(sql, [album_id, *compiled.params]).fetchone() is not None
 
     # ----------------------------------------------------------- source cache
-    COMPRESSED_KINDS = ("album", "series", "letter", "bdgest_top")  # pages: about a tenth of their size once compressed (a whole catalogue is tens of GB)
+    COMPRESSED_KINDS = ("album", "series", "letter", "bdgest_top", "author")  # pages: about a tenth of their size once compressed (a whole catalogue is tens of GB)
 
     def cache_put(self, source: str, kind: str, url: str, content: bytes | str) -> None:
         if isinstance(content, str):

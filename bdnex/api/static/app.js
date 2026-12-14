@@ -322,6 +322,7 @@ const VIEWS = {
       box.checked = ticked.has(p.id);
       return el("tr", {}, el("td", {}, box),
         el("td", {}, el("a", { href: albumsWith("author", p.name) }, p.name), (p.also || []).length ? el("div", { class: "hint", style: "margin:0" }, "also: ", p.also.join(", ")) : null,
+          p.bedetheque_id ? el("button", { type: "button", class: "author-open", title: `${p.name}: what you have of their work and what you lack`, "aria-label": "author page of " + p.name, onclick: () => authorDialog(p.id) }, "☰") : null,
           canChange() ? el("button", { type: "button", title: "Change this name", "aria-label": "rename " + p.name, onclick: () => renameDialog(p, again), style: "margin-left:8px;padding:0 6px;border:0;background:none;cursor:pointer;font-size:1rem" }, "✎") : null,
           canChange() ? el("button", { type: "button", title: "This is several people: split it", "aria-label": "split " + p.name, onclick: () => splitDialog(p, again), style: "margin-left:4px;padding:0 6px;border:0;background:none;cursor:pointer;font-size:1rem" }, "⑂") : null),
         el("td", {}, String(p.albums)),
@@ -993,9 +994,14 @@ function mergeDialog(people, redraw) {
 async function albumDialog(id, note) {
   const a = await api("/api/albums/" + id);
   const joined = nodes => nodes.flatMap((n, i) => i ? [", ", n] : [n]);
+  const asked = new Set();  // (a name credited in several roles gets its author button once)
   const credits = Object.entries(a.credits || {}).map(([role, names]) => [role, joined(names.map(name => {
     const field = role.toLowerCase();
+    const person = (a.people || {})[name], first = person && !asked.has(name);
+    asked.add(name);
     return el("span", {}, filterLink("author", name, name, `All the albums ${name} worked on, in any role`),
+      ...(first ? [el("button", { type: "button", class: "author-open", title: `${name}: what you have of their work and what you lack`, "aria-label": "author page of " + name,
+        onclick: () => authorDialog(person.id, { back: () => albumDialog(id) }) }, "☰")] : []),
       ROLE_FIELDS.has(field) ? el("small", { class: "hint" }, " (", filterLink(field, name, "as " + role.toLowerCase(), `Only the albums where ${name} is ${role.toLowerCase()}`), ")") : null);
   }))]);
   const rows = [["Series", a.series ? [filterLink("series", a.series), " · ", seriesPageLink(a.series)] : null], ["Year", a.year], ["Language", a.language], ["Rating", ratingText(a.rating, a.extra && a.extra.rating_votes, a.weighted) || null],

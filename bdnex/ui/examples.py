@@ -68,6 +68,12 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex missing nains --as markdown", "a checklist of one series"),
         ("bdnex missing --new", "what appeared in your series in the last 60 days"),
     ],
+    "author": [
+        ("bdnex author lepage", "what you have of Emmanuel Lepage, and (once his page was read) every series of his bibliography: complete, missing volumes, or not yours"),
+        ("bdnex author 'Lepage, Emmanuel' --read", "read his page on the site first (slow: it reaches the site; kept in the library, so it is read once)"),
+        ("bdnex author --id 1234 --refresh", "a person by his number in this library (the People page shows it), and ask the site again"),
+        ("bdnex author lepage --all --json", "everything, other languages and documents included, as JSON"),
+    ],
     "wish": [
         ("bdnex wish add 245127", "want an album: its page address or its number on the site (the record comes from the album list, offline)"),
         ("bdnex wish", "the wanted albums, with their number"),

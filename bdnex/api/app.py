@@ -79,6 +79,8 @@ class JobRequest(BaseModel):
     all: bool = False            # update: read every file again, not only the changed ones
     check_formats: list[str] = []  # update: only `cbz` and / or `cbr` files
     not_read_for: str = ""       # update: skip the files read in the last `30m` / `10h` / `2d`
+    person: Optional[int] = None  # author-read: the person (their number in the library) whose page on the site is read
+    refresh: bool = False        # author-read: ask the site again, even if the page was read
     queue: bool = False          # another job runs: wait for it (status `queued`) instead of being refused
 
 
@@ -452,6 +454,9 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         found["site"] = manual.site_form(settings, lib, album_id) or {}  # what the site says, offline: the edit form's Restore buttons
         found["path_fields"] = sorted(tpl_module.form_fields_used(settings.paths))  # the fields the form colours: they decide where the file goes
         found["marks"] = lib.attrs_of("album", album_id)
+        names = sorted({name for people in (found.get("credits") or {}).values() for name in people})
+        found["people"] = {r["name"]: {"id": r["id"], "site": r["bedetheque_id"]} for r in lib.conn.execute(  # a credit opens its author's popup
+            f"SELECT id, name, bedetheque_id FROM people WHERE name IN ({','.join('?' * len(names))})", names)} if names else {}
         from bdnex.library import editions as edition_list
 
         found["editions"] = [{"id": str(e["id"]), "name": edition_list.name(e), "text": edition_list.describe(e)} for e in edition_list.editions_of(lib, found)]
@@ -1167,7 +1172,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                        "formats": body.formats, "older_than": body.older_than, "id": body.id, "place": body.place, "old": body.old, "new": body.new,
                        "album": body.album, "only": body.only, "fields": body.fields, "with_review": body.with_review,
                        "delete_originals": body.delete_originals, "all": body.all, "check_formats": body.check_formats, "not_read_for": body.not_read_for,
-                       "backup": body.backup}
+                       "backup": body.backup, "person": body.person, "refresh": body.refresh}
             job = jobs.start(body.command, options, allow_changes=allow_changes, queue=body.queue)
             request.state.detail = {"command": body.command, "arguments": job.argv, "preview": body.preview}
         except JobError as err:

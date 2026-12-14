@@ -525,6 +525,44 @@ Examples:
   bdnex duplicates --review    decide them in the terminal: the duplicates screen, one group at a time (answer each file, then Enter)
 ```
 
+### `bdnex author`
+
+What you have and what you lack of one author: the series of their bibliography, read from their page on the site.
+
+```text
+usage: bdnex author [-h] [--id N] [--read] [--refresh] [--all] [--json] [name ...]
+
+``bdnex author``: what you have and what you lack of one author (their page on the
+site lists their series).
+
+positional arguments:
+  name        words of the name (case and accents do not matter), as `Lepage` or
+              `emmanuel lepage`
+
+options:
+  -h, --help  show this help message and exit
+  --id N      the person's number in this library (the People page and `--json` show
+              it), when a name fits several
+  --read      fetch the author's page if it was not read yet
+  --refresh   fetch the author's page again, even if it was read (implies --read)
+  --all       also list the series you have nothing of, the other languages and the
+              documents (by default: the main French series)
+  --json      print everything as JSON
+
+The author's page on the site lists their series; for each one you have something of,
+what is missing comes from the series' own page (the same numbers as `bdnex series`).
+`--read` fetches the author's page once and keeps it in the library (slow: it reaches
+the site through your page fetcher); without it only a page already read is used. The
+library must know the author's id on the site: it comes from the credits of an album
+page, so a name that only came from a file's tags has none.
+
+Examples:
+  bdnex author lepage                     what you have of Emmanuel Lepage, and (once his page was read) every series of his bibliography: complete, missing volumes, or not yours
+  bdnex author 'Lepage, Emmanuel' --read  read his page on the site first (slow: it reaches the site; kept in the library, so it is read once)
+  bdnex author --id 1234 --refresh        a person by his number in this library (the People page shows it), and ask the site again
+  bdnex author lepage --all --json        everything, other languages and documents included, as JSON
+```
+
 ### `bdnex wish`
 
 The albums you want and do not have yet: add them, and their details are read; a file linked to one clears it.
