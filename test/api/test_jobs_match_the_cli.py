@@ -33,12 +33,13 @@ def settings(tmp_path):
                            "import": {"sources": [{"path": str(tmp_path / "src"), "mode": "copy", "name": "src"}]}})[0]
 
 
-MODULE_OF = {"write": "write", "move": "write", "convert": "write", "repair": "write"}
+MODULE_OF = {"write": "write_cmd", "move": "write_cmd", "convert": "write_cmd", "repair": "write_cmd",
+             "reparse": "import_reparse", "relink": "relocate_find"}  # (the tasks that are one option of a command)
 
 
 def module_of(name):
     command = COMMAND_OF.get(name, name)
-    return importlib.import_module(f"bdnex.ui.{MODULE_OF.get(command, command)}_cmd")
+    return importlib.import_module(f"bdnex.ui.{MODULE_OF.get(command, f'{command}_cmd')}")
 
 
 @pytest.mark.parametrize("name", sorted(jobs.SPECS))
@@ -58,7 +59,7 @@ def test_the_shown_line_of_a_task_is_what_it_passes_to_its_command(name, variant
         run, words = jobs.SPECS[name].build(options, settings)
     except jobs.JobError:
         pytest.skip("this combination is refused by the task itself")
-    parser = module.build_parser(COMMAND_OF.get(name, name)) if name in MODULE_OF else module.build_parser()
+    parser = module.build_parser(COMMAND_OF.get(name, name)) if MODULE_OF.get(name) == "write_cmd" else module.build_parser()
     read = parser.parse_intermixed_args(words)  # (an unknown flag or a bad value ends the test here)
     if name != "match-again":  # it looks up its files in the library first
         run(io.StringIO())

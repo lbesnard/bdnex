@@ -124,13 +124,6 @@ def test_fix_flags_them_for_review(matched):
     assert now[good]["review"] is None and "looks doubtful" in now[bad]["review"]
 
 
-def test_the_former_review_scan_still_flags_and_says_where_it_went(matched, capsys):
-    db, good, bad = matched
-    review_cmd.run(["--scan", "--list"], out=io.StringIO())
-    assert "bdnex check --matches --fix" in capsys.readouterr().err
-    assert "looks doubtful" in rows(db)[bad]["review"]
-
-
 def test_list_as_json_gives_the_reason_for_a_script(matched):
     import json
 

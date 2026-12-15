@@ -67,26 +67,6 @@ GROUPS: tuple[tuple[str, tuple[Command, ...]], ...] = (
 COMMANDS: dict[str, Command] = {command.name: command for _, group in GROUPS for command in group}
 
 
-def _reparse(argv: list[str]) -> list[str]:
-    """``bdnex reparse -n series:x`` is ``bdnex import --reparse -n --select series:x`` (its terms name albums)."""
-    new, takes_value = ["import", "--reparse"], False
-    for arg in argv:
-        if takes_value or arg.startswith("-"):
-            new.append(arg)
-            takes_value = arg == "--log-file"
-        else:
-            new += ["--select", arg]
-    return new
-
-
-# Commands that were folded into another: the old name still works, with a note, for a release.
-RENAMED: dict = {"recheck": lambda argv: ["review", "--auto", *argv], "reparse": _reparse,
-                 "relink": lambda argv: ["relocate", "--find", *argv],
-                 "fields": lambda argv: ["ls", "--fields", *argv],
-                 # `bdnex mirror` never downloaded the list, and never asked: the same, for the scripts that call it
-                 "mirror": lambda argv: ["init", "--mirror", "--skip-list", "--skip-series", "--yes", *argv]}
-
-
 def parse_alias(text: str) -> tuple[str, list[str], str]:
     """``"fix-flagged-matches = review --auto  # settle the flagged files by rule"`` -> (name, command words, explanation).
 
@@ -100,7 +80,7 @@ def parse_alias(text: str) -> tuple[str, list[str], str]:
     if not sep or not re.fullmatch(r"[a-z][a-z0-9-]*", name):
         raise ValueError(f"alias {text!r}: write it as 'NAME = COMMAND OPTIONS  # WHY' (NAME in lower case, "
                          "letters, digits and dashes; WHY is what it is for)")
-    if name in COMMANDS or name in RENAMED:
+    if name in COMMANDS:
         raise ValueError(f"alias {text!r}: {name!r} is already a command")
     try:
         words = shlex.split(rest)
@@ -143,8 +123,7 @@ def usage() -> str:
         lines.append(f"{title}:")
         lines.extend(f"  {command.name:<11} {command.summary}" for command in group)
         lines.append("")
-    lines += ["Run `bdnex <command> --help` for the options of a command.",
-              "The former `bdnex -f FILE` / `-d DIR` still work and run `bdnex import -W`.", ""]
+    lines += ["Run `bdnex <command> --help` for the options of a command.", ""]
     return "\n".join(lines)
 
 

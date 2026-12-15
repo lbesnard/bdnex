@@ -191,9 +191,9 @@ def execute(args: argparse.Namespace, out=sys.stdout, configure_logging: bool = 
     if args.reparse:
         if args.paths or args.sources or args.skipped or args.album or args.fetch:
             parser.error("--reparse works on the library, offline: limit it with --select TERM, not with files or folders")
-        from bdnex.ui import reparse_cmd
+        from bdnex.ui import import_reparse
 
-        return reparse_cmd.run([*(["-n"] if args.pretend else []), *(["--workers", str(args.workers)] if args.workers is not None else []),
+        return import_reparse.run([*(["-n"] if args.pretend else []), *(["--workers", str(args.workers)] if args.workers is not None else []),
                                 *(["-v"] * args.verbose), *args.select], out)
     if args.album:
         if len(args.paths) != 1 or os.path.isdir(args.paths[0]) or args.sources or args.select or args.skipped:

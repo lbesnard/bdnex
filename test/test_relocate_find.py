@@ -1,4 +1,4 @@
-"""bdnex relink: what it says and what it changes (the matching by content is tested with the library, test/library/test_files.py)."""
+"""bdnex relocate --find: what it says and what it changes (the matching by content is tested with the library, test/library/test_files.py)."""
 
 import io
 import os
@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from bdnex.library import AlbumInfo, Library
-from bdnex.ui import relink_cmd
+from bdnex.ui import relocate_find
 
 
 @pytest.fixture
@@ -30,7 +30,7 @@ def world(tmp_path, monkeypatch, make_cbz):
 
 def run(*argv):
     out = io.StringIO()
-    return relink_cmd.run(list(argv), out=out), out.getvalue()
+    return relocate_find.run(list(argv), out=out), out.getvalue()
 
 
 def paths(tmp_path, comics):

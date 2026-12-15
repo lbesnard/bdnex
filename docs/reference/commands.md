@@ -35,8 +35,7 @@ options:
                    1: one by one); default: `fetch.parallel`
   -n, --pretend    show what would be fetched by --mirror: how many albums and covers
                    are missing, and about how much room they take; change nothing
-  --yes            with --mirror: do not ask before fetching (a script, or the old
-                   `bdnex mirror`)
+  --yes            with --mirror: do not ask before fetching (for a script)
   -v, --verbose    more detail: -v what is decided and why (every file), -vv how
                    (reads, cache, requests, threads), -vvv everything, libraries and
                    SQL included

@@ -92,7 +92,6 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
                "another album, or leave it for later. `bdnex candidates` lists the other albums a file could be.")
     parser.add_argument("query", nargs="*", help="only these files, same terms as `bdnex ls --files` (e.g. series:nains)")
     parser.add_argument("--list", action="store_true", help="only list the flagged files and why; ask nothing")
-    parser.add_argument("--scan", action="store_true", help=argparse.SUPPRESS)  # now `bdnex check --matches --fix`
     parser.add_argument("--json", action="store_true",
                         help="with --list: the flagged files as JSON, with the evidence; with --auto: the verdicts as JSON (nothing "
                              "is changed), for a script or an agent")
@@ -113,12 +112,6 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
         return 1
     if args.auto:
         return _auto(args, settings, out, prompter)
-    if args.scan:  # the former spelling, kept for a release
-        print("`bdnex review --scan` is now `bdnex check --matches --fix`.", file=sys.stderr)
-        from bdnex.ui import check_cmd
-
-        if check_cmd.run(["--matches", "--fix"], out) > 1:
-            return 1
 
     rematch: list[str] = []
     counts = {"keep": 0, "unlink": 0, "rematch": 0, "skip": 0}

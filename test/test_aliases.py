@@ -28,7 +28,7 @@ def test_a_bad_alias_is_refused_with_the_reason(tmp_path, monkeypatch, bad):
         load_config()
 
 
-@pytest.mark.parametrize("clash", ["ls = review", "recheck = review"])
+@pytest.mark.parametrize("clash", ["ls = review", "stats = review"])
 def test_an_alias_named_like_a_command_is_ignored_with_a_warning(tmp_path, monkeypatch, clash):
     """A later bdnex may add a command with the name of a user's alias: that must not break every command."""
     config(tmp_path, monkeypatch, [clash])
@@ -45,16 +45,11 @@ def test_the_same_name_twice_is_refused(tmp_path, monkeypatch):
         load_config()
 
 
-def test_main_runs_the_alias_and_the_old_name_says_what_it_became(tmp_path, monkeypatch, capsys):
+def test_main_runs_the_alias(tmp_path, monkeypatch, capsys):
     config(tmp_path, monkeypatch, ["look = ls --help"])
     with pytest.raises(SystemExit):
         ui._main(["look"])
     assert "usage: bdnex ls" in capsys.readouterr().out
-    called = []
-    monkeypatch.setattr(ui, "runner", lambda command: lambda argv: called.append((command.name, argv)) or 0)
-    with pytest.raises(SystemExit):
-        ui._main(["recheck", "-n"])
-    assert called == [("review", ["--auto", "-n"])] and "now `bdnex review --auto`" in capsys.readouterr().err
 
 
 def test_an_alias_has_an_explanation_and_is_listed_in_the_help():
@@ -69,20 +64,11 @@ def test_an_alias_has_an_explanation_and_is_listed_in_the_help():
     assert expand_alias(["settle-doubtful-matches", "-n"], [text]) == ["review", "--auto", "-n"]
 
 
-def test_reparse_is_import_reparse_and_its_terms_become_select(monkeypatch, capsys):
-    from bdnex.commands import RENAMED
+def test_relocate_find_runs_the_search_for_moved_files(monkeypatch):
+    from bdnex.ui import relocate_cmd, relocate_find
 
-    assert RENAMED["reparse"](["-n", "series:nains", "-v"]) == ["import", "--reparse", "-n", "--select", "series:nains", "-v"]
-    assert RENAMED["reparse"](["--log-file", "x.log", "year:2010"]) == ["import", "--reparse", "--log-file", "x.log", "--select", "year:2010"]
-
-
-def test_relink_is_relocate_find_and_relocate_find_runs_it(monkeypatch):
-    from bdnex.ui import relocate_cmd, relink_cmd
-    from bdnex.commands import RENAMED
-
-    assert RENAMED["relink"](["-n", "~/comics"]) == ["relocate", "--find", "-n", "~/comics"]
     seen = []
-    monkeypatch.setattr(relink_cmd, "run", lambda argv, out=None: seen.append(argv) or 0)
+    monkeypatch.setattr(relocate_find, "run", lambda argv, out=None: seen.append(argv) or 0)
     assert relocate_cmd.run(["--find", "-n", "--workers", "2", "/a", "/b"]) == 0
     assert seen == [["/a", "/b", "-n", "--workers", "2"]]
     with pytest.raises(SystemExit):  # without --find it still takes the old and the new folder

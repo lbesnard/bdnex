@@ -1629,7 +1629,7 @@ class Library:
         return row["fetched"] if row else None
 
     def album_states(self, source: str) -> dict[str, tuple[bool, bool, Optional[str]]]:
-        """``source_id -> (page not read, has a saved cover, cover address)`` of every album of ``source`` (``bdnex mirror``)."""
+        """``source_id -> (page not read, has a saved cover, cover address)`` of every album of ``source`` (``bdnex init --mirror``)."""
         return {r["source_id"]: (bool(r["partial"]), bool(r["cover_file"]), r["cover_url"]) for r in self.conn.execute(
             "SELECT source_id, json_extract(extra, '$.partial') AS partial, cover_file, cover_url FROM albums WHERE source = ?",
             (source,))}

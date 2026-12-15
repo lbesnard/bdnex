@@ -40,7 +40,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--keep-locked", action="store_true",
                         help="push: leave alone a field that is locked in Komga and differs (by default every field that differs is "
                              "sent: a lock only keeps a Komga rescan from replacing a value, and bdnex's own earlier push set it)")
-    parser.add_argument("--overwrite-locked", action="store_true", help=argparse.SUPPRESS)  # the old flag: now what push does anyway
     parser.add_argument("--library", action="append", metavar="NAME",
                         help="scan: the Komga library to scan, by name or id (repeat for several; default: komga.scan_libraries, "
                              "else the one that holds your collection)")

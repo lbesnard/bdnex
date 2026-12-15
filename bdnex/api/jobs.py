@@ -323,7 +323,7 @@ SPECS: dict[str, Spec] = {
                    exclusive=lambda o: (o.get("files") or "") != "database_only"),  # `--database-only` changes no comic file; any other import may move or write them
     "watch": Spec("Watch the import sources (automatic import)", True, _import_command, listed=False, lane="site", exclusive=True),  # (copies or moves what arrives)
     "reparse": Spec("Update albums from the stored pages (reparse)", True,
-                    _simple("reparse_cmd", lambda o, s: {"pretend": _preview(o), "query": _terms(o)}), fields=("query",)),
+                    _simple("import_reparse", lambda o, s: {"pretend": _preview(o), "query": _terms(o)}), fields=("query",)),
     "write": Spec("Write tags into the files", True, _write_command("write"), fields=("query",), exclusive=True),
     "move": Spec("Write tags and move the files into the collection", True, _write_command("move"), fields=("query",), exclusive=True),
     "convert": Spec("Convert PDFs (or CBRs) to CBZ", True, _write_command("convert"), fields=("query", "formats"), exclusive=True),
@@ -333,7 +333,7 @@ SPECS: dict[str, Spec] = {
     "undo": Spec("Take back the files a move run renamed", True,
                  _simple("undo_cmd", lambda o, s: {"batch": _batch(o), "pretend": _preview(o)}), exclusive=True),
     "relink": Spec("Find files that were moved by hand", True,
-                   _simple("relink_cmd", lambda o, s: {"pretend": _preview(o), "folders": _paths(o, s)}), fields=("paths",), exclusive=True),
+                   _simple("relocate_find", lambda o, s: {"pretend": _preview(o), "folders": _paths(o, s)}), fields=("paths",), exclusive=True),
     "trash-empty": Spec("Empty the trash (delete for good)", True,
                         _simple("trash_cmd", lambda o, s: {"empty": True, "older_than": _days(o), "pretend": _preview(o),
                                                             "yes": not _preview(o) and not o.get("interactive")}),

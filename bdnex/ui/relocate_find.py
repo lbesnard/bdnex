@@ -1,4 +1,4 @@
-"""``bdnex relink``: files were moved or renamed outside bdnex; find them again by their content."""
+"""``bdnex relocate --find``: files were moved or renamed outside bdnex; find them again by their content."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from bdnex.ui.output import add_pretend, add_workers
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="bdnex relink", description=__doc__,
+        prog="bdnex relocate --find", description=__doc__,
         epilog="A file the library knows but that is no longer where it was (`bdnex ls --missing`) is looked for "
                "in the folders you give (default: your library folder), by size and checksum. A single copy is "
                "linked again, with its album and history. Nothing on disk is touched. If your whole folder moved, "
@@ -29,7 +29,7 @@ def run(argv: list[str], out=sys.stdout) -> int:
 
 
 def execute(args: argparse.Namespace, out=sys.stdout) -> int:
-    """``relink`` with its options already read (the web page's tasks call this)."""
+    """``relocate --find`` with its options already read (the web page's tasks call this)."""
     settings = context.settings(collection=not args.folders)
     if settings is None:
         return 1

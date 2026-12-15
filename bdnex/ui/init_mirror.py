@@ -1,6 +1,6 @@
 """``bdnex init --mirror``: keep the whole catalogue (every album page, series page and cover) in the library.
 
-The old ``bdnex mirror`` is now this option of ``init`` (the album list it fetches is what the mirror works from)."""
+The album list it fetches is what the mirror works from."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def add_options(parser: argparse.ArgumentParser) -> None:
                         help="with --mirror: only the covers of the albums the library already holds without one (no page is fetched)")
     add_workers(parser, "album pages fetched with --mirror", "fetch.parallel")
     add_pretend(parser, "be fetched by --mirror: how many albums and covers are missing, and about how much room they take")
-    parser.add_argument("--yes", action="store_true", help="with --mirror: do not ask before fetching (a script, or the old `bdnex mirror`)")
+    parser.add_argument("--yes", action="store_true", help="with --mirror: do not ask before fetching (for a script)")
 
 
 def check_options(args, parser: argparse.ArgumentParser) -> None:

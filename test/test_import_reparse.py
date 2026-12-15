@@ -7,7 +7,7 @@ import yaml
 import helpers
 from bdnex.importer.bedetheque import Bedetheque
 from bdnex.library import AlbumInfo, Library
-from bdnex.ui import reparse_cmd
+from bdnex.ui import import_reparse
 
 ONE_URL = "https://www.bedetheque.com/BD-Bibliomule-de-Cordoue-433432.html"
 ONE_HTML = os.path.join(os.path.dirname(__file__), "bedetheque_oneshot_bibliomule.html")
@@ -32,7 +32,7 @@ def env(tmp_path, monkeypatch):
 
 def run(*argv):
     out = io.StringIO()
-    code = reparse_cmd.run(list(argv), out=out)
+    code = import_reparse.run(list(argv), out=out)
     return code, out.getvalue()
 
 
@@ -156,20 +156,8 @@ def test_bad_query_and_unknown_source(env, monkeypatch, capsys):
     assert run()[0] == 1 and "unknown source 'nope'" in capsys.readouterr().err
 
 
-def test_main_dispatches_reparse(monkeypatch, tmp_path):
-    from bdnex import ui
-    conf = tmp_path / "c.yaml"
-    conf.write_text("config_version: 2\ncollection_path: ~/c\n")
-    monkeypatch.setenv("BDNEX_CONFIG", str(conf))
-    seen = []
-    monkeypatch.setattr("bdnex.ui.reparse_cmd.run", lambda argv, out=None: seen.append(argv) or 0)
-    with pytest.raises(SystemExit):
-        ui.main(["reparse", "-n"])
-    assert seen == [["-n"]]
-
-
 def test_a_change_is_drawn_old_red_new_green_and_plain_without_a_terminal():
-    from bdnex.ui.reparse_cmd import format_album, format_change
+    from bdnex.ui.import_reparse import format_album, format_change
 
     line = "title: 'A.D Grand-Rivière' -> 'Terre d election'"
     assert format_change(line, False) == "title      'A.D Grand-Rivière' → 'Terre d election'"
@@ -214,8 +202,8 @@ def test_pages_read_in_several_processes_give_what_one_process_gives(env):
 
     offline = offline_settings(settings)
     groups = [[url] for url in urls]
-    alone = reparse_cmd.read_groups(settings, offline, groups, 1)
-    several = reparse_cmd.read_groups(settings, offline, groups, 3)
+    alone = import_reparse.read_groups(settings, offline, groups, 1)
+    several = import_reparse.read_groups(settings, offline, groups, 3)
     assert sorted(alone) == sorted(several) == sorted(urls)
     assert all(info is not None and not error for info, error in several.values())
     assert [alone[u][0] for u in urls] == [several[u][0] for u in urls]

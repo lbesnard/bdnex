@@ -1,4 +1,4 @@
-"""``bdnex reparse``: rebuild album records from the pages already stored in the library, offline."""
+"""``bdnex import --reparse``: rebuild album records from the pages already stored in the library, offline."""
 
 from __future__ import annotations
 
@@ -81,7 +81,7 @@ def group_rows(rows: list, library) -> tuple[list, list]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="bdnex reparse",
+        prog="bdnex import --reparse",
         description="Read the album pages stored in the library again and update the albums from them, "
                     "without any network access. Use it after bdnex learned to read more of a page. "
                     "Values already in the library are never erased; run `bdnex write` afterwards to put "

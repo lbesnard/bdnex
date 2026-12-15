@@ -484,14 +484,6 @@ def test_the_plan_changes_a_locked_field_by_default_and_keeps_it_with_the_flag()
     assert plan[0]["locked"] == ["title"] and "title" not in plan[0]["payload"]
 
 
-def test_the_old_flag_is_still_accepted():
-    from bdnex.ui.komga_cmd import run
-    import pytest
-    with pytest.raises(SystemExit) as exit_:  # (--help exits 0: the parser built, and the hidden flag does not break it)
-        run(["push", "--overwrite-locked", "--help"])
-    assert exit_.value.code == 0
-
-
 def test_a_push_stops_after_five_failures_in_a_row_and_says_how_to_finish_it():
     class Down:
         def patch_book(self, id_, payload):

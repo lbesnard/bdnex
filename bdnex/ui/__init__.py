@@ -3,7 +3,7 @@
 
 import sys
 
-from bdnex.commands import COMMANDS, RENAMED, alias_lines, expand_alias, usage
+from bdnex.commands import COMMANDS, alias_lines, expand_alias, usage
 from bdnex.ui.dispatch import runner
 
 USAGE = usage()
@@ -56,12 +56,7 @@ def _aliases() -> list[str]:
 
 
 def _main(argv):
-    if argv and argv[0] in RENAMED:
-        new = RENAMED[argv[0]](argv[1:])
-        shown = " ".join(word for word in new if word not in argv[1:])
-        print(f"note: `bdnex {argv[0]}` is now `bdnex {shown}`.", file=sys.stderr)
-        argv = new
-    elif argv and argv[0] not in COMMANDS and not argv[0].startswith("-"):
+    if argv and argv[0] not in COMMANDS and not argv[0].startswith("-"):
         argv = expand_alias(argv, _aliases())
     command = COMMANDS.get(argv[0]) if argv else None
     if command is not None:
@@ -74,30 +69,5 @@ def _main(argv):
         if extra:
             print("\n".join(extra))
         sys.exit(0)
-    if not check_config():
-        sys.exit(1)
-    sys.exit(legacy(argv))
-
-
-def legacy(argv):
-    """The pre-library options: `-f FILE`, `-d DIR`, `-i` (kept as shortcuts for the new commands)."""
-    import argparse
-
-    from bdnex.ui.import_cmd import run as run_import
-
-    parser = argparse.ArgumentParser(prog="bdnex", usage=USAGE, add_help=False)
-    parser.add_argument("-f", "--input-file")
-    parser.add_argument("-d", "--input-dir")
-    parser.add_argument("-i", "--init", action="store_true")
-    vargs = parser.parse_args(argv)
-    paths = [p for p in (vargs.input_file, vargs.input_dir) if p]
-    if vargs.init:
-        print("note: `-i` is no longer needed: `bdnex import` downloads the sitemaps itself "
-              "(`bdnex init` refreshes them).", file=sys.stderr)
-    if paths:
-        print("note: `-f` / `-d` now run `bdnex import -W` (match, record in the library, write ComicInfo.xml).",
-              file=sys.stderr)
-        return run_import(["-W", *paths])
-    if not vargs.init:
-        print(USAGE)
-    return 0
+    print(f"bdnex: there is no command `{argv[0]}`. `bdnex --help` lists them.", file=sys.stderr)
+    sys.exit(2)

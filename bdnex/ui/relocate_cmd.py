@@ -40,9 +40,9 @@ def execute(args: argparse.Namespace, out=sys.stdout) -> int:
     """``relocate`` with its options already read (the web page's tasks call this)."""
     parser = build_parser()
     if args.find:
-        from bdnex.ui import relink_cmd
+        from bdnex.ui import relocate_find
 
-        return relink_cmd.run([*args.folders, *(["-n"] if args.pretend else []),
+        return relocate_find.run([*args.folders, *(["-n"] if args.pretend else []),
                                *(["--workers", str(args.workers)] if args.workers is not None else [])], out)
     if len(args.folders) != 2:
         parser.error("give the folder the files used to be in and the folder they are in now (or --find to look for them)")
