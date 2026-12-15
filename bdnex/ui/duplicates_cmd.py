@@ -12,7 +12,7 @@ from bdnex.ui import color, context, results
 from bdnex.ui.output import add_workers, progress
 
 
-def run(argv: list[str], out=sys.stdout) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex duplicates", description=__doc__,
         epilog="Groups files with the same content, several files for one album (not marked as spare versions), and "
@@ -24,7 +24,15 @@ def run(argv: list[str], out=sys.stdout) -> int:
     parser.add_argument("--editions", action="store_true",
                         help="also list files you chose different editions for (the original and a reprint of one album): they are two books, "
                              "so they are left out by default")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout) -> int:
+    return execute(build_parser().parse_args(argv), out=out)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout) -> int:
+    """``duplicates`` with its options already read (the web page's tasks call this)."""
     settings = context.settings()
     if settings is None:
         return 1

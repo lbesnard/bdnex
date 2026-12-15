@@ -187,7 +187,7 @@ def _editions(args, settings, out) -> int:
     return 0
 
 
-def run(argv: list[str], out=sys.stdout) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex check", description=__doc__,
         epilog="Looks at the database (integrity, links between tables), at the files it points to (missing, changed), "
@@ -218,7 +218,15 @@ def run(argv: list[str], out=sys.stdout) -> int:
     parser.add_argument("--again", action="store_true", help="with --quality: measure the files that already have a number too (after changing `quality.page_height_in`)")
     add_workers(parser, "files measured", "write.workers", ", at most 4")
     parser.add_argument("query", nargs="*", help="with --quality, --editions or --matches: only these files, same terms as `bdnex ls --files` (e.g. series:nains)")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout) -> int:
+    return execute(build_parser().parse_args(argv), out=out)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout) -> int:
+    """``check`` with its options already read (the web page's tasks call this)."""
     settings = context.settings()
     if settings is None:
         return 1

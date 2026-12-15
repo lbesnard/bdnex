@@ -15,8 +15,7 @@ ACTIONS = ("ls", "add", "rm", "fetch", "covers", "top")
 ORIGINS = ("all", "franco-belge", "manga", "comics")
 
 
-def run(argv: list[str], out=sys.stdout, prompter=None, still_reading=None) -> int:
-    """``still_reading``: for the web page's covers task, a function that says whether pages are still being read by another task (see ``wishlist.fetch_covers``)."""
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex wish", description=__doc__,
         epilog="A wanted album is a record with no file, marked `wanted` (`bdnex ls attr:wanted` lists them too). When a file is linked to "
@@ -35,7 +34,17 @@ def run(argv: list[str], out=sys.stdout, prompter=None, still_reading=None) -> i
     parser.add_argument("--add", action="store_true", help="top: wish for the albums that are neither in the library nor wished yet (without it, only list them)")
     parser.add_argument("--refresh", action="store_true", help="top: ask the site again, even if the library keeps the page")
     parser.add_argument("--limit", type=int, metavar="N", help="top: the first N albums of each list")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout, prompter=None, still_reading=None) -> int:
+    """``still_reading``: for the web page's covers task, a function that says whether pages are still being read by another task (see ``wishlist.fetch_covers``)."""
+    return execute(build_parser().parse_args(argv), out=out, prompter=prompter, still_reading=still_reading)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout, prompter=None, still_reading=None) -> int:
+    """``wish`` with its options already read (the web page's tasks call this)."""
+    parser = build_parser()
     settings = context.settings()
     if settings is None:
         return 1

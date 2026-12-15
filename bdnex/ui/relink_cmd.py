@@ -11,7 +11,7 @@ from bdnex.ui import color, context, results
 from bdnex.ui.output import add_pretend, add_workers
 
 
-def run(argv: list[str], out=sys.stdout) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex relink", description=__doc__,
         epilog="A file the library knows but that is no longer where it was (`bdnex ls --missing`) is looked for "
@@ -21,7 +21,15 @@ def run(argv: list[str], out=sys.stdout) -> int:
     parser.add_argument("folders", nargs="*", help="where to look (default: your collection, `collection_path` in the configuration)")
     add_pretend(parser, "be linked")
     add_workers(parser, "files read")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout) -> int:
+    return execute(build_parser().parse_args(argv), out=out)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout) -> int:
+    """``relink`` with its options already read (the web page's tasks call this)."""
     settings = context.settings(collection=not args.folders)
     if settings is None:
         return 1

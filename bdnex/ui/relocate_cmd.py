@@ -11,7 +11,7 @@ from bdnex.ui import context
 from bdnex.ui.output import add_pretend, add_workers
 
 
-def run(argv: list[str], out=sys.stdout) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex relocate", description=__doc__,
         epilog="Files under `collection_path` are stored relative to it: after moving the whole collection, just "
@@ -29,7 +29,16 @@ def run(argv: list[str], out=sys.stdout) -> int:
                              "again, with its album and history. Nothing on disk is touched")
     add_workers(parser, "files read", note="; with --find")
     add_pretend(parser, "change")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout) -> int:
+    return execute(build_parser().parse_args(argv), out=out)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout) -> int:
+    """``relocate`` with its options already read (the web page's tasks call this)."""
+    parser = build_parser()
     if args.find:
         from bdnex.ui import relink_cmd
 

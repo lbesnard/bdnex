@@ -13,8 +13,7 @@ from bdnex.ui import color, context
 STATE_WORDS = {"complete": "complete", "missing": "missing {missing}", "unread": "volumes not read yet", "absent": "not in your library"}
 
 
-def run(argv: list[str], out=None) -> int:
-    out = out or sys.stdout
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex author", description=__doc__,
         epilog="The author's page on the site lists their series; for each one you have something of, what is missing comes from the series' own page "
@@ -28,7 +27,17 @@ def run(argv: list[str], out=None) -> int:
     parser.add_argument("--series", type=int, metavar="N", help="with --read: read the page of this series of the author's bibliography (its number on the site) instead, to see its volumes")
     parser.add_argument("--all", action="store_true", help="also list the series you have nothing of, the other languages and the documents (by default: the main French series)")
     parser.add_argument("--json", action="store_true", help="print everything as JSON")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def run(argv: list[str], out=None) -> int:
+    return execute(build_parser().parse_args(argv), out=out)
+
+
+def execute(args: argparse.Namespace, out=None) -> int:
+    """``author`` with its options already read (the web page's tasks call this)."""
+    out = out or sys.stdout
+    parser = build_parser()
     settings = context.settings()
     if settings is None:
         return 1

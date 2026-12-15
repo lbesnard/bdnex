@@ -13,7 +13,7 @@ from bdnex.ui import context
 from bdnex.ui.output import add_pretend
 
 
-def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex trash", description=__doc__,
         epilog="When you choose to keep a new file instead of an existing one, the existing file is moved "
@@ -30,7 +30,16 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
     parser.add_argument("--older-than", type=int, metavar="DAYS", help="with --empty: only what was trashed that long ago")
     parser.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     add_pretend(parser)
-    args = parser.parse_args(argv)
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
+    return execute(build_parser().parse_args(argv), out=out, prompter=prompter)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout, prompter=None) -> int:
+    """``trash`` with its options already read (the web page's tasks call this)."""
+    parser = build_parser()
     if (args.place or args.reimport) and args.restore is None:
         parser.error("--place and --reimport go with --restore ID")
     if args.older_than is not None and not args.empty:

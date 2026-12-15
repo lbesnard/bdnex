@@ -30,12 +30,21 @@ def changed_on_disk(row: dict) -> str:
     return ""
 
 
-def _age(text: str) -> float:
+class Age(float):
+    """An age in seconds that still says how it was written (`2d`), for the messages."""
+
+    def __new__(cls, seconds: float, text: str):
+        age = super().__new__(cls, seconds)
+        age.text = text
+        return age
+
+
+def _age(text: str) -> Age:
     """``30m``, ``10h``, ``2d`` as seconds."""
     match = re.fullmatch(r"(\d+(?:\.\d+)?)([mhd])", text.strip().lower())
     if not match:
         raise argparse.ArgumentTypeError(f"{text!r} is not an age: use minutes, hours or days, like 30m, 10h, 2d")
-    return float(match.group(1)) * {"m": 60, "h": 3600, "d": 86400}[match.group(2)]
+    return Age(float(match.group(1)) * {"m": 60, "h": 3600, "d": 86400}[match.group(2)], text)
 
 
 def _started(results):
@@ -96,7 +105,7 @@ def differences(before: dict, info, md5: str) -> list[str]:
     return found
 
 
-def run(argv: list[str], out=sys.stdout) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex update", description=__doc__,
         epilog="The opposite of `bdnex write`: where `write` puts the library's metadata into the files, `update` records "
@@ -110,9 +119,15 @@ def run(argv: list[str], out=sys.stdout) -> int:
                         "`--all` that was stopped (every file read is recorded as it is read, so a Ctrl-C loses nothing)")
     add_pretend(parser, "be read again")
     add_workers(parser, "files read")
-    args = parser.parse_args(argv)
-    args.not_read_for_text = next((a for i, a in enumerate(argv) if i and argv[i - 1] == "--not-read-for"), "") or \
-        next((a.split("=", 1)[1] for a in argv if a.startswith("--not-read-for=")), "")
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout) -> int:
+    return execute(build_parser().parse_args(argv), out=out)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout) -> int:
+    """``update`` with its options already read (the web page's tasks call this)."""
     settings = context.settings()
     if settings is None:
         return 1
@@ -127,7 +142,7 @@ def run(argv: list[str], out=sys.stdout) -> int:
         if args.not_read_for is not None:
             stamps = {r[0]: r[1] for r in library.conn.execute("SELECT id, checked FROM files")}  # when each file was last read (UTC)
             rows = [row for row in rows if _read_before(stamps.get(row.get("file_id")), args.not_read_for)]
-            print(f"{len(rows)} file(s) not read in the last {args.not_read_for_text}.", file=out, flush=True)
+            print(f"{len(rows)} file(s) not read in the last {args.not_read_for.text}.", file=out, flush=True)
         todo, missing = [], []
         for row, why in zip(rows, _looked_at(rows, out)):
             if why != "missing" and args.all:

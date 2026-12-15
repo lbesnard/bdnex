@@ -47,7 +47,7 @@ def download_series(source, out=sys.stdout, bar_stream=None, recache: bool = Fal
     return before, source.series_count()
 
 
-def run(argv: list[str], out=sys.stdout, bar_stream=None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex init", description=__doc__,
         epilog="The matching of file names works offline from this list (about 55 files, 70 MB). Run it "
@@ -64,7 +64,16 @@ def run(argv: list[str], out=sys.stdout, bar_stream=None) -> int:
                         help="after the list, download every album page, series page and cover the library lacks (long: asks first)")
     mirror_cmd.add_options(parser)
     add_verbosity(parser)
-    args = parser.parse_args(argv)
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout, bar_stream=None) -> int:
+    return execute(build_parser().parse_args(argv), out=out, bar_stream=bar_stream)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout, bar_stream=None) -> int:
+    """``init`` with its options already read (the web page's tasks call this)."""
+    parser = build_parser()
     mirror_cmd.check_options(args, parser)
     if args.series_only and args.skip_series:
         parser.error("--series-only and --skip-series cancel each other")

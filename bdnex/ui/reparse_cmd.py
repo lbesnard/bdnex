@@ -79,7 +79,7 @@ def group_rows(rows: list, library) -> tuple[list, list]:
     return ordered, [[row["url"] for row in group if row.get("url")] for group in by_series.values()]
 
 
-def run(argv: list[str], out=sys.stdout) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex reparse",
         description="Read the album pages stored in the library again and update the albums from them, "
@@ -90,7 +90,15 @@ def run(argv: list[str], out=sys.stdout) -> int:
     add_pretend(parser, "change")
     add_workers(parser, "album pages read", "import.workers")
     add_verbosity(parser)
-    args = parser.parse_args(argv)
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout) -> int:
+    return execute(build_parser().parse_args(argv), out=out)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout) -> int:
+    """``reparse`` with its options already read (the web page's tasks call this)."""
     setup_logging(args.verbose)
 
     settings = context.settings()

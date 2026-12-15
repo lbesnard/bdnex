@@ -173,11 +173,15 @@ def _where(settings, path: str) -> str:
 
 
 def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
-    """``configure_logging=False``: a caller that owns the logging (the review screen's fetch thread) keeps its handlers."""
+    """``configure_logging=False``: a caller that owns the logging (the tests, a thread of its own) keeps its handlers."""
     # a bare `--auto` must not take the next word (a path) as its value: only `--auto=all` has one
     argv = ["--auto=strong" if arg == "--auto" else arg for arg in argv]
+    return execute(build_parser().parse_args(argv), out=out, configure_logging=configure_logging)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout, configure_logging: bool = True) -> int:
+    """``import`` with its options already read (the web page's tasks call this)."""
     parser = build_parser()
-    args = parser.parse_args(argv)
     if args.database_only:
         if args.write or args.move or args.copy:
             parser.error("--database-only changes no file: it can not be combined with --write, --move or --copy")

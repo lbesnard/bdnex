@@ -337,8 +337,8 @@ def test_as_is_is_an_option_of_move_only(env):
     import pytest as _pytest
 
     with _pytest.raises(SystemExit):
-        write_cmd._parser("write").parse_args(["--as-is"])
-    assert write_cmd._parser("move").parse_args(["--as-is"]).as_is is True
+        write_cmd.build_parser("write").parse_args(["--as-is"])
+    assert write_cmd.build_parser("move").parse_args(["--as-is"]).as_is is True
 
 
 def test_move_as_is_puts_the_file_in_place_and_writes_no_tags(env):
