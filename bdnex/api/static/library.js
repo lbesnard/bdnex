@@ -572,6 +572,63 @@ async function drawLibrary(params, page = { id: "library" }) {
     if (e.key === "Escape") closeFile();
     else { const arrow = detail.querySelector(`.sheet-bar [aria-label="${ARROWS[e.key]}"]`); if (arrow) arrow.click(); }  // (greyed out at either end: nothing happens)
   };
+  // ---------------------------------------------------------------- keys for the list (what the terminal screen had, for the things done most)
+  // One letter, when you are not typing and no window is open. What a key opens is what its button opens: a write, a convert and a move show their preview first and
+  // run nothing by themselves; unlinking and trashing ask first. "The files" are the ticked ones, else the file you are looking at.
+  const KEY_OF = { write: "W", convert: "V", move: "M", trash: "Del" };  // (shown in the Actions menu)
+  const KEYS = [["j / k", "next / previous file"], ["Space", "tick or untick the file you are looking at"], ["a / n", "tick all of this selection / untick all"],
+    ["c", "confirm the match (turns green)"], ["w", "write the tags…"], ["v", "convert CBR / PDF to CBZ…"], ["m", "write, convert and move…"],
+    ["e", "edit…"], ["f", "heart / take it off"], ["l", "match with an album…"], ["r", "match the ticked again"], ["u", "unlink the ticked (asks first)"],
+    ["Delete", "move the ticked to the trash (asks first)"], ["?", "this list"]];
+  const keysWindow = () => {
+    const dialog = document.querySelector("#dialog");
+    dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+      el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Keyboard shortcuts"),
+        el("p", { class: "hint" }, "In the Library, when you are not typing in a box. They work on the ticked files, or on the file you are looking at when none is ticked."),
+        el("table", {}, el("tbody", {}, KEYS.map(([key, what]) => el("tr", {}, el("td", {}, ...key.split(" / ").flatMap((k, i) => i ? [" / ", el("kbd", {}, k)] : [el("kbd", {}, k)])), el("td", {}, what)))))));
+    if (!dialog.open) dialog.showModal();
+  };
+  const onListKey = e => {
+    if (!shell || !shell.isConnected) { document.removeEventListener("keydown", onListKey); return; }  // another page was drawn since
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.repeat || (e.shiftKey && e.key !== "?") || document.querySelector("dialog[open]")) return;
+    const here = document.activeElement, typing = here && (/^(TEXTAREA|SELECT)$/.test(here.tagName) || here.tagName === "INPUT" && here.type !== "checkbox" || here.isContentEditable);
+    if (typing) return;
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key, ticked = [...state.ticked];
+    const files = ticked.length ? ticked : state.current ? [state.current.file_id] : [];
+    const say = text => toast(text);
+    const needs = (ids, text) => { if (!ids.length) { say(text); return false; } if (!canChange()) { say("This page is read-only: `api.allow_changes` lets you change files here."); return false; } return true; };
+    const doing = command => { if (needs(files, "Tick some files first (Space ticks the file you are looking at).")) actionDialog(ACTIONS.find(a => a.command === command), files, ticked.length ? `the ${ticked.length} ticked file(s)` : "the file you are looking at", false); };
+    let done = true;
+    switch (key) {
+      case "j": case "k": {
+        const arrow = detail.querySelector(`.sheet-bar [aria-label="${key === "j" ? "next file" : "previous file"}"]`);
+        if (arrow) arrow.click(); else if (!state.current && state.items.length) openFile(state.items[key === "j" ? 0 : state.items.length - 1]);  // (no card yet: the first, or with k the last)
+        break;
+      }
+      case " ": {
+        if (here && here.closest("button, a, summary, input")) { done = false; break; }  // (Space on a focused button presses it)
+        const index = state.current ? state.items.findIndex(i => i.file_id === state.current.file_id) : -1;
+        if (index < 0) { say("Open a file first (j), then Space ticks it."); break; }
+        tick(index, !state.ticked.has(state.current.file_id), false);
+        break;
+      }
+      case "a": if (state.count) tickAll(); break;
+      case "n": if (ticked.length) { state.ticked.clear(); drawTable(); } break;
+      case "c": if (needs(files, "Tick files first (or open one): c confirms their match.")) decideTicked("keep", ticked.length ? undefined : files); break;  // (the ticked ones are unticked after, as the button does)
+      case "w": doing("write"); break;
+      case "v": doing("convert"); break;
+      case "m": doing("move"); break;
+      case "e": if (needs(files, "Tick files first (or open one): e edits them.")) bulkDialog(files); break;
+      case "f": if (needs(files, "Tick files first (or open one): f puts the heart on them.")) toggleHeart(files); break;
+      case "l": if (needs(files, "Tick files first (or open one): l chooses their album.")) linkDialog(files); break;
+      case "r": if (needs(ticked, "Tick files first: r looks for their album again.")) matchAgain(ticked); break;
+      case "u": if (needs(ticked, "Tick files first: u removes their match.")) unlinkTicked(); break;
+      case "Delete": if (needs(ticked, "Tick files first: Delete moves them to the trash.")) trashTicked(); break;
+      case "?": keysWindow(); break;
+      default: done = false;
+    }
+    if (done) e.preventDefault();
+  };
   // Back and Forward inside the Library: the page puts the step back without drawing everything again (route() asks it first)
   const restore = p => {
     if (!shell || !shell.isConnected || location.hash.slice(2).split("?")[0] !== (page.id || "library")) return false;  // (another page that draws this list: drawn again)
@@ -910,14 +967,26 @@ async function drawLibrary(params, page = { id: "library" }) {
     const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope);
     try { const data = await api("/api/browse/ids?" + q); actionDialog(action, data.ids, `the ${data.count} file(s) of this view`, data.truncated); } catch (e) { alert(e.message); }
   }
-  async function decideTicked(action) {
+  async function decideTicked(action, ids) {  // (no ids: the ticked files, which are unticked after; a key may name the one file you are looking at)
     try {
-      const got = await api("/api/browse/decide", { method: "POST", body: { file_ids: [...state.ticked], action } });
-      const n = state.ticked.size;
-      state.ticked.clear();
+      const own = !ids;
+      ids = ids || [...state.ticked];
+      const got = await api("/api/browse/decide", { method: "POST", body: { file_ids: ids, action } });
+      const n = ids.length;
+      if (own) state.ticked.clear();
       if (got.queued) { drawTable(); drawBar(); followOperation(got.queued, `${action === "keep" ? "Confirming" : "Unlinking"} ${n} file(s)`); return; }
       await reloadAll(); refreshBadge();
     } catch (e) { alert(e.message); return false; }
+  }
+  async function unlinkTicked() {
+    const n = state.ticked.size;
+    if (n && (await askYes(`Remove the match of the ${n} ticked file(s) with their online albums (they were the wrong books)? The files stay on disk, with no album.`, "Unlink", true))) return decideTicked("unlink");
+  }
+  // the heart for these files: all of them hearted already, it takes the hearts off
+  async function toggleHeart(ids) {
+    const files = ids.map(id => state.items.find(i => i.file_id === id)).filter(Boolean), every = files.length && files.every(f => f.favorite);
+    await api("/api/favorites", { method: "POST", body: { file_ids: ids, favorite: !every } });
+    files.forEach(f => { f.favorite = !every; }); drawTable(); drawBar(); if (state.current) drawDetail();
   }
   function drawBar() {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
@@ -946,10 +1015,10 @@ async function drawLibrary(params, page = { id: "library" }) {
       n ? el("button", { disabled: !canChange(), busy: "Starting…",
         title: canChange() ? "Look for the album of every ticked file again, as an import does: sure matches are applied, unsure ones are decided by their covers. Files you confirmed or matched yourself are left alone. No comic file is changed." : "Read-only server: `api.allow_changes` lets you do this",
         onclick: () => matchAgain([...state.ticked]) }, `Match the ${n} ticked again`) : null,
-      n ? el("button", { class: "keep", disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green",
+      n ? el("button", { class: "keep", disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green (key C)",
         onclick: () => decideTicked("keep") }, `Confirm the ${n} ticked`) : null,
       n ? el("button", { disabled: !canChange(), title: "Remove the match with the online album (Bédéthèque): for a file that was matched to the wrong book. It stays on disk and in the library, with no album, and is not matched again by itself",
-        onclick: async () => (await askYes(`Remove the match of the ${n} ticked file(s) with their online albums (they were the wrong books)? The files stay on disk, with no album.`, "Unlink", true)) && decideTicked("unlink") }, `Unlink the ${n} ticked`) : null,
+        onclick: unlinkTicked }, `Unlink the ${n} ticked`) : null,
       el("button", { class: "primary", disabled: !target.length || !canChange(),
         title: canChange() ? "Set fields on the ticked files together (or on the file you are looking at, when none is ticked)" : "Read-only server: `api.allow_changes` lets you edit here",
         onclick: () => bulkDialog(target) }, n ? `Edit the ${n} ticked…` : "Edit this file…"),
@@ -958,16 +1027,17 @@ async function drawLibrary(params, page = { id: "library" }) {
         const files = target.map(id => state.items.find(i => i.file_id === id)).filter(Boolean), every = files.length && files.every(f => f.favorite);
         return el("button", { type: "button", disabled: !target.length || !canChange(), busy: "Saving…",
           title: canChange() ? "Put the heart on the ticked files (or on the file you are looking at); on files that all have it, take it off. List them with the filter Favorite: yes" : "Read-only server: `api.allow_changes` lets you mark favorites",
-          onclick: async () => { await api("/api/favorites", { method: "POST", body: { file_ids: target, favorite: !every } }); files.forEach(f => { f.favorite = !every; }); drawTable(); drawBar(); if (state.current) drawDetail(); } },
+          onclick: () => toggleHeart(target) },
           every ? "♥ Not favorite" : "♡ Mark as favorite");
       })(),
+      el("button", { type: "button", title: "The keyboard shortcuts of this page (also the ? key)", onclick: keysWindow }, "⌨ Keys"),
       el("a", { class: "btn", href: "#/dupes?staged=1", title: "The Duplicates page, only the pairs with a file the watch imported that waits in the holding folder" }, "⧉ Duplicates of the imported"),
       el("span", { class: "viewmode keep", role: "group", "aria-label": "how the files are shown" }, [["details", "☰", "Details"], ["small", "▦", "Small icons"], ["large", "▩", "Large icons"], ["compare", "▥", "Compare covers with Bédéthèque"]].map(([id, icon, text]) =>
         el("button", { type: "button", title: text, "aria-pressed": String(state.view === id), class: state.view === id ? "on" : "",
           onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),
       el("details", { class: "acts actions" }, el("summary", { class: "btn" }, "Actions ▾"), el("div", { class: "menu" },
         ACTIONS.map(action => el("button", { type: "button", class: action.trash ? "danger-item" : "", disabled: action.trash ? !state.ticked.size || !canChange() : !state.count, title: action.trash && !state.ticked.size ? "Tick the files to move to the trash first" : action.help.replace(/`/g, ""),
-          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, actionIcon(action), el("span", {}, action.label)))))], i => i === panelButton || i.classList.contains("keep"));  // (what is used all the time stays: the ticked files' Confirm, the four views)
+          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, actionIcon(action), el("span", {}, action.label), KEY_OF[action.command] ? el("kbd", { class: "menu-key" }, KEY_OF[action.command]) : null))))], i => i === panelButton || i.classList.contains("keep"));  // (what is used all the time stays: the ticked files' Confirm, the four views)
   }
 
   // the dialogs (one form for the ticked files, another version, choose the album) are a factory of their own: the Duplicates page opens them too
@@ -1263,6 +1333,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
     el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, status, barMark, bar, detail, table, more));
   render(...header(page.title || "Library", page.subtitle || "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), ...(page.top ? [page.top] : []), shell, ...(page.bottom ? [page.bottom] : []));
+  document.addEventListener("keydown", onListKey);  // (the same: it takes itself off when another page replaces this one)
   document.addEventListener("keydown", onCardKey);  // (once the page is there: it takes itself off when another page replaces it)
   await load(false);
 }

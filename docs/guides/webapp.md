@@ -56,6 +56,25 @@ bookmark it; `#/albums?q=…` links (a name in a credit, for instance) open the 
 flagged, where a move would put it, and the buttons: **Confirm the match**, **Unlink**, **Match with a different album…**, **Edit…**,
 **Read** (the pages one at a time, or as a grid to check the credits), **Komga**.
 
+### Keyboard shortcuts
+
+The Library can be driven from the keyboard (press `?`, or **More ▾ → ⌨ Keys**, for the list). One letter, when you are not typing in a box and no window is open. A key works on the **ticked** files, or on the file you are looking at when none is ticked. What a key opens is what its button opens: **write**, **convert** and **move** show their preview window first and run nothing by themselves, and unlinking and trashing ask first. On a server without `api.allow_changes`, the keys that change something only say so.
+
+| Key | Does |
+|---|---|
+| `j` / `k` | the next / previous file (the first one opens the file's card) |
+| `Space` | tick or untick the file you are looking at |
+| `a` / `n` | tick all of this selection / untick all |
+| `c` | confirm the match (the files turn green) |
+| `w` / `v` / `m` | write the tags / convert to CBZ / write, convert and move: the Actions window, ready to preview |
+| `e` | edit the files (the form for many) |
+| `f` | put the heart on them, or take it off |
+| `l` | match them with an album |
+| `r` | match the ticked files again |
+| `u` | unlink the ticked files (asks first) |
+| `Delete` | move the ticked files to the trash (asks first) |
+| `?` | the list of keys |
+
 ### Confirm many matches at once: compare covers
 
 The fourth view button shows every file as a **pair**: its own first page on the left, the cover Bédéthèque shows for its album on the right
