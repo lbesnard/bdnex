@@ -19,12 +19,13 @@ FLAG = re.compile(r"(?<![\w-])(--[a-z][a-z0-9-]+|-[a-zA-Z])(?=[\s,=\[]|$)")
 def help_of(command: str) -> str:
     """What `bdnex COMMAND --help` prints, from the command itself: not through `ui.main`, which checks the configuration first (and
     creates it on a first run, or stops with an error: every command would then have no flags and the script would still be printed)."""
-    from bdnex.ui import commands
+    from bdnex import commands
+    from bdnex.ui import dispatch
 
     out = io.StringIO()
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            commands.runner(commands.COMMANDS[command])(["--help"])
+            dispatch.runner(commands.COMMANDS[command])(["--help"])
     except SystemExit:
         pass
     except Exception:  # a command that can not even show its help: no flags for it, the others are not affected

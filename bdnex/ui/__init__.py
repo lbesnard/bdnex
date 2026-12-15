@@ -3,7 +3,8 @@
 
 import sys
 
-from bdnex.ui.commands import COMMANDS, RENAMED, alias_lines, expand_alias, runner, usage
+from bdnex.commands import COMMANDS, RENAMED, alias_lines, expand_alias, usage
+from bdnex.ui.dispatch import runner
 
 USAGE = usage()
 

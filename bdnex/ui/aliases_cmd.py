@@ -10,7 +10,7 @@ import yaml
 
 from bdnex.config import ConfigError, build_settings, ensure_user_config, load_defaults
 from bdnex.config_template import set_aliases
-from bdnex.ui.commands import parse_alias
+from bdnex.commands import parse_alias
 from bdnex.ui.output import add_pretend
 
 

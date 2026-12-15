@@ -214,7 +214,7 @@ def row_json(row) -> dict[str, Any]:
 def details_of(file: dict[str, Any], album: Optional[dict[str, Any]], cover_exists: bool = False) -> dict[str, Any]:
     """What the file says (its own tags, its pages, its size) and what the album says (the fields a wrong match shows in), for the pages
     that put the two side by side (Review, Library). ``file`` and ``album`` are library records."""
-    from bdnex.ui.describe import credit_list, credits_line
+    from bdnex.describe import credit_list, credits_line
 
     embedded = file.get("embedded") or {}
     changed = max([v for v in ((album or {}).get("changed_at"), file.get("changed_at")) if v], default=None)  # (when the album or the file last changed, as the filters read it)

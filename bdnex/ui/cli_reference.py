@@ -11,7 +11,7 @@ import contextlib
 import io
 import os
 
-from bdnex.ui.commands import GROUPS
+from bdnex.commands import GROUPS
 
 WIDTH = "88"  # the width argparse wraps at (the same on every machine)
 

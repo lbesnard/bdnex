@@ -112,7 +112,7 @@ def remove(library: Library, album_id: int) -> bool:
 
 
 def label(library: Library, album_id: int) -> str:
-    from bdnex.ui.describe import label as describe
+    from bdnex.describe import label as describe
 
     return describe(library.get_album(album_id) or {})
 
@@ -120,7 +120,7 @@ def label(library: Library, album_id: int) -> str:
 def _all(library: Library) -> list[dict[str, Any]]:
     """Every wished album with what the library says of it, in three queries (a wishlist can hold thousands): the album list's own search for the fields,
     one for the days, one for the genres and the covers."""
-    from bdnex.ui.describe import label as describe
+    from bdnex.describe import label as describe
 
     conn = library.conn
     added = {r[0]: r[1] for r in conn.execute("SELECT album_id, value FROM album_attrs WHERE key = ?", (MARK,))}

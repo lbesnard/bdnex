@@ -5,7 +5,7 @@ import yaml
 
 from bdnex import ui
 from bdnex.config import ConfigError, load_config
-from bdnex.ui.commands import expand_alias
+from bdnex.commands import expand_alias
 
 
 def config(tmp_path, monkeypatch, aliases):
@@ -34,7 +34,7 @@ def test_an_alias_named_like_a_command_is_ignored_with_a_warning(tmp_path, monke
     config(tmp_path, monkeypatch, [clash])
     loaded = load_config()
     assert any("already a command" in warning for warning in loaded.warnings)
-    from bdnex.ui.commands import expand_alias
+    from bdnex.commands import expand_alias
 
     assert expand_alias(["ls"], loaded.settings.aliases) == ["ls"]  # the command is what runs
 
@@ -58,7 +58,7 @@ def test_main_runs_the_alias_and_the_old_name_says_what_it_became(tmp_path, monk
 
 
 def test_an_alias_has_an_explanation_and_is_listed_in_the_help():
-    from bdnex.ui.commands import alias_lines, parse_alias
+    from bdnex.commands import alias_lines, parse_alias
 
     text = "settle-doubtful-matches = review --auto  # weigh them, settle them by rule"
     assert parse_alias(text) == ("settle-doubtful-matches", ["review", "--auto"], "weigh them, settle them by rule")
@@ -70,7 +70,7 @@ def test_an_alias_has_an_explanation_and_is_listed_in_the_help():
 
 
 def test_reparse_is_import_reparse_and_its_terms_become_select(monkeypatch, capsys):
-    from bdnex.ui.commands import RENAMED
+    from bdnex.commands import RENAMED
 
     assert RENAMED["reparse"](["-n", "series:nains", "-v"]) == ["import", "--reparse", "-n", "--select", "series:nains", "-v"]
     assert RENAMED["reparse"](["--log-file", "x.log", "year:2010"]) == ["import", "--reparse", "--log-file", "x.log", "--select", "year:2010"]
@@ -78,7 +78,7 @@ def test_reparse_is_import_reparse_and_its_terms_become_select(monkeypatch, caps
 
 def test_relink_is_relocate_find_and_relocate_find_runs_it(monkeypatch):
     from bdnex.ui import relocate_cmd, relink_cmd
-    from bdnex.ui.commands import RENAMED
+    from bdnex.commands import RENAMED
 
     assert RENAMED["relink"](["-n", "~/comics"]) == ["relocate", "--find", "-n", "~/comics"]
     seen = []

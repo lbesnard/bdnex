@@ -8,18 +8,10 @@ import sys
 from bdnex.importer import covers
 from bdnex.library import Library
 from bdnex.library.query import QueryError
-from bdnex.ui.describe import label
+from bdnex.library.review_batch import settle
+from bdnex.describe import label
 from bdnex.ui import context
 from bdnex.ui.output import add_pretend, add_verbosity, setup_logging
-
-
-def settle(library, row: dict, answer: str) -> None:
-    """Apply a ``keep`` or ``unlink`` answer to a flagged file: the one place, for the terminal and the web page."""
-    if answer == "keep":
-        library.clear_review(row["path"])
-    elif answer == "unlink":
-        library.set_file_album(row["path"], None)
-        library.log_import(row["path"], "skipped", row.get("cover_score"))
 
 
 def add_candidate_options(parser) -> None:

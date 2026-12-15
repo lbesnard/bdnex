@@ -9,7 +9,7 @@ import sys
 
 from bdnex.importer import covers
 from bdnex.library.recheck import KEPT, UNCONFIRMED, WRONG, Verdict
-from bdnex.ui.review_cmd import settle
+from bdnex.library.review_batch import settle
 
 logger = logging.getLogger(__name__)
 

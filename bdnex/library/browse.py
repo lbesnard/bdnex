@@ -265,7 +265,7 @@ def checked_ids(library) -> set[int]:
 
 
 def _label(row) -> Optional[str]:
-    from bdnex.ui.describe import label
+    from bdnex.describe import label
 
     if row["album_id"] is None:
         return None

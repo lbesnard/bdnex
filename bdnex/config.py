@@ -417,7 +417,7 @@ class Settings(_Section):
     @classmethod
     def _aliases_are_commands(cls, value):
         """``"fix-flagged-matches = review --auto  # what it does"``: a new name for a command and its options."""
-        from bdnex.ui.commands import parse_alias
+        from bdnex.commands import parse_alias
 
         seen = set()
         for text in value:
@@ -604,7 +604,7 @@ def build_settings(user: Optional[dict]) -> tuple[Settings, list[str], dict]:
             user["aliases"] = combine_aliases(defaults.get("aliases") or [], user["aliases"])
     warnings: list[str] = []
     errors: list[str] = []
-    from bdnex.ui.commands import parse_alias
+    from bdnex.commands import parse_alias
 
     for item in user.get("aliases") or []:  # a name a newer bdnex made a command: the command wins, the alias is only reported
         try:

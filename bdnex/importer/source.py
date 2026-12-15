@@ -8,6 +8,8 @@ asks it for candidates, scores them, fetches the chosen one and stores the resul
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass
 from typing import Callable, Optional, Protocol, runtime_checkable
 
@@ -66,3 +68,11 @@ def check_source(source: object, spec: str = "") -> None:
     missing = [member for member in REQUIRED if not hasattr(source, member)]
     if missing:
         raise TypeError(f"source {spec or type(source).__name__} is missing: {', '.join(missing)}")
+
+
+def display_name(candidate: Candidate) -> str:
+    """A readable title for a candidate: the words of its page address, or its normalised name."""
+    slug = candidate.url.rsplit("/", 1)[-1]
+    if slug.startswith("BD-") and slug.endswith(".html"):
+        return re.sub(r"-\d+$", "", slug[3:-5]).replace("-", " ")
+    return candidate.name

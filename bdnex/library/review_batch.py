@@ -82,7 +82,7 @@ def destination_of(library: Library, settings, file: dict, album_id: Optional[in
 def facts_of(album: Optional[dict], file: Optional[dict]) -> str:
     """One line each for the album (year, credits) and the file (pages, format, size): the two to compare by eye."""
     from bdnex.formatting import human_size
-    from bdnex.ui.describe import credits_line
+    from bdnex.describe import credits_line
 
     lines = []
     if album:
@@ -113,7 +113,7 @@ def next_batch(library: Library, settings, size: int = 50, terms: tuple[str, ...
     ``unmatched`` (or ``everything``), the files without album, then, with ``everything``, all the other files of the query.
     Files already checked are left out unless ``again``, and so are the ``skip`` paths (the ones a screen already showed:
     a file passed over, or left without album, is not shown again by the next batch of the same run)."""
-    from bdnex.ui.describe import label
+    from bdnex.describe import label
 
     exclude = [] if again else [f"^attr:{CHECKED}"]
     verdicts = [v for v in weak_matches(library, settings, [*terms, *exclude], compare=False, store=False,
@@ -181,7 +181,7 @@ def next_batch(library: Library, settings, size: int = 50, terms: tuple[str, ...
 def decide(library: Library, row: Row, action: str, album_id: Optional[int] = None) -> None:
     """Write a decision to the library now: ``keep`` (the flag goes), ``unlink`` (remembered as skipped, so ``import
     --skipped`` decides it again), ``other`` (``album_id``: the file is already linked to it, record that) or ``leave``."""
-    from bdnex.ui.review_cmd import settle
+    from bdnex.library.review_batch import settle
 
     if row.file_id is None:
         row.file_id = (library.get_file(row.path) or {}).get("id")
@@ -223,7 +223,7 @@ def link_info(library: Library, row: Row, info, url: Optional[str] = None) -> in
     """``link_now`` for an album whose record is already known (``info``: from a page the person gave, or from the list's slug)."""
     import os
 
-    from bdnex.ui.describe import label
+    from bdnex.describe import label
 
     album_id = library.find_album(info.source, info.source_id)
     if album_id is None:
@@ -382,3 +382,12 @@ def known_about(library, source: str, source_id: str, series: bool = False) -> t
     credits = album.get("credits") or {}
     names = next((credits[role] for role in AUTHOR_ROLES if credits.get(role)), None) or next((v for v in credits.values() if v), [])
     return (names[0] if names else ""), str(year or album.get("year") or "")
+
+
+def settle(library, row: dict, answer: str) -> None:
+    """Apply a ``keep`` or ``unlink`` answer to a flagged file: the one place, for the terminal, the web page and the forms."""
+    if answer == "keep":
+        library.clear_review(row["path"])
+    elif answer == "unlink":
+        library.set_file_album(row["path"], None)
+        library.log_import(row["path"], "skipped", row.get("cover_score"))

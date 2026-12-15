@@ -100,7 +100,7 @@ def warm(settings) -> None:
 
 def label_of(candidate) -> str:
     from bdnex.importer.bedetheque import parser
-    from bdnex.ui.describe import label
+    from bdnex.describe import label
 
     info = parser.partial_album_info(candidate)
     return label({"series": info.series.name if info.series else None, "volume": info.volume, "alternate_number": info.alternate_number,

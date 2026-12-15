@@ -2,7 +2,7 @@
 
 The form of the review screen (``ui/review_tui.BulkScreen``) is thin: it shows :func:`shared` (the value every album agrees on, or nothing when
 they differ), collects only the fields the person changed, and calls :func:`apply`. The checks are ``bdnex edit``'s own
-(``edit_cmd.doc_changes``), so the terminal, the web page and this form never disagree on what a valid value is. Everything is checked
+(``edits.doc_changes``), so the terminal, the web page and this form never disagree on what a valid value is. Everything is checked
 first: when one file is refused, nothing is written.
 """
 
@@ -57,8 +57,8 @@ def _same(values: set) -> Optional[str]:
 
 
 def _doc(values: dict[str, str]) -> dict[str, Any]:
-    """The fields of the form as ``edit_cmd.doc_changes`` reads them (credits as ``{role: [names]}``, genres as a list)."""
-    from bdnex.ui.edit_cmd import INT_FIELDS  # (not at the top: the command imports the library)
+    """The fields of the form as ``edits.doc_changes`` reads them (credits as ``{role: [names]}``, genres as a list)."""
+    from bdnex.library.edits import INT_FIELDS
 
     doc: dict[str, Any] = {}
     credits: dict[str, list[str]] = {}
@@ -95,7 +95,7 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
     own (a copy) first, so only the selection changes; a *number* typed for such a file does it anyway (another number is another book).
     Nothing is written when something is refused. ``check_only``: stop there, with the problems found (a library opened read-only is enough): the
     web page checks a form this way before it queues the change behind a running task."""
-    from bdnex.ui import edit_cmd
+    from bdnex.library import edits
 
     out = Outcome()
     volumes, specials = volumes or {}, specials or {}
@@ -129,11 +129,11 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
             plan.append((target, None, {}))
             continue
         problems: list[str] = []
-        changes = edit_cmd.doc_changes(album, doc, problems) if doc else {}
+        changes = edits.doc_changes(album, doc, problems) if doc else {}
         site = site_of(album["id"]) if restore and site_of is not None else None
         if site:  # its own site value for each album; a field typed in the same form wins
             back = _doc({key: site.get(key, "") for key in restore if key not in values})
-            changes = {**edit_cmd.doc_changes(album, back, problems), **changes} if back else changes
+            changes = {**edits.doc_changes(album, back, problems), **changes} if back else changes
         if target.path in volumes or target.path in specials:
             volume, special = volumes.get(target.path, album.get("volume")), specials.get(target.path, album.get("alternate_number"))
             changes_number = (volume, special or None) != (album.get("volume"), album.get("alternate_number") or None)
@@ -203,7 +203,7 @@ def _mark(library, target: Target, out: Outcome, mark: bool) -> None:
     """The file was looked at and set by hand: it is reviewed, and a doubt about its match is settled."""
     if not mark:
         return
-    from bdnex.ui.review_cmd import settle
+    from bdnex.library.review_batch import settle
 
     file = library.get_file(target.path) or {}
     if file.get("id") is None:

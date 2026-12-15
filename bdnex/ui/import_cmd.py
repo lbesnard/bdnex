@@ -12,7 +12,8 @@ from bdnex.importer.registry import UnknownSource, create_source
 from bdnex.importer.session import (ALREADY, DUPLICATE, FAILED, OUTCOME_LABELS, PARTIAL, PRETEND, SKIPPED, TAGGED,
                                     ImportSession, NeedsTerminal)
 from bdnex.library import Library
-from bdnex.ui import color, context, describe, results
+from bdnex import describe
+from bdnex.ui import color, context, results
 from bdnex.ui.output import Bar, add_pretend, add_verbosity, add_workers, banner, progress, setup_logging
 from bdnex.ui.prompts import can_ask, new_prompter
 

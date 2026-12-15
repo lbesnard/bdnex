@@ -81,7 +81,7 @@ def same_album(library, file: dict[str, Any]) -> Optional[dict[str, Any]]:
     """What a file is linked to, to see it and to go there: its album, **every file of that album** (this one marked, the main file first), and the
     version links of the album: what it is a version of (with that album's files) and its own versions (with theirs).
     ``None`` when the file has no album."""
-    from bdnex.ui.describe import label
+    from bdnex.describe import label
 
     album_id = file.get("album_id")
     if album_id is None:

@@ -78,11 +78,11 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
     def inbox_cover(path: str = Query(...), width: int = Query(320, ge=60, le=800)) -> Response:
         from bdnex.importer import covers
         from bdnex.library.scan import detect_format
-        from bdnex.ui import thumbnail
+        from bdnex import pictures
 
         full = inbox_file(path)
         image = covers.front_cover(full, detect_format(full) or "")
-        small = thumbnail.small_png(image, width=width) if image else None
+        small = pictures.small_png(image, width=width) if image else None
         if not small:
             raise HTTPException(404, "no first page could be read from this file")
         return Response(small[0], media_type="image/png", headers={"Cache-Control": "private, max-age=600"})

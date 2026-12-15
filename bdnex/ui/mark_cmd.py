@@ -7,7 +7,8 @@ import sys
 
 from bdnex.library import Library
 from bdnex.library.query import QueryError
-from bdnex.ui import context, describe
+from bdnex import describe
+from bdnex.ui import context
 from bdnex.ui.output import add_pretend
 
 

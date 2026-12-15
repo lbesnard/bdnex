@@ -16,7 +16,7 @@ from typing import Optional
 
 from bdnex.importer.matching import (query_from_filename, queries_for, rerank, series_queries, volumes_for)
 from bdnex.library.query import fold
-from bdnex.ui.prompts import display_name
+from bdnex.importer.source import display_name
 
 COVERAGE_BONUS = 10.0  # at most, for an album whose name has every word of the file's
 POOL = 60  # albums read per query before the volume is looked at

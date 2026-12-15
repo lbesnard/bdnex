@@ -131,7 +131,7 @@ def test_the_mirror_options_need_mirror_and_a_script_must_say_yes(world, capsys,
 
 
 def test_the_old_names_still_work_and_say_what_they_became():
-    from bdnex.ui.commands import RENAMED
+    from bdnex.commands import RENAMED
 
     assert RENAMED["fields"](["x"]) == ["ls", "--fields", "x"]
     assert RENAMED["mirror"](["-n", "--limit", "5"])[:2] == ["init", "--mirror"] and "--yes" in RENAMED["mirror"]([])

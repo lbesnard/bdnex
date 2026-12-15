@@ -93,7 +93,7 @@ def short(path: str, root: str) -> str:
 
 def album_json(library, album_id: Optional[int], cache: dict) -> Optional[dict[str, Any]]:
     """What the album says, to check a match by eye: series, title, volume, who made it, publisher, year (read once per album)."""
-    from bdnex.ui.describe import credits_line
+    from bdnex.describe import credits_line
 
     if album_id is None:
         return None
@@ -361,7 +361,7 @@ def apply(library, settings, rows: list[dict[str, Any]], choices: dict[int, dict
             done["trashed"] += 1
     for row in rows:
         if choices[row["id"]]["action"] == "unlink":
-            from bdnex.ui.review_cmd import settle  # (the one place that unlinks a file: the review page and the terminal use it too)
+            from bdnex.library.review_batch import settle  # (the one place that unlinks a file: the review page and the terminal use it too)
 
             settle(library, row, "unlink")
             library.set_file_fields(path_of[row["id"]], spare=0)  # a file with no album is nobody's spare version

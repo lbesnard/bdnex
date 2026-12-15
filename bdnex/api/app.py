@@ -38,7 +38,7 @@ from bdnex.library.query import QueryError
 
 STATIC = Path(__file__).resolve().parent / "static"
 MAX_LIMIT = 1000
-from bdnex.ui.edit_cmd import MAX_BULK  # albums one edit may change (the CLI has the same limit)
+from bdnex.library.edits import MAX_BULK  # albums one edit may change (the CLI has the same limit)
 MAX_BODY = 1_000_000  # bytes of a request body: the page sends a few lines of JSON
 LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1"}  # what `Host` says when the server is reached on this machine
 
@@ -475,7 +475,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     @app.post("/api/albums/{album_id}/edit", dependencies=guarded,
               summary="**Change (unless a preview):** edit an album's metadata by hand, as `bdnex edit` does")
     def album_edit(album_id: int, body: AlbumEdit, request: Request):
-        from bdnex.ui import edit_cmd
+        from bdnex.library import edits
 
         if not body.preview:
             can_change(request)
@@ -526,10 +526,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                     joins = str(typed or "").strip()
                     if not joins:
                         raise HTTPException(400, "type the name of the series the album joins")
-            change = edit_cmd.doc_changes(album, fields, problems)
+            change = edits.doc_changes(album, fields, problems)
             if problems:
                 raise HTTPException(400, "; ".join(problems))
-            lines = edit_cmd.describe_changes({album_id: album}, {album_id: change}) if change else []
+            lines = edits.describe_changes({album_id: album}, {album_id: change}) if change else []
             if split:
                 lines.insert(0, split)
             if leaves:
@@ -559,7 +559,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     @app.post("/api/edit", dependencies=guarded,
               summary="**Change (unless a preview):** one change on every album a query finds, as `bdnex edit --set`")
     def bulk_edit(body: BulkEdit, request: Request):
-        from bdnex.ui import edit_cmd
+        from bdnex.library import edits
 
         if not body.q.strip():
             raise HTTPException(400, "give a query: this changes every album it finds")
@@ -570,7 +570,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             if jobs.busy():
                 raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
         try:
-            assignments = edit_cmd.parse_assignments(body.set)
+            assignments = edits.parse_assignments(body.set)
         except ValueError as err:
             raise HTTPException(400, f"bad value: {err}") from err
         lib = Library.for_settings(settings, readonly=body.preview)
@@ -587,7 +587,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                 if "series" in assignments and album["kind"] != "series":
                     skipped += 1
                     continue
-                change = edit_cmd.doc_changes(album, dict(assignments), problems)
+                change = edits.doc_changes(album, dict(assignments), problems)
                 if change:
                     changes[album["id"]] = change
             if problems:
@@ -595,7 +595,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             if not body.preview:
                 apply_edits(lib, changes, f"Edit {len(changes)} album(s): {', '.join(sorted(a.split('=', 1)[0] for a in body.set))[:80]}")
             return {"matched": len(albums), "changed": len(changes), "skipped": skipped, "stored": not body.preview and bool(changes),
-                    "changes": edit_cmd.describe_changes(albums, changes)[:400]}
+                    "changes": edits.describe_changes(albums, changes)[:400]}
         except (ValueError, KeyError) as err:
             raise HTTPException(400, str(err)) from err
         finally:
@@ -924,7 +924,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     @app.get("/api/files/{file_id}/cover", dependencies=guarded, summary="The first page of a file, as a small picture")
     def file_cover(file_id: int, width: int = Query(320, ge=60, le=800), lib: Library = Depends(library)):
         from bdnex.importer import covers
-        from bdnex.ui import thumbnail
+        from bdnex import pictures
 
         from bdnex.library import filecovers
 
@@ -940,7 +940,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             if kept:
                 return Response(filecovers.scaled(kept, width), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
         image = first_page()
-        small = thumbnail.small_png(image, width=width) if image else None
+        small = pictures.small_png(image, width=width) if image else None
         if not small:
             raise HTTPException(404, "no first page could be read from this file")
         return Response(small[0], media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
@@ -949,7 +949,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
              summary="One page of a file (1 is the first), as a picture at most `width` pixels wide: to read the credits of a doubtful match")
     def file_page(file_id: int, number: int, width: int = Query(900, ge=100, le=1600), lib: Library = Depends(library)):
         from bdnex.importer import covers
-        from bdnex.ui import thumbnail
+        from bdnex import pictures
 
         row = lib.file_by_id(file_id)
         if row is None:
@@ -959,7 +959,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         image, count = covers.page_image(row["path"], row["format"], number - 1) if Path(row["path"]).exists() else (None, 0)
         if number > count:  # (the reader clamps to the last page; a viewer asking past it is a mistake)
             raise HTTPException(404, f"this file has {count} page(s)")
-        small = thumbnail.small_png(image, width=width) if image else None
+        small = pictures.small_png(image, width=width) if image else None
         del image
         trim_heap()  # (the full-size page is freed: hand its memory back)
         if not small:
@@ -1053,7 +1053,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
             if row is None or not row.get("review"):
                 raise HTTPException(404, f"file {file_id} is not waiting for a review")
             if answer.action in ("keep", "unlink"):
-                from bdnex.ui.review_cmd import settle
+                from bdnex.library.review_batch import settle
 
                 settle(lib, row, answer.action)  # the same answers, the same effects as `bdnex review`
                 request.state.detail = {"file": row["path"], "answer": answer.action}
