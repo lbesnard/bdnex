@@ -24,6 +24,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **New: keyboard shortcuts in the Library.** `j`/`k` go through the files, `Space` ticks, `a`/`n` tick all or none, `c` confirms the ticked files' match, `w` / `v` / `m` open the write / convert / write-convert-and-move window (preview first, nothing runs by itself), `e` edits, `f` hearts, `l` matches with an album, `r` matches again, `u` unlinks and `Delete` trashes (both ask first); `?` lists them (also **More ▾ → ⌨ Keys**). Not while you type in a box or a window is open; a read-only server only says so.
+
 - **Imports: a file is no longer called "the identical file is in the library" when that is not true any more.** The log said it from the run that compared the bytes; if the file it was the same as was since moved, renamed, converted or changed, the row stayed in *Already in the library* for ever, and *Compare* fell back to the closest names (another book, sometimes). Now the page and the import check (no file is read: the twin must still be there, the same size, and neither file written to since) and otherwise the file is listed as new and looked at again at the next import, where it is linked as a spare version or parked. *Compare* says so when the identical file is gone.
 
 - **Trash page: a table that fits.** The column *The trashed file* (it said "in the trash" on every row) is gone: a record whose file is missing from the trash folder is flagged on its own row instead. The file name comes first with its folder dimmed under it, sizes and dates stay on one line, and the two Restore buttons sit side by side, so a laptop screen shows every column.
