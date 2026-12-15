@@ -63,10 +63,15 @@ The Docker image is the easiest way to run bdnex, and the one that is tested: it
 repository, nothing else:
 
 ```bash
+mkdir bdnex && cd bdnex
+curl -fLO https://raw.githubusercontent.com/lbesnard/bdnex/main/compose.yaml
+curl -fLO https://raw.githubusercontent.com/lbesnard/bdnex/main/.env.example
 cp .env.example .env          # edit it: COMICS_DIR (your comics folder), BDNEX_PASSWORD, PUID / PGID (`id -u`, `id -g`)
 mkdir -p config data covers   # yourself: Docker would create them as root
 docker compose up -d          # then open http://localhost:8765/ and log in
 ```
+
+The page asks for the user name `bdnex` and the password you wrote in `.env`. In Docker it is allowed to change things from the start (the login is what protects it), and it needs about 5 GB of memory for a big import (`mem_limit` in `compose.yaml`).
 
 Almost everything is done on the web page: importing, checking matches, editing, converting, writing, moving, Komga,
 settings. The command line is rarely needed, but when it is, one line makes `bdnex` available from your shell:
@@ -101,7 +106,7 @@ a clone) and the programs bdnex can use are in [Install](https://bdnex.readthedo
 2. Open the **Library**. Folders are green when you confirmed them, cyan when bdnex matched them with confidence, orange or
    red when a match is doubtful or missing. Open a file to see it next to its album, then confirm it, change the album, or edit it.
 3. When you are happy, write the tags and move the files from the Library's *Actions* menu (or the **Tasks** page).
-4. To import by itself, add your inbox folder in **Settings** and turn on the folder watch.
+4. To import new downloads by itself, map their folder into the container and turn the folder watch on: [Import new downloads by themselves](https://bdnex.readthedocs.io/en/latest/guides/docker.html#import-new-downloads-by-themselves).
 
 The page also works on a phone and a tablet.
 

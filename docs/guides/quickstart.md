@@ -12,7 +12,7 @@ Not installed yet? [Install](install.md) or [Docker](docker.md). Set `collection
 ## A. In the web page
 
 ```bash
-bdnex serve --allow-changes        # or: docker compose up -d (set api.allow_changes: true in /config/bdnex.yaml)
+bdnex serve --allow-changes        # or, in Docker: docker compose up -d (changes are already allowed there)
 ```
 
 Open `http://localhost:8765/` and log in. On an empty library a window opens: **Download the album list**, then **Import and match**, then (optional, it can take hours)

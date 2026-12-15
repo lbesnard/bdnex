@@ -563,7 +563,7 @@ What the watch does with each file it takes:
 
 #### Setting it up and using it, in steps
 
-1. **Declare the import folder** in `bdnex.yaml` (the Docker example does it for you) and turn the watch on:
+1. **Declare the import folder** in `bdnex.yaml` (in Docker, with its volume: [the five steps](docker.md#import-new-downloads-by-themselves)) and turn the watch on:
 
    ```yaml
    import:
