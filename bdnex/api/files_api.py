@@ -137,8 +137,12 @@ def router(ctx: Context) -> APIRouter:
     @router.get("/api/trash", dependencies=guarded, summary="Files waiting in the trash, the room they take and the room left on that disk")
     def trash(lib: Library = Depends(library)):
         rows = lib.trash_entries()
+        from bdnex import trash as trashing
+
+        changes = trashing.changes_of(lib, rows)
         for row in rows:  # a record made while another collection folder was set (or whose file was deleted by hand) points at nothing here
             row["in_trash"] = Path(row["trash_path"]).exists()
+            row["made"] = changes.get(row["id"])  # the converted / repaired file next to this original: its size, the change in percent, how much to worry
         folder = Path(settings.trash_path)
         free = None
         if folder.exists() or not rows:  # (files listed but no folder: a disk that is not mounted; another disk's room would be wrong)

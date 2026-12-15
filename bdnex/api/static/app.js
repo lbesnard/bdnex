@@ -732,6 +732,10 @@ const VIEWS = {
   } },
 
   trash: { name: "Trash", icon: "✕", async draw() {
+    // the size of the file made from a trashed original, with an arrow and a colour that say at a glance whether the conversion grew (red, a PDF drawn page by page can) or shrank (green)
+    const madeCell = made => !made ? el("span", { class: "hint" }, "–") : el("span", { class: "chg " + made.tone,
+      title: made.percent === 0 ? "the same size as the original" : `${Math.abs(made.percent)}% ${made.percent > 0 ? "bigger" : "smaller"} than the original` },
+      size(made.size), " ", made.tone === "bad" || made.tone === "warn" ? "▲" : made.tone === "good" ? "▼" : "≈", ` ${made.percent > 0 ? "+" : made.percent < 0 ? "−" : ""}${Math.abs(made.percent)}%`);
     const mine = ++drawToken;
     const data = await api("/api/trash");
     if (mine !== drawToken) return;
@@ -767,8 +771,8 @@ const VIEWS = {
         el("button", { type: "button", onclick: () => empty(Math.max(1, Number(days.value) || 30)) }, "Delete those…")) : null,
       canChange() && data.items.length ? deleteBar : null, out,
       gone ? el("div", { class: "panel warn" }, `${gone} record(s) point at a file that is not in the trash folder: it was trashed while another collection folder was set, or deleted by hand. Nothing here is lost or changed for those: the record is the only thing left. `, el("code", {}, "bdnex check --fix"), " removes such records.") : null,
-      el("div", { class: "panel scroll" }, data.items.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, canChange() ? all : ""), ...["Was at", "Why", "Size", "Trashed", "The trashed file", ""].map(h => el("th", {}, h)))),
-        el("tbody", {}, data.items.map(t => el("tr", {}, el("td", {}, canChange() ? tick(t) : ""), el("td", {}, t.path), el("td", {}, t.reason), el("td", {}, size(t.size)), el("td", {}, t.trashed),
+      el("div", { class: "panel scroll" }, data.items.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, canChange() ? all : ""), ...["Was at", "Why", "Size", "Size now", "Trashed", "The trashed file", ""].map(h => el("th", { title: h === "Size now" ? "The file made from this one (the converted CBZ, the repaired file) and how its size compares: a red arrow up is a conversion that grew" : "" }, h)))),
+        el("tbody", {}, data.items.map(t => el("tr", {}, el("td", {}, canChange() ? tick(t) : ""), el("td", {}, t.path), el("td", {}, t.reason), el("td", {}, size(t.size)), el("td", {}, madeCell(t.made)), el("td", {}, t.trashed),
           el("td", { title: t.trash_path }, t.in_trash ? el("span", { class: "tag ok" }, "in the trash") : el("span", { class: "tag bad" }, "not found")),
           el("td", {}, canChange() ? el("div", { class: "row" }, el("button", { disabled: !t.in_trash, title: t.in_trash ? "" : "the trashed file is not there", onclick: () => restore(t, false) }, "Restore"),
             el("button", { disabled: !t.in_trash, onclick: () => restore(t, true) }, "Restore and place")) : ""))))) : "The trash is empty."));

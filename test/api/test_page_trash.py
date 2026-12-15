@@ -47,3 +47,30 @@ def test_the_menu_shows_the_number_in_red_and_it_goes_when_the_trash_is_emptied(
     page.click("dialog[open] button.danger")
     page.wait(f"!{COUNT} && document.body.textContent.includes('The trash is empty.')")
     assert page.errors == []
+
+
+def test_the_trash_page_shows_how_a_conversion_changed_the_size_in_a_colour(browse, env, make_cbz):
+    import os
+    import shutil
+
+    from bdnex.organizer.organizer import WRITE, Organizer
+
+    settings, book, album = env
+    src = os.path.join(str(settings.collection_path), "old.cbr")
+    shutil.copy(__import__("organizer.test_organizer", fromlist=["BD_CBR"]).BD_CBR, src)
+    with Library.for_settings(settings) as lib:
+        lib.add_file(src, album)
+        settings.write.delete_original = "yes"
+        Organizer(lib, settings).process(lib.get_file(src), WRITE)
+        with lib.conn:
+            lib.conn.execute("UPDATE trash SET size = 100")  # the original was small: the new file is much bigger
+    web = client(settings)
+    (item,) = [i for i in web.get("/api/trash").json()["items"] if i["reason"].startswith("converted")]
+    assert item["made"]["tone"] == "bad" and item["made"]["percent"] > 100
+    page = browse(create_app(settings, allow_changes=True))
+    page.open(page.url + "/#/trash")
+    page.wait("document.querySelector('.chg')")
+    text = page.run("return document.querySelector('.chg').textContent;")
+    assert "▲" in text and "%" in text
+    assert page.run("return document.querySelector('.chg').classList.contains('bad') && getComputedStyle(document.querySelector('.chg')).color !== getComputedStyle(document.body).color;")
+    assert page.errors == []

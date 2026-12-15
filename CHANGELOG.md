@@ -37,6 +37,8 @@ One interface: the web page. The command line stays the core, and the page runs 
   nothing.
 - **Fixed:** on a phone, the Library's **More** menu could open mostly off the left of the screen.
 - **Fixed:** on a slow load the Library's toolbar could paint a band over the search box and the filter chips.
+- **New: the Trash page and `bdnex trash` show how big the converted file is.** Next to the size of a trashed original, a *Size now* column gives the size of the CBZ made from it (or of the file repaired in place) with an arrow and a percentage: red and bold ▲ for a conversion that grew by a quarter or more (a PDF drawn page by page can), orange ▲ for a few percent, green ▼ for a smaller file, grey ≈ for about the same. The file is found through the undo journal, or by its album when it was moved since; when it cannot be told, the cell is empty. `GET /api/trash` items have a `made` field (`size`, `percent`, `tone`).
+
 - **Changed: the ticks stay after you edit the ticked files.** Saving the form for many files (Library, *Edit the N ticked…*) used to untick them all; they stay ticked now, so the next step (a write, another edit) is for the same files. *Clear ticks* unticks them. Confirming, unlinking and trashing still untick.
 - **Fixed:** applying a suggestion on a group of duplicates (main file and spare versions) is now written in one step.
 - **Internal:** the API is one router per topic, tasks give commands their options by name (not as command lines), and the core

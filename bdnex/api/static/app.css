@@ -65,6 +65,7 @@ input[type=search], input[type=text] { flex: 1; }
 .row > input[type=text], .row > input[type=search] { flex: 1 1 200px; }  /* wrap before it gets too narrow */
 .login input, .f input { flex: none; }
 .hint { color: var(--muted); font-size: 13px; margin: 6px 0 12px; }
+.chg { white-space: nowrap; font-variant-numeric: tabular-nums; } .chg.bad { color: var(--bad); font-weight: 700; } .chg.warn { color: var(--warn); } .chg.good { color: var(--ok); } .chg.note { color: var(--muted); }
 .err { color: var(--bad); } .ok { color: var(--ok); } .warn { color: var(--warn); }
 .tag { display: inline-block; font-size: 12px; padding: 1px 9px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
 .tag.ok { color: var(--ok); border-color: var(--ok); } .tag.warn { color: var(--warn); border-color: var(--warn); } .tag.bad { color: var(--bad); border-color: var(--bad); }

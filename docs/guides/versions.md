@@ -101,6 +101,10 @@ Whatever is replaced goes to `trash.dir` (`.bdnex-trash` in your library folder)
 and the library keeps a record: where the file was, which album it belonged to, its checksum, size,
 format and why it was trashed. Scans of your library folder never look inside hidden folders.
 
+For a file that was converted or repaired, the Trash page (column *Size now*) and `bdnex trash` also show the size of the file made from it, with an
+arrow and a percentage: ▲ in red when the conversion took a quarter more room or more (a PDF whose pages had to be drawn can), ▲ in orange for a few percent,
+▼ in green when it is smaller, ≈ when it is about the same. It is the quick way to see that a conversion blew up before you empty the trash.
+
 ```{important}
 The record keeps the path **inside the collection folder** that was set when the file was trashed, and the Trash page and `bdnex trash`
 show it under the collection folder you have **now**. A record made while another collection folder was set (a test copy, say), or
