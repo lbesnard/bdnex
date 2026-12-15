@@ -39,7 +39,7 @@ Read more: [Checking the matches](checking-matches.md), [Duplicates, versions an
 | Confirm many matches at once by comparing covers (pairs side by side) | ➖ | ✅ Library, fourth view button |
 | Choose which edition (original, reprint) a file is | `check --editions` (`--fix` records the clear ones) | ✅ file card, *Choose the edition…* |
 | Search another album, link by address, link a whole series | `import --album` (one file) | ✅ Library view |
-| Link a file to Comic Vine | ➖ | ✅ Library view |
+| Link a file to Comic Vine | `import --album ADDRESS` (one issue) | ✅ Library view (an issue, or a whole volume) |
 | Candidates for a file | `candidates` | ✅ Library view |
 | Confirm a match | `mark`, `review` | ✅ Library view |
 | Mark (tick) several files | `mark` | ✅ Library view (tick) |

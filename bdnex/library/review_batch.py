@@ -242,16 +242,6 @@ def link_info(library: Library, row: Row, info, url: Optional[str] = None) -> in
     return album_id
 
 
-def read_bdtheque(settings, address: str, path: str):
-    """The album a bdtheque.com series page stands for, for the file at ``path`` (the volume is the one in its name): the page from the
-    library, or fetched once with the configured fetcher and stored. Its own writable library: slow when it fetches, run it in a thread."""
-    from bdnex.importer import bdtheque
-    from bdnex.importer.folders import title_and_volume
-
-    with Library.for_settings(settings) as library:
-        return bdtheque.create(library, settings).album_info(address, title_and_volume(path)[1])
-
-
 class NoVolumeFound(Exception):
     """A series page was read, but none of the files finds its volume in it: the message says what each side has.
 

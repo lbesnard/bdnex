@@ -149,6 +149,30 @@ mysource = "mysource:create_source"
 
 After `pip install`, `source: mysource` works. A built-in source with the same name always wins.
 
+## Sources you give an address to
+
+A second, smaller kind of source has no list to match file names against: the person gives the address of a page (**Match with a different
+album…** on the web page, or `bdnex import --album ADDRESS FILE`). bdtheque.com and Comic Vine are built on it
+(`bdnex.importer.source.AddressSource`). The factory is called as `factory(settings)` and returns an object with:
+
+| Member | What it does |
+|---|---|
+| `name` | stored as `AlbumInfo.source` |
+| `claims(text)` | is `text` an address of this source? |
+| `canonical(text)` | that address in its one form |
+| `propose(text, paths)` | a `Proposal`: which `Offer` each file would get, and the other albums of the address |
+| `album(target, path)` | the `AlbumInfo` of an offer (or of the address of one album) |
+| `cover(info)` (optional) | save the album's cover in `cover.dir`, return its relative path |
+
+Raise `ValueError` or `SourceError` with a sentence for the person. Declare the factory in the `bdnex.address_sources` group:
+
+```toml
+[project.entry-points."bdnex.address_sources"]
+mysite = "mypackage.mysite:create_addresses"
+```
+
+A plugin that does not load is left out with a warning.
+
 ## The Bédéthèque source
 
 `bdnex.importer.bedetheque`:

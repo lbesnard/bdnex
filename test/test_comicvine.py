@@ -190,3 +190,21 @@ def test_a_failure_of_comic_vine_is_said_in_a_sentence(tmp_path, monkeypatch, na
     monkeypatch.setattr(comicvine, "client", lambda settings: Failing())
     with pytest.raises(comicvine.ComicvineError, match=said):
         comicvine.search_volumes(settings(tmp_path), "fell")
+
+
+def test_import_album_takes_a_comic_vine_issue_address(tmp_path, make_cbz, monkeypatch, capsys):
+    """The command line links a file to an issue by its address, as it does with a bdtheque.com page."""
+    import io
+
+    from bdnex.library import AlbumInfo, Library
+    from bdnex.ui import import_cmd
+
+    found = AlbumInfo("comicvine", "111", "Feral City", url="https://comicvine.gamespot.com/x/4000-111/", volume=1)
+    monkeypatch.setattr(comicvine, "read_issue", lambda settings, text: found)
+    conf = settings(tmp_path)
+    path = make_cbz("Feral City - T01.cbz", pages=2)
+    monkeypatch.setattr(import_cmd.context, "settings", lambda *args, **kwargs: conf)
+    out = io.StringIO()
+    assert import_cmd.run([str(path), "--album", "https://comicvine.gamespot.com/x/4000-111/"], out=out, configure_logging=False) == 0
+    with Library.for_settings(conf) as library:
+        assert library.get_album(library.get_file(path)["album_id"])["title"] == "Feral City"

@@ -8,7 +8,8 @@ import sys
 
 from bdnex.config import ConfigError
 from bdnex.fetchers import FetcherError
-from bdnex.importer.registry import UnknownSource, create_source
+from bdnex.importer.registry import UnknownSource, address_source_for, create_source
+from bdnex.importer.source import SourceError, link_file
 from bdnex.importer.session import (ALREADY, DUPLICATE, FAILED, OUTCOME_LABELS, PARTIAL, PRETEND, SKIPPED, TAGGED,
                                     ImportSession, NeedsTerminal)
 from bdnex.library import Library
@@ -73,9 +74,8 @@ def build_parser() -> argparse.ArgumentParser:
                             "`bdnex move staged:true` places them later")
     parser.add_argument("--album", metavar="ADDRESS|NUMBER",
                         help="use this Bédéthèque album for the one file given (its page address, or its number), or the album of a "
-                             "bdtheque.com series page (its address), instead of "
-                             "searching: nothing is asked, and a file already imported is redone. `bdnex candidates` finds "
-                             "the numbers")
+                             "bdtheque.com series page or a Comic Vine issue (its address), instead of searching: nothing is asked, and a "
+                             "file already imported is redone. `bdnex candidates` finds the numbers")
     parser.add_argument("--keep-both", action="store_true",
                         help="with --album: link the file even when the album already has another file; this one becomes "
                              "a spare version (`bdnex duplicates`). Only the library changes, no file is touched")
@@ -144,24 +144,26 @@ def _under_collection(path: str, settings) -> str:
     return candidate if os.path.exists(candidate) else path
 
 
-def _link_bdtheque(args, settings, library, out) -> int:
-    """``--album`` with the address of a bdtheque.com series page: the page is read (fetched once, kept), the file is linked to its album."""
-    from bdnex.importer import bdtheque
-    from bdnex.importer.folders import title_and_volume
-
+def _link_by_address(args, source, library, out) -> int:
+    """``--album`` with the address of a page of a source that is given addresses (bdtheque.com, Comic Vine, a plugin): the page is read, the
+    file is linked to its album."""
     path = args.paths[0]
     if not os.path.isfile(path):
         print(f"{path}: no such file", file=sys.stderr)
         return 2
     if args.pretend:  # a preview reads no page and writes nothing
-        print(f"Would read {bdtheque.canonical(args.album)} and link {path} to its album", file=out)
+        print(f"Would read {source.canonical(args.album)} and link {path} to its album", file=out)
         return 0
     try:
-        info = bdtheque.create(library, settings).album_info(args.album, title_and_volume(path)[1])
-    except (ValueError, FetcherError, OSError, RuntimeError) as err:
+        info = source.album(args.album, path)
+    except (SourceError, ValueError, FetcherError, OSError, RuntimeError) as err:
         print(f"Could not read {args.album}: {err}", file=sys.stderr)
         return 1
-    bdtheque.link_file(library, path, info)
+    album_id = link_file(library, path, info)
+    if hasattr(source, "cover"):
+        kept = source.cover(info)
+        if kept:
+            library.set_cover_file(album_id, kept)
     print(f"{path} -> {info.title} ({info.url}); `bdnex write` puts the metadata in the file.", file=out)
     return 0
 
@@ -241,10 +243,9 @@ def execute(args: argparse.Namespace, out=sys.stdout, configure_logging: bool = 
     # a preview creates, migrates and changes nothing: it reads the library read-only, or looks at an empty one in memory
     with Library.for_settings(settings, readonly=args.pretend and exists, ephemeral=args.pretend and not exists) as library:
         if args.album:
-            from bdnex.importer import bdtheque
-
-            if bdtheque.is_address(args.album):
-                return _link_bdtheque(args, settings, library, out)
+            by_address = address_source_for(settings, args.album)
+            if by_address:
+                return _link_by_address(args, by_address, library, out)
         try:
             source = create_source(settings.source, library, settings)
         except (UnknownSource, FetcherError, TypeError) as err:

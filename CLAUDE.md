@@ -15,7 +15,8 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
   `test/test_layers.py`). What both need lives in the core (`describe.py`, `pictures.py`, `library/edits.py`).
 - `bdnex/importer/`: `matching.py` (fuzzy), `ranker.py` (a learned second opinion on the candidates: it only reorders and asks, never raises a score; weights `conf/ranker.json`, `tools/rank_weights.py`), `folders.py` (series/versions/unclear), `pipeline.py`, `session.py` (the import loop,
   split in `session_early.py`, `session_covers.py`, `session_vote.py`, `session_types.py`), `confirm.py`, `covers.py`,
-  `candidates.py`, `album_search.py`, `mirror.py`, `source.py` + `registry.py` (the source plugin contract,
+  `candidates.py`, `album_search.py`, `mirror.py`, `source.py` + `registry.py` (the plugin contracts: matching sources, and sources you
+  give an address to, as `bdtheque.py` and `comicvine.py`;
   `docs/dev/plugins.md`), `bedetheque/` (the built-in source).
 - `bdnex/organizer/`: `organizer.py` (write/move/repair; `process` is a few small steps, keep it that way), `archive.py`
   (lossless CBZ/CBR/PDF), `comicinfo.py`, `template.py`. Also `bdnex/fileops.py` (see Safety rules), `bdnex/trash.py`, `versions.py`, `komga.py`, `parallel.py`.

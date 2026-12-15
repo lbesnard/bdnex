@@ -28,6 +28,11 @@ One interface: the web page. The command line stays the core, and the page runs 
   `GET /api/jobs?before=&limit=` returns `{items, more}`.
 - **New on the web page:** the tasks *Check the matches against their album pages* and *Measure how sharp the files are*, and
   **Show only the ticked** in the Library.
+- **New: `bdnex import --album` takes a Comic Vine issue address** too.
+- **New: sources you give an address to are plugins** (`bdnex.address_sources` entry points): bdtheque.com and Comic Vine are built on it
+  ([writing a source](dev/plugins.md)).
+- **Fixed:** in the Library's list view, Shift-click on a tick box ticked the range but not the box you clicked, and Ctrl-click on a box did
+  nothing.
 - **Fixed:** applying a suggestion on a group of duplicates (main file and spare versions) is now written in one step.
 - **Internal:** the API is one router per topic, tasks give commands their options by name (not as command lines), and the core
   (`library/`, `importer/`, `organizer/`) no longer imports the command line.

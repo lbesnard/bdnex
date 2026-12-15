@@ -51,6 +51,10 @@ Issues = "https://github.com/lbesnard/bdnex/issues"
 [project.entry-points."bdnex.sources"]
 bedetheque = "bdnex.importer.bedetheque:create_source"
 
+[project.entry-points."bdnex.address_sources"]
+comicvine = "bdnex.importer.comicvine:create_addresses"
+bdtheque = "bdnex.importer.bdtheque:create_addresses"
+
 [project.scripts]
 bdnex = "bdnex.ui:main"
 
