@@ -7,9 +7,8 @@ import zlib
 
 import yaml
 
-from bdnex.importer import covers
-from bdnex.library import AlbumInfo, Library
-from bdnex.ui import completion_cmd, ls_cmd, series_cmd, stats_cmd, thumbnail
+from bdnex.library import Library
+from bdnex.ui import completion_cmd, ls_cmd, series_cmd, thumbnail
 
 from test_ls_cmd import setup  # noqa: F401,E402  (the fixture: a library with three files, one of them unmatched)
 
@@ -78,22 +77,6 @@ def test_the_scripts_split_file_names_at_newlines_only_and_zsh_loads_compinit_fi
     assert "local IFS=$'\\n'" in bash and "mapfile -t" not in bash.replace("`mapfile`", "")
     zsh = completion_cmd.script("zsh")
     assert zsh.index("compinit") < zsh.index("bashcompinit")
-
-
-# ------------------------------------------------------------------ pictures
-def test_a_picture_whose_header_promises_gigabytes_is_refused_before_it_is_opened():
-    assert covers.image_size(png_header(600, 900)) == (600, 900)
-    bomb = png_header(30000, 30000)
-    try:
-        covers.check_cover_image(bomb)
-    except covers.CoverError as err:
-        assert "not opened" in str(err)
-    else:
-        raise AssertionError("a 900-megapixel picture was accepted")
-    assert thumbnail.small_png(bomb) is None  # the terminal picture never decodes it either
-    from bdnex.ui import cover_text
-
-    assert cover_text.half_blocks(bomb) is None
 
 
 def test_the_tmux_setting_is_asked_once_per_session(monkeypatch):

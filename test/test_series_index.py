@@ -79,23 +79,3 @@ def test_init_reads_the_index_and_can_skip_it(tmp_path, monkeypatch):
     assert "31 series in the index" in out.getvalue() and "albums in the list" not in out.getvalue()
     with Library(str(tmp_path / "lib.sqlite"), readonly=True) as library:
         assert library.series_index_count("bedetheque") == 31
-
-
-def test_review_search_lists_series_beside_albums(tmp_path):
-    from bdnex.importer.source import Candidate
-    from bdnex.ui.review_tui import SourceHub, fuzzy_search
-
-    class Source:
-        def catalogue(self):
-            return [Candidate("9", "https://www.bedetheque.com/BD-Nains-Tome-1-Redwin-9.html", "nains 1", 1)]
-
-        def series_catalogue(self):
-            return [Candidate("47467", "https://www.bedetheque.com/serie-47467-BD-Nains.html", "Les Nains", None)]
-
-    hub = SourceHub(Source())
-    hub.ready.result()
-    plain, _ = fuzzy_search(hub, "nains")
-    assert [c.source_id for c, _ in plain] == ["9"]
-    both, _ = fuzzy_search(hub, "nains", series=True)
-    assert {c.source_id for c, _ in both} == {"9", "47467"}
-    hub.close()

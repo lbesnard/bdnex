@@ -15,7 +15,7 @@ from __future__ import annotations
 import bisect
 import json
 import os
-from typing import Any, Optional
+from typing import Optional
 
 from bdnex import ratings
 from bdnex import quality as _quality
@@ -113,12 +113,6 @@ def link_sql(strong: float) -> str:
     import recorded no score; it is most of a library that was matched with ``--album``), ``auto matched`` (the import's score is strong) or ``medium match``."""
     return (f"(CASE WHEN f.album_id IS NULL THEN 'no album' WHEN a.source = 'manual' THEN 'manual' WHEN f.review IS NOT NULL THEN 'doubtful' "
             f"WHEN {SCORE_SQL} IS NULL THEN 'manual' WHEN {SCORE_SQL} >= {float(strong)} THEN 'auto matched' ELSE 'medium match' END)")
-
-
-def link_of_file(library, file_id: int, strong: float) -> tuple[str, Optional[float]]:
-    """``(link word, import score)`` of one file as the library says now (after a link, a fetch): the same SQL as the lists."""
-    row = library.conn.execute(f"SELECT {link_sql(strong)}, {SCORE_SQL} {JOINS} WHERE f.id = ?", (file_id,)).fetchone()
-    return (row[0], row[1]) if row else ("no album", None)
 
 
 def settled_by_you(library, file_ids: list[int], strong: float) -> set[int]:
@@ -266,17 +260,6 @@ def plan(library, settings, only: Optional[set[int]] = None, files: Optional[lis
     return found
 
 
-def plan_counts(planned: dict[int, str], levels: dict[int, str]) -> dict[str, list[int]]:
-    """``{planned folder: [files, confirmed, red, orange, cyan]}``, the shape ``folders.build`` reads: the tree of where a move would put things."""
-    counts: dict[str, list[int]] = {}
-    slot = {"green": 1, "red": 2, "orange": 3, "cyan": 4}
-    for file_id, dest in planned.items():
-        entry = counts.setdefault(os.path.dirname(dest), [0, 0, 0, 0, 0])
-        entry[0] += 1
-        entry[slot.get(levels.get(file_id, "cyan"), 4)] += 1
-    return counts
-
-
 def checked_ids(library) -> set[int]:
     return {r[0] for r in library.conn.execute("SELECT file_id FROM file_attrs WHERE key = ? AND value != 'unlink'", (CHECKED,))}
 
@@ -336,11 +319,6 @@ def fill_destinations(library, settings, rows) -> None:
         return
     for row in missing:
         row.dest = found.get(row.file_id, "")
-
-
-def rows_for(library, settings, kind: str, value: Any, planned: Optional[dict[int, str]] = None, limit: int = LIMIT, offset: int = 0) -> Batch:
-    """The rows of one selection (``limit`` of them from ``offset``, in path order); ``.total`` is how many there are in all."""
-    return rows_for_many(library, settings, [(kind, value)], planned, limit, offset)
 
 
 def _planned_rows(library, ids: list[int], planned: dict[int, str], limit: int, offset: int = 0, strong: float = 90.0) -> Batch:

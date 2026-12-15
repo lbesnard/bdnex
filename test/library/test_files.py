@@ -1,5 +1,4 @@
 import os
-import zipfile
 
 import pytest
 
@@ -75,19 +74,6 @@ def test_add_file_records_checksum(lib, make_cbz):
     assert row["corrupted"] == 0 and row["album_id"] is None
 
 
-def test_refresh_after_write_updates_md5_and_metadata_flag(lib, make_cbz):
-    path = make_cbz()
-    lib.add_file(path)
-    before = lib.get_file(path)
-    with zipfile.ZipFile(path, "a") as zf:
-        zf.writestr("ComicInfo.xml", "<ComicInfo/>")
-    lib.refresh_file(path)
-    after = lib.get_file(path)
-    assert after["md5"] != before["md5"] and after["md5"] == file_md5(path)
-    assert after["has_metadata"] == 1
-    assert after["id"] == before["id"]
-
-
 def test_readd_keeps_album_link(lib, make_cbz):
     album_id = lib.add_album(AlbumInfo("s", "1", "T"))
     path = make_cbz()
@@ -120,18 +106,6 @@ def test_scan_counts_and_rescan(lib, make_cbz, tmp_path):
     assert lib.scan(tmp_path) == {"added": 3, "updated": 0, "corrupted": 1}
     assert lib.scan(tmp_path) == {"added": 0, "updated": 3, "corrupted": 1}
     assert lib.stats()["files"] == 3
-
-
-def test_duplicate_files_by_checksum(lib, make_cbz, tmp_path):
-    a = make_cbz("a.cbz")
-    b = str(tmp_path / "copy.cbz")
-    with open(a, "rb") as src, open(b, "wb") as dst:
-        dst.write(src.read())
-    make_cbz("other.cbz", pages=5)
-    lib.scan(tmp_path)
-    groups = lib.duplicate_files()
-    assert len(groups) == 1
-    assert {f["path"] for f in groups[0]} == {a, b}
 
 
 def test_set_file_album_and_remove(lib, make_cbz):

@@ -56,22 +56,6 @@ class Row:
     stored_folder: str = ""  # the whole folder as the library stores it: what the tree and a folder selection go by (set by `browse`)
 
 
-def is_confirmed(row: "Row") -> bool:
-    """Did you confirm the file (kept its match, linked it, or said it has no album online): this session, or in an earlier run. An unlink is not one."""
-    if row.status:
-        return row.status in ("keep", "linked", "left")
-    return (row.previous or "").split(":")[0] in ("keep", "leave", "other")
-
-
-def unconfirm(library: Library, row: "Row") -> None:
-    """Take your confirmation back: the file is as it was before you decided (its link and flag are left as they are)."""
-    if row.file_id is None:
-        row.file_id = (library.get_file(row.path) or {}).get("id")
-    if row.file_id is not None:
-        library.remove_attr("file", row.file_id, CHECKED)
-    row.status, row.previous = "", ""
-
-
 def destination_of(library: Library, settings, file: dict, album_id: Optional[int]) -> str:
     """Where ``bdnex move`` would put the file, relative to the collection: the template of the album's kind (or the first matching
     rule), the extension it would have. Offline and read-only; ``""`` when there is no album or no collection, ``"?"`` when the template
@@ -226,16 +210,6 @@ def decide(library: Library, row: Row, action: str, album_id: Optional[int] = No
         library.set_attr("file", row.file_id, CHECKED, value)
 
 
-def link_to(library: Library, row: Row, url: str, keep_both: bool = False) -> tuple[bool, str]:
-    """Link the file to the album at ``url`` (as ``bdnex import --album --database-only`` does) and record it. A refusal
-    (the album already has another file) changes nothing and says so."""
-    from bdnex.ui import verdicts
-
-    before = (library.get_file(row.path) or {}).get("album_id")
-    verdicts.rematch(row.path, url, keep_both)
-    return finish_link(library, row, before)
-
-
 def link_now(library: Library, row: Row, candidate) -> int:
     """Write the link at once, before anything is fetched: the album from the address (a record of what the list says,
     when the library has none yet), the file linked to it (a spare version when it already has another file), the
@@ -276,76 +250,6 @@ def read_bdtheque(settings, address: str, path: str):
 
     with Library.for_settings(settings) as library:
         return bdtheque.create(library, settings).album_info(address, title_and_volume(path)[1])
-
-
-def record_manual(library: Library, row: Row, album_id: int) -> None:
-    """The file was linked to an album written by hand (``library.manual``): the row shows it and the decision is saved."""
-    from bdnex.ui.describe import label
-
-    album = library.get_album(album_id) or {}
-    row.album, row.album_id, row.album_url = label(album), album_id, None
-    row.facts = facts_of(album, library.get_file(row.path))
-    row.cover, row.score, row.kind, row.why, row.link = None, None, "ok", ["+ written by you"], "manual"
-    decide(library, row, "other", album_id)
-    row.message = f"linked to {row.album} (written by hand)"
-
-
-def finish_link(library: Library, row: Row, before: Optional[int], url: Optional[str] = None) -> tuple[bool, str]:
-    """After the import of ``link_to`` ran (maybe in another thread): did the file's album change? Record it if so."""
-    from bdnex.ui.describe import label
-
-    now = (library.get_file(row.path) or {}).get("album_id")
-    already = url is not None and now is not None and ((library.get_album(now) or {}).get("url") or "") == url  # it was linked to it already
-    if now is None or (now == before and not already):
-        row.message = "refused: the album may already have another file (`bdnex duplicates`)"
-        return False, row.message
-    album = library.get_album(now) or {}
-    row.album, row.album_id, row.album_url = label(album), now, album.get("url")
-    row.facts = facts_of(album, library.get_file(row.path))
-    row.score, row.kind, row.link = None, "ok", "manual"  # chosen by you: the old doubt is not this link
-    decide(library, row, "other", now)
-    row.message = f"linked to {row.album}"
-    return True, row.message
-
-
-def cover_files(library: Library, settings, row: Row):
-    """``(path, format, saved cover path or None)``: what the cover popup shows (the library is read here, in the caller's thread)."""
-    from bdnex.importer import covers
-
-    file = library.get_file(row.path) or {}
-    saved = None
-    album = library.get_album(row.album_id) if row.album_id is not None else None
-    if album:
-        kept = album.get("cover_file")
-        saved = (settings.cover_path / kept) if kept else None
-        if saved is None or not saved.exists():
-            found = covers.find_cover(settings.cover_path, album["source"], album["source_id"])
-            saved = (settings.cover_path / found) if found else None
-        if saved is not None and not saved.exists():
-            saved = None
-    return row.path, file.get("format") or os.path.splitext(row.path)[1].lstrip(".").lower(), saved
-
-
-def read_covers(path: str, fmt: str, saved) -> tuple[Optional[bytes], Optional[bytes], str]:
-    """The file's first page and the album's saved cover (no request, no library), and what could not be read."""
-    from bdnex.importer import covers
-
-    notes = []
-    local = online = None
-    try:
-        local = covers.front_cover(path, fmt)
-        if local is None:
-            notes.append("the file's first page could not be read")
-    except Exception as err:  # a disk not mounted, a damaged archive
-        notes.append(f"the file's cover could not be read ({err})")
-    if saved is None:
-        notes.append("the album's cover is not saved (`bdnex import --fetch` or `candidates --cover` saves it)")
-    else:
-        try:
-            online = saved.read_bytes()
-        except OSError as err:
-            notes.append(f"the album's cover could not be read ({err})")
-    return local, online, "; ".join(notes)
 
 
 class NoVolumeFound(Exception):
@@ -453,17 +357,7 @@ def propose_for_series(source, candidate, paths: list[str]):
     return folders.propose_for_series(source, series.source_id, series.name, paths, {})
 
 
-def refresh_link(library: Library, row: Row, strong: float) -> None:
-    """After the page and cover came: the score and the Link word as the library has them now (the import may have recorded a score, or doubted the link again)."""
-    row.file_id = row.file_id or (library.get_file(row.path) or {}).get("id")
-    if row.file_id is None:
-        return
-    from bdnex.library import browse
-
-    row.link, score = browse.link_of_file(library, row.file_id, strong)
-    row.score = score
-    if row.link == "doubtful":
-        row.kind = "wrong"
+AUTHOR_ROLES = ("Writer", "Scénario", "Artist", "Penciller", "Dessin")
 
 
 AUTHOR_ROLES = ("Writer", "Scénario", "Artist", "Penciller", "Dessin")
@@ -471,7 +365,7 @@ AUTHOR_ROLES = ("Writer", "Scénario", "Artist", "Penciller", "Dessin")
 
 def known_about(library, source: str, source_id: str, series: bool = False) -> tuple[str, str]:
     """``(author, year)`` of an album (or, for a series, of its first fetched album) when the library already has its page, else ``("", "")``:
-    what the search list of the review screen shows beside a name. No request: the library only."""
+    what the album search of the web page shows beside a name. No request: the library only."""
     try:
         if series:
             row = library.conn.execute(

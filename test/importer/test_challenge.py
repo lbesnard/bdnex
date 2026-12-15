@@ -57,13 +57,6 @@ def test_a_challenge_stored_by_an_earlier_version_is_dropped_and_fetched_again()
     assert b"Just a moment" not in lib.cache_get("bedetheque", "album", ALBUM_URL)
 
 
-def test_a_saved_page_that_is_the_challenge_is_refused():
-    src, lib = source(FakeWeb())
-    with pytest.raises(BlockedError, match="saved page"):
-        src.album_info_from_html(CHALLENGE.decode(), ALBUM_URL)
-    assert lib.cache_get("bedetheque", "album", ALBUM_URL) is None
-
-
 def test_sitemaps_are_not_checked_for_challenges():
     # they are XML, and a huge one must not be scanned or refused because of a marker-like word
     src, lib = source(lambda url: b"<urlset><url><loc>https://x/BD-Just-a-moment-1.html</loc></url></urlset>")

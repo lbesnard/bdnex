@@ -912,16 +912,6 @@ class Bedetheque:
             info.extra = {**(info.extra or {}), "partial": True, "series_page_missing": True}
         return info
 
-    def album_info_from_html(self, html: str, url: str) -> AlbumInfo:
-        """Use a page saved from a browser (the site blocks scripted page requests).
-
-        The page is stored in the cache, so later ``album_info(url)`` calls work
-        offline.
-        """
-        if looks_blocked(200, html.encode("utf-8", errors="replace")):
-            raise BlockedError(f"{url}: the saved page is an anti-bot challenge page, not the album page")
-        self.library.cache_put(SOURCE, "album", url, html)
-        return self.album_info(url)
 
     def stop_requests(self) -> None:
         """The import is being stopped (Ctrl-C): the waiting and queued requests give up, only the ones in flight end."""

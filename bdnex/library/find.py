@@ -77,12 +77,6 @@ def _rows(library, strong: float) -> list[tuple]:
     return rows
 
 
-def find_files(library, settings, text: str, limit: int = 30) -> tuple[int, list[dict]]:
-    """``(how many files match, the best ``limit`` of them)``: ``{file_id, name, folder, album, level}`` each."""
-    total, items, _ = search(library, settings, text, limit)
-    return total, items
-
-
 FOLDERS_MAX = 3000  # the folders of the matches that are sent (a page hides the other folders of its tree)
 
 

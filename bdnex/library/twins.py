@@ -19,7 +19,7 @@ import os
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from bdnex import trash, versions
+from bdnex import versions
 from bdnex.formatting import human_size
 
 
@@ -28,19 +28,6 @@ class Twin:
     path: str
     facts: versions.FileFacts
     main: bool  # the file `bdnex move` keeps in the collection (not a spare version)
-
-
-def twins_of(library, path: str) -> list[Twin]:
-    """The files linked to the same album as ``path`` (itself included), the main one first. Empty: no album, or the only file."""
-    file = library.get_file(path)
-    if not file or file.get("album_id") is None:
-        return []
-    rows = library.files_for_album(file["album_id"])
-    if len(rows) < 2:
-        return []
-    found = [Twin(row["path"], versions.facts_of(library, row["path"]), not row.get("spare")) for row in rows]  # (paths are absolute here)
-    found.sort(key=lambda twin: (not twin.main, twin.path))
-    return found
 
 
 def facts_lines(twin: Twin, root: Optional[str] = None) -> list[str]:
@@ -71,30 +58,6 @@ def verdict(twins: list[Twin], prefer: list[str]) -> list[str]:
         better = "the main file" if comparison.suggestion == versions.KEEP_EXISTING else "the other file"
         lines.append(f"{other.facts.name}: {said}; better: {better} ({comparison.reason})")
     return lines
-
-
-def make_main(library, path: str) -> int:
-    """Make ``path`` the main file of its album: the others become spare versions. Returns how many files changed."""
-    file = library.get_file(path)
-    if not file or file.get("album_id") is None:
-        raise ValueError("this file has no album")
-    changed = 0
-    with library.change():  # never saved half way: an album with two main files, or none
-        for row in library.files_for_album(file["album_id"]):
-            spare = 0 if row["path"] == path else 1
-            if bool(row.get("spare")) != bool(spare):
-                library.set_file_fields(row["path"], spare=spare)
-                changed += 1
-    return changed
-
-
-def trash_file(library, settings, path: str, reason: str = "a true duplicate (review screen)") -> int:
-    """Move the file to the trash (``bdnex trash --restore`` brings it back); the album and the other files stay. Returns the trash id."""
-    file = library.get_file(path)
-    if file is None:
-        raise KeyError(f"{path} is not in the library")
-    # (the main file leaving its album is settled by the library itself: `Library.remove_file` makes the best spare file the main one)
-    return trash.move_to_trash(library, settings, path, reason, row=file)
 
 
 def keep_as_version(library, path: str, relation: str = "version", note: str = "", other_is_parent: bool = True) -> int:
@@ -190,32 +153,3 @@ def same_album(library, file: dict[str, Any]) -> Optional[dict[str, Any]]:
             "files": [{**_file_ref(library, row), "current": row["id"] == file["id"]} for row in files],
             "version_of": linked(related["parent"]) if related["parent"] else None,
             "versions": [linked(child) for child in related["children"]]}
-
-
-def same_album_lines(info: Optional[dict[str, Any]]) -> list[str]:
-    """The same, as lines of text (the review screen): the other files of the album, what it is a version of, its versions."""
-    if not info:
-        return []
-    lines = []
-    others = [f for f in info["files"] if not f.get("current")]
-    if others:
-        lines.append("Same album, " + info["album"]["label"] + ": " + "; ".join(f"{f['name']} ({'spare' if f['spare'] else 'main'})" for f in others))
-    if info["version_of"]:
-        v = info["version_of"]
-        lines.append(f"This album is a {v['relation']} of {v['label']}: " + (", ".join(f["name"] for f in v["files"]) or "no file"))
-    for v in info["versions"]:
-        lines.append(f"A {v['relation']} of this album: {v['label']}: " + (", ".join(f["name"] for f in v["files"]) or "no file"))
-    return lines
-
-
-def album_link_lines(library, album_id: Optional[int]) -> list[dict[str, Any]]:
-    """The version/child links of an album as lines the panel can show."""
-    if album_id is None:
-        return []
-    related = library.related_albums(album_id)
-    found = []
-    if related["parent"]:
-        found.append({"text": f"{related['parent']['relation']} of album {related['parent']['id']}: {related['parent']['title']}"})
-    for child in related["children"]:
-        found.append({"text": f"has a {child['relation']}: album {child['id']}: {child['title']}"})
-    return found

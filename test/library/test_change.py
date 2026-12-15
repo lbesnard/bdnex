@@ -11,7 +11,7 @@ import pytest
 import bdnex
 from bdnex import trash
 from bdnex.config import build_settings
-from bdnex.library import AlbumInfo, Library, twins
+from bdnex.library import AlbumInfo, Library, dupes
 from bdnex.organizer.organizer import FAILED, MOVE, Organizer
 
 
@@ -91,8 +91,10 @@ def test_the_main_file_is_never_changed_half_way(library, make_cbz, monkeypatch)
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(Library, "set_file_fields", dies_at_the_second)
+    rows = [library.file_by_id(library.get_file(path)["id"]) for path in (first, second)]
+    choices = {rows[0]["id"]: {"action": "spare"}, rows[1]["id"]: {"action": "keep"}}
     with pytest.raises(sqlite3.OperationalError):
-        twins.make_main(library, second)
+        dupes.apply(library, build_settings({"config_version": 2, "collection_path": str(Path(library.path).parent)})[0], rows, choices, dupes.key_of(rows))
     assert saved(library, "SELECT COUNT(*) FROM files WHERE spare = 0") == 1
     assert not library.get_file(first)["spare"]  # still the one
 

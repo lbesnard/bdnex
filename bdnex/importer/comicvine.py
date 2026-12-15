@@ -14,7 +14,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Callable, Optional
+from typing import Optional
 
 from bdnex.library.models import AlbumInfo, SeriesInfo
 
@@ -164,14 +164,6 @@ class VolumeAnswer:
     unmatched: list = field(default_factory=list)  # files with no volume number, or a number the volume has no issue for
 
 
-@dataclass
-class IssuesAnswer:
-    """The second step, after the person confirmed: one request per issue (each kept in the cache)."""
-
-    infos: dict = field(default_factory=dict)  # file path -> AlbumInfo
-    stopped: Optional[str] = None  # why it ended before every file was done (the hourly limit, the network)
-
-
 def read_volume(settings, text: str, paths: list[str]) -> VolumeAnswer:
     """One request: the volume and its list of issues. Which issue each file is (by the number in its name) comes from that list, so the person
     can look at the matching and say yes or no before any per-issue request is spent."""
@@ -194,23 +186,6 @@ def read_volume(settings, text: str, paths: list[str]) -> VolumeAnswer:
         else:
             answer.unmatched.append(path)
     return answer
-
-
-def read_issues(settings, answer: VolumeAnswer, paths: list[str], progress: Optional[Callable[[str], None]] = None) -> IssuesAnswer:
-    """One request per file: its issue, in full (credits, date, summary, cover). If the limit or the network stops it, the files done are
-    returned with ``stopped`` saying why."""
-    cv = client(settings)
-    result = IssuesAnswer()
-    for position, path in enumerate(paths, start=1):
-        if progress:
-            progress(f"{answer.name}: issue {position} of {len(paths)}...")
-        try:
-            issue = _call(cv.get_issue, answer.matches[path].id)
-        except ComicvineError as err:
-            result.stopped = str(err)
-            break
-        result.infos[path] = album_info(issue, answer.volume)
-    return result
 
 
 def fetch_cover(settings, info: AlbumInfo) -> Optional[str]:

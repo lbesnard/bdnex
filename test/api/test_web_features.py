@@ -12,7 +12,7 @@ pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from bdnex.api.app import create_app  # noqa: E402
-from bdnex.config import build_settings, load_config  # noqa: E402
+from bdnex.config import load_config  # noqa: E402
 from bdnex.library import AlbumInfo, Library, SeriesInfo  # noqa: E402
 
 HEADERS = {"X-Requested-With": "bdnex"}

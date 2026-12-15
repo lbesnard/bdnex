@@ -263,19 +263,3 @@ def place(settings, path: str, out=sys.stdout) -> int:
             print(aborted_message(path, "move"), file=out)
             return 1
     return report(results, out, settings.collection_path)
-
-
-def run_write(argv: list[str], out=sys.stdout) -> int:
-    return run("write", argv, out)
-
-
-def run_move(argv: list[str], out=sys.stdout) -> int:
-    return run("move", argv, out)
-
-
-def run_convert(argv: list[str], out=sys.stdout) -> int:
-    return run("convert", argv, out)
-
-
-def run_repair(argv: list[str], out=sys.stdout) -> int:
-    return run("repair", argv, out)

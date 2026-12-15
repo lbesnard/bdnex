@@ -38,11 +38,6 @@ def version_labels(settings, library) -> list[str]:
     return names
 
 
-def is_new(settings, library, name: str) -> bool:
-    name = clean(name)
-    return bool(name) and name.casefold() not in {known.casefold() for known in version_labels(settings, library)}
-
-
 def remember(library, name: str) -> bool:
     """Keep ``name`` for next time. ``False``: it was known already. A name that cannot be a part of a title is refused (``ValueError``)."""
     name = clean(name)

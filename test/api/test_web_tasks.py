@@ -1,7 +1,6 @@
 """More tasks on the web page: convert, reparse, init, trash and reset, with their options checked."""
 
 import os
-import time
 
 import pytest
 

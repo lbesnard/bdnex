@@ -142,32 +142,9 @@ def test_list_as_json_gives_the_reason_for_a_script(matched):
     assert [d["path"] for d in data] == [bad] and "looks doubtful" in data[0]["why"]
 
 
-def test_a_batch_of_zero_is_refused_not_read_as_no_batch(flagged):
-    out = io.StringIO()
-    assert review_cmd.run(["--batch", "0"], out=out) == 2  # it used to fall through to `--auto`-less single review
-
-
-def test_review_alone_asks_one_file_at_a_time_and_the_screen_is_bdnex_or_batch(flagged, monkeypatch):
-    import sys
-
-    seen = []
-    monkeypatch.setattr(review_cmd, "_batch", lambda args, settings, out: seen.append(args.batch) or 0)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
-    assert review_cmd.run([], out=io.StringIO(), prompter=Choosing("skip", "skip", "skip")) == 0 and seen == []  # not the screen
-    assert review_cmd.run(["--batch", "20"], out=io.StringIO()) == 0 and seen == [20]
-    assert review_cmd.run(["--unmatched"], out=io.StringIO()) == 0 and seen == [20, 50]  # a screen option asks for it, 50 files a batch
-    assert review_cmd.run(["--list"], out=io.StringIO()) == 0 and seen == [20, 50]  # --list and --auto never open it
-
-
 def test_no_tui_is_gone(flagged):
     with pytest.raises(SystemExit):
         review_cmd.run(["--no-tui"], out=io.StringIO())
-
-
-def test_the_screen_options_need_a_terminal(matched, capsys):
-    assert review_cmd.run(["--unmatched"], out=io.StringIO()) == 2  # pytest has no terminal: no screen
-    assert "is a screen" in capsys.readouterr().err
 
 
 def test_check_matches_can_be_narrowed_by_a_query(matched):

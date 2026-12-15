@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from bdnex.importer.bedetheque import Bedetheque
-from bdnex.importer.session import ALREADY, PARTIAL, PRETEND, SKIPPED, TAGGED
+from bdnex.importer.session import ALREADY, SKIPPED, TAGGED
 from bdnex.library import Library
 from bdnex.ui import import_cmd, init_cmd
 from bdnex.formatting import human_duration

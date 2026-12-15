@@ -144,7 +144,12 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
         found_series, more = listing.search_series(q, limit) if series else ([], 0)
         # each kind is searched on its own, so a name with many series cannot push every album out of the best `limit` (as the screen does)
         merged = sorted([(c, s, "series") for c, s in found_series] + [(c, s, "album") for c, s in found_albums], key=lambda hit: -hit[1])[:limit]
-        return {"count": total + more, "items": [hit_json(c, s, kind) for c, s, kind in merged]}
+        items = [hit_json(c, s, kind) for c, s, kind in merged]
+        with Library.for_settings(settings, readonly=True) as lib:
+            for item, (candidate, _, kind) in zip(items, merged):
+                author, year = batch.known_about(lib, "bedetheque", candidate.source_id, series=kind == "series")
+                item["about"] = ", ".join(part for part in (author, year) if part)  # (empty until its page was read once)
+        return {"count": total + more, "items": items}
 
     @app.get("/api/browse/candidates", dependencies=guarded,
              summary="The albums one file could be, best first, with where each score comes from (the screen's `t`; what `bdnex candidates` lists)")

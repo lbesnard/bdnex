@@ -147,8 +147,8 @@ def test_the_quality_filter_lists_the_files_by_tier_and_the_query_finds_them(lib
     settings = build_settings({"config_version": 2, "collection_path": str(root)})[0]
     found = dict(browse.facets(lib)["Quality"])
     assert found == {"low": 1, "fair": 1, "good": 0, "high": 1, "not measured": 1}
-    assert [r.path for r in browse.rows_for(lib, settings, "facet", ("Quality", "low"))] == [made["soft.cbz"]]
-    assert browse.rows_for(lib, settings, "facet", ("Quality", "not measured")).total == 1
+    assert [r.path for r in browse.rows_for_many(lib, settings, [("facet", ("Quality", "low"))])] == [made["soft.cbz"]]
+    assert browse.rows_for_many(lib, settings, [("facet", ("Quality", "not measured"))]).total == 1
     assert [r["path"] for r in lib.query(["dpi:..120"], files=True)] == [made["soft.cbz"]]
 
 

@@ -31,7 +31,7 @@ SETTINGS = types.SimpleNamespace(match=types.SimpleNamespace(strong_threshold=90
 
 
 def found(lib, text):
-    return [item["name"] for item in find.find_files(lib, SETTINGS, text)[1]]
+    return [item["name"] for item in find.search(lib, SETTINGS, text)[:2][1]]
 
 
 def test_a_few_letters_in_order_find_the_file(lib):
@@ -58,7 +58,7 @@ def test_letters_together_and_at_the_start_of_words_rank_first():
 
 
 def test_the_result_carries_the_folder_the_album_and_the_colour(lib):
-    count, items = find.find_files(lib, SETTINGS, "nains")
+    count, items = find.search(lib, SETTINGS, "nains")[:2]
     assert count == 1 and items[0]["folder"] == "Series/Nains" and items[0]["album"] == "Nains - T03 - Les nains" and items[0]["level"] in ("red", "cyan", "orange", "green")
 
 
@@ -67,12 +67,12 @@ def test_the_library_is_read_once_until_its_file_changes(tmp_path):
     lib = Library(str(tmp_path / "l.db"), root=tmp_path)
     album = lib.add_album(AlbumInfo("b", "1", "Universal War One", volume=1))
     put(lib, "Series/Universal War One - T01.cbz", album)
-    assert [i["name"] for i in find.find_files(lib, SETTINGS, "universal war")[1]] == ["Universal War One - T01.cbz"]
+    assert [i["name"] for i in find.search(lib, SETTINGS, "universal war")[:2][1]] == ["Universal War One - T01.cbz"]
     reads = []
     lib.conn.set_trace_callback(reads.append)
-    assert find.find_files(lib, SETTINGS, "univ war")[0] == 1 and not reads  # the same file: no SQL at all
+    assert find.search(lib, SETTINGS, "univ war")[:2][0] == 1 and not reads  # the same file: no SQL at all
     put(lib, "Series/Universal War Two - T02.cbz")
-    assert find.find_files(lib, SETTINGS, "universal war")[0] == 2 and reads  # the library changed: read again
+    assert find.search(lib, SETTINGS, "universal war")[:2][0] == 2 and reads  # the library changed: read again
     lib.close()
 
 
@@ -94,4 +94,4 @@ def test_a_credited_name_finds_the_files_of_the_album(lib):
 def test_a_search_typed_without_accents_or_odd_letters_still_matches(lib):
     put(lib, "Series/Étrange/Œuvres de Łódź - Straße.cbz")
     for typed in ("oeuvres lodz strasse", "ŒUVRES łódź", "etrange"):
-        assert any("Œuvres" in i["name"] for i in find.find_files(lib, SETTINGS, typed)[1]), typed
+        assert any("Œuvres" in i["name"] for i in find.search(lib, SETTINGS, typed)[:2][1]), typed

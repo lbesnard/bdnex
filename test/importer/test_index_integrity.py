@@ -6,7 +6,6 @@ import pytest
 from bdnex.importer.bedetheque import Bedetheque, parser, sitemap
 from bdnex.importer.bedetheque.bedetheque import BlockedError, looks_blocked
 from bdnex.library import Library
-from helpers import FakeWeb
 
 
 def urlset(*addresses):

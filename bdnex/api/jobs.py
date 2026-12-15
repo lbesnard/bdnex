@@ -465,8 +465,6 @@ class _Log(io.TextIOBase):
     def __init__(self, job: Job, lock: threading.Lock):
         self.job, self.lock, self._partial = job, lock, ""
 
-    def writable(self) -> bool:
-        return True
 
     def isatty(self) -> bool:
         return False

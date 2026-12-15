@@ -1,10 +1,9 @@
-"""``bdnex review``: the flagged matches, one file at a time in the terminal, both covers side by side. The screen (folders, filters, bulk edits) is `bdnex` alone, or `--batch N`."""
+"""``bdnex review``: the flagged matches, one file at a time in the terminal, both covers side by side."""
 
 from __future__ import annotations
 
 import argparse
 import sys
-from typing import Optional
 
 from bdnex.importer import covers
 from bdnex.library import Library
@@ -27,79 +26,6 @@ def add_candidate_options(parser) -> None:
     from bdnex.ui.verdicts import add_candidate_options as add
 
     add(parser)
-
-
-def saved_place(library) -> Optional[dict]:
-    """Where the review screen was closed (what it showed, the sort, the find boxes, the ticks): ``None`` when it never saved one."""
-    import json
-
-    try:
-        place = (json.loads(library.get_meta("review.view") or "{}") or {}).get("last")
-    except Exception:
-        return None
-    return place if isinstance(place, dict) and place else None
-
-
-def _batch(args, settings, out) -> int:
-    """``--batch N``: the table (Textual) over the next N doubtful files; every decision is saved as it is made."""
-    import sys
-
-    try:
-        from bdnex.ui import review_tui
-    except ImportError:
-        print("`bdnex review --batch` needs Textual (installed with bdnex): `pip install textual`. "
-              "`bdnex review` and `bdnex review --auto` work without it.", file=sys.stderr)
-        return 2
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        print("`bdnex review --batch` is a screen: run it in a terminal (`bdnex review --list` lists the files).", file=sys.stderr)
-        return 2
-    if args.batch < 1:
-        print("--batch takes a number of files, at least 1.", file=sys.stderr)
-        return 2
-    from bdnex.importer.registry import create_source
-    from bdnex.ui import color
-    from bdnex.importer.registry import offline_settings
-
-    if not context.has_library(settings, "nothing to review."):
-        return 1
-    offline = offline_settings(settings)  # searching the list needs no request
-
-    def build_source():
-        """In the thread of the album list: its own read-only library. The album list is loaded later (`SourceHub.load_list`, once the table
-        is on screen)."""
-        own = Library.for_settings(settings, readonly=True)
-        return create_source(settings.source, own, offline), own.close
-
-    with Library.for_settings(settings) as library:
-        try:
-            if not create_source(settings.source, library, offline).is_ready():
-                print("The album list is not downloaded yet: run `bdnex init` first.", file=sys.stderr)
-                return 1
-            if args.query:  # a bad query is said now, not from inside the screen (no query: nothing to check, and the check reads the library)
-                library.query(args.query, files=True, limit=1)
-        except QueryError as err:
-            return context.bad_query(err)
-        except Exception as err:
-            print(err, file=sys.stderr)
-            return 1
-        place = saved_place(library) if args.resume else None
-        if args.resume and not place:
-            print("Nothing to continue yet (the screen saves where you are as you work): starting as usual.", file=sys.stderr)
-        if place and not (args.query or args.unmatched or args.all or args.again):  # what you type now wins over what was saved
-            args.query, args.unmatched = list(place.get("terms") or []), bool(place.get("unmatched"))
-            args.all, args.again = bool(place.get("everything")), bool(place.get("again"))
-        decided = review_tui.run(library, settings, build_source, args.batch, args.query, args.unmatched, args.all, args.again, args.verbose,
-                                  False if args.no_tree else None, place, open_duplicates=args.duplicates)
-    on = color.enabled(out)
-    total = sum(decided.values())
-    parts = ", ".join(f"{n} {what}" for what, n in sorted(decided.items()) if n)
-    print(f"{color.role(str(total), 'count', on)} file(s) checked" + (f" ({parts})" if parts else "") + ".", file=out)
-    left = getattr(review_tui.run, "unfetched", 0)
-    if left:
-        print(color.role(f"{left} linked file(s) have no page or cover yet", "warn", on) + color.hints(": `bdnex import --fetch` gets them.", on), file=out)
-    print(color.hints("Run `bdnex review --batch " + str(args.batch) + "` again to continue; "
-                      "`bdnex import --skipped --auto=all` decides the unlinked ones again.", on), file=out)
-    return 0
 
 
 def _auto(args, settings, out, prompter) -> int:
@@ -184,25 +110,6 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
                              "flag; the ones something contradicts are switched to another album whose cover is clearly "
                              "the file's (see --candidates), else unlinked (`bdnex import --skipped --auto=all` decides "
                              "them again); the ones nothing confirms or contradicts are left as they are")
-    parser.add_argument("--batch", type=int, metavar="N",
-                        help="the size of a batch in the review screen (default 50): the next N files to check: file, folder, album now, "
-                             "match score, cover score; keep, unlink or pick another album from the album list. Every decision "
-                             "is saved at once and the files checked are not shown again: run it again to continue; a query "
-                             "limits the files, as in `bdnex ls --files`")
-    parser.add_argument("--continue", dest="resume", action="store_true",
-                        help="open the review screen where you left it: the folder or filters you were looking at, the page, the sort, the find boxes, "
-                             "the ticks and the query (the columns and panes are always kept). Options you type now win over the saved ones")
-    parser.add_argument("--duplicates", action="store_true",
-                        help="open the review screen on its duplicates screen (`G`): every group of files that look like one book, one at a time; "
-                             "answer each file (keep, spare version, another version, trash), then Enter. `bdnex duplicates --review` is the same")
-    parser.add_argument("--unmatched", action="store_true", help="in the screen: also the files that have no album")
-    parser.add_argument("--no-tree", action="store_true",
-                        help="in the screen: start with the left panel hidden (`f` shows it; the screen remembers how you left it)")
-    parser.add_argument("--all", action="store_true",
-                        help="in the screen: every file of the query, not only the doubtful ones (those come first, then the files "
-                             "without album, then the rest): to look through a series, e.g. `--batch 50 series:batman --all`")
-    parser.add_argument("--again", action="store_true",
-                        help="in the screen: also the files already checked (the table says what you decided then)")
     add_candidate_options(parser)
     parser.add_argument("-y", "--yes", action="store_true", help="with --auto: do not ask for confirmation before unlinking or switching")
     add_pretend(parser, "be settled (with --auto)")
@@ -212,12 +119,6 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
     settings = context.settings()
     if settings is None:
         return 1
-    asked = args.unmatched or args.all or args.again or args.no_tree or args.duplicates
-    screen = args.batch is not None or args.resume or asked  # the screen is `bdnex` alone; these options ask for it from here
-    if screen:  # (`--batch 0` is refused by the screen's own check: it used to be read as 'no batch' and start --auto)
-        if args.batch is None:
-            args.batch = 50
-        return _batch(args, settings, out)
     if args.auto:
         return _auto(args, settings, out, prompter)
     if args.scan:  # the former spelling, kept for a release

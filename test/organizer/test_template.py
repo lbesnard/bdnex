@@ -1,4 +1,3 @@
-import pytest
 
 from bdnex.organizer import template
 

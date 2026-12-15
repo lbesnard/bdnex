@@ -534,13 +534,6 @@ class Library:
                                 f"`bdnex relocate {self.roots[alias]} {path}`")
         return problems
 
-    def root_of(self, path) -> Optional[str]:
-        """The alias of the registered source a path is under (``None``: not under one)."""
-        absolute = os.path.abspath(os.path.expanduser(str(path)))
-        for alias, folder in sorted(self.roots.items(), key=lambda item: -len(item[1])):
-            if absolute == folder or absolute.startswith(folder + os.sep):
-                return alias
-        return None
 
     # ------------------------------------------------------------ origins (copies)
     def record_origin(self, path, origin, size: int, mtime: float) -> None:
@@ -1462,9 +1455,6 @@ class Library:
         row = self.conn.execute("SELECT * FROM files WHERE path = ?", (self._store(path),)).fetchone()
         return self._file_row(row) if row else None
 
-    def refresh_file(self, path) -> int:
-        """Recompute size/md5/... after a file was modified (e.g. tags written)."""
-        return self.add_file(path)
 
     def move_file(self, old_path, new_path, analysed=None) -> None:
         """Record that a file moved/was renamed, and refresh its checksum. ``analysed``: ``analyse_file(new_path)``, when the caller
@@ -1539,14 +1529,6 @@ class Library:
                 counts["corrupted"] += 1
         return counts
 
-    def duplicate_files(self) -> list[list[dict[str, Any]]]:
-        """Groups of files sharing the same checksum."""
-        groups = []
-        for row in self.conn.execute(
-                "SELECT md5 FROM files GROUP BY md5 HAVING COUNT(*) > 1 ORDER BY md5"):
-            groups.append(sorted((self._file_row(r) for r in self.conn.execute(
-                "SELECT * FROM files WHERE md5 = ?", (row["md5"],))), key=lambda r: r["path"]))
-        return groups
 
     # ---------------------------------------------------------------- query
     def query(self, terms: list[str], files: bool = False, limit: int | None = None, light: bool = False) -> list[dict[str, Any]]:
@@ -1661,13 +1643,6 @@ class Library:
         with self.conn:
             self.conn.execute("DELETE FROM source_cache WHERE source = ? AND kind = ? AND url = ?", (source, kind, url))
 
-    def cache_clear(self, source: str, kind: Optional[str] = None) -> int:
-        """Drop cached entries (the ``--fetch --force`` option). Returns rows removed."""
-        sql, params = "DELETE FROM source_cache WHERE source = ?", [source]
-        if kind:
-            sql, params = sql + " AND kind = ?", params + [kind]
-        with self.conn:
-            return self.conn.execute(sql, params).rowcount
 
     # ------------------------------------------------------------ import log
     def log_import(self, path, outcome: str, score: Optional[float] = None,

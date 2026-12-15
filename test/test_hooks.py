@@ -4,7 +4,6 @@ import io
 import sys
 from types import SimpleNamespace
 
-import yaml
 
 from bdnex.ui import hooks
 from helpers import ALBUM_URL  # noqa: F401  (keeps the helpers on the path like the other tests)

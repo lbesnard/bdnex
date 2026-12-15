@@ -128,26 +128,6 @@ def _plain(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", " ", fold(str(value))).strip()
 
 
-def tags_disagree(file: dict[str, Any]) -> list[tuple[str, str, str]]:
-    """Is the match right? The fields where a file's own tags (``says``: series, title, number, year, publisher, writer) disagree with the album it is
-    linked to (``album``): ``[(field, what the file says, what the album says)]``. Nothing is said when one side is empty or one contains the other
-    (the same rule as the web page's, and the Review page's table)."""
-    album, says = file.get("album"), file.get("says") or {}
-    if not album:
-        return []
-    pairs = [("Series", says.get("Series"), album.get("series")), ("Title", says.get("Title"), album.get("title")),
-             ("Number", says.get("Number"), album.get("volume")), ("Year", says.get("Year"), album.get("year")),
-             ("Publisher", says.get("Publisher"), album.get("publisher")), ("Writer", says.get("Writer"), album.get("authors"))]
-    found = []
-    for name, mine, theirs in pairs:
-        if mine in (None, "") or theirs in (None, ""):
-            continue
-        a, b = _plain(mine), _plain(theirs)
-        if a and b and a != b and a not in b and b not in a:
-            found.append((name, str(mine), str(theirs)))
-    return found
-
-
 def album_label(album: dict[str, Any]) -> str:
     """``Series · T01 · Title`` (what a card is called)."""
     volume = f"T{int(album['volume']):02d}" if album.get("volume") is not None else (album.get("special") or "")
@@ -386,11 +366,12 @@ def apply(library, settings, rows: list[dict[str, Any]], choices: dict[int, dict
             settle(library, row, "unlink")
             library.set_file_fields(path_of[row["id"]], spare=0)  # a file with no album is nobody's spare version
             done["unlinked"] = done.get("unlinked", 0) + 1
-    for row in rows:
-        choice = choices[row["id"]]
-        if choice["action"] in ("keep", "spare") and (row.get("album_id") is not None or choice["action"] == "keep"):
-            library.set_file_fields(path_of[row["id"]], spare=int(choice["action"] == "spare"))
-            done["main" if choice["action"] == "keep" else "spare"] += 1
+    with library.change():  # never saved half way: an album with two main files, or none
+        for row in rows:
+            choice = choices[row["id"]]
+            if choice["action"] in ("keep", "spare") and (row.get("album_id") is not None or choice["action"] == "keep"):
+                library.set_file_fields(path_of[row["id"]], spare=int(choice["action"] == "spare"))
+                done["main" if choice["action"] == "keep" else "spare"] += 1
     _groups_cache.clear()  # (the library file may keep its time stamp for a few milliseconds: what this wrote is never missed)
     mark(library, key, "decided")
     left = [row for row in rows if choices[row["id"]]["action"] != "trash"]

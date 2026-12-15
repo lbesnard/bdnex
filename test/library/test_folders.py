@@ -58,44 +58,6 @@ def test_a_folder_with_many_children_is_shown_in_letter_groups(lib):
     assert sum(g.total for g in groups) == one.total
 
 
-def test_inconsistent_folders_name_the_reason(lib):
-    one, two = album(lib, 1, "Tintin"), album(lib, 2, "Tintin - Divers")
-    shot = album(lib, 3)
-    put(lib, "Series/Tintin/1.cbz", one)
-    put(lib, "Series/Tintin/2.cbz", two)
-    put(lib, "Series/Mixed/1.cbz", one)
-    put(lib, "Series/Mixed/2.cbz", shot)
-    put(lib, "Series/Fine/1.cbz", one)
-    assert fo.inconsistent(lib) == {"Series/Tintin": "2 series names", "Series/Mixed": "series and one-shots mixed"}
-
-
-def test_marking_a_folder_reviewed_keeps_flagged_matches_and_touches_nothing_else(lib):
-    a = album(lib, 1, "Tintin")
-    flagged, free, done = put(lib, "Series/Tintin/1.cbz", a), put(lib, "Series/Tintin/2.cbz"), put(lib, "Series/Tintin/3.cbz", a, True)
-    other = put(lib, "Series/Other/1.cbz", a)
-    lib.flag_review(lib._resolve("Series/Tintin/1.cbz"), "doubtful")
-    assert fo.mark_reviewed(lib, "Series/Tintin") == 2
-    assert lib.attrs_of("file", flagged)[CHECKED] == "keep" and lib.attrs_of("file", free)[CHECKED] == "leave"
-    assert lib.get_file(lib._resolve("Series/Tintin/1.cbz"))["review"] is None  # kept: the flag goes
-    assert lib.get_file(lib._resolve("Series/Tintin/2.cbz"))["album_id"] is None
-    assert CHECKED not in lib.attrs_of("file", other) and lib.attrs_of("file", done)[CHECKED] == "keep"
-    assert fo.mark_reviewed(lib, "Series/Tintin") == 0  # again: nothing left to mark
-
-
-def test_marking_a_folder_again_clears_a_flag_that_came_back_on_a_file_you_confirmed(lib):
-    a = album(lib, 1, "Tintin")
-    done = put(lib, "Series/Tintin/1.cbz", a, True)
-    lib.flag_review(lib._resolve("Series/Tintin/1.cbz"), "the cover differs")  # flagged after the confirmation
-    assert fo.mark_reviewed(lib, "Series/Tintin") == 0 and lib.get_file(lib._resolve("Series/Tintin/1.cbz"))["review"] is None
-    assert lib.attrs_of("file", done)[CHECKED] == "keep"
-
-
-def test_not_recursive_leaves_the_subfolders_alone(lib):
-    put(lib, "Series/Tintin/1.cbz")
-    put(lib, "Series/Tintin/Bonus/1.cbz")
-    assert fo.mark_reviewed(lib, "Series/Tintin", recursive=False) == 1
-
-
 def test_red_is_a_file_to_look_at_and_confirming_it_turns_it_green_even_without_an_album(lib):
     a = album(lib, 1, "Aama")
     for n in (1, 2):

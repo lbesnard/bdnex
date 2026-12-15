@@ -139,7 +139,7 @@ def alias_lines(aliases: list[str]) -> list[str]:
 
 def usage() -> str:
     lines = ["usage: bdnex [command] [options]", "",
-             "With no command, in a terminal, bdnex opens the library screen (an empty library asks for the folder to import first).", ""]
+             "New here: `bdnex import <folder>` reads your comics, then `bdnex serve --allow-changes` shows the library in a browser.", ""]
     for title, group in GROUPS:
         lines.append(f"{title}:")
         lines.extend(f"  {command.name:<11} {command.summary}" for command in group)

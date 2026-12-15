@@ -37,8 +37,8 @@ def test_the_rating_filter_counts_and_lists_the_files(library):
     settings = build_settings({"config_version": 2, "collection_path": str(root)})[0]
     assert dict(browse.facets(lib)["Rating"]) == {"4.5 and up": 1, "4 to 4.5": 1, "3 to 4": 1, "below 3": 1, "not rated": 2}
     for value, name in (("4.5 and up", "top"), ("4 to 4.5", "good"), ("3 to 4", "fair"), ("below 3", "poor")):
-        assert [r.path for r in browse.rows_for(lib, settings, "facet", ("Rating", value))] == [paths[name]]
-    assert sorted(r.path for r in browse.rows_for(lib, settings, "facet", ("Rating", "not rated"))) == sorted([paths["zero"], paths["none"]])
+        assert [r.path for r in browse.rows_for_many(lib, settings, [("facet", ("Rating", value))])] == [paths[name]]
+    assert sorted(r.path for r in browse.rows_for_many(lib, settings, [("facet", ("Rating", "not rated"))])) == sorted([paths["zero"], paths["none"]])
 
 
 def test_the_table_sorts_by_a_column_with_unrated_files_last_either_way(library):

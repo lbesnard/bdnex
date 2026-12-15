@@ -1,5 +1,4 @@
 """A comic whose pages are WebP (many scans are, and Komga reads them): PyMuPDF cannot decode WebP, so the thumbnail falls back to OpenCV."""
-import io
 import zipfile
 
 import pytest

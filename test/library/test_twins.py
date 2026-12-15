@@ -5,6 +5,7 @@ import shutil
 
 import pytest
 
+from bdnex import trash
 from bdnex.config import build_settings
 from bdnex.library import AlbumInfo, Library, SeriesInfo
 from bdnex.library import twins
@@ -27,35 +28,12 @@ def env(tmp_path, make_cbz):
     return settings, library, album, main, spare
 
 
-def test_the_twins_are_listed_main_first_with_what_tells_them_apart(env):
-    settings, library, album, main, spare = env
-    found = twins.twins_of(library, spare)
-    assert [(t.path, t.main) for t in found] == [(main, True), (spare, False)]
-    text = "\n".join(twins.describe(found, ["cbz"], str(settings.collection_path)))
-    assert "MAIN  Klezmer/T05.cbz" in text and "spare Klezmer/T05 bis.cbz" in text and "4 pages" in text and "7 pages" in text
-    assert "different page count" in text and "the other file" in text  # 7 pages beat 4
-    assert twins.twins_of(library, "/nowhere.cbz") == []
-
-
-def test_a_file_alone_has_no_twins(env):
-    settings, library, album, main, spare = env
-    twins.trash_file(library, settings, spare)
-    assert twins.twins_of(library, main) == []
-
-
 def test_trashing_the_main_file_promotes_the_spare_and_keeps_it_restorable(env):
     settings, library, album, main, spare = env
-    twins.trash_file(library, settings, main)
+    trash.move_to_trash(library, settings, main, "a duplicate")
     assert library.get_file(spare)["spare"] == 0 and library.get_file(main) is None
     (record,) = library.trash_entries()
-    assert record["album_id"] == album and record["reason"].startswith("a true duplicate")
-
-
-def test_making_the_spare_the_main_file_swaps_them(env):
-    settings, library, album, main, spare = env
-    assert twins.make_main(library, spare) == 2
-    assert (library.get_file(spare)["spare"], library.get_file(main)["spare"]) == (0, 1)
-    assert twins.make_main(library, spare) == 0
+    assert record["album_id"] == album and record["reason"] == "a duplicate"
 
 
 def test_a_different_version_gets_an_album_of_its_own_linked_to_the_first(env):
@@ -65,10 +43,8 @@ def test_a_different_version_gets_an_album_of_its_own_linked_to_the_first(env):
     assert got["source"] == "manual" and got["title"] == "Kishinev-des-fous (N&B)" and got["volume"] == 5 and got["series"] == "Klezmer"
     assert got["parent_id"] == album and got["relation"] == "version"
     assert library.get_file(spare)["album_id"] == new and library.get_file(spare)["spare"] == 0
-    assert twins.twins_of(library, main) == []  # no longer two files of one album
+    assert [f["path"] for f in library.files_for_album(album)] == [main]  # no longer two files of one album
     assert library.related_albums(album)["children"][0]["id"] == new
-    lines = [line["text"] for line in twins.album_link_lines(library, new)]
-    assert lines == [f"version of album {album}: Kishinev-des-fous"]
 
 
 def test_the_first_album_can_be_the_child(env):
@@ -174,16 +150,13 @@ def test_same_album_says_what_a_file_is_linked_to_from_both_sides(env):
     assert here["album"]["id"] == album and here["album"]["label"]
     assert [(f["name"], f["spare"], f["current"]) for f in here["files"]] == [("T05.cbz", False, False), ("T05 bis.cbz", True, True)]  # the main file first, this one marked
     assert here["version_of"] is None and here["versions"] == []
-    assert any(line.startswith("Same album") and "T05.cbz (main)" in line for line in twins.same_album_lines(here))
     new = twins.keep_as_version(library, spare, "version", "N&B")  # the spare file becomes a version of its own
     from_the_version = twins.same_album(library, library.get_file(spare))
     assert from_the_version["version_of"]["album_id"] == album and [f["name"] for f in from_the_version["version_of"]["files"]] == ["T05.cbz"]
     assert [f["name"] for f in from_the_version["files"]] == ["T05 bis.cbz"]  # alone on its own album now
     from_the_main = twins.same_album(library, library.get_file(main))
     assert [(v["album_id"], v["relation"], [f["name"] for f in v["files"]]) for v in from_the_main["versions"]] == [(new, "version", ["T05 bis.cbz"])]
-    lines = twins.same_album_lines(from_the_main)
-    assert any("A version of this album" in line and "T05 bis.cbz" in line for line in lines)  # and the way back: its file, to open it
-    assert twins.same_album(library, {"id": 1, "album_id": None}) is None and twins.same_album_lines(None) == []
+    assert twins.same_album(library, {"id": 1, "album_id": None}) is None
 
 
 def test_trashing_the_main_file_makes_the_best_spare_file_the_main_one_not_the_first_by_name(env, make_cbz):
@@ -192,5 +165,5 @@ def test_trashing_the_main_file_makes_the_best_spare_file_the_main_one_not_the_f
     shutil.copy(make_cbz("tiny.cbz", pages=2), small)
     library.add_file(small, album)
     library.set_file_fields(small, spare=1)
-    twins.trash_file(library, settings, main)
+    trash.move_to_trash(library, settings, main, "a duplicate")
     assert (library.get_file(spare)["spare"], library.get_file(small)["spare"]) == (0, 1)  # the 7 pages, not "A first by name"

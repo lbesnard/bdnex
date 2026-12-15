@@ -10,7 +10,6 @@ from bdnex.importer.registry import UnknownSource, available_sources, create_sou
 from bdnex.importer.session import PARTIAL, TAGGED, ImportSession
 from bdnex.importer.source import MetadataSource, check_source
 from bdnex.library import Library
-import helpers
 
 
 def settings(**extra):

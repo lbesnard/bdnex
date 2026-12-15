@@ -22,18 +22,6 @@ def test_the_configuration_comes_first_then_what_was_remembered_and_nothing_twic
     assert labels.remembered(lib) == ["Autres couleurs", "NOIR ET BLANC"]
 
 
-def test_only_a_new_name_is_new_and_a_bad_name_is_refused(env):
-    settings, lib = env
-    assert labels.is_new(settings, lib, "Édition 2012") and not labels.is_new(settings, lib, "dossier") and not labels.is_new(settings, lib, "  ")
-    with pytest.raises(ValueError):
-        labels.remember(lib, "   ")
-    with pytest.raises(ValueError):
-        labels.remember(lib, "x" * (labels.MAX_LENGTH + 1))
-    with pytest.raises(ValueError):
-        labels.remember(lib, "bad\x00name")  # a control character cannot be part of a title
-    assert labels.remember(lib, "two\nlines") and labels.remembered(lib) == ["two lines"]  # a line break is only a space
-
-
 def test_a_remembered_name_can_be_forgotten_but_not_one_of_the_configuration(env):
     settings, lib = env
     labels.remember(lib, "Édition 2012")

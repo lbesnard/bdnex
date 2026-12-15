@@ -1,6 +1,5 @@
 """The menu at the top right: back up the library now, when the last copy was made, Settings, Paths, Log out."""
 import os
-import time
 
 import pytest
 

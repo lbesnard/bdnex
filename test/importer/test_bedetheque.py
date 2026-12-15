@@ -227,33 +227,6 @@ def test_empty_sitemap_detected():
     assert not sitemap.is_empty_sitemap(read(NEW_SITEMAP))
 
 
-def test_oneshot_desktop_page_parsed(lib, web):
-    html = open(ONESHOT_HTML, encoding="utf-8").read()
-    info = Bedetheque(lib, fetch=web, sleep=lambda s: None).album_info_from_html(html, ONESHOT_URL)
-    assert info.kind == "oneshot" and info.series is None
-    assert info.source_id == "433432" and info.title == "La bibliomule de Cordoue"
-    assert info.publisher == "Dargaud" and info.isbn == "9782505078647"
-    assert (info.year, info.month, info.day) == (2021, 11, 26) and info.pages == 251
-    assert info.language == "fr" and info.rating == 4.2
-    assert info.credits["Writer"] == ["Lupano, Wilfrid"]
-    assert info.credits["Penciller"] == ["Chemineau, Léonard"]
-    assert info.credits["Colorist"] == ["Bouchard, Christophe"]
-    assert info.genres == ["Conte ou légende", "Satire"]
-    assert info.extra["Origine"] == "Franco-Belge"
-    assert info.extra["autres_credits"] == {"Autres": ["Ferté, Ségolène"]}
-    assert info.summary.startswith("Califat")
-    assert info.cover_url == "https://www.bedetheque.com/media/Couvertures/Couv_433432.jpg"
-
-
-def test_saved_page_is_cached_for_offline_reuse(lib, web):
-    html = open(ONESHOT_HTML, encoding="utf-8").read()
-    plugin = Bedetheque(lib, fetch=web, sleep=lambda s: None)
-    plugin.album_info_from_html(html, ONESHOT_URL)
-    web.calls.clear()
-    assert plugin.album_info(ONESHOT_URL).source_id == "433432"
-    assert web.calls == []
-
-
 # ------------------------------------------------- delays and progress
 def test_sitemaps_use_their_own_short_delay_pages_the_long_one(lib, web):
     sleeps = []

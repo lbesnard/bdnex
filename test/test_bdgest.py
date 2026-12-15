@@ -1,6 +1,5 @@
 """The bdgest.com Top 5 pages: the addresses, the reader of a month and of a year, and `bdnex wish top`."""
 
-import io
 import os
 
 import pytest

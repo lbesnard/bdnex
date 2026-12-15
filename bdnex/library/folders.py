@@ -13,7 +13,6 @@ import posixpath
 from dataclasses import dataclass, field
 from typing import Optional
 
-from bdnex.library.review_batch import CHECKED
 
 DONE, AUTO, MEDIUM, PROBLEM = "done", "auto", "medium", "problem"  # green, cyan, orange, red
 MANY = 80  # a folder with more children than this shows them in groups by first letter (the one-shot folders are thousands)
@@ -142,27 +141,6 @@ def find(root: FolderNode, folder: str) -> Optional[FolderNode]:
     return node
 
 
-def inconsistent(library) -> dict[str, str]:
-    """Folders whose files say different things about themselves: more than one series name, or series and one-shots mixed.
-    ``{folder: reason}``; only the folders that hold files directly (a parent of several series is not inconsistent)."""
-    series: dict[str, set[str]] = {}
-    kinds: dict[str, set[str]] = {}
-    rows = library.conn.execute(
-        "SELECT f.path, a.kind, s.name FROM files f JOIN albums a ON a.id = f.album_id LEFT JOIN series s ON s.id = a.series_id")
-    for row in rows:
-        folder = folder_of_stored(row["path"])
-        kinds.setdefault(folder, set()).add(row["kind"])
-        if row["name"]:
-            series.setdefault(folder, set()).add(row["name"])
-    found = {}
-    for folder in sorted(set(series) | set(kinds)):
-        if len(kinds.get(folder, ())) > 1:
-            found[folder] = "series and one-shots mixed"
-        elif len(series.get(folder, ())) > 1:
-            found[folder] = f"{len(series[folder])} series names"
-    return found
-
-
 FINE_KEY = "folders.fine"  # in the library's `meta`: the folders you said are fine as they are (one JSON list; no schema change)
 SHOWN_NAMES = 4  # series names and destinations quoted in a reason
 
@@ -227,47 +205,3 @@ def annotate(root: FolderNode, checks: dict[str, dict]) -> int:
         node.below_check = (1 if entry and not entry["fine"] else 0) + sum(walk(child) for child in node.children.values())
         return node.below_check
     return walk(root)
-
-
-def stored_files(library, folder: str, recursive: bool = True) -> list[tuple[int, str, Optional[int]]]:
-    """``(file id, stored path, album id)`` of the files of a folder (and below, when ``recursive``)."""
-    prefix = folder.rstrip("/") + "/" if folder else ""
-    rows = library.conn.execute("SELECT id, path, album_id FROM files ORDER BY path").fetchall()
-    found = []
-    for row in rows:
-        path = row["path"]
-        if folder and not path.startswith(prefix):
-            continue
-        if not recursive and "/" in path[len(prefix):]:
-            continue
-        found.append((row["id"], path, row["album_id"]))
-    return found
-
-
-def mark_reviewed(library, folder: str, recursive: bool = True) -> int:
-    """Mark every file of the folder that is not reviewed yet as reviewed: a file with an album is kept (its flag goes), a file without
-    is left as it is. Returns how many were marked. Nothing is moved, written or unlinked."""
-    from bdnex.ui.review_cmd import settle
-
-    marked = 0
-    done = {row["file_id"] for row in library.conn.execute("SELECT file_id FROM file_attrs WHERE key = ? AND value != 'unlink'", (CHECKED,))}
-    for file_id, stored, album_id in stored_files(library, folder, recursive):
-        if file_id in done:
-            if album_id is not None:  # confirmed earlier, flagged since (a link by hand once re-weighed it): the flag has no use any more
-                settle(library, {"path": library._resolve(stored)}, "keep")
-            continue
-        if album_id is not None:
-            settle(library, {"path": library._resolve(stored)}, "keep")
-        library.set_attr("file", file_id, CHECKED, "keep" if album_id is not None else "leave")
-        marked += 1
-    return marked
-
-
-def file_names(library) -> dict[str, str]:
-    """``{folder: its file names}``, lower case in one string each: what the find box above the tree looks in (one query)."""
-    import posixpath as pp
-
-    names: dict[str, list[str]] = {}
-    for row in library.conn.execute("SELECT path FROM files"):
-        names.setdefault(folder_of_stored(row["path"]), []).append(pp.basename(row["path"]).casefold())
-    return {folder: " ".join(found) for folder, found in names.items()}
