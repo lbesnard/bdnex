@@ -105,6 +105,9 @@ For a file that was converted or repaired, the Trash page (column *Size now*) an
 arrow and a percentage: ▲ in red when the conversion took a quarter more room or more (a PDF whose pages had to be drawn can), ▲ in orange for a few percent,
 ▼ in green when it is smaller, ≈ when it is about the same. It is the quick way to see that a conversion blew up before you empty the trash.
 
+On the page, click a column header to sort by it (again to turn it round, a third time for the order of trashing); *Size now* sorts by the percentage, so the
+conversions that grew the most come last (or first, turned round). Ctrl/Cmd-click a row to tick it and Shift-click to tick everything from the last tick to it.
+
 ```{important}
 The record keeps the path **inside the collection folder** that was set when the file was trashed, and the Trash page and `bdnex trash`
 show it under the collection folder you have **now**. A record made while another collection folder was set (a test copy, say), or
