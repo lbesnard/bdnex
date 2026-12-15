@@ -20,7 +20,8 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
   `docs/dev/plugins.md`), `bedetheque/` (the built-in source).
 - `bdnex/organizer/`: `organizer.py` (write/move/repair; `process` is a few small steps, keep it that way), `archive.py`
   (lossless CBZ/CBR/PDF), `comicinfo.py`, `template.py`. Also `bdnex/fileops.py` (see Safety rules), `bdnex/trash.py`, `versions.py`, `komga.py`, `parallel.py`.
-- `bdnex/library/`: `database.py`, `schema.py` (migrations), `query.py` (query language), `scan.py`, `health.py`, `recheck.py`,
+- `bdnex/library/`: `database.py` (the `Library` class; its methods by topic in `store_paths.py`, `store_people.py`, `store_albums.py`,
+  `store_files.py`, `store_pages.py`), `schema.py` (migrations), `query.py` (query language), `scan.py`, `health.py`, `recheck.py`,
   `review_batch.py`, `edits.py` (checking values typed by hand), `task_history.py`. `bdnex/api/`: `bdnex serve`. `bdnex/config.py` + `bdnex/conf/bdnex.yaml` (every option and default; also
   the source of the commented user file, `config_template.py`).
 - Generated or enforced: `docs/reference/commands.md` is generated (`uv run python -m bdnex.ui.cli_reference > docs/reference/commands.md`
