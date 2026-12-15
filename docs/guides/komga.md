@@ -122,7 +122,7 @@ fixing the library: `bdnex komga` never reads a comic file and never changes one
 ## Which calls it makes
 
 Checked against Komga's OpenAPI description (1.30): `POST /api/v1/books/list` to read the books (a server that
-refuses it is read with the older `GET /api/v1/books`), `GET /api/v1/series/{id}`, and
+refuses it is read with the older `GET /api/v1/books`, which Komga 2.0 removes), `GET /api/v1/series/{id}`, and
 `PATCH /api/v1/books/{id}/metadata` and `PATCH /api/v1/series/{id}/metadata` to write. Fields not sent are left alone.
 Changing metadata needs an account with the ADMIN role. Logins: `X-API-Key` or HTTP Basic.
 
