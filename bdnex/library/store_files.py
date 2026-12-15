@@ -365,6 +365,31 @@ class FilesStore:
             entries.append(entry)
         return entries
 
+    def made_from_trashed(self, entries: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+        """For the trash entries that hold the original of a conversion or a repair, the file that was made from it now: ``{trash id: file row}``.
+        An entry with no answer (a plain trashing, or a file that is gone or cannot be told from its album's others) is not in the result.
+
+        Found by the undo journal first (it knows the new path of a conversion), then, when the file has been moved since, by the album's CBZ file of
+        that name, or the album's only CBZ. A file repaired in place is the file at the same path."""
+        journal = {row[0]: row[1] for row in self.conn.execute("SELECT trash_id, new_path FROM operations WHERE trash_id IS NOT NULL")}
+        made: dict[int, dict[str, Any]] = {}
+        for entry in entries:
+            reason = entry.get("reason") or ""
+            if reason.startswith("damaged original, repaired in place"):
+                row = self.get_file(entry["path"])
+            elif reason.startswith(("converted to ", "repaired as ")):
+                row = self.get_file(self._resolve(journal[entry["id"]])) if entry["id"] in journal else None
+                if row is None and entry.get("album_id") is not None:
+                    name = reason.split(" ", 2)[2] if reason.startswith("converted to ") else reason.removeprefix("repaired as ")
+                    cbz = [r for r in self.files_for_album(entry["album_id"]) if r["format"] == "cbz"]
+                    named = [r for r in cbz if os.path.basename(r["path"]) == name]
+                    row = named[0] if named else cbz[0] if len(cbz) == 1 else None
+            else:
+                continue
+            if row is not None and row.get("size"):
+                made[entry["id"]] = row
+        return made
+
     def get_trash(self, trash_id: int) -> Optional[dict[str, Any]]:
         return next((e for e in self.trash_entries() if e["id"] == trash_id), None)
 

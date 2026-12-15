@@ -15,6 +15,21 @@ The library database holds the metadata. Two commands push it into your files:
 matched to an album are processed (`bdnex import` first). Options: `-n/--pretend` shows what would
 happen and changes nothing, `--force` never asks (the original of a converted file stays), `--delete-originals` with it sends that original to the trash. The web page's Write and Move use both unless you tick "Ask me about each file".
 
+## Disk space: the originals are kept until you empty the trash
+
+Converting a CBR or a PDF writes a new CBZ and keeps the original (in the trash by default), so until the trash is emptied the disk holds **both**: a
+big conversion needs about as much free room as the files it converts. The preview says so before anything is done. After the list of files, `-n` prints
+a **Disk space** block: how much room the run needs on each disk it writes to (the new files, the originals that stay behind, the room one file needs
+while it is rebuilt, and `write.min_free_space` that must stay free), next to what is free. When it does not fit it says how short it is, how much the
+trash already holds on that disk (`bdnex trash --empty` gives it back), and what `--erase-originals` would change. The web page lists a disk that is short
+as a problem above the preview's output. The numbers are an estimate from the sizes (a new CBZ is taken to be as big as the file it comes from; a PDF
+whose pages must be drawn can come out bigger); a run that starts anyway fails file by file where the room is missing, and never leaves a half file.
+
+`--erase-originals` (the tick *Delete each original as soon as its new file has been checked* on the web page) deletes the original of a converted file, and
+the copy kept of a damaged file repaired in place, **one file at a time, as soon as the new file has been written and checked again from the disk**, instead
+of sending it to the trash. The disk then never holds both for more than one file. It asks nothing (whatever `write.delete_original` says) and there is no
+taking it back: `bdnex undo` cannot restore a file that was deleted. A file whose new archive fails its check is left as it was. A `--copy` never deletes its source.
+
 ## What `move` does to a file
 
 `move` is not only a rename. For each file it does the parts that file needs, and no more:

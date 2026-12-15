@@ -98,6 +98,8 @@ def _write_command(command: str):
             values["force"] = True  # nobody to ask: the page did not offer to ask
             if command in ("write", "move", "convert") and options.get("delete_originals"):
                 values["delete_originals"] = True  # the converted original goes to the trash, as the page said
+        if options.get("erase_originals"):  # (also in a preview: its disk estimate then counts the originals as gone)
+            values["erase_originals"] = True
         if command == "move":
             values.update(copy=bool(options.get("copy")), as_is=bool(options.get("as_is")))
         if command == "convert":

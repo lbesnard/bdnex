@@ -23,6 +23,27 @@ class TrashError(OSError):
     """A trashed file can not be restored or deleted, and why: the record is kept."""
 
 
+GREW_A_LOT = 25  # percent: a conversion that took this much more room than its original is worth a look (a PDF drawn page by page can)
+GREW = 5
+
+
+def size_change(before: Optional[int], after: Optional[int]) -> Optional[dict[str, Any]]:
+    """How the file made from a trashed original compares with it: ``{"size", "percent", "tone"}`` (``tone``: bad, warn, good or note, the roles
+    of ``ui/color.py``: more than 25% bigger is bad, more than 5% warn, a smaller file good, about the same note). ``None``: nothing to compare."""
+    if not before or not after:
+        return None
+    percent = round((after - before) * 100 / before)
+    tone = "bad" if percent >= GREW_A_LOT else "warn" if percent > GREW else "good" if percent < -GREW else "note"
+    return {"size": after, "percent": percent, "tone": tone}
+
+
+def changes_of(library, entries: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """``{trash id: size_change}`` for the entries whose converted or repaired file is known (what the Trash page and ``bdnex trash`` show beside the size)."""
+    made = library.made_from_trashed(entries)
+    found = {entry["id"]: size_change(entry.get("size"), made[entry["id"]]["size"]) for entry in entries if entry["id"] in made}
+    return {key: value for key, value in found.items() if value}
+
+
 def _inside(root: Path, path: Path) -> bool:
     """Is ``path`` inside ``root`` (symbolic links resolved)? A trash record is only data: a path in it that leads elsewhere (a record from
     another library, a hand-edited one) must never make bdnex delete or move a file that is not in the trash."""

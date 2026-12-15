@@ -111,6 +111,7 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
     ],
     "check": [
         ("bdnex check", "is the library consistent with itself and the disk?"),
+        ("bdnex check --only files", "only the files on disk: gone, changed, damaged (the groups: database, files, matches, albums, covers, trash)"),
         ("bdnex check --matches", "also weigh every match against its album's page"),
         ("bdnex check --matches series:nains", "the same, for one series only"),
         ("bdnex check --fix", "remove empty series, dead trash records, gone covers"),
@@ -125,6 +126,7 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
     "write": [
         ("bdnex write -n", "preview: which files would get a ComicInfo.xml"),
         ("bdnex write series:nains", "write the tags into the files of one series"),
+        ("bdnex write --erase-originals", "delete each converted original as soon as its new file is checked, instead of keeping it in the trash (the disk is never doubled)"),
     ],
     "move": [
         ("bdnex move -n", "preview: where each file would go in the collection"),
@@ -139,6 +141,7 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
     "convert": [
         ("bdnex convert -n", "preview: which PDF files would become CBZ"),
         ("bdnex convert --from cbr", "convert CBR files instead"),
+        ("bdnex convert -n", "the preview ends with the disk room the run needs, next to what is free"),
     ],
     "undo": [
         ("bdnex undo", "list the runs of `bdnex move` you can take back"),

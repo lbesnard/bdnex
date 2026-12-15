@@ -105,7 +105,8 @@ const dupAlbumLabel = a => [a.series, a.volume != null ? "T" + String(a.volume).
 async function drawDupes() {
   const mine = ++drawToken;
   if (typeof komgaStatus === "function") komgaStatus();  // starts the background reading of Komga's books, so each file's button answers at once
-  const state = { show: "open", why: "", staged: /[?&]staged=1/.test(location.hash), editions: false, items: [], total: 0, counts: { open: 0, resolved: 0 }, labels: [], remembered: [], scanned: true, loading: false, pending: new Set() };
+  const album = (/[?&]album=(\d+)/.exec(location.hash) || [])[1] || null;  // `#/dupes?album=ID`: a file card's "look at them here": only that album's groups, the decided ones too
+  const state = { show: album ? "all" : "open", why: "", album, staged: /[?&]staged=1/.test(location.hash), editions: false, items: [], total: 0, counts: { open: 0, resolved: 0 }, labels: [], remembered: [], scanned: true, loading: false, pending: new Set() };
   const list = el("div", { class: "dup-list" });
   const bar = el("div", { class: "dup-bar" });
   const more = el("div", { class: "more" });
@@ -155,7 +156,7 @@ async function drawDupes() {
     if (state.loading) return;
     state.loading = true;
     try {
-      const got = await api("/api/dupes", { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", staged: state.staged ? "true" : "", offset: reset ? 0 : state.items.length, limit: DUP_PAGE } });
+      const got = await api("/api/dupes", { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", staged: state.staged ? "true" : "", album: state.album || "", offset: reset ? 0 : state.items.length, limit: DUP_PAGE } });
       if (mine !== drawToken) return;
       const before = state.items.length;
       // (a decision queued behind a running task is not done yet: the server still lists its group, which must not come back to be decided a second time)
@@ -177,6 +178,7 @@ async function drawDupes() {
       el("option", { value: "" }, "every reason"), ...(state.reasons || []).map(r => el("option", { value: r, selected: r === state.why }, r)));
     const resolved = el("input", { type: "checkbox", id: "dup-resolved", checked: state.show !== "open", onchange: e => { state.show = e.target.checked ? "all" : "open"; load(true); } });
     fill(bar,
+      state.album ? el("span", { class: "dup-album" }, el("b", {}, "One album only"), " · ", el("a", { href: "#/dupes" }, "all the albums")) : null,
       el("span", { class: "dup-count" }, `${state.counts.open} to decide`, state.counts.resolved ? ` · ${state.counts.resolved} resolved` : ""),
       reasons,
       el("label", { class: "dup-tick", for: "dup-staged", title: "Only the pairs with a file the watch imported that waits in the holding folder" },
@@ -326,7 +328,7 @@ async function drawDupes() {
   // ---------------------------------------------------------------- a card changes alone
   async function recount() {  // the numbers of the bar (a group may have appeared or gone elsewhere)
     try {
-      const got = await api("/api/dupes", { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", staged: state.staged ? "true" : "", offset: 0, limit: 1 } });
+      const got = await api("/api/dupes", { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", staged: state.staged ? "true" : "", album: state.album || "", offset: 0, limit: 1 } });
       Object.assign(state, { total: got.total, counts: got.counts, scanned: got.covers_scanned });
       drawBar();
       fill(more, state.items.length < state.total ? el("button", { type: "button", onclick: () => load(false) }, `Show more (${state.total - state.items.length})`) : null);
@@ -394,6 +396,7 @@ async function drawDupes() {
     const shown = state.items.map((item, at) => groupCard(item, at));
     fill(list, shown.length ? shown : el("div", { class: "panel" }, state.show === "open"
       ? (state.counts.resolved ? "Nothing left to decide. Tick “Show the resolved ones” to look at them again." : "No duplicates found. Use Scan covers to also look for first pages that look alike.")
+      : state.album ? "This album's files do not make a group of duplicates: it has one file, or its files are different editions (tick “Include different editions” to see them anyway)."
       : "Nothing here."));
     fill(more, state.items.length < state.total ? el("button", { type: "button", onclick: () => load(false) }, `Show more (${state.total - state.items.length})`) : null);
   }

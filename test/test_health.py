@@ -347,3 +347,104 @@ def test_most_of_the_files_gone_means_an_absent_disk_but_a_few_lost_files_do_not
     assert health._mostly_gone(gone=int(10 * most), total=10) is False  # exactly the limit is not "more than"
     assert health._mostly_gone(gone=9, total=9) is False  # under ten files, one cannot tell a disk from a few lost files
     assert health._mostly_gone(gone=10, total=10) is True and health._mostly_gone(gone=0, total=500) is False
+
+
+# ---------------------------------------------------------------- groups of checks, damaged files
+def _library_with_one_of_each(env, tmp_path):
+    db, settings, make_cbz = env
+    lib = Library(db)
+    album = lib.add_album(AlbumInfo("bedetheque", "1", "Un", language="fr"))
+    lib.add_album(AlbumInfo("bedetheque", "2", "Sans fichier", language="fr"))
+    broken, gone, loose = make_cbz("broken.cbz"), make_cbz("gone.cbz"), make_cbz("loose.cbz")
+    lib.add_file(broken, album)
+    lib.add_file(gone, album)
+    lib.add_file(loose)
+    lib.conn.execute("UPDATE files SET corrupted = 1 WHERE path = ?", (lib._store(broken),))
+    lib.conn.commit()
+    os.remove(gone)
+    lib.add_trash("/x/a.cbr", str(tmp_path / "trash" / "a.cbr"), "converted")
+    return lib, settings, broken
+
+
+def test_damaged_files_are_a_finding_that_leads_to_the_library_filter_that_lists_them(env, tmp_path):
+    lib, settings, broken = _library_with_one_of_each(env, tmp_path)
+    with lib:
+        found = {f.key: f for f in check(lib, settings)}
+    damaged = found["damaged"]
+    assert damaged.items == [broken] and damaged.group == "files"
+    assert damaged.facet == "Other:damaged"  # the page's link: the overview tile says "damaged files" and used to lead to a page without them
+    assert "1 file(s) did not open cleanly" in damaged.problem
+
+
+def test_a_file_that_is_gone_is_missing_not_also_damaged(env, tmp_path):
+    lib, settings, broken = _library_with_one_of_each(env, tmp_path)
+    with lib:
+        lib.conn.execute("UPDATE files SET corrupted = 1")
+        lib.conn.commit()
+        found = {f.key: f for f in check(lib, settings)}
+    assert all("gone.cbz" not in item for item in found["damaged"].items)
+
+
+@pytest.mark.parametrize("group, expected", [
+    ("files", {"damaged", "missing", "unmatched"}),
+    ("albums", {"albums-without-file"}),
+    ("trash", {"trash-dead"}),
+    ("matches", set()),
+    ("database", set()),
+])
+def test_one_group_gives_only_its_own_findings(env, tmp_path, group, expected):
+    lib, settings, _ = _library_with_one_of_each(env, tmp_path)
+    with lib:
+        everything = check(lib, settings)
+        one = check(lib, settings, only=[group])
+    assert expected <= keys(one)
+    assert all(f.group == group for f in one)
+    assert keys(one) == {f.key for f in everything if f.group == group}  # nothing is lost by asking for it alone, nothing of another group comes
+
+
+def test_a_group_that_does_not_read_the_disk_does_not(env, tmp_path, monkeypatch):
+    lib, settings, _ = _library_with_one_of_each(env, tmp_path)
+    reads = []
+    real = os.path.exists
+    monkeypatch.setattr("bdnex.library.health.os.path.exists", lambda p: reads.append(p) or real(p))
+    with lib:
+        check(lib, settings, only=["albums", "trash", "database"])
+        assert not any(str(p).endswith(".cbz") for p in reads)
+        check(lib, settings, only=["files"])
+    assert any(str(p).endswith("gone.cbz") for p in reads)
+
+
+def test_every_finding_key_belongs_to_a_group():
+    import re
+    from pathlib import Path
+
+    from bdnex.library import health
+
+    source = Path(health.__file__).read_text()
+    made = set(re.findall(r'Finding\(\s*"([a-z-]+)"', source))
+    assert made - {"matches"} <= set(health.GROUP_OF), made - set(health.GROUP_OF)  # a new check with no group would run with none of the buttons
+    assert set(health.GROUP_OF.values()) <= set(health.GROUPS)
+
+
+def test_an_unknown_group_is_refused(env):
+    db, settings, _ = env
+    with Library(db) as lib, pytest.raises(ValueError, match="no such group"):
+        check(lib, settings, only=["everything"])
+
+
+def test_the_command_checks_one_group_when_asked(env, tmp_path):
+    lib, settings, _ = _library_with_one_of_each(env, tmp_path)
+    lib.close()
+    out = io.StringIO()
+    assert check_cmd.run(["--only", "albums"], out=out) == 1
+    assert "linked to no file" in out.getvalue() and "not on disk" not in out.getvalue()
+    out = io.StringIO()
+    check_cmd.run(["--only", "files", "--only", "trash"], out=out)
+    assert "not on disk" in out.getvalue() and "trash record" in out.getvalue() and "linked to no file" not in out.getvalue()
+
+
+def test_matches_asked_with_only_is_still_looked_at(env, tmp_path):
+    lib, settings, _ = _library_with_one_of_each(env, tmp_path)
+    lib.close()
+    out = io.StringIO()
+    assert check_cmd.run(["--only", "albums", "--matches"], out=out) == 1  # (no error: --matches adds its group)

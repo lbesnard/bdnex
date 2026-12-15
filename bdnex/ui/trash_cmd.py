@@ -33,6 +33,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def change_text(made: dict, on: bool) -> str:
+    """``now 12.4 MiB, ▲ +25%``: the file made from a trashed original, next to the original's size. The arrow and the colour say at a glance whether a conversion
+    grew (a PDF drawn page by page can) or shrank."""
+    from bdnex.ui import color
+
+    percent = made["percent"]
+    arrow = "▲" if made["tone"] in ("bad", "warn") else "▼" if made["tone"] == "good" else "≈"
+    return color.role(f"now {human_size(made['size'])}, {arrow} {percent:+d}%", made["tone"], on)
+
+
 def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
     return execute(build_parser().parse_args(argv), out=out, prompter=prompter)
 
@@ -56,12 +66,16 @@ def execute(args: argparse.Namespace, out=sys.stdout, prompter=None) -> int:
         if not args.empty:
             from bdnex.ui import color
 
+            from bdnex import trash as trashing
+
             on = color.enabled(out)
+            changes = trashing.changes_of(library, entries)
             for entry in entries:
                 number = f"{entry['id']:>4}"
                 print(f"{color.role(number, 'hint', on)}  {color.role((entry['trashed'] or '')[:16], 'note', on)}  "
                       f"{human_size(entry['size'] or 0):>9}  {color.role(entry['path'], 'name', on)}", file=out)
-                print(f"      {color.role(entry['reason'] or '', 'note', on)}", file=out)
+                made = changes.get(entry["id"])
+                print(f"      {color.role(entry['reason'] or '', 'note', on)}" + (f"   {change_text(made, on)}" if made else ""), file=out)
                 if not os.path.exists(entry["trash_path"]):  # a record made under another collection folder, or whose file was deleted by hand
                     print(f"      {color.role('the trashed file is not there: ' + entry['trash_path'], 'bad', on)}", file=out)
             where = settings.trash_path

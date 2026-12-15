@@ -25,6 +25,34 @@ class Finding:
     advice: str = ""
     fixable: bool = False            # `bdnex check --fix` can settle it
     data: Any = None                 # what `fix` needs (for `matches`: the paths to flag, with the reason)
+    facet: str = ""                  # the web page's Library filter that lists exactly these files (``Group:value``), when there is one
+
+    @property
+    def group(self) -> str:
+        return GROUP_OF.get(self.key, "other")
+
+
+# The checks come in groups, so that the web page can run one at a time (the one that reads the disk takes a while on a big library).
+# `bdnex check --only GROUP` does the same. A key that is not here is in no group and runs with all of them.
+GROUPS = {
+    "database": ("The database", "its own integrity check, the links between tables, the backups. Quick."),
+    "files": ("The files on disk", "files that are gone, changed, damaged or linked to no album, comic files the library does not know, leftovers of "
+                                    "an interrupted write. Looks at every file on the disk: slow on a big library."),
+    "matches": ("Matches", "the matches that wait for your review or were confirmed but are still marked. Quick; the box below also weighs "
+                           "every match against its album page (`bdnex check --matches`), which is slower."),
+    "albums": ("Albums and series", "albums with no file, empty series, spare versions that stand alone. Quick."),
+    "covers": ("Covers", "covers that are gone, covers bdnex did not make, the old layout. Looks at the covers folder."),
+    "trash": ("Trash and undo", "trash records whose file is gone, undo entries that point nowhere. Quick."),
+}
+GROUP_OF = {
+    "integrity": "database", "references": "database", "backup": "database",
+    "missing": "files", "changed": "files", "damaged": "files", "unmatched": "files", "unimported": "files", "unimported-duplicate": "files", "unimported-skipped": "files",
+    "leftovers": "files", "source-missing": "files",
+    "matches": "matches", "review": "matches", "confirmed-flagged": "matches",
+    "spare-orphans": "albums", "spare-editions": "albums", "albums-without-file": "albums", "empty-series": "albums", "album-address": "albums",
+    "cover-missing": "covers", "cover-orphans": "covers", "cover-layout": "covers",
+    "trash-dead": "trash", "undo-stale": "trash",
+}
 
 
 def doubtful_matches(library: Library, terms: list[str] | None = None) -> list[tuple[str, str, Any]]:
@@ -74,13 +102,18 @@ def _backup_findings(settings) -> list[Finding]:
     return []
 
 
-def check(library: Library, settings, matches: bool = False, terms: list[str] | None = None) -> list[Finding]:
+def check(library: Library, settings, matches: bool = False, terms: list[str] | None = None, only: Any = None) -> list[Finding]:
     """Everything that looks wrong, most serious first. Reads the library and looks at the disk; changes nothing.
 
-    ``matches`` also weighs every match against its album's page (:func:`doubtful_matches`): slower, so asked for."""
+    ``matches`` also weighs every match against its album's page (:func:`doubtful_matches`): slower, so asked for.
+    ``only``: the names of the groups to look at (:data:`GROUPS`); nothing else is read, so a quick group stays quick. None: all of them."""
     conn = library.conn
     found: list[Finding] = []
-    if matches:
+    wanted = set(GROUPS) if only is None else set(only)
+    unknown = wanted - set(GROUPS)
+    if unknown:
+        raise ValueError(f"no such group of checks: {', '.join(sorted(unknown))} (they are {', '.join(GROUPS)})")
+    if matches and "matches" in wanted:
         from bdnex.importer import confirm
 
         doubtful = doubtful_matches(library, terms)
@@ -91,16 +124,38 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
                 "`bdnex candidates --low` lists the other albums each could be", fixable=True,
                 data=[(path, confirm.review_reason(ev)) for path, _, ev in doubtful]))
 
-    integrity = [row[0] for row in conn.execute("PRAGMA integrity_check")]
-    if integrity != ["ok"]:
-        found.append(Finding("integrity", "the database file is damaged", integrity[:SHOWN],
-                             "restore a copy (`<library>.bak-v<N>` or your own backup)"))
-    broken = [f"{row[0]}: row {row[1]} points to a missing row of {row[2]}" for row in conn.execute("PRAGMA foreign_key_check")]
-    if broken:
-        found.append(Finding("references", f"{len(broken)} link(s) between tables point nowhere", broken[:SHOWN]))
+    if "database" in wanted:
+        integrity = [row[0] for row in conn.execute("PRAGMA integrity_check")]
+        if integrity != ["ok"]:
+            found.append(Finding("integrity", "the database file is damaged", integrity[:SHOWN],
+                                 "restore a copy (`<library>.bak-v<N>` or your own backup)"))
+        broken = [f"{row[0]}: row {row[1]} points to a missing row of {row[2]}" for row in conn.execute("PRAGMA foreign_key_check")]
+        if broken:
+            found.append(Finding("references", f"{len(broken)} link(s) between tables point nowhere", broken[:SHOWN]))
+        found.extend(_backup_findings(settings))
 
-    found.extend(_backup_findings(settings))
+    if "albums" in wanted:
+        found.extend(_spare_findings(library))
+    if wanted & {"files", "matches"}:
+        found.extend(_file_findings(library, settings, wanted))
+    if "albums" in wanted:
+        found.extend(_album_findings(library))
+    if "files" in wanted:
+        found.extend(_source_findings(library))
+    if "covers" in wanted:
+        found.extend(_cover_findings(library, settings))
+    if "trash" in wanted:
+        found.extend(_trash_findings(library))
+    if "files" in wanted:
+        leftovers = _leftovers(settings, library)
+        if leftovers:
+            found.append(Finding("leftovers", f"{len(leftovers)} temporary file(s) left by an interrupted write", leftovers[:SHOWN],
+                                 "safe to delete", fixable=True))
+    return found
 
+
+def _spare_findings(library: Library) -> list[Finding]:
+    conn, found = library.conn, []
     orphans = library.orphan_spares()
     if orphans:
         with_album = [o for o in orphans if o["album_id"] is not None]
@@ -121,8 +176,22 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
             "spare-editions", f"{len(another)} spare version(s) are another edition than the main file of their album", another[:SHOWN],
             "a different edition is another book, not a spare copy: `bdnex move` would put it in the spare versions folder. `bdnex check --fix` makes each "
             "one a main file (the edition goes in its name with `$edition` in `paths`)", fixable=True, data=another))
+    return found
 
+
+def _file_findings(library: Library, settings, wanted: set) -> list[Finding]:
+    """The files: gone, changed, damaged, linked to no album, unknown to the library (group ``files``); the matches waiting for a look (``matches``)."""
+    conn, found = library.conn, []
     rows = [library._file_row(r) for r in conn.execute("SELECT * FROM files")]
+    if "files" in wanted:
+        found.extend(_disk_findings(library, settings, rows))
+    if "matches" in wanted:
+        found.extend(_review_findings(library, rows))
+    return found
+
+
+def _disk_findings(library: Library, settings, rows: list[dict]) -> list[Finding]:
+    found = []
     missing = [r["path"] for r in rows if not os.path.exists(r["path"])]
     if missing:
         found.append(Finding("missing", f"{len(missing)} file(s) are in the library but not on disk", missing[:SHOWN],
@@ -132,11 +201,21 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
     if changed:
         found.append(Finding("changed", f"{len(changed)} file(s) changed on disk since they were recorded", changed[:SHOWN],
                              "`bdnex import --as-is --force <folder>` records them again"))
+    damaged = [r["path"] for r in rows if r.get("corrupted") and r["path"] not in gone]
+    if damaged:
+        found.append(Finding("damaged", f"{len(damaged)} file(s) did not open cleanly when they were read", damaged[:SHOWN],
+                             "`bdnex repair` rebuilds the ones that can be saved (the original goes to the trash); `bdnex ls --files corrupted:true` lists them all, "
+                             "and so does the Library's \"Other: damaged\" filter", facet="Other:damaged"))
     unlinked = [r["path"] for r in rows if r["album_id"] is None]
     if unlinked:
         found.append(Finding("unmatched", f"{len(unlinked)} file(s) are in the library but linked to no album", unlinked[:SHOWN],
                              "no match was found yet, or you unlinked them: `bdnex import --select tagged:false` matches them, `bdnex ls --unmatched` lists them"))
     found.extend(_unimported_findings(library, _unimported(settings, {r["path"] for r in rows})))
+    return found
+
+
+def _review_findings(library: Library, rows: list[dict]) -> list[Finding]:
+    conn, found = library.conn, []
     stale = [library._resolve(r[0]) for r in conn.execute(
         "SELECT f.path FROM files f WHERE f.review IS NOT NULL AND EXISTS (SELECT 1 FROM file_attrs x WHERE x.file_id = f.id "
         "AND x.key = 'checked' AND x.value != 'unlink')")]
@@ -148,7 +227,11 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
     waiting = [r["path"] for r in rows if r.get("review") and r["path"] not in stale_set]
     if waiting:
         found.append(Finding("review", f"{len(waiting)} match(es) wait for a review", waiting[:SHOWN], "`bdnex review`"))
+    return found
 
+
+def _album_findings(library: Library) -> list[Finding]:
+    conn, found = library.conn, []
     empty_rows = conn.execute("SELECT id, title FROM albums WHERE id NOT IN (SELECT album_id FROM files WHERE album_id IS NOT NULL)").fetchall()
     if empty_rows:
         # leftovers of a file linked to another album, or unlinked: the record stays. Those that hold nothing of yours (no hand edit, no mark,
@@ -170,12 +253,20 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
                              [f"{r['title']} ({r['source_id']})" for r in wrong[:SHOWN]],
                              "a file linked to the empty record of that other address looks unfetched; `--fix` gives the album its own address back "
                              "and moves the files to it", fixable=True))
+    return found
 
+
+def _source_findings(library: Library) -> list[Finding]:
+    found = []
     gone_sources = [f"{alias}: {folder}" for alias, folder in library.roots.items() if not os.path.isdir(folder)]
     if gone_sources:
         found.append(Finding("source-missing", f"{len(gone_sources)} import source folder(s) do not exist", gone_sources[:SHOWN],
                              "the folder moved? `bdnex relocate OLD NEW`; or a disk that is not mounted"))
+    return found
 
+
+def _cover_findings(library: Library, settings) -> list[Finding]:
+    conn, found = library.conn, []
     covers_dir = settings.cover_path
     kept = {row["cover_file"] for row in conn.execute("SELECT cover_file FROM albums WHERE cover_file IS NOT NULL")}
     lost = sorted(name for name in kept if not (covers_dir / name).exists())
@@ -198,7 +289,11 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
         found.append(Finding("cover-layout", f"{len(flat)} cover file(s) are in the old layout (one folder for all)",
                              flat[:SHOWN], "they are moved into a folder per album by the next import, or by `--fix`",
                              fixable=True))
+    return found
 
+
+def _trash_findings(library: Library) -> list[Finding]:
+    found = []
     dead = [f"#{e['id']} {e['path']}" for e in library.trash_entries() if not Path(e["trash_path"]).exists()]
     if dead:
         found.append(Finding("trash-dead", f"{len(dead)} trash record(s) say a file was trashed, but it is not in the trash folder", dead[:SHOWN],
@@ -209,11 +304,6 @@ def check(library: Library, settings, matches: bool = False, terms: list[str] | 
         found.append(Finding("undo-stale", f"{len(stale)} undo journal entr(ies) point at files that are not there, at either path", [f"#{i}  {old}  ->  {new}" for i, old, new in stale[:SHOWN]],
                              "`bdnex undo` could not take them back (a library used with another collection folder, or files moved by hand); `--fix` forgets "
                              "them, no file is touched", fixable=True, data=[i for i, _, _ in stale]))
-
-    leftovers = _leftovers(settings, library)
-    if leftovers:
-        found.append(Finding("leftovers", f"{len(leftovers)} temporary file(s) left by an interrupted write", leftovers[:SHOWN],
-                             "safe to delete", fixable=True))
     return found
 
 

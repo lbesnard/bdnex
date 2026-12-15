@@ -59,3 +59,22 @@ def test_ctrl_click_on_a_box_ticks_it_once(browse, six, view):
     page.click(BOXES[view], 3, CTRL)
     assert ticked(page, view) == "000000"
     assert page.errors == []
+
+
+def test_the_ticks_stay_after_the_ticked_files_are_edited(browse, six):
+    from api.test_page_forms import DIALOG, FIELD
+
+    page = library(browse, six, "details")
+    for n in (1, 2, 3):
+        page.click(BOXES["details"], n)
+    assert ticked(page, "details") == "011100"
+    page.run("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Edit the 3 ticked…').click();")
+    page.wait(f"{DIALOG} && {FIELD}('Publisher')")
+    publisher = f"{FIELD}('Publisher')"
+    page.run(f"{publisher}.value = 'Dargaud'; {publisher}.dispatchEvent(new Event('input', {{ bubbles: true }}));")
+    page.run("[...document.querySelectorAll('#dialog button')].find(b => b.textContent.trim() === 'Save').click();")
+    page.wait("!document.querySelector('#dialog[open]')")
+    page.wait(f"document.querySelectorAll({BOXES['details']!r}).length === 6")
+    assert ticked(page, "details") == "011100"  # the same three files, still ticked: an edit does not untick them
+    assert "3 ticked" in page.run("return document.body.textContent;")
+    assert page.errors == []

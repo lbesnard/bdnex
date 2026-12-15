@@ -258,3 +258,17 @@ def test_update_can_check_every_cbz_and_cbr_and_go_on_where_it_stopped(env):
     assert args() == ["-n"]
     for bad in ({"check_formats": ["pdf"]}, {"not_read_for": "soon"}, {"not_read_for": "2d --force"}):
         assert web.post("/api/jobs", json={"command": "update", "queue": True, **bad}).status_code == 400
+
+
+def test_the_health_page_asks_for_one_group_of_checks_at_a_time(env):
+    settings, book, album = env
+    web = client(settings)
+    groups = web.get("/api/check/groups").json()["items"]
+    assert [g["name"] for g in groups] == ["database", "files", "matches", "albums", "covers", "trash"]
+    assert all(g["title"] and g["about"] for g in groups)
+    everything = web.get("/api/check").json()["items"]
+    for g in groups:
+        one = web.get("/api/check", params={"only": g["name"]}).json()["items"]
+        assert [f["key"] for f in one] == [f["key"] for f in everything if f["group"] == g["name"]]
+        assert all("facet" in f for f in one)
+    assert web.get("/api/check", params={"only": "nothing"}).status_code == 422

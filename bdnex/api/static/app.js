@@ -323,7 +323,7 @@ const VIEWS = {
       el("div", { class: "tiles" },
         tile(o.albums, "albums", "#/library"), tile(o.series, "series", "#/series"), tile(o.files, "files", "#/files"),
         tile(o.oneshots, "one-shots", "#/library?facet=Kind%3Aoneshot"),
-        tile(o.review, "to review", "#/review", true), tile(o.corrupted, "damaged files", "#/health", true),
+        tile(o.review, "to review", "#/review", true), tile(o.corrupted, "damaged files", "#/library?facet=Other%3Adamaged", true),
         ...(o.to_check != null ? [tile(o.to_check, "folders to check", "#/library?check=1", true)] : []),
         tile(o.untagged, "files without an album", "#/files", true), tile(o.partial, "albums to fetch", "#/tasks", true)),
       el("div", { class: "cols" },
@@ -513,25 +513,50 @@ const VIEWS = {
     render(...out, status, list, more);
   } },
 
+  // Nothing runs when the page opens: each group of checks has its own button (the one that reads every file on the disk takes a while on a big
+  // library), and "Check everything" runs them one after the other. The groups come from the server (`bdnex check --only`).
   health: { name: "Health", icon: "✚", async draw() {
     const mine = ++drawToken;
-    const data = await api("/api/check");
-    const dups = await api("/api/duplicates");
+    const groups = (await api("/api/check/groups")).items;
     if (mine !== drawToken) return;
-    const out = [...header("Library health", "Is the library consistent with itself and with the disk?")];
-    if (!data.items.length) out.push(el("div", { class: "panel ok" }, "Everything is consistent."));
-    const list = el("div", { class: "findings" });
-    for (const f of data.items) list.append(el("div", { class: "panel finding" },
+    const out = [...header("Library health", "Is the library consistent with itself and with the disk? Nothing is checked until you press a button.")];
+    const found = new Map();  // the group's name -> the findings of its last run (what "Fix what is safe" is shown for)
+    const fixArea = el("div", {});
+    const showFix = () => fixArea.replaceChildren(...([...found.values()].flat().some(f => f.fixable) ? [el("p", {}, el("button", { class: "primary", disabled: !canChange(),
+      onclick: async () => (await askYes("Settle what is safe: remove empty series, forget missing cover files, dead trash records and temporary files?", "Fix what is safe")) && startJob("check-fix", { preview: false }) }, "Fix what is safe"))] : []));
+    const card = f => el("div", { class: "panel finding" },
       el("div", { class: "row" }, el("strong", {}, f.problem), f.fixable ? el("span", { class: "tag ok" }, "can be fixed") : null),
-      f.advice ? el("div", { class: "hint" }, rich(f.advice)) : null, f.items.length ? el("ul", {}, f.items.map(i => el("li", {}, i))) : null));
-    out.push(list);
-    if (data.items.some(f => f.fixable)) out.push(el("p", {}, el("button", { class: "primary", disabled: !canChange(),
-      onclick: async () => (await askYes("Settle what is safe: remove empty series, forget missing cover files, dead trash records and temporary files?", "Fix what is safe")) && startJob("check-fix", { preview: false }) }, "Fix what is safe")));
-    out.push(el("h2", {}, "The same book twice"));
-    if (!dups.items.length) out.push(el("div", { class: "panel" }, "No duplicates found."));
-    for (const g of dups.items) out.push(el("div", { class: "panel", style: "margin-bottom:10px" }, el("strong", {}, g.why),
-      g.files.map(f => el("div", { class: "hint", style: "margin:4px 0" }, `${f.format} · ${f.pages ?? "?"} pages · ${size(f.size)}${f.spare ? " · spare" : ""} — ${f.path}`))));
-    render(...out);
+      f.advice ? el("div", { class: "hint" }, rich(f.advice)) : null, f.items.length ? el("ul", {}, f.items.map(i => el("li", {}, i))) : null,
+      f.facet ? el("p", {}, el("a", { href: "#/library?facet=" + encodeURIComponent(f.facet) }, "Show them in the Library")) : null);
+    const sections = [];
+    const section = (title, about, look, extra) => {
+      const result = el("div", { class: "findings" }), when = el("span", { class: "hint" });
+      const go = async () => {
+        when.textContent = "checking…";
+        try {
+          const items = await look();
+          result.replaceChildren(...(items.length ? items.map(card) : [el("div", { class: "panel ok" }, "Nothing to report.")]));
+          found.set(title, items); showFix();
+          when.textContent = "checked at " + new Date().toLocaleTimeString();
+        } catch (err) {
+          result.replaceChildren(el("div", { class: "panel err" }, "This check failed: " + err.message));
+          when.textContent = "";
+          return false;
+        }
+      };
+      sections.push(go);
+      return el("div", { class: "panel", style: "margin-bottom:10px" },
+        el("div", { class: "row" }, el("strong", {}, title), el("button", { type: "button", onclick: go, busy: "Checking…" }, "Check"), when),
+        el("p", { class: "hint" }, about), extra, result);
+    };
+    const weigh = el("input", { type: "checkbox" });
+    for (const g of groups) out.push(section(g.title, g.about, async () => (await api("/api/check", { params: { only: g.name, matches: g.name === "matches" && weigh.checked } })).items,
+      g.name === "matches" ? el("label", { class: "tick" }, weigh, " also weigh every match against its album page (slower)") : null));
+    out.push(section("The same book twice", "files of one album, identical files, covers that look alike. Compares what the library knows: no file is read.", async () => (await api("/api/duplicates")).items.map(g => ({
+      key: "duplicates", problem: g.why, fixable: false, advice: "", facet: "",
+      items: g.files.map(f => `${f.format} · ${f.pages ?? "?"} pages · ${size(f.size)}${f.spare ? " · spare" : ""} — ${f.path}`) })), null));
+    out.splice(1, 0, el("p", {}, el("button", { type: "button", class: "primary", busy: "Checking everything…", onclick: async () => { for (const go of sections) if (await go() === false) return false; } }, "Check everything")));
+    render(...out, fixArea);
   } },
 
   tasks: { name: "Tasks", icon: "▶", async draw(jobId) {
@@ -636,10 +661,12 @@ const VIEWS = {
       const komga = j.command.startsWith("komga");
       const only = komga ? choose(["", "books and series"], ["books", "books only"], ["series", "series only"]) : null;
       const withReview = j.command === "komga-push" ? el("label", { class: "tick" }, el("input", { type: "checkbox" }), " also the files whose match waits for a review") : null;
+      // a converted original goes to the trash, so the disk holds both until the trash is emptied: this deletes each as soon as its new file is checked
+      const erase = ["write", "move", "convert", "repair"].includes(j.command) ? el("label", { class: "tick" }, el("input", { type: "checkbox" }), " Delete each original as soon as its new file has been checked, instead of sending it to the trash. The trash otherwise keeps every original until you empty it, so the disk holds both; this frees the room file by file. There is no taking it back.") : null;
       const where = has("paths") ? el("label", {}, "Where ", folder) : null;
       const extras = [where, has("import") ? [steps, files, auto, skipped] : null, has("formats") ? formats : null, has("older_than") ? days : null,
         has("update") ? [everything, el("label", {}, "Formats ", kinds), el("label", {}, "Resume ", lately)] : null,
-        has("relocate") ? [oldDir, newDir] : null, has("again") ? again : null, only ? el("label", {}, "Send ", only) : null, withReview];
+        has("relocate") ? [oldDir, newDir] : null, has("again") ? again : null, only ? el("label", {}, "Send ", only) : null, withReview, erase];
       const opts = () => ({ query: onFiles && pick.ids !== null ? ["fileid:" + [...pick.ids].join(",")] : [], paths: has("paths") && folder.value ? [folder.value] : [],
                             copy_files: false, interactive: true,  // a question (a confirmation, a doubtful match) is asked on the page
                             ...(has("import") ? { steps: steps.value ? [steps.value] : [], files: files.value, auto: auto.value, skipped: skipped.querySelector("input").checked } : {}),
@@ -648,7 +675,7 @@ const VIEWS = {
                             ...(has("update") ? { all: everything.querySelector("input").checked, check_formats: kinds.value ? kinds.value.split(",") : [], not_read_for: lately.value } : {}),
                             ...(has("relocate") ? { old: oldDir.value, new: newDir.value } : {}),
                             ...(has("again") ? { again: again.querySelector("input").checked } : {}),
-                            ...(only && only.value ? { only: only.value } : {}), ...(withReview ? { with_review: withReview.querySelector("input").checked } : {}) });
+                            ...(erase && erase.querySelector("input").checked ? { erase_originals: true } : {}), ...(only && only.value ? { only: only.value } : {}), ...(withReview ? { with_review: withReview.querySelector("input").checked } : {}) });
       const scary = j.asks || j.command === "trash-empty";
       const scope = onFiles ? el("p", { class: "hint" }, "On ", el("b", {}, scopeText())) : null;
       const preview = j.preview ? el("button", { onclick: () => run(j.command, { ...opts(), preview: true }) }, j.writes ? "Preview" : "Run") : null;
@@ -705,6 +732,10 @@ const VIEWS = {
   } },
 
   trash: { name: "Trash", icon: "✕", async draw() {
+    // the size of the file made from a trashed original, with an arrow and a colour that say at a glance whether the conversion grew (red, a PDF drawn page by page can) or shrank (green)
+    const madeCell = made => !made ? el("span", { class: "hint" }, "–") : el("span", { class: "chg " + made.tone,
+      title: made.percent === 0 ? "the same size as the original" : `${Math.abs(made.percent)}% ${made.percent > 0 ? "bigger" : "smaller"} than the original` },
+      size(made.size), " ", made.tone === "bad" || made.tone === "warn" ? "▲" : made.tone === "good" ? "▼" : "≈", ` ${made.percent > 0 ? "+" : made.percent < 0 ? "−" : ""}${Math.abs(made.percent)}%`);
     const mine = ++drawToken;
     const data = await api("/api/trash");
     if (mine !== drawToken) return;
@@ -740,8 +771,8 @@ const VIEWS = {
         el("button", { type: "button", onclick: () => empty(Math.max(1, Number(days.value) || 30)) }, "Delete those…")) : null,
       canChange() && data.items.length ? deleteBar : null, out,
       gone ? el("div", { class: "panel warn" }, `${gone} record(s) point at a file that is not in the trash folder: it was trashed while another collection folder was set, or deleted by hand. Nothing here is lost or changed for those: the record is the only thing left. `, el("code", {}, "bdnex check --fix"), " removes such records.") : null,
-      el("div", { class: "panel scroll" }, data.items.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, canChange() ? all : ""), ...["Was at", "Why", "Size", "Trashed", "The trashed file", ""].map(h => el("th", {}, h)))),
-        el("tbody", {}, data.items.map(t => el("tr", {}, el("td", {}, canChange() ? tick(t) : ""), el("td", {}, t.path), el("td", {}, t.reason), el("td", {}, size(t.size)), el("td", {}, t.trashed),
+      el("div", { class: "panel scroll" }, data.items.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, canChange() ? all : ""), ...["Was at", "Why", "Size", "Size now", "Trashed", "The trashed file", ""].map(h => el("th", { title: h === "Size now" ? "The file made from this one (the converted CBZ, the repaired file) and how its size compares: a red arrow up is a conversion that grew" : "" }, h)))),
+        el("tbody", {}, data.items.map(t => el("tr", {}, el("td", {}, canChange() ? tick(t) : ""), el("td", {}, t.path), el("td", {}, t.reason), el("td", {}, size(t.size)), el("td", {}, madeCell(t.made)), el("td", {}, t.trashed),
           el("td", { title: t.trash_path }, t.in_trash ? el("span", { class: "tag ok" }, "in the trash") : el("span", { class: "tag bad" }, "not found")),
           el("td", {}, canChange() ? el("div", { class: "row" }, el("button", { disabled: !t.in_trash, title: t.in_trash ? "" : "the trashed file is not there", onclick: () => restore(t, false) }, "Restore"),
             el("button", { disabled: !t.in_trash, onclick: () => restore(t, true) }, "Restore and place")) : ""))))) : "The trash is empty."));

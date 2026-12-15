@@ -19,7 +19,7 @@ COMMAND_OF = {"check-fix": "check", "record": "import", "watch": "import", "park
 EVERYTHING = {
     "preview": True, "interactive": False, "query": ["series:nains"], "steps": ["match", "fetch"], "auto": "strong",
     "unattended": True, "sources": True, "skipped": True, "files": "database_only", "force": True,
-    "formats": ["pdf", "cbr"], "copy": True, "as_is": True, "older_than": 30, "id": 3, "place": True, "batch": "last",
+    "formats": ["pdf", "cbr"], "erase_originals": True, "copy": True, "as_is": True, "older_than": 30, "id": 3, "place": True, "batch": "last",
     "old": "/old", "new": "/new", "all": True, "check_formats": ["cbz", "cbr"], "not_read_for": "2d", "album": "245127", "only": "books", "fields": ["title", "summary"], "with_review": True,
     "backup": "bdnex-20261207-013005.sqlite.gz", "settled": 30, "person": 12, "refresh": True, "series": 9206, "again": True,
 }

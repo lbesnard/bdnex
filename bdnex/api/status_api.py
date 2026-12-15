@@ -127,14 +127,23 @@ def router(ctx: Context) -> APIRouter:
                                                               "token_required": bool(token), "login_required": bool(password),
                                                               "allow_changes": allow_changes}}
 
+    @router.get("/api/check/groups", dependencies=guarded, summary="The groups of checks the Health page runs one at a time")
+    def check_groups():
+        from bdnex.library.health import GROUPS
+
+        return {"items": [{"name": name, "title": title, "about": about} for name, (title, about) in GROUPS.items()]}
+
     @router.get("/api/check", dependencies=guarded, summary="Is the library consistent with itself and with the disk?")
     def check_view(matches: bool = Query(False, description="also weigh every match against its album page (`bdnex check --matches`)"),
+                   only: list[str] = Query(None, description="only these groups of checks (`/api/check/groups`); none given: all of them"),
                    lib: Library = Depends(library)):
-        from bdnex.library.health import check
+        from bdnex.library.health import GROUPS, check
 
-        found = check(lib, settings, matches=matches)
+        if only and any(name not in GROUPS for name in only):
+            raise HTTPException(422, f"no such group of checks; they are {', '.join(GROUPS)}")
+        found = check(lib, settings, matches=matches, only=only or None)
         def shown(f):
-            entry = {"key": f.key, "problem": f.problem, "items": f.items, "advice": f.advice, "fixable": f.fixable}
+            entry = {"key": f.key, "group": f.group, "problem": f.problem, "items": f.items, "advice": f.advice, "fixable": f.fixable, "facet": f.facet}
             if f.key == "matches":  # its lines come in threes (path, album, why): give them as records too
                 entry["matches"] = [{"path": f.items[i], "album": f.items[i + 1].strip(), "reason": f.items[i + 2].strip()}
                                     for i in range(0, len(f.items) - 2, 3)]
