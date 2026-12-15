@@ -55,6 +55,7 @@ class Context:
     build: dict[str, Any]
     guarded: list = field(init=False)
     changing: list = field(init=False)
+    waiting: dict[str, int] = field(init=False, default_factory=dict)  # "what:key" -> the queued job that will do it (see run_or_queue)
 
     def __post_init__(self) -> None:
         sessions_file = Path(str(self.settings.library_path) + ".sessions.json") if self.password else None  # beside the library (a volume in Docker): a restart keeps the logins
@@ -142,20 +143,50 @@ class Context:
         finally:
             lib.close()
 
-    def file_change(self, request: Request, file_id: int, act, label: Optional[str] = None):
-        """One change on one file of the library, under the same rules as every other change. With a ``label`` it is one step for undo and redo
-        (only changes of the library's rows: a change that also moves a file on the disk, the trash, gives none)."""
+    def run_or_queue(self, request: Request, label: str, work, key: str = ""):
+        """Do a change now, or, while a task runs, queue it behind the running one (as linking, confirming and the duplicates do): it is done when its turn
+        comes, in order, and the page follows the job. ``work()`` returns ``(answer, detail)``; a refusal that comes only at its turn fails the job and says why
+        there. ``key``: the same change asked again while it waits queues nothing more (answers ``already``). Every change of the library that a task could
+        be working on goes through here: a bare refusal ("a task is running") is for what cannot wait (see ``test_queue_is_not_forgotten``)."""
         self.can_change(request)
-        if self.jobs.busy():
-            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
-        lib = Library.for_settings(self.settings)
-        try:
-            row = lib.file_by_id(file_id)
-            if row is None:
-                raise HTTPException(404, f"no file {file_id}")
-            if label is None:
-                return act(lib, row)
-            with journal.record(lib, f"{label}: {row['path'].rsplit('/', 1)[-1]}"):
-                return act(lib, row)
-        finally:
-            lib.close()
+        if self.jobs.busy() or self.jobs.queued():
+            held = self.jobs.get(self.waiting[key]) if key and key in self.waiting else None
+            if held is not None and held.status in ("queued", "running"):
+                request.state.detail = {"queued": True, "job": held.id, "again": True}
+                return {"queued": held.id, "already": True}  # (the same change is waiting its turn: a second one would be done twice, or fail)
+
+            def later(log):
+                try:
+                    return work()[0]
+                except HTTPException as err:
+                    raise RuntimeError(str(err.detail)) from err
+                finally:
+                    self.waiting.pop(key, None)
+            job = self.jobs.submit(label, later)
+            if key:
+                self.waiting[key] = job.id
+            request.state.detail = {"queued": True, "job": job.id}
+            return {"queued": job.id}
+        answer, detail = work()
+        request.state.detail = detail
+        return answer
+
+    def file_change(self, request: Request, file_id: int, act, label: Optional[str] = None):
+        """One change on one file of the library, under the same rules as every other change (it waits its turn behind a running task, see
+        :meth:`run_or_queue`). With a ``label`` it is one step for undo and redo (only changes of the library's rows: a change that also moves a file on the
+        disk, the trash, gives none)."""
+        def work():
+            lib = Library.for_settings(self.settings)
+            try:
+                row = lib.file_by_id(file_id)
+                if row is None:
+                    raise HTTPException(404, f"no file {file_id}")
+                if label is None:
+                    answer = act(lib, row)
+                else:
+                    with journal.record(lib, f"{label}: {row['path'].rsplit('/', 1)[-1]}"):
+                        answer = act(lib, row)
+                return answer, getattr(request.state, "detail", None) or {"file_id": file_id}  # (an act may say more than that)
+            finally:
+                lib.close()
+        return self.run_or_queue(request, f"{label or 'Change'}: file {file_id}", work)

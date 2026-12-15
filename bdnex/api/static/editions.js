@@ -32,7 +32,11 @@ async function editionDialog(fileId, albumId, onClose) {
   const stop = () => { clearTimeout(timer); timer = 0; };
   dialog.addEventListener("close", () => { stop(); if (onClose) onClose(); }, { once: true });
   const post = async (path, body) => {
-    try { return await api(path, { method: "POST", body: body || {} }); }
+    try {
+      const got = await api(path, { method: "POST", body: body || {} });
+      if (got && got.queued && !got.missing) followQueued(got.queued, "the change of edition");  // (`missing`: the covers being downloaded, a job of its own)
+      return got;
+    }
     catch (e) { toast(e.message); return null; }
   };
   const show = data => {  // the dialog from what the server said; a choice not saved yet is shown as chosen

@@ -957,6 +957,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     if (!(await askYes(`Move the ${ids.length} ticked file(s) to the trash? They leave the library and the folder; the Trash page restores them.`, "Move to the trash", true))) return;
     try {
       const got = await api("/api/browse/trash", { method: "POST", body: { file_ids: ids } });
+      if (got.queued) { state.ticked.clear(); drawTable(); drawBar(); followOperation(got.queued, `Moving ${ids.length} file(s) to the trash`); return; }  // (a task is running: they go when it ends)
       toast(`${got.trashed} file(s) moved to the trash` + (got.left_count ? `; ${got.left_count} left where they were: ${got.left.slice(0, 3).join("; ")}` : ""));
       state.ticked.clear(); await reloadAll(); drawBar();
     } catch (e) { alert(e.message); }
@@ -985,8 +986,9 @@ async function drawLibrary(params, page = { id: "library" }) {
   // the heart for these files: all of them hearted already, it takes the hearts off
   async function toggleHeart(ids) {
     const files = ids.map(id => state.items.find(i => i.file_id === id)).filter(Boolean), every = files.length && files.every(f => f.favorite);
-    await api("/api/favorites", { method: "POST", body: { file_ids: ids, favorite: !every } });
-    files.forEach(f => { f.favorite = !every; }); drawTable(); drawBar(); if (state.current) drawDetail();
+    const got = await api("/api/favorites", { method: "POST", body: { file_ids: ids, favorite: !every } });
+    files.forEach(f => { f.favorite = !every; }); drawTable(); drawBar(); if (state.current) drawDetail();  // (also when a task is running: the heart is put when it ends)
+    if (got.queued) followOperation(got.queued, `Putting the heart on ${ids.length} file(s)`);
   }
   function drawBar() {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
@@ -1120,6 +1122,7 @@ async function drawLibrary(params, page = { id: "library" }) {
               if (!(await askYes(`Move ${item.name} to the trash? It leaves the library and its folder; the Trash page restores it.`, "Move to the trash", true))) return;
               try {
                 const got = await api("/api/browse/trash", { method: "POST", body: { file_ids: [item.file_id] } });
+                if (got.queued) { followOperation(got.queued, "Moving the file to the trash"); return; }
                 toast(got.trashed ? "Moved to the trash." : `Not moved: ${got.left.join("; ")}`);
                 if (got.trashed) { state.current = null; state.ticked.delete(item.file_id); remember(); await reloadAll(); refreshBadge(); }
               } catch (e) { detail.append(el("p", { class: "err" }, e.message)); }
