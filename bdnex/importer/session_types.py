@@ -16,6 +16,27 @@ OUTCOME_LABELS = {TAGGED: "complete", PARTIAL: "matched"}
 STEPS = ("match", "fetch")
 
 
+@dataclass(frozen=True)
+class ImportOptions:
+    """How one run of an import behaves (``ImportSession(..., force=True)`` sets a field)."""
+
+    pretend: bool = False  # `-n`: change nothing
+    force: bool = False  # redo a step that is already done
+    steps: tuple = STEPS  # "match" (file -> album, offline) and/or "fetch" (album -> metadata)
+    auto: object = None  # None: the settings say; "strong": strong matches are applied unasked; "all": nothing is asked
+    workers: Optional[int] = None  # processes that match; None: the settings say
+    series: Optional[str] = None  # ask | always | never; None: the settings say
+    cover_check: Optional[bool] = None  # compare covers; None: the settings say
+    refetch: Optional[bool] = None  # None: `force` also asks the site again; False: match again but read the stored pages
+    pinned: Optional[Candidate] = None  # `--album`: the album to use for the file, instead of searching
+    duplicates: Optional[str] = None  # `--keep-both`: a file is linked even when the album has another one (a spare version)
+    retry_skipped: bool = False  # ask again about files skipped earlier (`--skipped`)
+    files_untouched: bool = False  # `--database-only`: no comic file may be moved, replaced or deleted
+    settled: float = 0  # seconds a file must have stood still (`--settled`): one still being copied is left for the next run
+    park: bool = False  # an unattended run: a file of a source that was skipped goes to the holding folder (`import.unsorted`)
+    verbosity: int = 1  # 0: a count now and then and what needs a look; 1 (-v): every file and why; 2 (-vv): and logging
+
+
 class ImportAborted(RuntimeError):
     """The user chose to stop the import: what was decided so far stays, nothing else is started."""
 
