@@ -107,37 +107,45 @@ def router(ctx: Context) -> APIRouter:
                            "album": " ".join(x for x in (r["series"], f"T{r['volume']}" if r["volume"] else None, r["title"]) if x) or None} for r in rows]}
 
     @router.post("/api/imports/trash", dependencies=guarded,
-              summary="**Change:** move to the trash the ticked files of the import folders that an import found in the library already (restorable from the Trash page); a copy-only source is left alone")
+              summary="**Change:** move to the trash the ticked files of the import folders that an import found in the library already (restorable from the Trash page); a copy-only source is left alone. While a task runs it waits its turn behind it (`queued`: the job)")
     def trash_duplicates(body: Paths, request: Request) -> dict[str, Any]:
-        from bdnex import trash
-        from bdnex.importer import unsorted
-
         can_change(request)
-        if jobs.busy():
-            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
-        moved, left = 0, []
-        with Library.for_settings(settings) as lib:
-            for path in dict.fromkeys(body.paths):
-                name, source = os.path.basename(path), settings.source_for(path)
-                last = lib.last_import(path) if source is not None else None
-                if source is None:
-                    left.append(f"{name}: not in an import folder")
-                elif source.mode == "copy":
-                    left.append(f"{name}: in a source that is only copied from, it is never changed (`Clear the imported originals` is the way)")
-                elif not os.path.isfile(path):
-                    left.append(f"{name}: not there any more")
-                elif not last or last["outcome"] != "duplicate" or lib.get_file(path) is not None:
-                    left.append(f"{name}: not a file an import found in the library already")  # (only these: this is not a way to delete any file of a folder)
-                else:
-                    try:
-                        trash.move_to_trash(lib, settings, path, "already in the library: trashed from the Imports page")
-                        unsorted.prune(os.path.dirname(path), source.folder)
-                        moved += 1
-                    except OSError as err:
-                        left.append(f"{name}: could not be moved ({err})")
-        kept["key"] = None  # (the folders changed: the next look reads them again)
-        request.state.detail = {"files": moved, "left": len(left)}
-        return {"trashed": moved, "left": left[:20], "left_count": len(left)}
+        paths = list(dict.fromkeys(body.paths))
+
+        def move_all(log=None) -> dict[str, Any]:  # (checked when it runs: a file may have changed or gone while it waited)
+            from bdnex import trash
+            from bdnex.importer import unsorted
+
+            moved, left = 0, []
+            with Library.for_settings(settings) as lib:
+                for path in paths:
+                    name, source = os.path.basename(path), settings.source_for(path)
+                    last = lib.last_import(path) if source is not None else None
+                    if source is None:
+                        left.append(f"{name}: not in an import folder")
+                    elif source.mode == "copy":
+                        left.append(f"{name}: in a source that is only copied from, it is never changed (`Clear the imported originals` is the way)")
+                    elif not os.path.isfile(path):
+                        left.append(f"{name}: not there any more")
+                    elif not last or last["outcome"] != "duplicate" or lib.get_file(path) is not None:
+                        left.append(f"{name}: not a file an import found in the library already")  # (only these: this is not a way to delete any file of a folder)
+                    else:
+                        try:
+                            trash.move_to_trash(lib, settings, path, "already in the library: trashed from the Imports page")
+                            unsorted.prune(os.path.dirname(path), source.folder)
+                            moved += 1
+                        except OSError as err:
+                            left.append(f"{name}: could not be moved ({err})")
+            kept["key"] = None  # (the folders changed: the next look reads them again)
+            return {"trashed": moved, "left": left[:20], "left_count": len(left)}
+
+        if jobs.busy() or jobs.queued():  # a task is running: this waits its turn behind it (it may be reading these very files), like a confirm or an edit
+            job = jobs.submit(f"Trash {len(paths)} inbox file(s)", move_all)
+            request.state.detail = {"queued": True, "job": job.id, "files": len(paths)}
+            return {"trashed": 0, "left": [], "left_count": 0, "queued": job.id}
+        done = move_all()
+        request.state.detail = {"files": done["trashed"], "left": done["left_count"]}
+        return done
 
     @router.post("/api/imports/look", dependencies=guarded,
               summary="**Change:** look at the import folders now (the task the watch starts; it waits behind a running task)")
