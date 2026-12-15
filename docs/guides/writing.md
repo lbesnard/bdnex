@@ -15,7 +15,7 @@ The library database holds the metadata. Two commands push it into your files:
 matched to an album are processed (`bdnex import` first). Options: `-n/--pretend` shows what would
 happen and changes nothing, `--force` never asks (the original of a converted file stays), `--delete-originals` with it sends that original to the trash. The web page's Write and Move use both unless you tick "Ask me about each file".
 
-### Disk space: the originals are kept until you empty the trash
+## Disk space: the originals are kept until you empty the trash
 
 Converting a CBR or a PDF writes a new CBZ and keeps the original (in the trash by default), so until the trash is emptied the disk holds **both**: a
 big conversion needs about as much free room as the files it converts. The preview says so before anything is done. After the list of files, `-n` prints
