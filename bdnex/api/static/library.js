@@ -316,12 +316,12 @@ function libraryDialogs(host) {
         const done = await api("/api/browse/bulk", { method: "POST", body: { file_ids: ids, values, kind, volumes, specials,
           restore: [...restored].filter(k => !(k in values)), mark: mark.checked, version, only_these: form.shared_with > 0 && only.checked } });
         if (done.queued) {  // a task is running: the edit waits its turn behind it and is done by itself (a form that would be refused was refused above)
-          dialog.close(); state.ticked.clear(); drawTable(); drawBar();
+          dialog.close(); drawTable(); drawBar();  // (the ticks stay: the next thing to do, a write or another edit, is for the same files)
           if (version) await versions.keep();
           followOperation(done.queued, `Editing ${ids.length} file(s)`);
           return;
         }
-        dialog.close(); state.ticked.clear();
+        dialog.close();
         if (version) await versions.keep();  // a new name: kept for next time when the box was ticked
         await reloadAll(); refreshBadge();
         status.className = "hint ok"; status.textContent = `${done.changed} album(s) changed, ${done.created} written by hand, ${done.marked} file(s) confirmed`

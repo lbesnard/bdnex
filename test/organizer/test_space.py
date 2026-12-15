@@ -259,8 +259,8 @@ def test_a_real_run_prints_no_space_report(world):
 
 def test_the_option_is_there_for_all_four_commands():
     for command in ("write", "move", "convert", "repair"):
-        assert write_cmd._parser(command).parse_args(["--erase-originals"]).erase_originals is True
-        assert write_cmd._parser(command).parse_args([]).erase_originals is False
+        assert write_cmd.build_parser(command).parse_args(["--erase-originals"]).erase_originals is True
+        assert write_cmd.build_parser(command).parse_args([]).erase_originals is False
 
 
 def test_a_write_that_rebuilds_a_damaged_file_in_place_keeps_no_copy_when_erasing(lib, make_damaged_cbz, tmp_path):
