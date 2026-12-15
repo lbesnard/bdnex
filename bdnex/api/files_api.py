@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import os
+import shutil
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -133,12 +134,19 @@ def router(ctx: Context) -> APIRouter:
         request.state.detail = {"deleted": count, "freed": freed}
         return {"deleted": count, "freed": freed, "problems": problems[:10]}
 
-    @router.get("/api/trash", dependencies=guarded, summary="Files waiting in the trash")
+    @router.get("/api/trash", dependencies=guarded, summary="Files waiting in the trash, the room they take and the room left on that disk")
     def trash(lib: Library = Depends(library)):
         rows = lib.trash_entries()
         for row in rows:  # a record made while another collection folder was set (or whose file was deleted by hand) points at nothing here
             row["in_trash"] = Path(row["trash_path"]).exists()
-        return {"count": len(rows), "items": rows, "folder": str(settings.trash_path)}
+        folder = Path(settings.trash_path)
+        free = None
+        if folder.exists() or not rows:  # (files listed but no folder: a disk that is not mounted; another disk's room would be wrong)
+            try:
+                free = shutil.disk_usage(next(p for p in (folder, *folder.parents) if p.exists())).free  # (the folder is made with the first file)
+            except OSError:
+                pass
+        return {"count": len(rows), "items": rows, "folder": str(folder), "size": sum(r["size"] or 0 for r in rows if r["in_trash"]), "free": free}
 
     @router.get("/api/files/{file_id}/cover", dependencies=guarded, summary="The first page of a file, as a small picture")
     def file_cover(file_id: int, width: int = Query(320, ge=60, le=800), lib: Library = Depends(library)):

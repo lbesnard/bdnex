@@ -711,6 +711,7 @@ const VIEWS = {
     const restore = async (t, place) => (await askYes(`Put ${t.path} back${place ? " and move it where its album belongs" : ""}?`, "Put it back")) &&
       startJob("trash-restore", { id: t.id, place, preview: false, interactive: true });
     const gone = data.items.filter(t => !t.in_trash).length;
+    const figure = (value, text) => el("div", { class: "tile" }, el("b", {}, value), el("span", {}, text));
     // Emptying deletes the files for good: after a question that says how many and how much, as a task (it waits for the others), followed here
     const ticked = new Set(), boxes = [], deleteBar = el("div", { class: "row" });
     const drawBar = () => deleteBar.replaceChildren(el("button", { class: "danger", type: "button", disabled: !ticked.size || !canChange(), onclick: async () => {
@@ -720,7 +721,7 @@ const VIEWS = {
           const got = await api("/api/trash/delete", { method: "POST", body: { ids: [...ticked] } });
           toast(`${got.deleted} file(s) deleted, ${size(got.freed)} freed` + (got.problems.length ? `; ${got.problems.join("; ")}` : ""));
         } catch (e) { alert(e.message); }
-        VIEWS.trash.draw();
+        VIEWS.trash.draw(); refreshBadge();
       } }, ticked.size ? `Delete the ${ticked.size} ticked for good…` : "Delete the ticked for good…"));
     const tick = t => { const b = el("input", { type: "checkbox", "aria-label": "tick " + t.path.split("/").pop(), onchange: e => { e.target.checked ? ticked.add(t.id) : ticked.delete(t.id); drawBar(); } }); boxes.push([b, t]); return b; };
     const all = el("input", { type: "checkbox", "aria-label": "tick every file listed", onchange: e => { boxes.forEach(([b, t]) => { b.checked = e.target.checked; e.target.checked ? ticked.add(t.id) : ticked.delete(t.id); }); drawBar(); } });
@@ -729,9 +730,11 @@ const VIEWS = {
     const empty = async older => {
       if (!(await askYes(`Delete ${older ? `the files trashed more than ${older} days ago` : "everything in the trash"} for good? ${older ? "" : `${data.items.length} file(s), ${size(data.items.reduce((a, t) => a + (t.size || 0), 0))}. `}This cannot be undone.`, "Delete for good", true))) return;
       const job = await api("/api/jobs", { method: "POST", body: { command: "trash-empty", queue: true, preview: false, ...(older ? { older_than: older } : {}) } });
-      followJob(job.id, out, () => VIEWS.trash.draw());
+      followJob(job.id, out, () => { VIEWS.trash.draw(); refreshBadge(); });
     };
     render(...header("Trash", "Files that were replaced or removed wait here, in " + data.folder + ". Restore one, or delete them for good."),
+      el("div", { class: "tiles" }, figure(data.count, data.count === 1 ? "file in the trash" : "files in the trash"),
+        figure(data.size ? size(data.size) : "0", "taken by the trash"), figure(data.free == null ? "?" : size(data.free), "free on its disk")),
       canChange() && data.items.length ? el("div", { class: "row" }, el("button", { class: "danger", type: "button", onclick: () => empty(0) }, "Empty the trash…"),
         el("span", { class: "hint" }, "or only what was trashed more than"), days, el("span", { class: "hint" }, "days ago"),
         el("button", { type: "button", onclick: () => empty(Math.max(1, Number(days.value) || 30)) }, "Delete those…")) : null,
@@ -1472,7 +1475,7 @@ async function refreshBadge() {
   badgeBusy = true;
   let overview;
   try { overview = await api("/api/overview"); } catch (e) { return; } finally { badgeBusy = false; }
-  const key = o => o && JSON.stringify([o.review, o.busy, (o.running || []).map(j => j.progress), o.allow_changes, o.watch && o.watch.enabled, o.undo && o.undo.id, o.redo && o.redo.id]);
+  const key = o => o && JSON.stringify([o.review, o.trash, o.busy, (o.running || []).map(j => j.progress), o.allow_changes, o.watch && o.watch.enabled, o.undo && o.undo.id, o.redo && o.redo.id]);
   const before = key(app.overview);
   app.overview = overview;
   if (before !== key(overview)) { drawNav(); drawMode(); }
@@ -1487,7 +1490,7 @@ function drawNav() {
       "◐ Theme: " + ({ light: "day", dark: "night" }[(() => { try { return localStorage.getItem("bdnex.theme"); } catch (e) { return null; } })()] || "system")),
     ...(app.overview && app.overview.login_required ? [el("button", { type: "button", class: "nav-extra", onclick: logout }, "⎋ Log out")] : [])),
     ...Object.entries(VIEWS).filter(([id]) => !MENU_VIEWS.includes(id)).map(([id, v]) => el("a", { href: "#/" + id, "aria-current": id === here ? "page" : null },
-    el("span", {}, v.icon), v.name, id === "review" && app.overview && app.overview.review ? el("span", { class: "count" }, app.overview.review) : null)),
+    el("span", {}, v.icon), v.name, app.overview && (id === "review" || id === "trash") && app.overview[id] ? el("span", { class: "count" }, app.overview[id]) : null)),
   );  // (on a phone the theme switch and Log out are the first line of this menu: the bar keeps undo and redo)
 }
 // A question can wait for hours: say so in the tab title, in a banner on every page, and (if allowed) as a notification.

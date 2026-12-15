@@ -80,6 +80,9 @@ class Page:
         target = self._send("Target.createTarget", url="about:blank")["targetId"]
         self._session = self._send("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
         self._send("Runtime.enable")
+        self._send("Page.enable")  # (the script below is only run for a tab whose Page domain is on)
+        # the setup window of an empty library would cover the page: a test of it removes this key again
+        self._send("Page.addScriptToEvaluateOnNewDocument", source="try { localStorage.setItem('bdnex.firstrun.skipped', '1') } catch (e) {}")
         self._send("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
 
     def _message(self, deadline: float) -> dict:
@@ -121,7 +124,7 @@ class Page:
         """Until the JavaScript ``expression`` is true-ish in the page; returns it."""
         deadline = time.monotonic() + seconds
         while True:
-            found = self.run(f"return {expression};")
+            found = self.run(f"const v = {expression}; return v instanceof Node ? true : v;")  # (a node comes back as {{}}, which is false here)
             if found:
                 return found
             assert time.monotonic() < deadline, f"never true: {expression}\n{self.errors}"
@@ -144,9 +147,19 @@ class Page:
                 }}
                 await new Promise(done => setTimeout(done, 100));
             }}
-            throw new Error("nothing still and in sight to click: " + {json.dumps(selector)});""")
+            const e = document.querySelectorAll({json.dumps(selector)})[{index}], r = e && e.getBoundingClientRect();
+            const top = r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            throw new Error("nothing still and in sight to click: " + {json.dumps(selector)} +
+                (e ? ` at ${{before}}, under ${{top && top.outerHTML.slice(0, 200)}}` : ": not on the page"));""")
         for kind in ("mousePressed", "mouseReleased"):
             self._send("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1, modifiers=modifiers)
+
+    def screenshot(self, path) -> None:
+        """A picture of the window, to look at when a test fails (or to check a layout by eye)."""
+        import base64
+
+        with open(path, "wb") as out:
+            out.write(base64.b64decode(self._send("Page.captureScreenshot")["data"]))
 
     def close(self) -> None:
         self._process.kill()

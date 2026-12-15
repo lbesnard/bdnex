@@ -31,6 +31,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 - **New: `bdnex import --album` takes a Comic Vine issue address** too.
 - **New: sources you give an address to are plugins** (`bdnex.address_sources` entry points): bdtheque.com and Comic Vine are built on it
   ([writing a source](dev/plugins.md)).
+- **The web page's Trash** says how many files wait there, the room they take and the room left on that disk; the menu shows how many,
+  in red, as for Review.
 - **Fixed:** in the Library's list view, Shift-click on a tick box ticked the range but not the box you clicked, and Ctrl-click on a box did
   nothing.
 - **Fixed:** applying a suggestion on a group of duplicates (main file and spare versions) is now written in one step.
