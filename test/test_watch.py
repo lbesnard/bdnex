@@ -28,15 +28,15 @@ def watching(settings, tmp_path, enabled=True, sources=True, interval=15, mode="
 def test_nothing_starts_unless_watching_is_on_and_there_is_a_source(env, tmp_path):
     settings, book, album = env
     off = watching(settings, tmp_path, enabled=False)
-    assert Watcher(off, jobs.JobManager(off, store=tmp_path / "h1.json")).look() is False
+    assert Watcher(off, jobs.JobManager(off, store=tmp_path / "h1.sqlite")).look() is False
     nothing = watching(settings, tmp_path, sources=False)
-    assert Watcher(nothing, jobs.JobManager(nothing, store=tmp_path / "h2.json")).look() is False
+    assert Watcher(nothing, jobs.JobManager(nothing, store=tmp_path / "h2.sqlite")).look() is False
 
 
 def test_a_look_starts_a_question_free_import_of_the_sources(env, tmp_path):
     settings, book, album = env
     on = watching(settings, tmp_path)
-    manager = jobs.JobManager(on, store=tmp_path / "h.json")
+    manager = jobs.JobManager(on, store=tmp_path / "h.sqlite")
     watcher = Watcher(on, manager)
     assert watcher.look() is True
     job = manager.get(watcher.last_job)
@@ -61,7 +61,7 @@ def test_a_look_is_skipped_while_another_task_runs(env, tmp_path, monkeypatch):
     import threading
     release = threading.Event()
     monkeypatch.setitem(jobs.SPECS, "slow", jobs.Spec("slow", False, lambda options, settings: (lambda out: release.wait(5) and 0, [])))
-    manager = jobs.JobManager(on, store=tmp_path / "h.json")
+    manager = jobs.JobManager(on, store=tmp_path / "h.sqlite")
     running = manager.start("slow", {})
     assert Watcher(on, manager).look() is False  # busy: the next look will do
     release.set()
@@ -82,7 +82,7 @@ def test_the_loop_looks_after_the_first_delay_then_by_the_interval_and_re_reads_
         waits.append(seconds)
         return len(waits) > 20  # stop after a while
 
-    watcher = Fake(on, jobs.JobManager(on, store=tmp_path / "h.json"), wait=wait)
+    watcher = Fake(on, jobs.JobManager(on, store=tmp_path / "h.sqlite"), wait=wait)
     watcher.run()
     assert all(w <= POLL for w in waits)
     assert looks[0] * POLL >= FIRST_LOOK - POLL and looks[0] * POLL <= FIRST_LOOK + POLL  # the first look is soon
@@ -143,7 +143,7 @@ def test_a_look_that_raises_does_not_end_the_watch_and_failures_lengthen_the_wai
             looks.append(1)
             raise RuntimeError("the settings page is being written")
 
-    watcher = Broken(on, jobs.JobManager(on, store=tmp_path / "h.json"), wait=wait)
+    watcher = Broken(on, jobs.JobManager(on, store=tmp_path / "h.sqlite"), wait=wait)
     watcher.run()  # used to die at the first look, silently
     assert len(looks) >= 2 and watcher.failures >= 2
     assert max(waits) <= POLL  # (it waits in short steps whatever the delay)
@@ -152,7 +152,7 @@ def test_a_look_that_raises_does_not_end_the_watch_and_failures_lengthen_the_wai
 def test_a_run_that_failed_doubles_the_wait_and_a_success_resets_it(env, tmp_path):
     settings, book, album = env
     on = watching(settings, tmp_path)
-    manager = jobs.JobManager(on, store=tmp_path / "h.json")
+    manager = jobs.JobManager(on, store=tmp_path / "h.sqlite")
     watcher = Watcher(on, manager)
     ended = type("Job", (), {"status": "failed"})()
     manager.get = lambda job_id: ended
@@ -171,7 +171,7 @@ def test_no_run_is_started_while_none_of_the_sources_is_there(env, tmp_path):
     import shutil
 
     shutil.rmtree(tmp_path / "inbox")  # the disk is not mounted
-    manager = jobs.JobManager(on, store=tmp_path / "h.json")
+    manager = jobs.JobManager(on, store=tmp_path / "h.sqlite")
     watcher = Watcher(on, manager)
     assert watcher.look() is False and watcher.last_job is None and manager.get(1) is None
 
@@ -211,7 +211,7 @@ def test_the_import_folders_say_what_is_new_still_changing_or_skipped(env, tmp_p
 def test_look_now_starts_the_import_even_when_the_watch_is_off_and_does_not_start_two(env, tmp_path):
     settings, book, album = env
     off = watching(settings, tmp_path, enabled=False)
-    manager = jobs.JobManager(off, store=tmp_path / "h.json")
+    manager = jobs.JobManager(off, store=tmp_path / "h.sqlite")
     watcher = Watcher(off, manager)
     assert watcher.look() is False  # the timer does nothing while the watch is off
     assert watcher.look(now=True) is True and watcher.last_at is not None
@@ -220,7 +220,7 @@ def test_look_now_starts_the_import_even_when_the_watch_is_off_and_does_not_star
     if job.status in ("running", "queued"):
         assert watcher.look(now=True) is False and "already" in watcher.reason  # one at a time
     nothing = watching(settings, tmp_path, sources=False)
-    again = Watcher(nothing, jobs.JobManager(nothing, store=tmp_path / "h2.json"))
+    again = Watcher(nothing, jobs.JobManager(nothing, store=tmp_path / "h2.sqlite"))
     assert again.look(now=True) is False and "no import source" in again.reason
 
 

@@ -104,6 +104,7 @@ api:
   password: null                        # when set, the web page asks for `username` and this password (HTTP Basic: use HTTPS beyond your LAN)
   allow_changes: false                  # true: the web page can run jobs and change the library (see the docs)
   check_updates: true                   # the web page asks GitHub (one plain request, at most every hour) whether a newer release exists and says so under the version; false: no request
+  keep_tasks_days: 30                   # the Tasks page keeps the runs of this many days (in <library>.tasks.sqlite); older ones are removed
 
 komga:
   url: null                             # your Komga server, e.g. http://localhost:25600 (`bdnex komga` sends the library's metadata there)

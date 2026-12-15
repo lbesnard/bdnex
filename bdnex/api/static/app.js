@@ -267,13 +267,41 @@ const copyButton = (text, what = "title") => {
 const runLine = (j, current) => el("a", { class: "task-run", href: "#/tasks?job=" + j.id, "aria-current": j.id === current ? "page" : null },
   el("b", {}, `#${j.id}`), " ", j.label, " ", el("span", { class: "tag " + (j.status === "done" ? "ok" : j.status === "running" || j.status === "queued" ? "warn" : "bad") }, j.status));
 
+// Runs, newest first: the older ones are read when the end of the list comes into view (or with the button, which is what is watched).
+function runList(first, line) {
+  const going = j => j.status === "running" || j.status === "queued";
+  const shown = new Set(first.items.map(j => j.id));
+  let before = Math.min(...first.items.filter(j => !going(j)).map(j => j.id)), reading = false, watcher = null;
+  const more = el("button", { type: "button", class: "older-runs" }, "Older runs");
+  const read = async () => {
+    if (reading || !more.isConnected) return;
+    reading = true;
+    try {
+      const next = await api("/api/jobs", { params: { before } });
+      more.before(...next.items.filter(j => !shown.has(j.id)).map(line));
+      for (const j of next.items) { shown.add(j.id); before = Math.min(before, j.id); }
+      if (!next.more) more.remove();
+      else if (watcher) { watcher.unobserve(more); watcher.observe(more); }  // still in view: it says so again
+    } catch (e) { more.textContent = "The older runs could not be read: try again"; }
+    reading = false;
+  };
+  more.addEventListener("click", read);
+  if (first.more && "IntersectionObserver" in window) {
+    watcher = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) read(); });
+    watcher.observe(more);
+  }
+  return [...first.items.map(line), ...(first.more && Number.isFinite(before) ? [more] : [])];
+}
+
 // The page of one task: what it is, its output (and its question), the other runs beside it. Nothing here starts a task.
-function taskPage(id, runs) {
+async function taskPage(id, runs) {
   const box = el("div", { class: "task-log" });
-  const mine = runs.find(j => j.id === id);
+  const token = drawToken;
+  const mine = runs.items.find(j => j.id === id) || await api(`/api/jobs/${id}`).catch(() => null);  // an old run: not on the first page of the list
+  if (token !== drawToken) return;
   render(...header(mine ? `#${id} ${mine.label}` : `Task #${id}`, ""),
     el("div", { class: "row" }, el("a", { class: "btn", href: "#/tasks" }, "+ New task")),
-    el("div", { class: "task-view" }, box, el("div", { class: "panel task-runs" }, el("h3", {}, "Runs"), runs.length ? runs.map(j => runLine(j, id)) : el("span", { class: "hint" }, "No other run."))));
+    el("div", { class: "task-view" }, box, el("div", { class: "panel task-runs" }, el("h3", {}, "Runs"), runs.items.length ? runList(runs, j => runLine(j, id)) : el("span", { class: "hint" }, "No other run."))));
   followJob(id, box);
 }
 
@@ -511,7 +539,7 @@ const VIEWS = {
     const history = await api("/api/jobs");
     if (mine !== drawToken) return;
     // one task is one page (`#/tasks?job=973`: what every "see the output" link opens): its log and nothing to start; the forms are `#/tasks`
-    if (jobId) return taskPage(Number(jobId), history.items);
+    if (jobId) return taskPage(Number(jobId), history);
     const available = await api("/api/jobs/available");
     if (mine !== drawToken) return;
     app.overview = app.overview || await api("/api/overview");
@@ -644,9 +672,9 @@ const VIEWS = {
     showScope();
     const live = history.items.filter(j => j.status === "running" || j.status === "queued");
     render(...header("Run a task", "The operations of the command line. Choose the files, pick a task, preview it (a preview changes nothing), then run it for real: its page shows the output."),
-      live.length ? el("div", { class: "panel task-step" }, el("h2", {}, "Running now"), ...live.map(runLine)) : null,
+      live.length ? el("div", { class: "panel task-step" }, el("h2", {}, "Running now"), ...live.map(j => runLine(j))) : null,
       filesPanel, tasksPanel,
-      el("h2", {}, "Earlier runs"), el("div", { class: "panel" }, history.items.length ? history.items.map(runLine) : el("span", { class: "hint" }, "Nothing has run yet.")));
+      el("h2", {}, "Earlier runs"), el("div", { class: "panel" }, history.items.length ? runList(history, j => runLine(j)) : el("span", { class: "hint" }, "Nothing has run yet.")));
   } },
   files: { name: "Files", icon: "▤", async draw(q = "", offset = 0) {
     const mine = ++drawToken;

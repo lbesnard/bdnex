@@ -318,6 +318,7 @@ button.spinning::before { content: ""; display: inline-block; width: 11px; heigh
 .task-run { display: block; padding: 5px 8px; border-radius: 6px; color: inherit; text-decoration: none; }
 .task-run:hover { background: var(--tile); }
 .task-run[aria-current=page] { background: var(--tile); outline: 1px solid var(--accent); }
+.older-runs { align-self: center; margin-top: 6px; }
 @media (max-width: 900px) { .task-view { grid-template-columns: 1fr; } }
 details.job > summary { cursor: pointer; }
 details.job[open] { grid-column: 1 / -1; }

@@ -238,6 +238,7 @@ class Api(_Section):
     allowed_hosts: list[str] = Field(default_factory=list)  # the names the server may be reached by (the `Host` header); empty: this machine's names while it listens on 127.0.0.1
     allow_changes: bool  # the web page (and the API) may start jobs and change the library; read-only otherwise
     check_updates: bool  # the web page asks GitHub whether a newer release exists (one request, at most every hour); false: never
+    keep_tasks_days: int = Field(default=30, ge=1, le=3650)  # the history of the page's tasks: older runs are removed
 
 
 class Komga(_Section):

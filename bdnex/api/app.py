@@ -1156,9 +1156,10 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                            "preview": spec.preview, "asks": spec.asks} for name, spec in SPECS.items() if spec.listed],
                 "allow_changes": allow_changes}
 
-    @app.get("/api/jobs", dependencies=guarded, summary="The jobs of this server run, newest first")
-    def job_list():
-        return {"items": [{**job.public(after=10 ** 9), "lines": []} for job in jobs.all()]}
+    @app.get("/api/jobs", dependencies=guarded, summary="The runs of tasks, newest first, a page at a time (`before`: the number the next page starts under)")
+    def job_list(before: Optional[int] = Query(None, ge=1), limit: int = Query(50, ge=1, le=MAX_LIMIT)):
+        runs, more = jobs.page(before, limit)
+        return {"items": [{**job.public(after=10 ** 9), "lines": []} for job in runs], "more": more}
 
     @app.get("/api/jobs/{job_id}", dependencies=guarded, summary="One job, with its output from line `after`")
     def job_get(job_id: int, after: int = Query(0, ge=0)):

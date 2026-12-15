@@ -21,7 +21,6 @@ RISKY_METHODS = {"unlink", "rmdir", "rename", "write_bytes"}  # of a `Path`; `.r
 OWN_FILES = {
     "config.py": (2, "the configuration file"),
     "api/auth.py": (1, "the login sessions"),
-    "api/jobs.py": (1, "the list of past tasks"),
     "api/bdgest_api.py": (1, "a downloaded cover"),
     "importer/covers.py": (8, "the cover cache"),
     "library/filecovers.py": (3, "the thumbnails of the files"),

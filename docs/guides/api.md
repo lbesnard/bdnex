@@ -37,9 +37,10 @@ and, if you press **Notify me** (browsers only allow notifications on HTTPS or l
 is in the background. The same questions can be answered from a phone. Two tasks can not run unasked: `reset` only starts when the page can ask
 you to confirm, and "Empty the trash" asks "Delete them for good?" (untick the box and it goes ahead, after the page's own
 "cannot be taken back" confirmation). `init` has no preview: it downloads the album list (about 70 MB). Editing is on the page too (open an album, then **Edit**; the Settings view
-edits the configuration); `missing`, `stats --by`, `candidates`, `mark` and `aliases` stay on the command line. The list of earlier runs is kept next to the library
-(`<library>.jobs.json`, the last 30 runs, 300 lines each), so it survives a restart; a task that was running when the server
-stopped is listed as "interrupted" (what it already did stays done: run it again to continue). With `watch.enabled` the server also runs an import of the sources by itself (see [Importing](importing.md#watching-the-sources-watchenabled)).
+edits the configuration); `missing`, `stats --by`, `candidates`, `mark` and `aliases` stay on the command line. The list of earlier runs is kept in a small database of its own beside the library
+(`<library>.tasks.sqlite`), with each run's output, so it survives a restart; the Tasks page loads older runs as you scroll. Runs older than
+`api.keep_tasks_days` (30) are removed, at the start of the server and once a day. A task that was running when the server stopped is listed
+as "interrupted" (what it already did stays done: run it again to continue). With `watch.enabled` the server also runs an import of the sources by itself (see [Importing](importing.md#watching-the-sources-watchenabled)).
 The import task can also be told to touch no file
 (`--database-only`) or to leave files where they are (`--no-move`).
 
@@ -53,8 +54,6 @@ run. When they are on:
   collection or your import sources;
 - the page and the terminal can both be open. Looking is always safe, but run changes from one place at a time: only the
   page's own tasks are serialised, the command line takes no lock.
-
-Task results are kept in memory: restarting the server forgets the list of earlier runs (the work stays done).
 
 ## Options
 
@@ -175,7 +174,7 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | `POST /api/dupes/identical` | **change (a preview is not):** `{"preview": true}` says how many groups of identical copies under one album would keep the suggested file and trash the others; `{"preview": false}` does it |
 | `/api/duplicates`, `/api/check?matches=true` | what `bdnex duplicates` and `bdnex check` report; `matches=true` also weighs every match against its album page (`bdnex check --matches`: slower; each doubtful one comes as a record in `matches`) |
 | `/api/config` | the settings that matter to the page (no token, no fetcher address) |
-| `/api/jobs/available`, `/api/jobs`, `/api/jobs/{id}?after=` | the tasks you can start, the runs, and one run with its output from line `after` |
+| `/api/jobs/available`, `/api/jobs?before=&limit=`, `/api/jobs/{id}?after=` | the tasks you can start; the runs, newest first (`more` says older ones are left: ask again with `before` = the lowest number you got); one run with its output from line `after` |
 | `POST /api/jobs` | start a task: `{"command": "move", "preview": true, "query": ["series:nains"]}` (while another runs: 409, or `"queue": true` to wait its turn, status `queued`; the page always does); `"interactive": true` lets a real run ask its questions; `move` also takes `"copy_files": true` (a copy) and `"as_is": true` (only put the files in place: no tags, no conversion, nothing rebuilt); `import` takes `steps`, `auto` and `files`; `match-again` (the Library's **Match the ticked again**: `{"command": "match-again", "query": ["fileid:3,7"], "preview": false}`) runs `import --force --database-only --auto=all` on those files, except the ones you confirmed or whose album you chose. A preview needs no permission; `"preview": false` is a **change** |
 | `GET /api/backups` | the copies of the library file kept in `backups/` (`name`, `size`, `at`; newest first), the folder, `enabled`, `every_hours`, `keep_days` and `error` (the last try's, if it failed). The page's menu at the top right shows the last one; its *Back up the library now* is the `backup` task (`POST /api/jobs` with `{"command": "backup", "preview": false}`: it writes a file, so it needs `api.allow_changes` like the other tasks). *Restore this copy* is the `restore` task (`{"command": "restore", "backup": "<name>", "preview": false}`): the library as it is now is copied first, and it runs alone, after every other task |
 | `GET /api/settings`, `POST /api/settings` | every option with its kind, default and help (no token, password or fetcher address); **change (a preview is not):** `{"changes": {"write.pdf": "tag"}, "preview": true}`. The whole file is validated before it is written, the previous one is kept as `.bak`, comments stay, and the running server follows at once (except `api.*`: restart) |

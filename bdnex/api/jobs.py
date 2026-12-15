@@ -12,10 +12,10 @@ import contextlib
 import ctypes
 import io
 import itertools
-import json
 import logging
 import os
 import re
+import sqlite3
 import threading
 import time
 from dataclasses import dataclass, field
@@ -36,6 +36,7 @@ class Busy(RuntimeError):
 from bdnex.api import memtrace  # noqa: E402
 from bdnex.formatting import give_back_memory, malloc_in_big_blocks, mebibytes, object_growth, process_memory  # noqa: E402
 from bdnex.importer import textmodel  # noqa: E402  (light: the model's packages are imported only when it is loaded)
+from bdnex.library.task_history import ACTIVE, TaskHistory  # noqa: E402
 
 logger = logging.getLogger("bdnex.api.jobs")
 task_logger = logging.getLogger("bdnex.task")
@@ -495,9 +496,8 @@ class _Log(io.TextIOBase):
 LANES = ("site", "covers", "library")  # three queues that run side by side, one job at a time in each: what reaches the site through the page fetcher, what only
                                        # downloads covers (a plain request: it uses no endpoint), and the rest (what updates the library, what changes the files).
                                        # A job that may change comic files is exclusive: it waits until every lane is idle, and nothing starts beside it
-STORED_JOBS = 30     # earlier runs kept across a restart
-KEEP_FINISHED = 60   # finished runs kept in memory (each holds up to MAX_LINES lines of output): the Tasks page lists these
-STORED_LINES = 300   # lines kept of each
+KEEP_FINISHED = 60   # finished runs also kept in memory (each holds up to MAX_LINES lines of output); older ones are read from the task history
+CLEAN_EVERY = 24 * 3600  # how often runs older than `api.keep_tasks_days` are removed from the history
 
 
 class JobManager:
@@ -508,39 +508,82 @@ class JobManager:
         self._running = {lane: threading.Lock() for lane in LANES}   # one job at a time in each lane (two queues that do not wait for each other)
         self._queues: dict[str, collections.deque] = {lane: collections.deque() for lane in LANES}  # (job, function) waiting for the lane's slot, first in first out
         self._qlock = threading.Lock()
-        self._store = store or Path(str(settings.library_path) + ".jobs.json")  # beside the library (a volume in Docker)
+        self._path = store or Path(str(settings.library_path) + ".tasks.sqlite")  # beside the library (a volume in Docker)
+        self._cleaned = 0.0
+        self.history: Optional[TaskHistory] = None
         self._load()
-        self._ids = itertools.count(max(self.jobs, default=0) + 1)
+        self._ids = itertools.count(self._last_id + 1)
 
     def _load(self) -> None:
         """The earlier runs, so that the list survives a restart. A run that was going when the server stopped did not
         finish: it says so (what it did stays done; run it again to continue)."""
+        self._last_id = 0
         try:
-            records = json.loads(self._store.read_text(encoding="utf-8"))
-            for record in records:
-                job = Job(record["id"], record["command"], record["label"], record["argv"], status=record["status"],
-                          started=record["started"], finished=record.get("finished"), exit_code=record.get("exit_code"),
-                          lines=list(record.get("lines", [])))
+            self.history = TaskHistory(self._path)
+            self._clean_if_due()
+            for record in self.history.unfinished():
+                job = self._job_of(record)
                 if job.status == "running":
                     job.status, job.finished = "interrupted", job.finished or time.time()
                     job.lines.append("(the server stopped while this was running: run it again to continue)")
-                elif job.status == "queued":  # its turn never came: nothing of it was done
+                else:  # its turn never came: nothing of it was done
                     job.status, job.finished = "cancelled", time.time()
                     job.lines.append("(the server stopped before this started: ask again)")
-                self.jobs[job.id] = job
-        except (OSError, ValueError, KeyError, TypeError):
-            self.jobs = {}  # no history, or an unreadable one: start without
+                self._save(job)
+            for record in reversed(self.history.page(limit=KEEP_FINISHED)):
+                self.jobs[record["id"]] = self._job_of(self.history.get(record["id"]))
+            self._last_id = self.history.last_id()
+        except (sqlite3.Error, OSError, ValueError) as err:
+            logger.warning("the task history %s cannot be used (%s): this run's tasks are only kept until the server stops", self._path, err)
+            self.history = None
 
-    def _save(self) -> None:
+    @staticmethod
+    def _job_of(record: dict) -> Job:
+        return Job(record["id"], record["command"], record["label"], record["argv"], status=record["status"],
+                   started=record["started"], finished=record["finished"], exit_code=record["exit_code"], lines=record["lines"])
+
+    def _save(self, job: Job) -> None:
+        if self.history is None:
+            return
         try:
-            recent = sorted(self.jobs.values(), key=lambda job: job.id)[-STORED_JOBS:]
-            records = [{"id": j.id, "command": j.command, "label": j.label, "argv": j.argv, "status": j.status, "started": j.started,
-                        "finished": j.finished, "exit_code": j.exit_code, "lines": j.lines[-STORED_LINES:]} for j in recent]
-            tmp = self._store.with_name(self._store.name + ".tmp")
-            tmp.write_text(json.dumps(records), encoding="utf-8")
-            os.replace(tmp, self._store)
-        except OSError:
+            with self._lock:
+                record = {"id": job.id, "command": job.command, "label": job.label, "argv": job.argv, "status": job.status,
+                          "started": job.started, "finished": job.finished, "exit_code": job.exit_code, "lines": list(job.lines)}
+            self.history.save(record)
+        except (sqlite3.Error, OSError):
             pass  # the history is a convenience: never a reason for a job to fail
+
+    def _clean_if_due(self) -> None:
+        """Remove the runs older than ``api.keep_tasks_days``: at the start of the server, then once a day."""
+        now = time.time()
+        if self.history is None or now - self._cleaned < CLEAN_EVERY:
+            return
+        self._cleaned = now
+        before = now - self.settings.api.keep_tasks_days * 86400
+        try:
+            self.history.forget_before(before)
+        except (sqlite3.Error, OSError):
+            return
+        with self._lock:
+            for job in [j for j in self.jobs.values() if j.status not in ACTIVE and (j.finished or now) < before]:
+                del self.jobs[job.id]
+
+    def page(self, before: Optional[int] = None, limit: int = 50) -> tuple[list[Job], bool]:
+        """The list of runs, newest first, a page at a time: ``(jobs, whether older ones are left)``. The first page
+        (``before`` is ``None``) also holds every run that is going or waiting."""
+        self._clean_if_due()
+        with self._lock:
+            memory = dict(self.jobs)
+        finished = {j.id: j for j in memory.values() if j.status not in ACTIVE and (before is None or j.id < before)}
+        if self.history is not None:
+            try:
+                for record in self.history.page(before, limit + 1):
+                    finished.setdefault(record["id"], self._job_of(record))
+            except (sqlite3.Error, OSError, ValueError):
+                pass  # what is in memory is still listed
+        ordered = sorted(finished.values(), key=lambda j: -j.id)
+        active = [j for j in memory.values() if j.status in ACTIVE] if before is None else []
+        return sorted([*active, *ordered[:limit]], key=lambda j: -j.id), len(ordered) > limit
 
     def waiting(self) -> Optional[dict]:
         """The job that waits for an answer, with its question, or ``None``."""
@@ -577,7 +620,7 @@ class JobManager:
                 job.id = next(self._ids)
                 job.status, job.started = "running", time.time()
                 self.jobs[job.id] = job
-        self._save()
+        self._save(job)
         threading.Thread(target=self._run, args=(job, function), daemon=True, name=f"bdnex-job-{job.id}").start()
         return job
 
@@ -598,7 +641,7 @@ class JobManager:
             self.jobs[job.id] = job
         with self._qlock:
             self._queues[job.lane].append((job, function))
-        self._save()
+        self._save(job)
         self._dispatch()
         return job
 
@@ -629,6 +672,7 @@ class JobManager:
                     continue
                 queue.popleft()
                 job.status, job.started = "running", time.time()
+                self._save(job)  # (so a restart knows it had started: what it did stays done)
                 threading.Thread(target=self._run, args=(job, function), daemon=True, name=f"bdnex-job-{job.id}").start()
 
     def pending(self, command: str) -> bool:
@@ -709,17 +753,26 @@ class JobManager:
                 if grown:
                     logger.warning("  Python objects that grew since the task before: %s", ", ".join(f"{name} +{more:,}" for name, more in grown))
                 memtrace.report(f"task #{job.id}")
-                self._save()
+                self._save(job)
                 self._forget_old()
+                self._clean_if_due()
                 self._dispatch()  # the next ones in the queues start now
                 return
             except KeyboardInterrupt:
                 continue
 
     def get(self, job_id: int) -> Optional[Job]:
-        return self.jobs.get(job_id)
+        job = self.jobs.get(job_id)
+        if job is not None or self.history is None:
+            return job
+        try:
+            record = self.history.get(job_id)
+        except (sqlite3.Error, OSError, ValueError):
+            return None
+        return None if record is None else self._job_of(record)
 
     def all(self) -> list[Job]:
+        """The runs in memory (those going or waiting, and the latest finished ones), newest first. See :meth:`page` for all."""
         return sorted(self.jobs.values(), key=lambda job: -job.id)
 
     def answer(self, job_id: int, question_id: int, answer: dict) -> bool:
@@ -734,7 +787,7 @@ class JobManager:
                 if job.status == "queued":
                     job.status, job.finished = "cancelled", time.time()
                     job.lines.append("(cancelled before it started)")
-                    self._save()
+                    self._save(job)
                     return True
         if job is None or job.status != "running" or job.thread_id is None:
             return False
