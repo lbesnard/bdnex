@@ -51,6 +51,7 @@
       let got;
       try { got = await api("/api/imports/compare", { params: { path: f.path } }); } catch (e) { if (mine === token) dialog.replaceChildren(...head(f), el("div", { style: "padding:18px" }, el("p", { class: "hint warn" }, e.message))); return; }
       if (mine !== token) return;  // (another file was asked for meanwhile)
+      const problem = el("p", { class: "hint warn", role: "alert" });  // (a refusal, say a task that is running: said here, not lost)
       const cards = got.others.map(o => {
         const same = o.relation === "identical", tie = o.reason === "nothing tells them apart";
         return card("In the library (" + o.how + ")", cover(`/api/files/${o.file_id}/cover?width=360`, o.name), o,
@@ -60,11 +61,14 @@
       dialog.replaceChildren(...head(f), el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Compare"), got.notice ? el("p", { class: "hint warn" }, got.notice) : null,
         el("div", { class: "row", style: "align-items:flex-start;flex-wrap:wrap" }, card("In the inbox", cover(url(f.path), f.name), got.file, [el("div", { class: "hint" }, f.source)]), ...cards),
         got.others.length ? null : el("p", { class: "hint" }, "Nothing in the library looks like this file: its album could not be found there."),
+        problem,
         el("div", { class: "row d-actions" },
           el("button", { type: "button", class: "danger", disabled: !canChange(), busy: "Moving…", title: "Move the inbox file to the trash (the Trash page restores it), then show the next one", onclick: async () => {
-            const done = await api("/api/imports/trash", { method: "POST", body: { paths: [f.path] } });
-            toast(done.trashed ? "The inbox file is in the trash." : done.left.join("; "));
-            if (!done.trashed) return;
+            problem.textContent = "";
+            let done;
+            try { done = await api("/api/imports/trash", { method: "POST", body: { paths: [f.path] } }); } catch (e) { problem.textContent = e.message; return; }
+            if (!done.trashed) { problem.textContent = done.left.join("; "); return; }  // (a copy-only source, a file that is not a duplicate: the reason stays on screen)
+            toast("The inbox file is in the trash.");
             changed = true; trashed.push(f.path); list.splice(at, 1);
             if (!list.length) { close(); return; }
             at = Math.min(at, list.length - 1); show();
@@ -142,7 +146,8 @@
       title: canChange() ? "Move the ticked files to the trash: the Trash page restores them. A file in a source that is only copied from is left alone." : "Read-only server: `api.allow_changes` lets you do this",
       onclick: async () => {
         if (!(await askYes(`Move ${dupes.size} file(s) of the import folder to the trash? An import found them in the library already; the Trash page restores them.`, "Move to the trash", true))) return;
-        const got = await api("/api/imports/trash", { method: "POST", body: { paths: [...dupes] } });
+        let got;
+        try { got = await api("/api/imports/trash", { method: "POST", body: { paths: [...dupes] } }); } catch (e) { progress.replaceChildren(el("p", { class: "hint warn", role: "alert" }, e.message)); return; }  // (say a task is running: nothing was moved)
         dupes.clear(); drawDupBar();
         progress.replaceChildren(el("p", { class: got.left_count ? "hint warn" : "hint ok" }, `${got.trashed} file(s) moved to the trash.` + (got.left_count ? ` ${got.left_count} left: ${got.left.join("; ")}` : "")));
         await reload();
