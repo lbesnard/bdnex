@@ -670,7 +670,7 @@ complete  100.0  /comics/La Bibliomule De Cordoue (Wilfrid Lupano) [2021].cbz
 | `matched` | matched, but the page was not read (not asked for, or not available) |
 | `already` | done before; only listed with `-v`, always counted in the summary |
 | `skipped` | no match, or skipped by you (now or earlier) |
-| `duplicate` | an identical file, or another file of the same album, was handled by `duplicates.action` |
+| `duplicate` | an identical file, or another file of the same album, was handled by `duplicates.action`. An *identical* one stays that only while the file it was the same as is still there, has the same size and neither file was written to since: otherwise it is looked at again at the next import (and the Imports page lists it as new, not as a duplicate) |
 | `failed` | the archive could not be read |
 
 Each run ends with a summary such as `96 file(s): 83 matched, 4 skipped, 9 duplicate`. `bdnex ls --long`
