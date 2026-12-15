@@ -1,0 +1,94 @@
+"""The Duplicates page: a card per album held in several files, answered file by file, then resolved."""
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from api.page import demo, show, twins  # noqa: E402,F401
+from browser import browse  # noqa: E402,F401
+
+CARDS = "document.querySelectorAll('.dup-card')"
+STATE = "[...document.querySelectorAll('.dup-card')[0].querySelectorAll('.dup-file')].map(f => [...f.querySelectorAll('.dup-choice')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.textContent).join('+'))"
+
+
+@pytest.fixture
+def dupes(twins, show):  # noqa: F811
+    def open_(**kw):
+        page = show("#/dupes", **kw)
+        page.wait(f"{CARDS}.length === 2")
+        return page
+
+    return open_
+
+
+def card(selector, file=0, nth=0):
+    """The ``nth`` choice button of a file of the first card, by its class."""
+    return f".dup-card:first-of-type .dup-file:nth-of-type({file + 1}) {selector}"
+
+
+def press(page, file, action):
+    page.run(f"document.querySelectorAll('.dup-card')[0].querySelectorAll('.dup-file')[{file}].querySelector('.dup-choice.{action}').scrollIntoView({{block: 'center'}});")
+    page.click(f".dup-card:nth-child(1) .dup-file:nth-child({file + 1}) .dup-choice.{action}")
+
+
+def resolve_state(page):
+    return page.run("const c = document.querySelectorAll('.dup-card')[0], r = c.querySelector('button.primary'); return [r.textContent, r.disabled, c.querySelector('.dup-status').textContent];")
+
+
+def test_resolve_waits_for_an_answer_for_every_file_and_for_a_main_file(dupes):
+    page = dupes()
+    assert resolve_state(page)[1] is True
+    press(page, 0, "keep")
+    assert resolve_state(page)[1] is True and "still need an answer" in resolve_state(page)[2]
+    press(page, 1, "trash")
+    page.wait("!document.querySelectorAll('.dup-card')[0].querySelector('button.primary').disabled")
+    press(page, 0, "trash")  # both to the trash: nothing would stay
+    page.wait("document.querySelectorAll('.dup-card')[0].querySelector('button.primary').disabled")
+    assert "at least one file has to stay" in resolve_state(page)[2]
+    assert page.errors == []
+
+
+def test_a_second_press_on_an_answer_takes_it_back_and_keep_on_another_file_lets_go_of_the_first(dupes):
+    page = dupes()
+    press(page, 0, "keep")
+    assert page.run(f"return {STATE};") == ["Keep", ""]
+    press(page, 0, "keep")  # again: no answer
+    assert page.run(f"return {STATE};") == ["", ""]
+    press(page, 0, "keep")
+    press(page, 1, "keep")  # one main file per album: the first lets go
+    assert page.run(f"return {STATE};") == ["", "Keep"]
+
+
+def test_the_suggestion_answers_for_every_file_and_resolving_trashes_the_other_and_leaves_the_second_group(dupes):
+    page = dupes()
+    use = "[...document.querySelectorAll('.dup-card')[0].querySelectorAll('button')].find(b => b.textContent === 'Use the suggestion')"
+    page.run(f"{use}.scrollIntoView({{block: 'center'}});")
+    page.run(f"{use}.click();")
+    page.wait(f"{STATE}.every(s => s)")
+    assert sorted(page.run(f"return {STATE};")) == ["Keep", "Trash"]
+    page.run("document.querySelectorAll('.dup-card')[0].querySelector('button.primary').click();")
+    page.wait(f"{CARDS}.length === 1")
+    page.wait("document.querySelector('.dup-count').textContent.startsWith('1 to decide')")
+    page.open(page.url + "/#/trash")
+    page.wait("document.querySelector('#nav a[href=\"#/trash\"] .count')")
+    assert page.run("return document.querySelector('#nav a[href=\"#/trash\"] .count').textContent;") == "1"
+    assert page.errors == []
+
+
+def test_the_card_says_who_made_the_album_and_whether_each_files_tags_agree(dupes):
+    page = dupes()
+    text = page.run("return document.querySelectorAll('.dup-card')[0].textContent;")
+    assert "Writer: Jarry, Nicolas" in text and "1993" in text
+    assert "identical content" in text  # why the two are listed
+
+
+def test_compare_turns_the_page_of_every_file_of_a_group_at_once(dupes):
+    page = dupes()
+    page.click(".dup-card:nth-child(1) .dup-compare")
+    page.wait("document.querySelectorAll('#dialog.compare .cmp-col').length === 2")
+    state = "[...document.querySelectorAll('#dialog.compare .cmp-state')].map(s => s.textContent)"
+    page.wait(f"{state}.every(s => s === 'page 1 of 2')")
+    page.run("document.querySelector('#reader-box').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));")
+    page.wait(f"{state}.every(s => s === 'page 2 of 2')")
+    page.wait("[...document.querySelectorAll('#dialog.compare img')].every(i => i.naturalWidth > 0)")
+    assert page.errors == []

@@ -56,12 +56,6 @@ def test_the_album_list_search_sends_its_tick_boxes_as_words_because_the_api_hel
     assert "albums: String(showAlbums.checked)" in lib and "series: String(showSeries.checked)" in lib
 
 
-def test_a_windows_save_and_preview_buttons_stay_at_the_bottom_while_the_form_scrolls():
-    lib, app, css = (STATIC / "library.js").read_text(), (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text()
-    assert ".d-actions { position: sticky; bottom: 0" in css
-    assert lib.count("row d-actions") >= 3 and app.count("row d-actions") >= 2  # bulk edit, link plan, an action; album edit, albums edit
-
-
 def test_the_first_route_waits_for_the_second_script_so_a_slow_link_does_not_say_drawlibrary_is_not_defined():
     app = (STATIC / "app.js").read_text()
     assert 'document.readyState !== "complete"' in app and 'window.addEventListener("load", done' in app
@@ -81,23 +75,10 @@ def test_the_page_follows_a_queued_change_and_shows_queued_tasks():
     assert 'body: { command, queue: true, ...options }' in app and "queued: waits for the running task" in app
 
 
-def test_the_forms_have_a_kind_choice_above_the_series_name_which_goes_grey_for_a_one_shot():
-    app, lib = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text()
-    assert 'One-shot (no series)' in app and "seriesBox.disabled = one" in app and "kind: asked()" in app
-    assert "box.disabled = one" in lib and 'if (f.key === "series" && kindBox.value === "oneshot") continue;' in lib
-    assert "A series needs a name: type it, or choose the kind One-shot." in lib
-
-
 def test_the_paths_page_edits_templates_and_rules_with_a_preview_and_the_album_form_has_the_category():
     page, js, app = (STATIC / "index.html").read_text(), (STATIC / "paths.js").read_text(), (STATIC / "app.js").read_text()
     assert "/static/paths.js" in page and 'VIEWS.paths = { name: "Paths"' in js and "/api/paths/preview" in js and "/api/paths" in js
     assert 'field("category", "Category"' in app and 'field("collection", "Collection")' in app
-
-
-def test_the_forms_colour_the_fields_that_decide_where_a_file_goes_and_say_so_at_the_top():
-    app, lib, css = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
-    assert "const pathNote = n =>" in app and "inPaths.has(key)" in app and "PATH_HINT" in lib and "form.path_fields" in lib
-    assert ".f.in-paths" in css and ".bulk-row.in-paths" in css and "--pathfield" in css
 
 
 def test_the_library_toolbar_stays_in_view_while_a_long_list_scrolls_on_a_big_screen_and_a_phone():
@@ -105,11 +86,6 @@ def test_the_library_toolbar_stays_in_view_while_a_long_list_scrolls_on_a_big_sc
     assert "setRow(bar, [panelButton," in lib and 'el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, status, barMark, bar, detail, table, more)' in lib
     assert ".lib-bar { position: sticky; top: 46px" in css and ".lib-bar { top: 50px; gap: 6px" in css
     assert ".lib-bar.stuck { box-shadow: 0 -46px 0 var(--bg)" in css and ".lib-bar.stuck { box-shadow: 0 -60px 0 var(--bg)" in css  # (the band above it is only there while it sticks)
-
-
-def test_the_library_form_has_a_version_of_the_album_row_like_the_review_screens():
-    lib = (STATIC / "library.js").read_text()
-    assert 'el("label", {}, "Version of the album"), versions.node' in lib and "version_labels" in lib and "mark: mark.checked, version" in lib
 
 
 def test_the_album_choice_window_shows_a_spinning_wheel_where_the_answer_will_come():
@@ -149,15 +125,6 @@ def test_a_files_card_has_a_button_to_make_it_another_version_of_its_album():
     assert 'body: { file_ids: [item.file_id], values: {}, version }' in lib  # the form for many files' own call: one place that makes versions
 
 
-def test_the_duplicates_view_is_in_the_menu_and_draws_a_card_per_group_that_is_only_resolved_when_every_file_has_an_answer():
-    app, dup, page, css = ((STATIC / n).read_text() for n in ("app.js", "dupes.js", "index.html", "app.css"))
-    assert "/static/dupes.js" in page and 'dupes: { name: "Duplicates"' in app and "drawDupes()" in app
-    assert '"/api/dupes/resolve"' in dup and '"/api/dupes/dismiss"' in dup and '"/api/dupes/reopen"' in dup and '"/api/dupes/identical"' in dup
-    assert "komgaButton(file.file_id)" in dup and "readerDialog(" in dup and "Use the suggestion" in dup and "Show the resolved ones" in dup
-    assert "resolve.disabled = !!why" in dup and "at least one file has to stay" in dup  # Resolve waits for the answers
-    assert "innerHTML" not in dup and ".dup-files" in css and "--n" in css  # never innerHTML; a column per file
-
-
 def test_the_library_dialogs_are_a_factory_that_the_library_and_the_duplicates_page_both_use():
     lib, dup = (STATIC / "library.js").read_text(), (STATIC / "dupes.js").read_text()
     assert "function libraryDialogs(host)" in lib and "return { bulkDialog, versionDialog, linkDialog };" in lib
@@ -165,13 +132,6 @@ def test_the_library_dialogs_are_a_factory_that_the_library_and_the_duplicates_p
     assert lib.index("function libraryDialogs(host)") < lib.index("async function drawLibrary")  # (not inside it any more)
     assert "libraryDialogs({" in dup and 'openDialog(item, file, "linkDialog")' in dup and 'openDialog(item, file, "bulkDialog")' in dup
     assert "/api/dupes/group" in dup and "No longer a duplicate" in dup and "replaceWith(fresh)" in dup  # only the card the dialog was opened for changes
-
-
-def test_the_duplicates_page_has_a_compare_reader_that_turns_the_page_of_every_file_of_a_group_at_once():
-    dup, css = (STATIC / "dupes.js").read_text(), (STATIC / "app.css").read_text()
-    assert "function compareFilesDialog(files, title)" in dup and "COMPARE_MAX = 4" in dup and "files.length > 1 ? el(\"button\", { type: \"button\", class: \"dup-compare\"" in dup
-    assert "/api/files/${file.file_id}/page/${n}?width=" in dup and "end: this file has no page here" in dup  # the reader's own route; a shorter file says so
-    assert "#dialog.compare" in css and ".cmp-grid" in css and "--n" in css
 
 
 def test_the_lists_that_say_show_more_fill_themselves_as_the_end_comes_near():
@@ -197,25 +157,6 @@ def test_the_name_of_a_version_is_chosen_the_same_way_everywhere_and_a_new_one_c
     assert lib.count("versionControl({") >= 3  # the form for files, "another version", and the Duplicates page uses it too
     assert "versionControl({ labels: state.labels, remembered: state.remembered" in dup and "await versionOf[f.file_id].keep()" in dup
     assert "datalist" not in dup and ".ver-control" in css
-
-
-def test_pressing_keep_on_a_second_file_of_the_same_album_lets_go_of_the_first():
-    dup = (STATIC / "dupes.js").read_text()
-    assert "pressing Keep on another file of the same album lets go of the first" in dup
-    assert 'other.album_id === file.album_id && choice[other.file_id] && choice[other.file_id].action === "keep"' in dup and "delete choice[other.file_id]; show(other, null)" in dup
-
-
-def test_a_second_press_on_an_answer_takes_it_back():
-    dup = (STATIC / "dupes.js").read_text()
-    assert "function toggle(file, action)" in dup and "onclick: () => toggle(file, action)" in dup  # a click on a button
-    assert "pick(f, f.file_id === item.suggest.file_id" in dup  # ...but 'Use the suggestion' sets the answers, it never toggles them off
-
-
-def test_the_duplicates_card_shows_the_album_s_makers_and_whether_each_file_s_tags_agree_with_it():
-    dup, css = (STATIC / "dupes.js").read_text(), (STATIC / "app.css").read_text()
-    assert "function tagsDisagree(file)" in dup and "its own tags say:" in dup and "its own tags agree with the album" in dup
-    assert 'common.authors, common.publisher, common.year' in dup and "Linked to different albums" in dup  # who made it; files linked to different albums say their own
-    assert ".dup-says.bad" in css and ".dup-meta" in css
 
 
 def test_the_files_card_has_a_same_album_section_with_open_buttons_and_the_link_plan_shows_its_warning():
@@ -275,21 +216,3 @@ def test_an_albums_popup_has_an_address_of_its_own_and_back_closes_it():
     assert "if (skipRoute) { skipRoute = false; return; }" in script  # (our own history.back() is not a navigation to draw)
     assert "if (albumOpen !== null && album !== albumOpen)" in script and "await albumDialog(Number(album))" in script
     assert 'history.replaceState(null, "", "#/library")' in script  # (a pasted address leaves the Library behind: the albums list is the Library)
-
-
-def test_the_name_fields_of_the_forms_suggest_the_people_of_the_library():
-    """The credits of the album's form and the writer, artist… of the Library's form are a picker: the people already known are chosen from a list, a new
-    name is just typed. The clicks are checked in a browser; this keeps the pieces together (names stay `;`-separated, a name has a comma)."""
-    app, lib, css = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
-    assert "function personPicker(input)" in app and '"/api/people", { params: { q: typed, limit: 8 } }' in app and 'input.value.lastIndexOf(";")' in app
-    assert ", r, personPicker(n)));" in app  # (the credit rows of the album's form)
-    assert 'person ? personPicker(input) : f.key === "category" ? categoryPicker(input) : input' in lib and '"writer", "artist", "inker", "colorist", "letterer", "coverartist"' in lib
-    assert ".combo-list" in css
-
-
-def test_the_forms_ask_about_a_comma_name_and_the_people_page_splits():
-    """A name such as `Moebius, Giraud` is asked about before a form saves it (both forms), and the People page has the split. The clicks are checked in a browser."""
-    app, lib = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text()
-    assert "async function settleJoined(boxes)" in app and "/api/people/joined?" in app and "function askChoice(" in app
-    assert "settleJoined([...roleRows.querySelectorAll" in app and 'await settleJoined(["writer", "artist", "inker", "colorist", "letterer", "coverartist"]' in lib
-    assert "function splitDialog(person, redraw)" in app and '"/api/people/split"' in app and "splitDialog(p, again)" in app

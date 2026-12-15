@@ -37,3 +37,22 @@ def show(browse, demo):  # noqa: F811
         return page
 
     return open_
+
+
+@pytest.fixture
+def twins(demo):
+    """The demo library with a second file for Nains T01 (a copy, so identical) and a third for T03 (another size): two groups."""
+    import shutil
+
+    from bdnex.library import Library
+
+    with Library.for_settings(demo) as lib:
+        for volume, extra in ((1, b""), (3, b"more")):
+            first = next(f for f in lib.query(["series:nains", f"volume:{volume}"], files=True))
+            copy = Path(first["path"]).with_name(f"Nains - T{volume:02d} (copy).cbz")
+            shutil.copy(first["path"], copy)
+            if extra:
+                with open(copy, "ab") as out:
+                    out.write(extra)
+            lib.add_file(str(copy), first["id"])
+    return demo

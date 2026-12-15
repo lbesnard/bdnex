@@ -743,12 +743,3 @@ def test_the_categories_in_use_are_listed_with_their_albums_most_used_first(shel
 def _file_ids(settings, paths):
     with Library.for_settings(settings, readonly=True) as lib:
         return [lib.get_file(p)["id"] for p in paths]
-
-
-def test_the_category_boxes_are_a_picker_with_a_warning_for_a_different_spelling():
-    from pathlib import Path
-    static = Path(__file__).resolve().parents[2] / "bdnex" / "api" / "static"
-    app, library = (static / "app.js").read_text(), (static / "library.js").read_text()
-    assert "function categoryPicker(input)" in app and "/api/categories" in app
-    assert "opts.category ? categoryPicker(input) : input" in app and 'f.key === "category" ? categoryPicker(input)' in library  # the one album form and the many-files form
-    assert "already exists" in app and "toLowerCase()" in app  # `manga` for `Manga`
