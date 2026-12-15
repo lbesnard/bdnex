@@ -1,0 +1,121 @@
+"""Choosing the album of a file, the file's version of its album and the card's other sections, clicked through in a browser."""
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from api.page import demo, listed, show, twins  # noqa: E402,F401
+from browser import browse  # noqa: E402,F401
+
+ROWS = "document.querySelectorAll('.lib-table tbody tr')"
+
+
+def card(show, name="Nains - T01"):
+    page = show("#/library")
+    page.wait(f"{ROWS}.length")
+    index = page.run(f"return [...{ROWS}].findIndex(r => r.textContent.includes({name!r}));")
+    assert index >= 0
+    page.click(".lib-table tbody tr", index)
+    page.wait("document.querySelector('.lib-detail .lib-card')")
+    return page
+
+
+def press(page, text, where=".lib-detail"):
+    page.run(f"[...document.querySelectorAll({where!r} + ' button')].find(b => b.textContent.trim() === {text!r}).click();")
+
+
+@pytest.fixture
+def dialog(listed, show):
+    page = card(show)
+    press(page, "Match with a different album…")
+    page.wait("document.querySelector('#dialog .link-form') && document.querySelector('#dialog input[type=search]')")
+    page.wait("!document.querySelector('#dialog .thinking')")  # (the likely albums come in and move what is below them)
+    return page
+
+
+def test_the_album_choice_shows_the_file_name_and_searches_the_album_list_with_it(dialog):
+    page = dialog
+    assert page.run("return document.querySelector('#dialog .file-name').textContent;").startswith("Nains - T01")
+    assert page.run("return document.querySelector('#dialog input[type=search]').value;") == "Nains - T01"  # (the file name, without its extension, in the search box)
+
+
+def test_each_way_of_choosing_is_a_folded_section_and_opening_one_folds_the_others(dialog):
+    page = dialog
+    state = "return [...document.querySelectorAll('#dialog details.link-sec')].map(d => d.open);"
+    assert page.run(state) == [True, False, False, False]
+    page.click("#dialog details.link-sec:nth-of-type(3) summary")
+    page.wait("document.querySelector('#dialog details.link-sec:nth-of-type(3)[open]') && document.querySelectorAll('#dialog details.link-sec[open]').length === 1")
+    assert page.run(state) == [False, False, True, False]
+
+
+def test_a_result_is_a_card_with_its_own_buttons_and_the_two_boxes_choose_series_or_albums(dialog):
+    page = dialog
+    page.click("#dialog details.link-sec:nth-of-type(2) summary")
+    page.wait("document.querySelector('#dialog details.link-sec[open] input[type=search]')")
+    page.run("document.querySelector('#dialog details.link-sec[open] input[type=search]').value = 'nains';")
+    page.click("#dialog details.link-sec[open] form.row button")
+    page.wait("document.querySelector('#dialog details.link-sec[open] .hit')")
+    kinds = lambda: page.run("return [...document.querySelectorAll('#dialog details.link-sec[open] .hit')].map(h => h.classList.contains('is-series'));")  # noqa: E731
+    assert True in kinds() and False in kinds()
+    first = "document.querySelector('#dialog details.link-sec[open] .hit')"
+    assert page.run(f"return !!{first}.querySelector('.hit-label strong') && !!{first}.querySelector('.hit-act button');")
+    # untick "Albums": the search asks again, and only series come back (the helper that sends the request used to drop a `false`)
+    page.run("[...document.querySelectorAll('#dialog details.link-sec[open] .tick input')][1].click();")
+    page.wait("document.querySelectorAll('#dialog details.link-sec[open] .hit').length && "
+              "[...document.querySelectorAll('#dialog details.link-sec[open] .hit')].every(h => h.classList.contains('is-series'))")
+
+
+def test_a_search_in_progress_shows_a_spinning_wheel_where_the_answer_will_come(dialog):
+    page = dialog
+    page.run("const real = window.fetch; window.fetch = (...a) => new Promise(r => setTimeout(() => r(real(...a)), 1500));")
+    page.click("#dialog details.link-sec:nth-of-type(2) summary")
+    page.wait("document.querySelector('#dialog details.link-sec[open] input[type=search]')")
+    page.run("document.querySelector('#dialog details.link-sec[open] input[type=search]').value = 'nains';")
+    page.click("#dialog details.link-sec[open] form.row button")
+    page.wait("document.querySelector('#dialog .hits .thinking .spin') && document.querySelector('#dialog .work .spin')")  # the line and the strip
+    page.wait("document.querySelector('#dialog .hit') && !document.querySelector('#dialog .work')", 15)
+
+
+def test_the_files_card_has_one_edit_button_and_another_version(listed, show):
+    page = card(show)
+    names = page.run("return [...document.querySelectorAll('.lib-detail button')].map(b => b.textContent.trim());")
+    assert names.count("Edit…") == 1 and "Another version…" in names
+
+
+def test_a_file_with_twins_lists_every_file_of_its_album_and_opens_the_one_you_click(twins, show):
+    page = card(show)
+    page.wait("document.querySelector('.lib-detail details.same-album')")
+    assert "Same album: 2 files" in page.run("return document.querySelector('.lib-detail details.same-album summary').textContent;")
+    before = page.run("return document.querySelector('.lib-detail .sheet-bar').textContent;")
+    page.run("[...document.querySelectorAll('.lib-detail .same-album button')].find(b => /Open/.test(b.textContent)).click();")
+    page.wait(f"document.querySelector('.lib-detail .sheet-bar').textContent !== {before!r}")
+
+
+VERSION = "document.querySelector('#dialog select[aria-label=\"Version of the album\"]')"
+
+
+def type_a_new_name(page, name):
+    page.run(f"{VERSION}.value = '__other__'; {VERSION}.dispatchEvent(new Event('change', {{ bubbles: true }}));")
+    page.wait("document.querySelector('#dialog input[aria-label=\"name of the version\"]') && !document.querySelector('#dialog input[aria-label=\"name of the version\"]').hidden")
+    page.run(f"const n = document.querySelector('#dialog input[aria-label=\"name of the version\"]'); n.value = {name!r}; n.dispatchEvent(new Event('input', {{ bubbles: true }}));")
+
+
+def test_another_version_asks_for_a_name_shows_the_title_it_gives_and_remembers_a_new_name(show):
+    page = card(show, "Nains - T02")
+    press(page, "Another version…")
+    page.wait(VERSION)
+    press(page, "Make it a version", "#dialog")
+    page.wait("document.querySelector('#dialog .err').textContent === 'Choose or type the name of the version.'")
+    type_a_new_name(page, "Édition du centenaire")
+    page.wait("document.querySelector('#dialog .ver-preview').textContent.includes('The title will read:')")
+    assert not page.run("return document.querySelector('#dialog .ver-remember').hidden;") and page.run("return document.querySelector('#dialog .ver-remember input').checked;")
+    press(page, "Make it a version", "#dialog")
+    page.wait("!document.querySelector('#dialog[open]')")
+    # the file is now an edition of its album, and the new name is offered (with its star) to the next file
+    page.wait("document.querySelector('.lib-detail').textContent.includes('Édition du centenaire')")
+    page.run("document.querySelector('.lib-detail .sheet-bar [aria-label=\"next file\"]').click();")
+    page.wait("document.querySelector('.lib-detail .lib-card')")
+    press(page, "Another version…")
+    page.wait(f"{VERSION}")
+    assert "Édition du centenaire ★" in page.run(f"return [...{VERSION}.options].map(o => o.textContent);")
+    assert page.errors == []

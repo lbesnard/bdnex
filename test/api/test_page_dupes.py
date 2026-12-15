@@ -92,3 +92,21 @@ def test_compare_turns_the_page_of_every_file_of_a_group_at_once(dupes):
     page.wait(f"{state}.every(s => s === 'page 2 of 2')")
     page.wait("[...document.querySelectorAll('#dialog.compare img')].every(i => i.naturalWidth > 0)")
     assert page.errors == []
+
+
+def test_the_librarys_dialogs_open_on_top_of_this_page_and_closing_them_leaves_it_as_it_was(dupes):
+    page = dupes()
+    page.run("const b = [...document.querySelectorAll('.dup-card')[0].querySelectorAll('.dup-tools button')].find(b => b.textContent.trim() === 'Match with an album…'); b.scrollIntoView({block: 'center'});")
+    page.run("[...document.querySelectorAll('.dup-card')[0].querySelectorAll('.dup-tools button')].find(b => b.textContent.trim() === 'Match with an album…').click();")
+    page.wait("document.querySelector('#dialog .link-form')")
+    assert page.run("return document.querySelector('#dialog .file-name').textContent.length > 0;")  # the file's name, as on the Library's card
+    page.run("document.querySelector('#dialog .d-close').click();")
+    page.wait("!document.querySelector('#dialog[open]')")
+    assert page.run(f"return {CARDS}.length;") == 2 and location_is(page)
+    page.run("[...document.querySelectorAll('.dup-card')[0].querySelectorAll('.dup-tools button')].find(b => b.textContent.trim() === 'Edit…').click();")
+    page.wait("document.querySelector('#dialog') && document.querySelector('#dialog').textContent.includes('Version of the album')")
+    assert page.errors == []
+
+
+def location_is(page):
+    return page.run("return location.hash.startsWith('#/dupes');")

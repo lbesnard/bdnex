@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from api.page import demo, show  # noqa: E402,F401
+from api.page import crowded, demo, mixed, show  # noqa: E402,F401
 from browser import Page, browse  # noqa: E402,F401
 
 ROWS = "document.querySelectorAll('.lib-table tbody tr')"
@@ -183,3 +183,99 @@ def test_a_cover_has_a_read_button_that_a_touch_screen_always_shows(library):
     page._send("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
     assert page.run("return matchMedia('(hover: none)').matches;")
     page.wait(f"Number({shown}) > 0")
+
+
+CHECK = "document.querySelector('.lib-check-toggle')"
+
+
+def test_a_folder_of_two_series_is_marked_to_check_with_its_reason_and_can_be_said_fine(mixed, show, monkeypatch):
+    from bdnex.api.browse_api import CheckCache
+
+    once = CheckCache.get  # (the server works the folders out in the background, a few seconds apart: here at once, as its own tests do)
+    monkeypatch.setattr(CheckCache, "get", lambda self, settings, wait=False, refresh=True: once(self, settings, True, refresh))
+    page = show("#/library")
+    page.wait(f"{CHECK} && {CHECK}.textContent.includes('(1)') && !{CHECK}.textContent.includes('working out')")
+    mark = "[...document.querySelectorAll('.lib-tree .node')].find(n => n.querySelector('.name').textContent === 'Mixed').querySelector('.chk')"
+    assert page.run(f"return {mark}.getAttribute('aria-label').startsWith('to check: ');")
+    page.click(".lib-check-toggle input")  # only the folders to check
+    page.wait("[...document.querySelectorAll('.lib-tree .node .name')].map(n => n.textContent).join() === 'Mixed'")
+    page.click(".lib-tree .node .name")
+    page.wait("document.querySelector('.lib-checknote') && !document.querySelector('.lib-checknote').hidden")
+    note = "document.querySelector('.lib-checknote').textContent"
+    assert page.run(f"return {note}.includes('To check by hand:') && {note}.includes('Series:');")
+    page.run("[...document.querySelectorAll('.lib-checknote button')].find(b => b.textContent === 'Edit the files of this folder…').scrollIntoView({block:'center'});")
+    page.click(".lib-checknote button", 1)  # it is fine as it is
+    page.wait(f"{note}.includes('You said this folder is fine') && {CHECK}.textContent.includes('(0)')")
+    page.click(".lib-check-toggle input")  # (a folder said to be fine is no longer one "to check": the filter lets it go)
+    page.wait(f"{mark} !== undefined")
+    assert page.run(f"return {mark}.classList.contains('fine');")
+
+
+def test_confirming_a_match_is_counted_in_the_tree_and_a_redraw_does_not_bring_the_old_count_back(library):
+    page = library()
+    counts = "return [...document.querySelectorAll('.lib-tree .node')].map(n => n.querySelector('.name').textContent + ' ' + n.querySelector('.count').textContent);"
+    before = page.run(counts)
+    page.click(".lib-table tbody tr", 0)
+    page.wait("document.querySelector('.lib-detail .lib-card')")
+    page.run("[...document.querySelectorAll('.lib-detail button')].find(b => b.textContent.trim() === 'Confirm the match').click();")
+    page.wait("[...document.querySelectorAll('.lib-tree .node .count:not(.bad)')].some(c => !c.textContent.startsWith('0/'))")
+    after = page.run(counts)
+    assert after != before
+    open_folder(page, "Series")  # a redraw of the tree: it keeps what was read, never the colours it had when the page opened
+    page.wait("document.querySelectorAll('.lib-tree .node').length > 3")
+    assert [c for c in page.run(counts) if c in after] == after
+
+
+def test_a_letter_group_of_a_crowded_folder_can_be_chosen_by_its_name_and_opened_by_its_triangle(crowded, show):
+    page = show("#/library")
+    page.wait(f"{ROWS}.length")
+    open_folder(page, "Many")
+    page.wait("[...document.querySelectorAll('.lib-tree .node .name')].some(n => n.textContent === 'A')")
+    groups = page.run(f"return {NAMES}.filter(n => n.length === 1);")
+    assert groups[:3] == ["A", "B", "C"] and len(groups) == 9
+    page.click(".lib-tree .node .name", node(page, "A"))  # the name chooses the group: its 10 folders' files
+    page.wait("document.querySelectorAll('.lib-table tbody tr').length === 10")
+    assert page.run(f"return {ON};") == ["A"]
+    page.click(".lib-tree .node button.twist", page.run(
+        "return [...document.querySelectorAll('.lib-tree .node button.twist')].findIndex(b => b.parentNode.querySelector('.name').textContent === 'A');"))  # the triangle opens it
+    page.wait(f"{NAMES}.includes('Adir00')")
+    assert page.run(f"return {ON};") == ["A"] and page.run(f"return {ROWS}.length;") == 10
+
+
+def test_a_long_list_fills_itself_as_the_end_comes_near_and_never_adds_a_row_twice(crowded, show):
+    page = show("#/library")
+    page.wait(f"{ROWS}.length === 100")  # (a hundred at a time)
+    assert page.run("return !!document.querySelector('.lib-main .more button');")  # the button stays as the fallback
+    page.run("document.querySelector('.lib-main .more').scrollIntoView();")
+    page.wait(f"{ROWS}.length === 115", 20)
+    assert page.run("return !document.querySelector('.lib-main .more button');")
+    page.run("await new Promise(r => setTimeout(r, 800));")  # (a second read at the end would add the same rows again)
+    assert page.run(f"return {ROWS}.length;") == 115
+
+
+def test_the_reader_shows_a_wheel_over_a_page_that_is_loading_and_the_cursor_moves_to_a_page(library):
+    page = library()
+    page.click(".lib-table tbody tr td:nth-child(3)", 0)
+    page.wait(CARD)
+    page._send("Network.enable")
+    page._send("Network.emulateNetworkConditions", offline=False, latency=1500, downloadThroughput=-1, uploadThroughput=-1)  # a slow link
+    page.click(".lib-detail .read-over")
+    page.wait("document.querySelector('#dialog.reader .pic-frame.loading')")  # the page being drawn is dimmed under a wheel
+    page.wait("document.querySelector('#dialog.reader .pic-frame') && !document.querySelector('#dialog.reader .pic-frame.loading')", 30)
+    range_ = "document.querySelector('#dialog.reader input[type=range]')"
+    assert page.run(f"return [{range_}.min, {range_}.max, {range_}.value];") == ["1", "2", "1"]  # the cursor: one position per page
+    page._send("Network.emulateNetworkConditions", offline=False, latency=0, downloadThroughput=-1, uploadThroughput=-1)
+    first = page.run("return document.querySelector('#dialog.reader .pic-frame img').src;")
+    page.run(f"{range_}.value = '2'; {range_}.dispatchEvent(new Event('change', {{ bubbles: true }}));")  # (the cursor let go on page 2)
+    page.wait(f"document.querySelector('#dialog.reader .pic-frame img').src !== {first!r} && !document.querySelector('#dialog.reader .pic-frame.loading')")
+    assert page.errors == []
+
+
+def test_ticks_are_cleared_when_the_selection_changes_so_nothing_acts_on_a_file_that_is_not_on_screen(library):
+    page = library()
+    page.click(".lib-table tbody tr input[type=checkbox]", 0)
+    page.wait("[...document.querySelectorAll('.lib-table tbody tr input[type=checkbox]')].filter(c => c.checked).length === 1")
+    page.click(".lib-tree .node .name", node(page, "OneShot"))  # another folder
+    page.wait(f"{ROWS}.length === 3")
+    assert page.run("return [...document.querySelectorAll('.lib-table tbody tr input[type=checkbox]')].filter(c => c.checked).length;") == 0
+    assert page.run("return [...document.querySelectorAll('.lib-bar button')].find(b => /^Clear ticks/.test(b.textContent)).disabled;")

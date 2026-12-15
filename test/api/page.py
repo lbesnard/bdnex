@@ -56,3 +56,65 @@ def twins(demo):
                     out.write(extra)
             lib.add_file(str(copy), first["id"])
     return demo
+
+
+@pytest.fixture
+def listed(demo):
+    """The demo library with the album list downloaded (the test fixtures of the site: Nains, Les Tuniques Bleues...), so the album search finds things."""
+    from helpers import FakeWeb
+
+    from bdnex.api import link_api
+    from bdnex.importer.bedetheque import Bedetheque
+    from bdnex.library import Library
+
+    link_api._index.update(key=None, list=None)
+    with Library.for_settings(demo) as lib:
+        Bedetheque(lib, fetch=FakeWeb(), sleep=lambda s: None).update_sitemaps()
+        lib.series_index_replace("bedetheque", [("2", "Nains", "nains", "https://www.bedetheque.com/serie-2-BD-Nains.html", "fr", "N")])
+    return demo
+
+
+@pytest.fixture
+def mixed(demo):
+    """The demo library plus a folder `Mixed` that holds a Nains and a Tuniques Bleues volume: one folder, two series."""
+    import shutil
+
+    from bdnex.library import Library
+
+    with Library.for_settings(demo) as lib:
+        for series in ("nains", "tuniques"):
+            first = next(f for f in lib.query([f"series:{series}", "volume:1"], files=True))
+            copy = Path(demo.collection_path) / "Mixed" / f"{series} 1.cbz"
+            copy.parent.mkdir(exist_ok=True)
+            shutil.copy(first["path"], copy)
+            lib.add_file(str(copy), first["id"])
+    return demo
+
+
+@pytest.fixture
+def bare(demo):
+    """The demo library with no file in it (the albums are kept): what a person sees right after the install."""
+    from bdnex.library import Library
+
+    with Library.for_settings(demo) as lib:
+        lib.conn.execute("DELETE FROM files")
+        lib.conn.commit()
+    return demo
+
+
+@pytest.fixture
+def crowded(demo):
+    """The demo library plus a folder `Many` of 90 folders of one book each (past 80 the tree shows them in groups by first letter)."""
+    import shutil
+
+    from bdnex.library import Library
+
+    with Library.for_settings(demo) as lib:
+        first = next(f for f in lib.query(["series:nains", "volume:1"], files=True))
+        with lib.change():
+            for i in range(90):
+                copy = Path(demo.collection_path) / "Many" / f"{chr(65 + i % 9)}dir{i:02d}" / "book.cbz"
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(first["path"], copy)
+                lib.add_file(str(copy), first["id"])
+    return demo

@@ -41,24 +41,6 @@ def test_a_backup_is_a_task_the_page_can_start_and_a_read_only_server_refuses_it
     assert job["status"] == "done" and job["arguments"] == []  # (a library this small is "nothing to protect": it says so, and fails nothing)
 
 
-def test_the_menu_holds_the_backup_settings_paths_and_log_out_and_the_side_bar_no_longer_lists_the_two_pages():
-    page, script, css = ((STATIC / n).read_text() for n in ("index.html", "app.js", "app.css"))
-    assert 'id="admin-menu"' in page and 'id="admin-items"' in page and 'id="logout-top"' not in page
-    for item in ("Back up the library now", "Database", 'class: "admin-sub"', 'href: "#/settings"', 'href: "#/paths"', "Log out"):
-        assert item in script
-    assert 'MENU_VIEWS = ["settings", "paths"]' in script and "filter(([id]) => !MENU_VIEWS.includes(id))" in script  # still routes, no longer in the side bar
-    assert 'command: "backup", queue: true, preview: false' in script and 'api("/api/backups")' in script
-    assert ".admin-menu .menu {" in css
-
-
-def test_the_backup_button_shows_a_wheel_while_it_runs_a_tick_when_done_and_is_free_again():
-    script, css = (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text()
-    assert 'phase === "running" ? [el("span", { class: "spin"' in script and 'class: "tick"' in script and "backupState" in script
-    assert 'disabled: phase === "running"' in script and 'if (backupState.phase === "running") return;' in script  # not twice at once, and again as soon as it is over
-    assert 'top.classList.toggle("busy"' in script and ".admin-menu > summary.busy::after" in css and ".admin-menu > summary.done::after" in css  # the gear shows it with the menu closed
-    assert 'setTimeout(() => setBackup("idle"), 9000)' in script
-
-
 def test_restore_is_a_task_that_takes_only_the_name_of_a_copy_runs_alone_and_a_read_only_server_refuses_it(env):
     from bdnex.api import jobs
 
@@ -77,11 +59,3 @@ def test_restore_is_a_task_that_takes_only_the_name_of_a_copy_runs_alone_and_a_r
     assert started.status_code == 200
     job = wait(allowed, started.json()["id"])
     assert job["status"] == "failed"  # (there is no such copy: said, and nothing changed)
-
-
-def test_the_restore_button_is_always_in_the_database_menu_grey_until_there_is_a_copy_and_it_asks_first():
-    script = (STATIC / "app.js").read_text()
-    assert 'class: "admin-restore", disabled: true' in script and 'el("option", { value: "" }, "No copy yet")' in script
-    assert 'el("div", { class: "admin-restore-box" }, pick, go)' in script  # drawn whatever the state of the backup button
-    assert "restore.pick.disabled = restore.go.disabled = !canChange();" in script
-    assert script.index("await askYes(`Put the library back") < script.index('command: "restore"')

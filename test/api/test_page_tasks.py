@@ -1,5 +1,7 @@
 """The Tasks page: which files, which task, and the page of a task with its output."""
 
+import time
+
 import pytest
 
 pytest.importorskip("fastapi")
@@ -47,3 +49,79 @@ def test_running_a_task_opens_its_own_page_with_the_output_and_a_way_back_to_the
     page.click("#view a[href='#/tasks']")
     page.wait("document.querySelector('#view').textContent.includes('Earlier runs')")
     assert page.errors == []
+
+
+def test_earlier_runs_are_read_as_the_end_of_the_list_comes_into_view_until_every_run_is_there(demo, show):
+    from bdnex.library.task_history import TaskHistory
+
+    history = TaskHistory(str(demo.library_path) + ".tasks.sqlite")
+    now = time.time()
+    for n in range(1, 131):  # (more than a page: the page used to stop at the first fifty)
+        history.save({"id": n, "command": "check", "label": f"Check the library {n}", "argv": ["check"], "status": "done",
+                      "started": now - 1000 + n, "finished": now - 999 + n, "exit_code": 0, "lines": [f"line {n}"]})
+    page = show("#/tasks")
+    page.wait("document.querySelectorAll('#view .task-run').length >= 50")
+    assert page.run("return document.querySelectorAll('#view .task-run').length;") < 130
+    for _ in range(8):  # (each page read puts the end of the list further down: a reader scrolls again)
+        page.run("const more = document.querySelector('.older-runs'); if (more) more.scrollIntoView();")
+        page.wait("true" if _ else "document.querySelectorAll('#view .task-run').length > 50", 10)
+        time.sleep(0.6)
+        if page.run("return !document.querySelector('.older-runs');"):
+            break
+    assert page.run("return document.querySelectorAll('#view .task-run').length;") == 130
+    ids = page.run("return [...document.querySelectorAll('#view .task-run b')].map(b => b.textContent);")
+    assert len(set(ids)) == 130 and ids[0] == "#130" and ids[-1] == "#1"  # newest first, each once
+
+
+def test_a_tasks_output_has_a_copy_icon_and_lists_the_files_that_failed_with_a_click_to_each(demo, show):
+    from bdnex.library.task_history import TaskHistory
+
+    now = time.time()
+    lines = ["Reading 3 files", "● failed Nains - T02.cbz", "  • the archive is damaged", "", "● done Nains - T01.cbz", "Finished"] + [f"filler {n}" for n in range(80)] \
+        + ["● damaged Tuniques - T05.cbz", "  • page 3 cannot be read", ""]
+    TaskHistory(str(demo.library_path) + ".tasks.sqlite").save({"id": 7, "command": "check", "label": "Check the library", "argv": ["check"], "status": "failed",
+                                                                "started": now - 5, "finished": now - 1, "exit_code": 1, "lines": lines})
+    page = show("#/tasks?job=7")
+    page.wait("document.querySelector('#view .log-problems .log-problem')")
+    assert page.run("return !!document.querySelector('#view .copy-title[aria-label=\"copy the output\"]');")  # beside the job number
+    assert page.run("return document.querySelector('#view .log-problems b').textContent;") == "2 problems"
+    names = page.run("return [...document.querySelectorAll('#view .log-problem b')].map(b => b.textContent);")
+    assert names == ["Nains - T02.cbz", "Tuniques - T05.cbz"]
+    assert "damaged" in page.run("return document.querySelector('#view .log-problem .hint').textContent;")  # the reason, from the line under it
+    assert page.run("return document.querySelectorAll('#view .log .log-bad').length > 0;")
+    page.click("#view .log-problem", 1)  # a click goes to the line in the output
+    page.wait("document.querySelector('#view .log .flash')")
+    assert page.errors == []
+
+
+def test_a_change_asked_while_a_task_runs_waits_in_the_queue_says_so_and_is_done_by_itself(demo, show, monkeypatch):
+    import threading
+
+    from bdnex.api import jobs
+
+    release = threading.Event()
+    monkeypatch.setitem(jobs.SPECS, "slow", jobs.Spec("A slow task", False, lambda options, settings: (lambda out: release.wait(60) and 0, [])))
+    page = show("#/library")
+    page.wait("document.querySelectorAll('.lib-table tbody tr').length")
+    page.run("await api('/api/jobs', { method: 'POST', body: { command: 'slow' } });")
+    try:
+        page.click(".lib-table tbody tr td:nth-child(3)", 0)
+        page.wait("document.querySelector('.lib-detail .lib-card')")
+        page.run("[...document.querySelectorAll('.lib-detail button')].find(b => b.textContent.trim() === 'Edit…').click();")
+        from api.test_page_forms import FIELD
+
+        page.wait(f"{FIELD}('Title')")
+        page.run(f"{FIELD}('Title').value = 'Un autre titre'; {FIELD}('Title').dispatchEvent(new Event('input', {{ bubbles: true }}));")
+        page.run("[...document.querySelectorAll('#dialog button')].find(b => b.textContent.trim() === 'Save').click();")
+        page.wait("document.querySelector('.lib-main .hint.warn') && document.querySelector('.lib-main .hint.warn').textContent.includes('waiting for the running task to end')")
+        assert "Editing 1 file(s)" in page.run("return document.querySelector('.lib-main .hint.warn').textContent;")
+        page.open(page.url + "/#/tasks")  # the Tasks page lists the queued change beside the running task
+        page.wait("[...document.querySelectorAll('#view .task-run .tag')].some(t => t.textContent === 'queued')")
+        tags = page.run("return [...document.querySelectorAll('#view .task-run .tag')].map(t => t.textContent);")
+        assert "queued" in tags and "running" in tags
+    finally:
+        release.set()
+    page.wait("api('/api/jobs').then(j => j.items.every(t => t.status !== 'queued' && t.status !== 'running'))", 30)  # the queued change ran after the slow task
+    page.open(page.url + "/#/library")
+    page.wait("document.querySelector('.lib-main')")
+    page.wait("[...document.querySelectorAll('.lib-table tbody tr')].some(r => r.textContent.includes('Un autre titre'))", 15)  # (and it was done)
