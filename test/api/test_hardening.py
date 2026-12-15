@@ -15,6 +15,7 @@ from api.test_web_settings import conf, env  # noqa: E402,F401
 from bdnex.api import jobs, settings_api  # noqa: E402
 from bdnex.api.app import create_app  # noqa: E402
 from bdnex.config import build_settings  # noqa: E402
+from helpers import api_routes  # noqa: E402
 
 
 def settings_for(tmp_path, **api):
@@ -168,7 +169,7 @@ def test_every_writing_route_refuses_while_changes_are_off(tmp_path):
     app = create_app(settings, allow_changes=False)
     web = TestClient(app, base_url="http://localhost")
     answers, seen = {}, 0
-    for route in app.routes:
+    for route in api_routes(app):
         methods = (getattr(route, "methods", None) or set()) - {"GET", "HEAD", "OPTIONS"}
         if not methods or not hasattr(route, "dependant") or route.path in ("/api/login", "/api/logout"):
             continue
@@ -176,7 +177,7 @@ def test_every_writing_route_refuses_while_changes_are_off(tmp_path):
         path = re.sub(r"\{[^}]+\}", "1", route.path)
         for method in methods:
             answers[route.path] = web.request(method, path, headers={"X-Requested-With": "bdnex"}, json=_minimal_body(route)).status_code
-    assert seen >= 25
+    assert seen >= 40  # (all of them, not the few an unfinished walk would find)
     forgot = {path: code for path, code in answers.items() if code != 403 and path not in NOT_REFUSED_FOR_CHANGES}
     assert not forgot, f"these writing routes did not refuse while changes are off (a missing `can_change`?): {forgot}"
 

@@ -13,6 +13,9 @@ from pydantic import BaseModel, Field
 
 from bdnex import wishlist
 from bdnex.library import Library, journal
+from fastapi import APIRouter
+from bdnex.api.context import Context
+from bdnex.api import link_api
 
 MAX_ALBUMS = 100
 
@@ -27,8 +30,12 @@ class Wish(BaseModel):
     origins: dict[str, str] = Field(default_factory=dict, max_length=MAX_ALBUMS)  # album (as in `albums`) -> its origin, when a Top 5 page said it: Franco-Belge, Manga or Comics
 
 
-def register(app, settings, guarded, can_change, jobs, allow_changes, source_of) -> None:
-    @app.get("/api/wishlist", dependencies=guarded,
+def router(ctx: Context) -> APIRouter:
+    router = APIRouter()
+    settings, guarded, can_change, jobs, allow_changes = ctx.settings, ctx.guarded, ctx.can_change, ctx.jobs, ctx.allow_changes
+    source_of = link_api.source_of
+
+    @router.get("/api/wishlist", dependencies=guarded,
              summary="The albums you want and have no file for: searched (`q`), filtered by `genre`, `year`, `kind` (series or oneshot) and `origin` (Franco-Belge, Manga, Comics or none), sorted (`sort`: added, title, series, year, authors, publisher, rating, weighted (the albums nobody rated last); `desc`; `rating` and `rating_on` filter on the stars) and paged (`limit`, `offset`)")
     def wishlist_items(q: str = Query("", max_length=200), genre: str = Query("", max_length=100), year: Optional[int] = None, kind: str = Query("", max_length=10), origin: str = Query("", max_length=20),
                        rating: str = Query("", max_length=4, description="at least 3, 3.5, 4 or 4.5 stars, or `none` (nobody rated it)"),
@@ -42,7 +49,7 @@ def register(app, settings, guarded, can_change, jobs, allow_changes, source_of)
             except ValueError as err:
                 raise HTTPException(400, str(err)) from err
 
-    @app.post("/api/wishlist", dependencies=guarded,
+    @router.post("/api/wishlist", dependencies=guarded,
               summary="**Change:** wish for albums (by address or number; offline), then a task reads their pages and covers")
     def wishlist_add(body: Wish, request: Request):
         can_change(request)
@@ -77,7 +84,7 @@ def register(app, settings, guarded, can_change, jobs, allow_changes, source_of)
                 done["messages"].append(f"their pages were not requested ({err}): `bdnex wish fetch` does it")
         return done
 
-    @app.post("/api/wishlist/remove", dependencies=guarded, summary="**Change:** take several wishes back, as one step for Undo")
+    @router.post("/api/wishlist/remove", dependencies=guarded, summary="**Change:** take several wishes back, as one step for Undo")
     def wishlist_remove_many(body: Remove, request: Request):
         can_change(request)
         if not body.album_ids:
@@ -87,7 +94,7 @@ def register(app, settings, guarded, can_change, jobs, allow_changes, source_of)
         request.state.detail = {"removed": len(removed)}
         return {"removed": len(removed), "not_wished": len(set(body.album_ids)) - len(removed)}
 
-    @app.delete("/api/wishlist/{album_id}", dependencies=guarded, summary="**Change:** take a wish back")
+    @router.delete("/api/wishlist/{album_id}", dependencies=guarded, summary="**Change:** take a wish back")
     def wishlist_remove(album_id: int, request: Request):
         can_change(request)
         with Library.for_settings(settings) as lib, journal.record(lib, "Take an album off the wishlist"):
@@ -95,3 +102,5 @@ def register(app, settings, guarded, can_change, jobs, allow_changes, source_of)
                 raise HTTPException(404, f"album {album_id} is not wanted")
         request.state.detail = {"album_id": album_id}
         return {"removed": album_id}
+
+    return router

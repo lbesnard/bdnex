@@ -21,6 +21,8 @@ from pydantic import BaseModel, Field
 
 from bdnex.importer import bdtheque, comicvine
 from bdnex.library import Library, journal, review_batch as batch
+from fastapi import APIRouter
+from bdnex.api.context import Context
 
 MAX_FILES = 500
 _lock = threading.Lock()
@@ -133,8 +135,11 @@ def row_of(file: dict[str, Any]) -> batch.Row:
     return batch.Row(file["path"], "", None, None, None, None, None, "ok", [], file["file_id"])
 
 
-def register(app, settings, guarded, library_dep, can_change, jobs, allow_changes) -> None:
-    @app.get("/api/albumlist/search", dependencies=guarded,
+def router(ctx: Context) -> APIRouter:
+    router = APIRouter()
+    settings, guarded, library, can_change, jobs, allow_changes = ctx.settings, ctx.guarded, ctx.library, ctx.can_change, ctx.jobs, ctx.allow_changes
+
+    @router.get("/api/albumlist/search", dependencies=guarded,
              summary="Search the album list (offline, every word must be in the name; a typo or missing letters fall back to a fuzzy match), as the screen's `o`; `series` and `albums` are its two tick boxes")
     def albums_search(q: str = Query(..., min_length=1, max_length=200), limit: int = Query(20, ge=1, le=100),
                       series: bool = Query(False, description="also search the series (their address is a series page: the files get their volumes)"),
@@ -151,9 +156,9 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
                 item["about"] = ", ".join(part for part in (author, year) if part)  # (empty until its page was read once)
         return {"count": total + more, "items": items}
 
-    @app.get("/api/browse/candidates", dependencies=guarded,
+    @router.get("/api/browse/candidates", dependencies=guarded,
              summary="The albums one file could be, best first, with where each score comes from (the screen's `t`; what `bdnex candidates` lists)")
-    def browse_candidates(file_id: int, limit: int = Query(8, ge=1, le=10), lib: Library = Depends(library_dep)):
+    def browse_candidates(file_id: int, limit: int = Query(8, ge=1, le=10), lib: Library = Depends(library)):
         from bdnex.importer import candidates
 
         file = lib.file_by_id(file_id)
@@ -165,7 +170,7 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
             raise HTTPException(409, str(err)) from err
         return {"items": items[0]["candidates"] if items else []}
 
-    @app.get("/api/comicvine/volumes", dependencies=guarded,
+    @router.get("/api/comicvine/volumes", dependencies=guarded,
              summary="Search Comic Vine for a volume (a series) by name: one request (cached); needs `comicvine.api_key`")
     def comicvine_volumes(q: str = Query(..., min_length=1, max_length=200)):
         try:
@@ -174,7 +179,7 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
             raise HTTPException(409, str(err)) from err
         return {"items": [{"id": h.url, "label": h.name, "year": h.year, "publisher": h.publisher, "issues": h.issues, "url": h.url} for h in hits]}
 
-    @app.post("/api/browse/link/plan", dependencies=guarded,
+    @router.post("/api/browse/link/plan", dependencies=guarded,
               summary="**Reaches the site:** what an address, an album or a Comic Vine volume stands for, and the album each file would get (nothing is linked yet)")
     def link_plan(body: Plan, request: Request):
         can_change(request)  # reading a series page fetches and stores it; Comic Vine counts against its hourly limit
@@ -198,7 +203,7 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
         request.state.detail = {"files": len(files), "plan": result["source"], "text": text[:120]}
         return result
 
-    @app.post("/api/browse/link/apply", dependencies=guarded,
+    @router.post("/api/browse/link/apply", dependencies=guarded,
               summary="**Change:** link the files to the albums of a plan (written at once; the pages are read by a task)")
     def link_apply(body: Apply, request: Request):
         can_change(request)
@@ -259,6 +264,8 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
             except (JobError, Busy) as err:
                 messages.append(f"the pages were not requested ({err}): `bdnex import --fetch` does it")
         return {"linked": len(linked), "messages": messages, "job": job}
+
+    return router
 
 
 # ---------------------------------------------------------------------------------------------------- the plans

@@ -13,6 +13,7 @@ from bdnex import ui
 from bdnex.config import load_defaults
 from bdnex.library import Library
 from bdnex.library.query import ALL_FIELDS
+from helpers import api_routes
 
 COMMANDS = "init import ls write move repair convert aliases edit relocate check duplicates undo review reset trash series missing config completion serve komga candidates stats mark update author".split()
 ROOT = __file__.rsplit("/test/", 1)[0]
@@ -115,7 +116,8 @@ def test_every_api_route_is_in_the_api_guide():
     from bdnex.config import build_settings
 
     app = create_app(build_settings({"config_version": 2})[0])
-    routes = {route.path for route in app.routes if route.path.startswith("/api/")}
+    routes = {route.path for route in api_routes(app) if getattr(route, "path", "").startswith("/api/")}
+    assert len(routes) >= 90
     guide = read("docs/guides/api.md")
     undocumented = sorted(path for path in routes - {"/api/login", "/api/logout"}
                           if re.sub(r"\{[^}]*\}", "{id}", path) not in re.sub(r"\{[^}]*\}", "{id}", guide))

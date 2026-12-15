@@ -10,6 +10,8 @@ from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from bdnex.library import Library, dupes, journal, labels
+from fastapi import APIRouter
+from bdnex.api.context import Context
 
 MAX_PAGE = 50
 DISMISSALS = ("not a duplicate", "kept as they are")
@@ -51,7 +53,10 @@ def rows_of(library: Library, key: str) -> list[dict]:
     return rows
 
 
-def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
+def router(ctx: Context) -> APIRouter:
+    router = APIRouter()
+    settings, guarded, library, can_change, jobs = ctx.settings, ctx.guarded, ctx.library, ctx.can_change, ctx.jobs
+
     def allowed(request: Request) -> None:
         can_change(request)
         if jobs.busy():
@@ -94,13 +99,13 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
         request.state.detail = detail
         return answer
 
-    @app.get("/api/dupes", dependencies=guarded,
+    @router.get("/api/dupes", dependencies=guarded,
              summary="The files that look like one book, in groups: facts, where each would go, the file to keep (open ones, resolved ones, or both)")
     def dupes_list(state: str = Query("open", pattern="^(open|resolved|all)$"), why: str = Query("", description="one reason: `identical content`, `same album` or `similar cover`"),
                    offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=MAX_PAGE),
                    editions: bool = Query(False, description="also the files that are different editions of their album (you chose them), which are two books and not listed by default"),
                    staged: bool = Query(False, description="only the groups with a file that waits in the holding folder (what the watch imported and nobody accepted yet)"),
-                   lib: Library = Depends(library_dep)):
+                   lib: Library = Depends(library)):
         found = dupes.listing(lib, settings, state, why, offset, limit, editions, staged)
         if state == "open":  # a group decided and waiting its turn behind a running task is not open to decide again (the queue lives in memory: a restart drops it, and the group is back)
             hidden = pending_groups()
@@ -113,12 +118,12 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
         found["version_labels_remembered"] = labels.remembered(lib)
         return found
 
-    @app.get("/api/dupes/group", dependencies=guarded,
+    @router.get("/api/dupes/group", dependencies=guarded,
              summary="One group as it is now (after a file was linked or edited), or `item: null` when its files are not a group any more")
-    def dupes_group(key: str = Query(...), editions: bool = Query(False), lib: Library = Depends(library_dep)):
+    def dupes_group(key: str = Query(...), editions: bool = Query(False), lib: Library = Depends(library)):
         return {"item": dupes.one(lib, settings, key, editions)}
 
-    @app.post("/api/dupes/resolve", dependencies=guarded,
+    @router.post("/api/dupes/resolve", dependencies=guarded,
               summary="**Change:** decide one group: which file stays, which are spare versions or versions of their own, which go to the trash (checked first)")
     def dupes_resolve(body: Decision, request: Request):
         def work():
@@ -136,7 +141,7 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
                 return {"resolved": True, **done}, {"group": body.key, **done}
         return run_or_queue(request, "Decide a duplicate group", work, "resolve:" + body.key)
 
-    @app.post("/api/dupes/dismiss", dependencies=guarded, summary="**Change:** these files are not duplicates (or are kept as they are): they are not listed again")
+    @router.post("/api/dupes/dismiss", dependencies=guarded, summary="**Change:** these files are not duplicates (or are kept as they are): they are not listed again")
     def dupes_dismiss(body: Dismissal, request: Request):
         can_change(request)
         if body.how not in DISMISSALS:
@@ -149,14 +154,14 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
             return {"resolved": True}, {"group": body.key, "how": body.how}
         return run_or_queue(request, "Mark a duplicate group as fine", work, "dismiss:" + body.key)
 
-    @app.post("/api/dupes/reopen", dependencies=guarded, summary="**Change:** list a resolved group again")
+    @router.post("/api/dupes/reopen", dependencies=guarded, summary="**Change:** list a resolved group again")
     def dupes_reopen(body: KeyOnly, request: Request):
         def work():
             with Library.for_settings(settings) as lib:
                 return {"reopened": dupes.unmark(lib, body.key)}, {"group": body.key}
         return run_or_queue(request, "List a duplicate group again", work, "reopen:" + body.key)
 
-    @app.post("/api/dupes/identical", dependencies=guarded,
+    @router.post("/api/dupes/identical", dependencies=guarded,
               summary="**Change:** for every group of identical files under one album: keep the suggested file and trash the others (`preview` says what it would do)")
     def dupes_identical(body: Everything, request: Request):
         with Library.for_settings(settings) as lib:
@@ -177,3 +182,15 @@ def register(app, settings, guarded, library_dep, can_change, jobs) -> None:
                         failed.append(f"{key}: {err}")
             request.state.detail = {"groups": len(found), **done}
             return {"preview": False, **summary, **done, "failed": failed[:5]}
+
+    @router.get("/api/duplicates", dependencies=guarded, summary="The same book in several files")
+    def duplicates_view(lib: Library = Depends(library)):
+        from bdnex.library.health import duplicates
+
+        groups = duplicates(lib)
+        return {"count": len(groups), "items": [
+            {"why": g["why"], "files": [{"file_id": f["id"], "path": f["path"], "format": f["format"], "size": f["size"],
+                                         "pages": f["page_count"], "spare": bool(f["spare"])} for f in g["files"]]}
+            for g in groups]}
+
+    return router

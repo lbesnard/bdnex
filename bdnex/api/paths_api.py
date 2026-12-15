@@ -18,6 +18,8 @@ from bdnex.config import ConfigError, PathRule, _check_template, build_settings,
 from bdnex.config_template import set_rules, set_value
 from bdnex.library import Library
 from bdnex.organizer import template as tpl
+from fastapi import APIRouter
+from bdnex.api.context import Context
 
 MAX_FILES = 30000      # a library bigger than this is looked at by sample (the page says so)
 EXAMPLES = 3           # examples shown for each top folder
@@ -141,17 +143,20 @@ def save(settings, path, body: PathsBody) -> dict[str, Any]:
     return {"stored": True, "path": str(path)}
 
 
-def register(app, settings, guarded, library_dep, can_change, jobs, allow_changes) -> None:
-    @app.get("/api/paths", dependencies=guarded, summary="The path templates and rules now in use, and what a template may use")
+def router(ctx: Context) -> APIRouter:
+    router = APIRouter()
+    settings, guarded, library, can_change, jobs, allow_changes = ctx.settings, ctx.guarded, ctx.library, ctx.can_change, ctx.jobs, ctx.allow_changes
+
+    @router.get("/api/paths", dependencies=guarded, summary="The path templates and rules now in use, and what a template may use")
     def paths_get():
         p = settings.paths
         return {"series": p.series, "oneshot": p.oneshot, "rules": [{"match": list(r.match), "template": r.template} for r in p.rules],
                 "missing_field": p.missing_field, "placeholder": p.placeholder, "variables": list(tpl.FIELD_NAMES), "functions": list(tpl.FUNCTIONS),
                 "allow_changes": allow_changes, "collection": str(settings.collection_path or "")}
 
-    @app.post("/api/paths/preview", dependencies=guarded,
+    @router.post("/api/paths/preview", dependencies=guarded,
               summary="Check templates and rules and show where every file of the library would go with them (offline: nothing is written or moved)")
-    def paths_preview(body: PathsBody, lib: Library = Depends(library_dep)):
+    def paths_preview(body: PathsBody, lib: Library = Depends(library)):
         errors = problems_of(body)
         if errors:
             return {"ok": False, "errors": errors}
@@ -163,7 +168,7 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
         out["seconds"] = round(time.monotonic() - began, 2)
         return out
 
-    @app.post("/api/paths", dependencies=guarded,
+    @router.post("/api/paths", dependencies=guarded,
               summary="**Change:** save the templates and rules into your configuration file (checked first; no file is moved: `bdnex move` does that)")
     def paths_save(body: PathsBody, request: Request):
         can_change(request)
@@ -181,3 +186,5 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
             raise HTTPException(400, str(err)) from err
         request.state.detail = {"series": body.series, "oneshot": body.oneshot, "rules": len(body.rules)}
         return out
+
+    return router

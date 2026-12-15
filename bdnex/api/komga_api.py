@@ -14,6 +14,8 @@ from fastapi import Depends, HTTPException
 
 from bdnex import komga
 from bdnex.library import Library
+from fastapi import APIRouter
+from bdnex.api.context import Context
 
 KEEP = 3600     # seconds a list of Komga's books is still served (old, but at once) while a fresh one is read in the background
 REFRESH = 300   # a list older than this is read again in the background (the next click is not made to wait for it)
@@ -108,16 +110,21 @@ def link_for(settings, file: dict[str, Any], session=None) -> dict[str, Any]:
     return {"state": "none", "message": "Komga does not have this file (is its library scanned? the file name and size must be the same)."}
 
 
-def register(app, settings, guarded, library_dep) -> None:
-    @app.get("/api/komga/status", dependencies=guarded,
+def router(ctx: Context) -> APIRouter:
+    router = APIRouter()
+    settings, guarded, library = ctx.settings, ctx.guarded, ctx.library
+
+    @router.get("/api/komga/status", dependencies=guarded,
              summary="Is the list of Komga's books ready? (also starts reading it in the background, so a click on a file's Komga button is at once)")
     def komga_status():
         return warm(settings)
 
-    @app.get("/api/files/{file_id}/komga", dependencies=guarded,
+    @router.get("/api/files/{file_id}/komga", dependencies=guarded,
              summary="The page of this file's book in Komga (paired by file name and size), or why there is none (Komga not set up, not scanned)")
-    def file_komga(file_id: int, lib: Library = Depends(library_dep)):
+    def file_komga(file_id: int, lib: Library = Depends(library)):
         row = lib.file_by_id(file_id)
         if row is None:
             raise HTTPException(404, f"no file {file_id}")
         return link_for(settings, row)
+
+    return router
