@@ -126,3 +126,22 @@ def test_the_album_maps_to_comicinfo_and_komga_like_a_bedetheque_one(tmp_path):
         series = komga.series_fields([album])
         assert series["title"] == "Le Père des étoiles (Père ou Impairs)" and series["publisher"] == "Dargaud"
         assert series["links"] == [{"label": "BDTheque", "url": URL}] and series["genres"] == ["Humour"]
+
+
+def test_a_page_that_is_the_anti_bot_challenge_is_refused_and_nothing_is_stored(tmp_path):
+    challenge = b"<html><head><title>Just a moment...</title></head><body>window._cf_chl_opt</body></html>"
+    with Library(str(tmp_path / "lib.db")) as library:
+        from bdnex.importer.bedetheque.bedetheque import BlockedError
+
+        with pytest.raises(BlockedError, match="anti-bot"):
+            bdtheque.Bdtheque(library, lambda url: challenge).page(URL)
+        assert library.bdtheque_get(URL) is None  # a later run asks the site again instead of reading the challenge from the cache
+
+
+def test_the_address_source_wants_one_file_and_answers_with_the_canonical_address():
+    from bdnex.config import build_settings
+
+    source = bdtheque.Addresses(build_settings({"config_version": 2})[0])
+    with pytest.raises(ValueError, match="tick one file"):
+        source.propose(URL, ["/c/a.cbz", "/c/b.cbz"])
+    assert source.claims(URL) and source.canonical(URL).startswith("https://www.bdtheque.com/series/14922")
