@@ -2,6 +2,7 @@
 
 import base64
 import io
+import os
 import types
 import zipfile
 
@@ -233,7 +234,7 @@ def cbz(tmp_path, name="Foo - T01.cbz"):
 def test_the_first_page_of_the_file_is_what_is_shown(tmp_path, monkeypatch):
     shown = []
     monkeypatch.setattr(prompts.thumbnail, "protocol", lambda setting="auto", *a, **k: thumbnail.KITTY)
-    monkeypatch.setattr(prompts.shutil, "get_terminal_size", lambda fallback=(80, 24): types.SimpleNamespace(columns=200))
+    monkeypatch.setattr(prompts.shutil, "get_terminal_size", lambda fallback=(80, 24): os.terminal_size((200, 24)))  # (a real one: pytest's own `-v` output asks too)
     monkeypatch.setattr(prompts.thumbnail, "draw", lambda picture, *a, **k: shown.append(picture))
     prompter = InquirerPrompter(None)
     prompter._thumbnail(cbz(tmp_path))
