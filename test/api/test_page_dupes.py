@@ -110,3 +110,20 @@ def test_the_librarys_dialogs_open_on_top_of_this_page_and_closing_them_leaves_i
 
 def location_is(page):
     return page.run("return location.hash.startsWith('#/dupes');")
+
+
+def test_compare_marks_the_file_that_is_damaged(twins, show):  # noqa: F811
+    from bdnex.library import Library
+
+    with Library.for_settings(twins) as lib:
+        copy = next(f for f in lib.query(["series:nains", "volume:1"], files=True) if "(copy)" in f["path"])
+        lib.conn.execute("UPDATE files SET corrupted = 1 WHERE path = ?", (lib._store(copy["path"]),))  # (a row's `id` is its album's)
+        lib.conn.commit()
+    page = show("#/dupes")
+    page.wait(f"{CARDS}.length === 2")
+    page.click(".dup-card:nth-child(1) .dup-compare")
+    page.wait("document.querySelectorAll('#dialog.compare .cmp-col').length === 2")
+    marked = page.run("return [...document.querySelectorAll('#dialog.compare .cmp-col')].map(c => [c.querySelector('.cmp-name').textContent.trim(), !!c.querySelector('.broken-mark')]);")
+    assert sum(m[1] for m in marked) == 1, marked
+    assert [m for m in marked if m[1]][0][0].endswith("(copy).cbz"), marked
+    assert page.errors == []

@@ -24,6 +24,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **The Duplicates page's Compare window marks a damaged file** with the same torn-page icon the cards and the Library use, and says so under its name.
 - **A search with an apostrophe works.** `l'oiseau du temps` in the search bar no longer needs double quotes: an apostrophe inside a word is a letter. Quotes that group words still work.
 - **The album popup has a copy button on its title**, the same icon as the Series and Wishlist pages.
 - **The queue is used everywhere a change can wait.** Moving files to the trash from the Library, deleting from the Trash page, hearts, a series marked complete, choosing an edition and every change of one file answered *"a task is running: wait for it to finish, or cancel it"* while a task ran (the watch's import look every 15 minutes is one), and the page often lost the message, so buttons looked dead. They now wait their turn behind the running task like a confirm or an edit: the answer is `queued`, the page says so and how it went when the task has run it. One shared `Context.run_or_queue` does it for the server (the Duplicates page's, moved), one `followQueued` for the page. What still refuses is short and listed with its reasons (`test/api/test_queue.py`: the album forms, settings, Paths, Undo/Redo, the bulk of identical pairs). A failure that no handler caught is now shown as a message instead of vanishing.

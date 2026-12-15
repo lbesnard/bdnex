@@ -50,7 +50,8 @@ function compareFilesDialog(files, title) {
     const state = el("div", { class: "cmp-state hint" });
     const stage = el("div", { class: "cmp-stage reader-stage pic-frame" }, img, end);  // (a frame: it shows a wheel while this file's page loads)
     return { file, img, end, state, stage, node: el("div", { class: "cmp-col" },
-      el("div", { class: "cmp-name", title: file.path }, file.name),
+      el("div", { class: "cmp-name", title: file.path }, file.damaged ? [brokenMark(), " "] : null, file.name),
+      file.damaged ? el("div", { class: "tag bad" }, "damaged: its pages may be missing or unreadable") : null,
       el("div", { class: "hint" }, [file.pages != null ? file.pages + " pages" : "", size(file.size), file.quality].filter(Boolean).join(" · ")),
       stage, state) };
   });
