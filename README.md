@@ -12,6 +12,23 @@ tidies your folders, and hands everything to your reader (Komga and others). You
 
 **Documentation: <https://bdnex.readthedocs.io/en/latest/>**
 
+> [!WARNING]
+> **bdnex is under active development (pre-1.0).** The commands, the configuration file and the library
+> database change often, **with breaking changes at any time and no deprecation period**. Some upgrades
+> convert the database in place, after which an older bdnex refuses to open it.
+>
+> Until there is a 1.0 release: **back up your library database before upgrading** (bdnex also keeps `bdnex.sqlite.bak-v<N>` when an upgrade changes it) (`bdnex config --defaults`
+> shows where it is), pin the version you install, and read the release notes. bdnex only changes your comic
+> files when you ask it to (`write`, `move`, `repair`, or an import that places files); keep a backup of your
+> collection as well.
+
+> [!NOTE]
+> **About this project.** I created bdnex around 2021 as a personal tool, but I did not have the time to keep
+> developing it. I recently picked it up again and, working with [Claude](https://claude.com/claude-code)
+> (an AI coding assistant), added the features of the roadmap (library database, matching, import, write/move,
+> API and more). Much of the code is therefore AI-assisted; I review and test it, but it is young. Please keep
+> backups of your comics and report any problem you find.
+
 ![The Library: your folders, coloured by what they need, and your files](docs/_static/screens/web-library.png)
 
 ## What you can do with it
@@ -19,6 +36,10 @@ tidies your folders, and hands everything to your reader (Komga and others). You
 - **Manage your library.** Browse your whole collection by folder, series, author, year or format. Folders are coloured
   by what still needs a look, so you always know where to go next. Spot duplicates, compare two copies page by page,
   keep the best one and send the others to a trash you can restore from.
+- **Match files to albums by themselves.** bdnex reads the file name, even a messy one (`coria 1tt bob morane`), and finds the album in
+  the Bédéthèque list. A small language model (included in the Docker image) reads the whole name as a second opinion, so look-alike titles are told apart. When several
+  albums are possible, the **covers** decide: your file's first page is compared with each candidate's cover. Strong matches are applied,
+  doubtful ones are put in a queue for you to confirm, and nothing medium is ever applied without asking.
 - **Get the metadata, and edit it.** Each comic is matched to its album: series, volume, title, authors, publisher,
   summary, cover, ISBN. Not sure about a match? Compare the covers, pick another album, or correct any field by hand,
   for one file or for hundreds at once.
@@ -97,10 +118,6 @@ The page also works on a phone and a tablet.
   [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) instance (its address goes in **Settings**, `fetch.endpoint`),
   or save the pages from your browser: see
   [Album pages](https://bdnex.readthedocs.io/en/latest/guides/workflow.html#album-pages-where-the-details-come-from).
-- **bdnex is not 1.0 yet.** Commands, the configuration file and the library database can change between releases, and some
-  upgrades convert the database in place (an older bdnex then refuses to open it). Back up your library database before
-  upgrading, pin the version you run, and read the [release notes](CHANGELOG.md). bdnex keeps its own copies of the
-  database too (`backups/`, on by default). Keep a backup of your comics as well.
 
 ## Documentation
 
@@ -110,9 +127,9 @@ The page also works on a phone and a tablet.
 
 ## About
 
-bdnex began in 2021 as a personal tool. The recent versions (library database, matching, import, the web page) were developed
-with the help of [Claude](https://claude.com/claude-code), an AI coding assistant, and are reviewed and tested by the maintainer.
 Bug reports and ideas are welcome on [GitHub](https://github.com/lbesnard/bdnex/issues).
+
+The covers in the screenshots are public-domain French comics from [Wikimedia Commons](https://commons.wikimedia.org): *Les Nouvelles Aventures des Pieds Nickelés* (Louis Forton), *Les Cent Métiers de Bécassine* (Pinchon and Caumery), *La Famille Fenouillard* (Christophe) and *Histoire de Monsieur Jabot* (Rodolphe Töpffer).
 
 ## License
 

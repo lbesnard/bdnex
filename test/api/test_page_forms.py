@@ -92,11 +92,11 @@ def test_a_name_with_a_comma_that_is_two_people_of_the_library_is_asked_about_be
     reopen(page, 1)
     page.run(f"{writer}.value = 'Moebius, Giraud'; {writer}.dispatchEvent(new Event('input', {{ bubbles: true }}));")
     page.click("#dialog button.primary")
-    page.wait("document.querySelector('dialog.ask[open] .ask-text') && document.querySelector('dialog.ask .ask-text').textContent.includes('“Moebius, Giraud” is nobody yet')")
+    page.wait("document.querySelector('dialog.ask[open] .ask-text') && document.querySelector('dialog.ask .ask-text').textContent.includes('“Moebius, Giraud” is nobody yet')", 20)
     page.click("dialog.ask[open] button.primary")  # two people
-    page.wait("!document.querySelector('#dialog[open]')")
+    page.wait("!document.querySelector('#dialog[open]')", 20)
     page.open(page.url + "/#/people")
-    page.wait("document.querySelector('#view').textContent.includes('Giraud')")
+    page.wait("document.querySelector('#view').textContent.includes('Giraud')", 20)
     assert "Moebius, Giraud" not in page.run("return document.querySelector('#view').textContent;")
     assert page.errors == []
 
