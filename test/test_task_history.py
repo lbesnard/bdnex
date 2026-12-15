@@ -22,8 +22,10 @@ def record(n, status="done", finished=None, lines=("one", "two é")):
 
 
 def settle(manager):
-    for _ in range(300):
-        if not any(job.status in ("running", "queued") for job in manager.all()):
+    for _ in range(1500):
+        # (a task says it is over before its memory report is made and its record saved: wait for the record, slow under coverage)
+        if not any(job.status in ("running", "queued") for job in manager.all()) and (
+                manager.history is None or all((manager.history.get(job.id) or {}).get("status") not in (None, "running", "queued") for job in manager.all())):
             return
         time.sleep(0.02)
     raise AssertionError("the tasks did not finish")

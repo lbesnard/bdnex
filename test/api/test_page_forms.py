@@ -26,8 +26,16 @@ def reopen(page, row):
     """The next file's card (the arrow of the open card, the drawer covers the list), and its form."""
     page.wait("!document.querySelector('#dialog[open]')")
     before = page.run("return document.querySelector('.lib-detail .sheet-bar').textContent;")
-    page.run("document.querySelector('.lib-detail .sheet-bar [aria-label=\"next file\"]').click();")
-    page.wait(f"document.querySelector('.lib-detail .sheet-bar').textContent !== {before!r}")
+    # (the page redraws the card once the saved form has closed: a click just before that lands on the old arrow, so press again until it moves)
+    for _ in range(20):
+        page.run("const next = document.querySelector('.lib-detail .sheet-bar [aria-label=\"next file\"]'); if (next) next.click();")
+        try:
+            page.wait(f"document.querySelector('.lib-detail .sheet-bar').textContent !== {before!r}", 1.5)
+            break
+        except AssertionError:
+            continue
+    else:
+        raise AssertionError("the next file never opened")
     page.run("[...document.querySelectorAll('.lib-detail .lib-card button')].find(b => b.textContent.trim() === 'Edit…').click();")
     page.wait(f"{DIALOG} && {FIELD}('Title')")
 

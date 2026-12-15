@@ -73,5 +73,6 @@ def test_the_files_card_says_the_size_of_the_file(show):
     page.wait("document.querySelectorAll('.lib-table tbody tr').length")
     page.click(".lib-table tbody tr", 0)
     page.wait("document.querySelector('.lib-detail .lib-card')")
+    page.wait("[...document.querySelectorAll('.lib-detail tr')].some(r => r.textContent.startsWith('Size'))", 20)  # (the table is filled when the file's details come)
     rows = page.run("return [...document.querySelectorAll('.lib-detail tr')].map(r => r.textContent);")
     assert any(r.startswith("Size") and ("KiB" in r or "MiB" in r) for r in rows)
