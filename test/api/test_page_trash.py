@@ -1,5 +1,7 @@
 """The Trash page and its count in the menu, looked at in a real browser."""
 
+import os
+
 import pytest
 
 pytest.importorskip("fastapi")
@@ -142,4 +144,21 @@ def test_size_now_sorts_by_the_percentage_not_by_the_size_and_files_without_one_
     assert page.run(now) == "+200%|−55%|–"  # turned round: the one with nothing to compare is still last
     page.click("thead button.sort-head", 3)
     assert page.run(now) == "+200%|−55%|–"  # back to the order of trashing (which here happens to be the same)
+    assert page.errors == []
+
+
+def test_the_table_has_no_column_for_the_trashed_file_but_flags_a_missing_one_and_fits_the_screen(browse, env, make_cbz):
+    settings = three_trashed(env, make_cbz, [MIB, MIB, MIB])
+    with Library.for_settings(settings, readonly=True) as lib:
+        gone = lib.trash_entries()[0]
+    os.remove(gone["trash_path"])  # (a test file of the trash: deleted by hand, as the page says can happen)
+    page = browse(create_app(settings, allow_changes=True))
+    page.open(page.url + "/#/trash")
+    page.wait("document.querySelectorAll('tbody tr').length === 3")
+    heads = page.run("return [...document.querySelectorAll('thead th')].map(t => t.textContent.trim()).join('|');")
+    assert "The trashed file" not in heads and heads.startswith("|Was at|Why|Size|Size now|Trashed")
+    assert page.run("return document.querySelectorAll('.tag.bad').length;") == 1  # only the row whose file is missing says so
+    assert page.run("return [...document.querySelectorAll('tbody tr')].filter(r => r.querySelector('.tag.bad')).map(r => [...r.querySelectorAll('button')].every(b => b.disabled)).join();") == "true"
+    # nothing is cut off: the table is not wider than the box that holds it (the page was opened at the browser's own width)
+    assert page.run("const b = document.querySelector('.panel.scroll'); return b.scrollWidth <= b.clientWidth + 1;")
     assert page.errors == []

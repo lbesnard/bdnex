@@ -757,7 +757,7 @@ const VIEWS = {
     // The rows in the order they are shown. Click a header to sort (again to turn it round, a third time for the order they were trashed in); "Size now" sorts by the
     // percentage the converted file grew or shrank, not by its size. A row Ctrl/Cmd-click ticks or unticks, Shift-click ticks everything from the last tick to it (as in the Library).
     const sort = { key: "", desc: false };
-    const KEYS = { path: t => t.path, reason: t => t.reason, size: t => t.size || 0, made: t => t.made ? t.made.percent : null, trashed: t => t.trashed, found: t => t.in_trash ? 1 : 0 };
+    const KEYS = { path: t => t.path, reason: t => t.reason, size: t => t.size || 0, made: t => t.made ? t.made.percent : null, trashed: t => t.trashed };
     const shown = () => {
       const rows = [...data.items];
       if (!sort.key) return rows;
@@ -787,14 +787,17 @@ const VIEWS = {
     const drawTable = () => {
       boxes.length = 0; order = shown(); last = null;
       const columns = [["path", "Was at", "where it was"], ["reason", "Why", "the reason"], ["size", "Size", "size"], ["made", "Size now", "how much the converted file grew or shrank, in percent"],
-        ["trashed", "Trashed", "the date"], ["found", "The trashed file", "whether it is in the trash"]];
-      tableBox.replaceChildren(order.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, canChange() ? all : ""), ...columns.map(([key, h, what]) => el("th", { title: key === "made" ? "The file made from this one (the converted CBZ, the repaired file) and how its size compares: a red arrow up is a conversion that grew" : "" }, sortHead(key, h, what))), el("th", {}, ""))),
+        ["trashed", "Trashed", "the date"]];
+      tableBox.replaceChildren(order.length ? el("table", { class: "trash-table" }, el("thead", {}, el("tr", {}, el("th", {}, canChange() ? all : ""), ...columns.map(([key, h, what]) => el("th", { title: key === "made" ? "The file made from this one (the converted CBZ, the repaired file) and how its size compares: a red arrow up is a conversion that grew" : "" }, sortHead(key, h, what))), el("th", {}, ""))),
         el("tbody", {}, order.map((t, index) => el("tr", { class: "pick-row", onmousedown: e => { if (e.shiftKey) e.preventDefault(); },  // (a shift-click would select the text between the two rows)
             onclick: e => { if (!canChange() || !(e.shiftKey || e.ctrlKey || e.metaKey) || e.target.closest("button, a, input")) return; tickRow(index, !ticked.has(t.id), e.shiftKey); } },
-          el("td", {}, canChange() ? tick(t, index) : ""), el("td", {}, t.path), el("td", {}, t.reason), el("td", {}, size(t.size)), el("td", {}, madeCell(t.made)), el("td", {}, t.trashed),
-          el("td", { title: t.trash_path }, t.in_trash ? el("span", { class: "tag ok" }, "in the trash") : el("span", { class: "tag bad" }, "not found")),
-          el("td", {}, canChange() ? el("div", { class: "row" }, el("button", { disabled: !t.in_trash, title: t.in_trash ? "" : "the trashed file is not there", onclick: () => restore(t, false) }, "Restore"),
-            el("button", { disabled: !t.in_trash, onclick: () => restore(t, true) }, "Restore and place")) : ""))))) : "The trash is empty.");
+          el("td", {}, canChange() ? tick(t, index) : ""),
+          // the file name first, the folder it was in dimmed under it; a record whose file is not in the trash folder is said here (Restore is off for it)
+          el("td", { class: "trash-path", title: t.path }, el("b", {}, t.path.split("/").pop()), el("span", { class: "hint" }, t.path.slice(0, t.path.length - t.path.split("/").pop().length))),
+          el("td", {}, t.reason, t.in_trash ? "" : el("div", { class: "tag bad", title: t.trash_path }, "not in the trash folder")),
+          el("td", { class: "nw" }, size(t.size)), el("td", { class: "nw" }, madeCell(t.made)), el("td", { title: t.trashed }, (t.trashed || "").slice(0, 16)),
+          el("td", { class: "nw" }, canChange() ? el("div", { class: "row" }, el("button", { disabled: !t.in_trash, title: t.in_trash ? "" : "the trashed file is not there", onclick: () => restore(t, false) }, "Restore"),
+            el("button", { disabled: !t.in_trash, title: "Put it back and move it where its album belongs", onclick: () => restore(t, true) }, "Restore and place")) : ""))))) : "The trash is empty.");
       refreshBoxes();
     };
     drawBar();

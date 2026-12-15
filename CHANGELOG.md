@@ -24,6 +24,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **Trash page: a table that fits.** The column *The trashed file* (it said "in the trash" on every row) is gone: a record whose file is missing from the trash folder is flagged on its own row instead. The file name comes first with its folder dimmed under it, sizes and dates stay on one line, and the two Restore buttons sit side by side, so a laptop screen shows every column.
+
 - **New: every task run is kept** (for `api.keep_tasks_days`, 30 by default), and the Tasks page loads older runs as you scroll.
   `GET /api/jobs?before=&limit=` returns `{items, more}`.
 - **New on the web page:** the tasks *Check the matches against their album pages* and *Measure how sharp the files are*, and
