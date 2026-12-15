@@ -823,6 +823,8 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 .lib-grid .thumb > .rating-mini.flat { position: absolute; left: 6px; top: 30px; margin: 0; padding: 1px 5px; border-radius: 9px; background: rgba(0, 0, 0, 0.6); color: #fff; }
 
 /* a column header you can click to sort by (the Library table) */
+.trash-table td.nw, .trash-table th { white-space: nowrap; } .trash-table td { vertical-align: top; } .trash-table .trash-path { overflow-wrap: anywhere; min-width: 11em; }
+.trash-table .trash-path b { display: block; } .trash-table .trash-path .hint { display: block; margin: 0; font-size: 12px; } .trash-table .row { flex-direction: column; align-items: stretch; flex-wrap: nowrap; } .trash-table .row button { white-space: nowrap; }
 .sort-head { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .sort-head:hover, .sort-head.on { text-decoration: underline; }
 
