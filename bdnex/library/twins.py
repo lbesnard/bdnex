@@ -70,7 +70,7 @@ def own_album(library, path: str, volume: Optional[int] = None, special: Optiona
 
 
 def _file_ref(library, row: dict[str, Any]) -> dict[str, Any]:
-    """A file as a link to it: the screens open it by its folder and id."""
+    """A file as a link to it: the page opens it by its folder and id."""
     from bdnex.library import folders
 
     return {"file_id": row["id"], "name": os.path.basename(row["path"]), "path": row["path"], "folder": folders.folder_of_stored(library._store(row["path"])),

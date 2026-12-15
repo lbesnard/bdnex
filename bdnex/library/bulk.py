@@ -1,6 +1,6 @@
 """Change many files at once from one form: what they share, what to set on all of them, a volume each.
 
-The form of the review screen (``ui/review_tui.BulkScreen``) is thin: it shows :func:`shared` (the value every album agrees on, or nothing when
+The web page's form for many files is thin: it shows :func:`shared` (the value every album agrees on, or nothing when
 they differ), collects only the fields the person changed, and calls :func:`apply`. The checks are ``bdnex edit``'s own
 (``edits.doc_changes``), so the terminal, the web page and this form never disagree on what a valid value is. Everything is checked
 first: when one file is refused, nothing is written.
@@ -85,7 +85,7 @@ def apply(library, targets: list[Target], values: dict[str, str], kind: Optional
 
     ``kind``: ``"series"`` (the albums join the series named in ``values["series"]``), ``"oneshot"`` (they leave their series) or ``None``
     (as they are; a ``series`` value still moves them to that series). ``volumes``: ``{path: volume}``; ``specials``: ``{path: "HS 1"}``, what the
-    site calls a tome that has no number (a hors-série, an intégrale: `alternate_number`; a file is numbered or special, so the screen gives both). A file without album gets a
+    site calls a tome that has no number (a hors-série, an intégrale: `alternate_number`; a file is numbered or special, so the form gives both). A file without album gets a
     hand-written one when it is asked to become a series album or has a title (or when none of the files has an album: then each gets one titled after
     its file name, so what was typed is not lost); otherwise it is left alone and named in ``skipped``
     (the others are still changed: nothing is half done, a refusal happens before anything is written). ``mark``: the files are marked

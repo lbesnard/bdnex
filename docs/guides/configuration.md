@@ -110,7 +110,7 @@ A word starting with `$` is a **field**, filled from the album; `/` separates th
 | `$genre` | the **first** genre of the album |
 | `$authors` | writer and penciller, together, separated by commas |
 | `$writer`, `$penciller`, `$colorist` | each role alone |
-| `$collection`, `$cycle` | the site's own *Collection* and *Cycle*, or yours (`bdnex edit`, the `e` key of the review screen, or a `paths.collections` rule) |
+| `$collection`, `$cycle` | the site's own *Collection* and *Cycle*, or yours (`bdnex edit`, the web page's forms, or a `paths.collections` rule) |
 | `$category` | **yours**: BD, Manga, Comics... (empty until you set it) |
 | `$subseries` | **yours**: a subfolder inside the series, for an album the site does not list |
 | `$edition` | the edition a **file** is, when you chose one (`a2005`, `b2016`: the page's own letters; `EO` for the original), else empty. It is how two editions of one album get two names: see [Editions](checking-matches.md#editions) |

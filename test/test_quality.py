@@ -1,4 +1,4 @@
-"""How sharp a file is (dpi): measured from a few pages, stored, listed by `check --quality`, a filter, and a column in the review screen."""
+"""How sharp a file is (dpi): measured from a few pages, stored, listed by `check --quality`, a filter, and a column in the Library."""
 
 import io
 import zipfile

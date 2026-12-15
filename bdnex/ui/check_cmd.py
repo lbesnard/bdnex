@@ -181,7 +181,7 @@ def _editions(args, settings, out) -> int:
         parts.insert(2, (f"{freed} spare version(s) that are another edition {'freed' if args.fix else 'to free'}", "fixed" if args.fix else "to inherit"))
     print(results.footer(parts, on), file=out)
     if nocover and not args.fetch:
-        print(color.hints("`bdnex check --editions --fetch` downloads the covers (it reaches the site); the review screen (`I`) and the web page do it for one album.", on), file=out)
+        print(color.hints("`bdnex check --editions --fetch` downloads the covers (it reaches the site); the web page does it for one album.", on), file=out)
     if (chosen or freed) and not args.fix:
         print(color.hints("`bdnex check --editions --fix` records them (one step for `bdnex review`'s `z` and the page's Undo).", on), file=out)
     return 0

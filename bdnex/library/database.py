@@ -163,7 +163,7 @@ class Library:
 
         from bdnex.library import browse, query
 
-        query.configure(browse.strong_of(settings))  # `colour:` in a query is worked out with the same threshold as the review screen
+        query.configure(browse.strong_of(settings))  # `colour:` in a query is worked out with the same threshold as the Library
         quality.configure(settings.quality.page_height_in)  # the page a new file's pictures are measured against
         if settings.import_.sources and not readonly and sync_sources:  # files under a source are stored as @alias/…
             for problem in library.sync_sources([(source.alias, source.folder) for source in settings.import_.sources]):
@@ -1381,7 +1381,7 @@ class Library:
 
     def record_unmatched(self, path) -> bool:
         """A file an import looked at and did not link (skipped, a duplicate, failed) still belongs in the library, with no album, so that it shows
-        where you look to finish the job (the Library, ``ls --unmatched``, the review screen) and ``check`` does not call it unknown. Only a file of
+        where you look to finish the job (the Library, ``ls --unmatched``) and ``check`` does not call it unknown. Only a file of
         the collection that is not recorded yet, and only what the disk entry says (nothing is read). Returns whether a row was added."""
         absolute = os.path.abspath(os.path.expanduser(str(path)))
         if not (self.root and absolute.startswith(self.root + os.sep) and os.path.isfile(absolute)):
@@ -1960,7 +1960,7 @@ class Library:
         Deletes the files, albums, series, credits, genres, publishers (with your hand edits), the import
         log, **and everything else that describes your collection**: the trash records, the journal of
         moves, writes and conversions (what ``bdnex undo`` reads), where files were copied from, the
-        import source folders and the saved view of the review screen. The ``source_cache`` (sitemaps,
+        import source folders and the saved view. The ``source_cache`` (sitemaps,
         album and series pages, covers), the letter index of series and the bdtheque.com pages stay, so
         importing again needs no network for what was already fetched. Files on disk (the trash folder
         included) are not touched. Returns what is (or would be) deleted, by table.

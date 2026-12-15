@@ -28,12 +28,12 @@ BDneX is a French comics tagger and library manager. **Documentation: <https://b
 ### What it does
 - **Matches** your comic files (`.cbz`, `.cbr`, `.pdf`) to Bédéthèque albums, offline, from the album list, and keeps everything in a searchable SQLite library.
 - **Writes** standard `ComicInfo.xml` tags (Komga and other readers understand them), converts CBR and PDF to CBZ losslessly, and renames your files into a tree built from your own templates.
-- **Lets you check** the matches: a review screen (`bdnex`) with your folders coloured by what they need, filters, the album beside each file, duplicates and bulk edits; or the same on a web page (`bdnex serve`).
+- **Lets you check** the matches in your browser (`bdnex serve`): your folders coloured by what they need, filters, the album beside each file, duplicates, bulk edits and every task, from a desktop, a tablet or a phone.
 - **Searches** the library (`bdnex ls series:nains author:uderzo year:2010..2015`), lists the volumes you miss, and pushes metadata to Komga.
 
-![The review screen](docs/_static/screens/review-screen.png)
+![The Library of the web page](docs/_static/screens/web-library.png)
 
-The same on a phone or a tablet (`bdnex serve`, from the demo library): the library as icons, the folders as a drawer, a file with the album beside it.
+On a phone (from the demo library): the library as icons, the folders as a drawer, a file with the album beside it.
 
 <p>
   <img src="docs/_static/screens/web-phone-library.png" alt="The library on a phone, as small icons" width="230">
@@ -41,7 +41,7 @@ The same on a phone or a tablet (`bdnex serve`, from the demo library): the libr
   <img src="docs/_static/screens/web-phone-file.png" alt="A file next to its album, on a phone" width="230">
 </p>
 
-Three ways to use it, **CLI**, **TUI** (`bdnex`) and **web** (`bdnex serve`): [what each one can do](https://bdnex.readthedocs.io/en/latest/guides/features.html).
+The command line is the core and the web page runs the same commands: [what each one can do](https://bdnex.readthedocs.io/en/latest/guides/features.html).
 
 ## Quick install
 
@@ -73,7 +73,7 @@ In the container your comics are `/comics`: a path you give bdnex is a path insi
 ```bash
 bdnex init                       # once: download the album list
 bdnex import --match --auto=all ~/comics   # link what matches well, ask nothing
-bdnex                            # the review screen: look, fix, confirm
+bdnex serve --allow-changes      # http://localhost:8765/ : look, fix, confirm in the Library
 bdnex ls series:nains            # search
 bdnex write                      # write ComicInfo.xml into the matched files
 bdnex move --copy                # copy into the library tree defined in the config

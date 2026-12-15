@@ -107,7 +107,7 @@ def front_cover(path: str, fmt: str) -> Optional[bytes]:
 
 
 def page_image(path: str, fmt: str, index: int = 0) -> tuple[Optional[bytes], int]:
-    """``(the picture of page ``index`` (0 is the first), how many pages the file has)``: the review screen's full-size view, to read the credits.
+    """``(the picture of page ``index`` (0 is the first), how many pages the file has)``: the web page's full-size view, to read the credits.
     ``(None, 0)`` when the file cannot be read."""
     try:
         fmt = _sniff(path) or fmt

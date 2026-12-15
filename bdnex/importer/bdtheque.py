@@ -1,7 +1,7 @@
 """A second place to take an album from: a series page of bdtheque.com (``https://www.bdtheque.com/series/14922/le-pere-des-etoiles``).
 
 Not a matching source: bdnex has no list of its pages, so nothing here searches. It is for the file Bédéthèque does not know: the
-person gives the address of the page (the review screen's ``i``, ``bdnex import --album ADDRESS FILE``), the page is fetched with the
+person gives the address of the page (on the web page, or ``bdnex import --album ADDRESS FILE``), the page is fetched with the
 same fetcher as Bédéthèque's (``fetch``, its endpoints included), kept compressed in its own table (``bdtheque_pages``),
 and read into an ordinary library album with ``source = bdtheque``.
 

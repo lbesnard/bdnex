@@ -1,6 +1,6 @@
-"""Search the whole album list by text, as ``fzf`` does in the review screen: no network, no library write.
+"""Search the whole album list by text, as ``fzf`` would: no network, no library write.
 
-``search_folded`` is the one search (the review screen and ``bdnex search`` both use it). ``search_file`` adds what a person
+``search_folded`` is the one search (the web page and ``bdnex ls --sitemap`` both use it). ``search_file`` adds what a person
 types after looking at a file: the series from its folder, the title words and the volume from its name, then ranks the
 albums found by every query with the volume asked for.
 """

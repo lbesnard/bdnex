@@ -33,7 +33,7 @@ class Row:
     file_id: Optional[int] = None
     status: str = ""  # what was decided in this session: ``keep``, ``unlinked``, ``linked``, ``left``, ``skipped``
     message: str = ""  # what happened when it was decided (a refusal, for one)
-    busy: bool = False  # a link is being made for it (the screen waits)
+    busy: bool = False  # a link is being made for it (the caller waits)
     busy_what: str = ""  # what it is waiting for, when it is not the link itself (``fetching the page``)
     link_id: int = 0  # bumped by every decision: the answer of a background job of an older one is ignored
     pending: bool = False  # linked at once; its page and cover are still to come
@@ -42,12 +42,12 @@ class Row:
     facts: str = ""  # what the album says (year, credits, pages) next to what the file is: to judge a match by eye
     previous: str = ""  # an earlier decision (the ``checked`` mark), shown when files already checked are asked for again
     dest: str = ""  # where `bdnex move` would put the file, relative to the collection (``""``: no album, or not worked out)
-    album_kind: str = ""  # ``series`` | ``oneshot`` ("" = not read yet: the screen asks the library when it draws the row)
+    album_kind: str = ""  # ``series`` | ``oneshot`` ("" = not read yet: asked of the library when the row is shown)
     volume: Optional[int] = None
     category: str = ""
     spare: bool = False
     corrupted: bool = False  # the archive did not open cleanly when it was read (`bdnex repair` rebuilds it)
-    link: str = ""  # how it was linked: auto matched | medium match | doubtful | no album | manual ("" = worked out by the screen from `kind`)
+    link: str = ""  # how it was linked: auto matched | medium match | doubtful | no album | manual ("" = worked out from `kind`)
     format: str = ""  # cbz | cbr | pdf ...
     edition: Optional[str] = None  # the site edition chosen for this file (None: the original's facts)
     rating: Optional[float] = None  # the source's score of the album, out of 5 (``None``: none, or 0 = nobody rated it)
@@ -278,7 +278,7 @@ def span(numbers) -> str:
 
 def read_series_address(settings, address: str):
     """``(series id, name, albums)`` of a series page address, or ``None``: the page from the library, or fetched once with the
-    configured fetcher and stored. Its own writable library and source: the screen's album list is offline and read-only.
+    configured fetcher and stored. Its own writable library and source: the caller's album list is offline and read-only.
     Slow when it fetches: run it in a thread."""
     from bdnex.importer.registry import create_source
 

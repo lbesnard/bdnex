@@ -111,12 +111,12 @@ shell alias that runs it in the running container (in `~/.bashrc` or `~/.zshrc`)
 ```bash
 alias bdnex='docker compose -f ~/bdnex/compose.yaml exec bdnex bdnex'   # the path of your compose.yaml
 bdnex ls --help
-bdnex                           # the screen works: `exec` gives the container a terminal
+bdnex review                    # questions work: `exec` gives the container a terminal
 ```
 
 `docker compose exec` is the right form here: the service is called `bdnex`, but the container's own name is made by Compose
 (`<folder>-bdnex-1`), so `docker exec bdnex ...` finds nothing unless you set `container_name: bdnex` in `compose.yaml`. With it,
-`alias bdnex='docker exec -it bdnex bdnex'` works too (`-it` is needed for the review screen and for questions; a plain `docker exec`
+`alias bdnex='docker exec -it bdnex bdnex'` works too (`-it` is needed for questions; a plain `docker exec`
 has no terminal). The same works over ssh.
 
 Two things to keep in mind: a path you give is a path **inside** the container (`bdnex import /comics`, not `~/Comics`: it is the
@@ -185,4 +185,4 @@ Write the name as the browser shows it, without `https://` or a trailing `/`, th
 Browse, check matches, edit the metadata of an album (or of every album of a search), change the settings, and run the tasks of the command line:
 `init`, `import` (the page asks you which album is right, which side wins a conflict...), `reparse`, `write`, `move`,
 `convert`, `repair`, `undo`, `relocate`, the trash and `reset`. See [the web page](webapp.md) and [the API](api.md).
-Still on the command line (`docker compose exec bdnex bdnex ...`): `missing`, `stats --by`, `candidates`, `mark`, and the review screen `bdnex`.
+Still on the command line (`docker compose exec bdnex bdnex ...`): `missing`, `stats --by`, `candidates` and `mark`.

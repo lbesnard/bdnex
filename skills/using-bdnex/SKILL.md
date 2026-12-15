@@ -35,13 +35,13 @@ list), then a first import as in rule 2. `.cbr` files need `unrar`, `7z` or `bsd
 |---|---|
 | bring a folder in without touching files | `bdnex import --database-only --auto=all <folder>` (`-v` every file, `-vv` how, `--log-file import.log`) |
 | fetch the details of link-only albums | `bdnex import --fetch --select partial:true` |
-| what is in the library | `bdnex ls series:nains`, `bdnex ls complete:true -c`, `bdnex ls --unmatched`, `bdnex stats`, `bdnex fields` |
+| what is in the library | `bdnex ls series:nains`, `bdnex ls complete:true -c`, `bdnex ls --unmatched`, `bdnex stats`, `bdnex ls --fields` |
 | missing summary or credits | `bdnex import --reparse -n` (offline, stored pages), `bdnex edit` for a hand fix |
 | write tags into files | `bdnex write -n`, then `bdnex write` |
 | organise into the folder tree | `bdnex move -n`, then `bdnex move` |
 | damaged archives, duplicates, health | `bdnex repair -n`, `bdnex duplicates`, `bdnex check` |
 | a Komga server (it ignores tags inside a PDF) | `bdnex komga show format:pdf`, `bdnex komga push -n`, then `push` (`--fields` sends only some) |
-| browse in a browser | `bdnex serve` |
+| browse, check and fix in a browser | `bdnex serve --allow-changes` |
 
 An import can be stopped with Ctrl-C and run again: decisions and the albums already complete are kept, and
 `bdnex import --fetch` continues the page downloads. Pages are requested politely (`fetch.delay`,
@@ -49,14 +49,14 @@ An import can be stopped with Ctrl-C and run again: decisions and the albums alr
 
 ## Keeping the whole catalogue
 
-`bdnex mirror -n` says how many albums of the album list the library lacks and how much room they take; `bdnex mirror --limit N` fetches some (page, series
-page, cover), `bdnex mirror` all that is left (it uses the user's own fetcher and endpoints: preview first, start with a limit, never run it for the user without
+`bdnex init --mirror -n` says how many albums of the album list the library lacks and how much room they take; `bdnex init --mirror --limit N` fetches some (page, series
+page, cover), `bdnex init --mirror` all that is left (it uses the user's own fetcher and endpoints: preview first, start with a limit, never run it for the user without
 asking). It stops by itself after 10 failures in a row (the site is probably blocking); running it again continues.
 
-## A first pass over the doubtful matches (so the person's review table shows only the rest)
+## A first pass over the doubtful matches (so only the rest is left for the person)
 
-The person checks the matches in `bdnex review --batch 50` (a terminal screen: never run it for them). You can read the same evidence without the screen and
-confirm the obvious ones, so that their table, which skips every file marked `checked`, only shows what you were not sure about. No new tool is needed:
+The person checks the matches on the web page (`bdnex serve`: the Library and Review views). You can read the same evidence from the command line and
+confirm the obvious ones, so that what is left not confirmed is what you were not sure about. No new tool is needed:
 
 1. **Read**: `bdnex review --auto -n --json` (read-only). Each file has a `kind`: `kept` (something other than the name confirms the match), `wrong`
    (something contradicts it), `unconfirmed` (nothing confirms it), with the evidence, the cover score and, for the wrong ones, a `better` album.
@@ -66,7 +66,7 @@ confirm the obvious ones, so that their table, which skips every file marked `ch
 3. **Apply with a mark**: `bdnex mark -n --set checked=keep <query>` first, then without `-n`, one `fileid:N` (or a narrow query) at a time. A mark changes
    nothing else: the match, the files and the flags stay as they are.
 4. **Never** run `bdnex review --auto` without `-n` (it applies a rule: switches and unlinks), never mark `checked=unlink`, never run `bdnex import`
-   or `bdnex mirror` unasked.
+   or `bdnex init --mirror` unasked.
 
 **What a cover score means.** It is not a "percent alike": it is the share of distinctive features of one cover found in the other. Measured on a real library
 (`tools/eval_covers.py`: each file against its own album's cover, against an album of another series and against the next volume of its own series): a right match
@@ -76,7 +76,7 @@ matches and about 43 % of the wrong-volume ones. A cover that scores high does n
 
 ## Checking the matches
 
-`bdnex review --auto -n --json` weighs every flagged file and every match applied under the strong threshold (kept / wrong / unconfirmed) and, for the wrong ones, the covers of the 5 best other candidates (`better`); without `-n --json` it settles them by rule: the flag goes for the kept, the wrong are switched to the better album or unlinked (ask first), the rest stay. `bdnex review --batch 50` is the screen a person uses for thousands of doubtful matches (never run it for them: it needs a terminal). The user can shorten commands with `aliases` in the configuration. `bdnex check --matches` weighs every match against its album page (credits, year, volume, the file's own tags, its folder) and
+`bdnex review --auto -n --json` weighs every flagged file and every match applied under the strong threshold (kept / wrong / unconfirmed) and, for the wrong ones, the covers of the 5 best other candidates (`better`); without `-n --json` it settles them by rule: the flag goes for the kept, the wrong are switched to the better album or unlinked (ask first), the rest stay. For thousands of doubtful matches a person uses the web page's Library (`bdnex serve`). The user can shorten commands with `aliases` in the configuration. `bdnex check --matches` weighs every match against its album page (credits, year, volume, the file's own tags, its folder) and
 lists the ones that look wrong (it has no `-n` and no `--json`: it only reads, unless you add `--fix`, which flags them for `bdnex review`). `bdnex review --list --json` gives the flagged files with
 the reason, for you to read. `bdnex candidates --low --json` gives, for each file in doubt, the other albums it could be
 (score, evidence for and against, `page not read` when only the sitemap is known); add `--cover --limit 3` to compare covers

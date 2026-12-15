@@ -281,7 +281,7 @@ MIGRATIONS = [
     CREATE INDEX idx_albums_parent ON albums(parent_id);
     """,
     # --- version 17 ------------------------------------------------------
-    # Indexes only, for the review screen's filters (category, collection, genre, publisher, spare, flagged, damaged files): every one is a
+    # Indexes only, for the Library's filters (category, collection, genre, publisher, spare, flagged, damaged files): every one is a
     # lookup of the facet's value to its albums or files, instead of a scan of all of them. No table changes.
     """
     CREATE INDEX idx_albums_category ON albums(category) WHERE category IS NOT NULL;
@@ -398,7 +398,7 @@ MIGRATIONS = [
     # --- version 25 ------------------------------------------------------
     # The wishlist: an album you want, and have no file for, carries the album mark `wanted` (its value is the day it was added), kept in `album_attrs`
     # like every mark (so `attr:wanted` finds them, and an album that carries a mark is never swept away as unused). Once a file is linked to the album
-    # the wish is granted and the mark goes by itself: the triggers do it, whatever code linked the file (an import, the page, the review screen).
+    # the wish is granted and the mark goes by itself: the triggers do it, whatever code linked the file (an import, the page, a review).
     """
     CREATE TRIGGER wanted_got_a_file AFTER INSERT ON files WHEN NEW.album_id IS NOT NULL
     BEGIN DELETE FROM album_attrs WHERE album_id = NEW.album_id AND key = 'wanted'; END;

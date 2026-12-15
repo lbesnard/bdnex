@@ -1,6 +1,6 @@
 """The library browser of the page: the folder tree, the filters and the files of a selection (read only).
 
-The same ``library/browse.py`` and ``library/folders.py`` the review screen reads; this module only turns their answers into JSON. Deciding a
+``library/browse.py`` and ``library/folders.py`` as JSON. Deciding a
 file (keep / unlink) is the existing ``POST /api/review/{id}/decide``.
 """
 
@@ -260,7 +260,7 @@ class BulkChange(Files):
     restore: list[str] = []                # fields to put back to what the site says
     mark: Optional[bool] = None            # also confirm the files; left out: only when the form says which album they are (series, title, volume, kind)
     only_these: bool = False               # a file that shares its album with files outside the selection gets an album of its own first: only these change
-    version: str = ""                      # make each file another version of its album with this name (Noir et blanc, Dossier…), as the review screen's form does
+    version: str = ""                      # make each file another version of its album with this name (Noir et blanc, Dossier…)
 
 
 def _name_of(path: str) -> str:
@@ -268,7 +268,7 @@ def _name_of(path: str) -> str:
 
 
 def form_fields(one_album: bool = False) -> list[tuple[str, str, str]]:
-    """The fields the form offers for many files: what they share, and the few that differ file to file (as the review screen's form).
+    """The fields the form offers for many files: what they share, and the few that differ file to file.
     For files of ONE album every field is there (title, ISBN, pages, the date too): a value on many albums would be a mistake, on one it is the edit.
     The same for ONE file that has no album yet (nothing online): its title is what makes the album that is written by hand."""
     if one_album:
@@ -304,7 +304,7 @@ def router(ctx: Context) -> APIRouter:
         return Response(content=body, media_type="application/json")
 
     @router.post("/api/version-labels", dependencies=guarded,
-              summary="**Change:** remember a name for \"another version of this album\" (it is offered next time, here and in the review screen)")
+              summary="**Change:** remember a name for \"another version of this album\" (it is offered next time)")
     def version_label_remember(body: VersionLabel, request: Request):
         can_change(request)
         with Library.for_settings(settings) as lib:
@@ -422,7 +422,7 @@ def router(ctx: Context) -> APIRouter:
                 "restorable": any(manual.is_site_album(lib, t.album_id) for t in targets)}
 
     @router.post("/api/browse/decide", dependencies=guarded,
-              summary="**Change:** confirm (`keep`) or `unlink` every ticked file, as the review screen's `k` and `u` on marked files")
+              summary="**Change:** confirm (`keep`) or `unlink` every ticked file")
     def bulk_decide(body: BulkDecision, request: Request):
         from bdnex.library import review_batch
 
@@ -480,7 +480,7 @@ def router(ctx: Context) -> APIRouter:
         return {"trashed": moved, "left": left[:20], "left_count": len(left)}
 
     @router.post("/api/browse/bulk", dependencies=guarded,
-              summary="**Change:** set what the form changed on every ticked file, as the review screen's `E` (everything is checked first: one refusal writes nothing)")
+              summary="**Change:** set what the form changed on every ticked file (everything is checked first: one refusal writes nothing)")
     def bulk_apply(body: BulkChange, request: Request):
         can_change(request)
         what = [*sorted(body.values), *(["kind"] if body.kind else []), *(["volumes"] if body.volumes or body.specials else []),

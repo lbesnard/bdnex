@@ -2,7 +2,7 @@
 
 A wanted album is an album record of the library, with no file, carrying the album mark ``wanted`` (its value is the day it was added). That is all
 it is, so ``attr:wanted`` finds them in any query, an undo takes an addition back, and the album is not swept away as unused. When a file is linked
-to the album, whatever way (an import, the page, the review screen) the wish is granted and the mark goes: two triggers of the schema do it.
+to the album, whatever way (an import, the page, a review) the wish is granted and the mark goes: two triggers of the schema do it.
 
 The logic is here, once: the command and the web page both call it.
 """

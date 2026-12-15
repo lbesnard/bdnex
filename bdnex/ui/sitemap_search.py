@@ -1,4 +1,4 @@
-"""``bdnex ls --sitemap``: look through the whole album list (the sitemap) by words, or for the albums a file could be (what ``fzf`` does in the review screen)."""
+"""``bdnex ls --sitemap``: look through the whole album list (the sitemap) by words, or for the albums a file could be (what ``fzf`` does screen)."""
 
 from __future__ import annotations
 

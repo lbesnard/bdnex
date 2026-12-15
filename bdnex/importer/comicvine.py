@@ -1,6 +1,6 @@
 """Comic Vine, a third place to take an album from (after bedetheque.com, the matching source, and bdtheque.com): by address.
 
-Like bdtheque.com it is not a matching source: you give the address of a page (the review screen's ``i`` and ``a``) and the file is
+Like bdtheque.com it is not a matching source: you give the address of a page (on the web page) and the file is
 linked to what it says. An *issue* page (``…/4000-123456/``) is one album; a *volume* page (``…/4050-18040/``) is a series: the marked
 files get the issue with the number in their name. The API is read with `Simyan <https://github.com/Metron-Project/Simyan>`_ (an optional
 install, ``pip install "bdnex[comicvine]"``), which keeps its own cache and holds Comic Vine's limits (1 request a second, 200 an hour).
@@ -189,7 +189,7 @@ def read_volume(settings, text: str, paths: list[str]) -> VolumeAnswer:
 
 
 def fetch_cover(settings, info: AlbumInfo) -> Optional[str]:
-    """Keep the cover of ``info`` as a file (``cover.dir``), so that the review screen's ``c`` can compare it with the file's. A plain request to
+    """Keep the cover of ``info`` as a file (``cover.dir``), so that it can be compared with the file's. A plain request to
     the picture's address (not the API: it does not count against the hourly limit), checked to be a picture. Returns the relative path, or
     ``None`` (downloads are off, no cover address, or the picture did not come): a cover is a help, never a reason for a link to fail."""
     if not info.cover_url or not getattr(settings.cover, "download", False):

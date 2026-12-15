@@ -1,5 +1,5 @@
 "use strict";
-// The library browser: the review screen's folder tree, filters and table, on the page. Loaded after app.js, which holds the helpers
+// The library browser: the folder tree, the filters and the table. Loaded after app.js, which holds the helpers
 // (el, api, render, header, cover, label, canChange...). Everything from the server goes through textContent (the `el` helper).
 const STATUS_LEVEL = { done: "green", auto: "cyan", medium: "orange", problem: "red" };
 const LEVEL_HINT = { green: "confirmed", cyan: "auto matched", orange: "medium match", red: "doubtful or no album" };
@@ -48,7 +48,7 @@ const ACTIONS = [
   { command: "editions", icon: "◫", label: "Choose the edition by the cover (automatic)", help: "`bdnex check --editions --fix`: for the files whose album has several editions (the original and its reprints), the edition the file's cover looks like. The preview lists what would be chosen; a real run downloads the covers of the editions that are not on disk (a plain request each) and records the ones that clearly stand out. A file that already has an edition, or whose cover looks like none of them clearly, is left alone." },
   { command: "matches", icon: "≟", label: "Check the matches against their album pages", help: "`bdnex check --matches`: weighs each file's tags, volume, year, authors and folder against its album. The preview lists the ones that look wrong; a real run flags them for the Review page (and settles what `bdnex check --fix` settles). No comic file is changed." },
   { command: "quality", icon: "◎", label: "Measure how sharp the files are", help: "`bdnex check --quality`: the dpi of the files that have none yet. It reads the files and stores a number; no comic file is changed.", noPreview: true },
-  { command: "reparse", icon: "↻", label: "Update the albums from their stored pages", help: "`bdnex reparse`: reads the saved album pages again (no download)." },
+  { command: "reparse", icon: "↻", label: "Update the albums from their stored pages", help: "`bdnex import --reparse`: reads the saved album pages again (no download)." },
   { command: "update", icon: "⟲", label: "Read the changed files again", help: "`bdnex update`: files that another tool changed (size, checksum, pages, damage)." },
   // not a task: the ticked files go to the trash folder at once (after a question), and the Trash page restores them. Only ticked files: never "the whole view".
   { command: "trash", icon: "🗑", label: "Move to the trash", help: "Moves the ticked files to the trash folder (restore them from the Trash page). A file of a source that is only copied from is never touched.", trash: true },
@@ -158,7 +158,7 @@ const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_H
 // route() asks this first when the address is the Library's: the open page puts a Back / Forward step in place (see `restore`)
 // The choice of the name of a version ("Noir et blanc", "Autres couleurs"…), the same in every place that makes one: the names of the list (the
 // configuration's, and the ones people chose to remember: marked ★), "another name…", what the title will read, and, for a name that is not in the
-// list, a box to remember it for next time (the review screen offers the same list). `none`: the label of a first choice that means "not a version".
+// list, a box to remember it for next time. `none`: the label of a first choice that means "not a version".
 function versionControl({ labels = [], remembered = [], base = "", none = null }) {
   let known = new Set(), kept = new Set();
   const select = el("select", { "aria-label": "Version of the album" });
@@ -217,7 +217,7 @@ function versionControl({ labels = [], remembered = [], base = "", none = null }
 // The Library and the Duplicates page each pass their own, so a dialog works on top of either, and closing it leaves the page as it was.
 function libraryDialogs(host) {
   const { state, status, reloadAll, drawTable, drawBar, followOperation, followJob } = host;
-  // ---------------------------------------------------------------- one form for the ticked files (the review screen's E)
+  // ---------------------------------------------------------------- one form for the ticked files
   async function bulkDialog(ids) {
     const dialog = $("#dialog");
     let form;
@@ -424,7 +424,7 @@ function libraryDialogs(host) {
       if (box) box.forEach(b => b.addEventListener("change", go));  // a tick box asks again
       return [el("form", { class: "row", onsubmit: e => { e.preventDefault(); go(); } }, input, el("button", { class: "primary", type: "submit" }, "Search")), list];
     };
-    // what the album list search looks in, as the screen's tick boxes: the series (a series gives each file its volume) and the albums (one book)
+    // what the album list search looks in: the series (a series gives each file its volume) and the albums (one book)
     const showSeries = el("input", { type: "checkbox", checked: true }), showAlbums = el("input", { type: "checkbox", checked: true });
     const likely = el("div", { class: "hits" }, thinking("Looking for the likely albums…"));
     if (!many) api("/api/browse/candidates", { params: { file_id: ids[0] } }).then(got => likely.replaceChildren(...(got.items.length ? got.items.map(c =>
@@ -935,7 +935,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       n ? el("button", { disabled: !canChange(), busy: "Starting…",
         title: canChange() ? "Look for the album of every ticked file again, as an import does: sure matches are applied, unsure ones are decided by their covers. Files you confirmed or matched yourself are left alone. No comic file is changed." : "Read-only server: `api.allow_changes` lets you do this",
         onclick: () => matchAgain([...state.ticked]) }, `Match the ${n} ticked again`) : null,
-      n ? el("button", { class: "keep", disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green, as the review screen's k on marked files",
+      n ? el("button", { class: "keep", disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green",
         onclick: () => decideTicked("keep") }, `Confirm the ${n} ticked`) : null,
       n ? el("button", { disabled: !canChange(), title: "Remove the match with the online album (Bédéthèque): for a file that was matched to the wrong book. It stays on disk and in the library, with no album, and is not matched again by itself",
         onclick: async () => (await askYes(`Remove the match of the ${n} ticked file(s) with their online albums (they were the wrong books)? The files stay on disk, with no album.`, "Unlink", true)) && decideTicked("unlink") }, `Unlink the ${n} ticked`) : null,
@@ -1193,7 +1193,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       : el("p", { class: "hint" }, "No file looks like that."),
       data.count > data.items.length ? el("p", { class: "hint" }, `${data.count - data.items.length} more: type more letters`) : null);
     findList.hidden = false;
-    state.treeFilter = new Set(data.folders || []); treeToggled.clear();  // the folders hide the ones with no match, as the review screen's find
+    state.treeFilter = new Set(data.folders || []); treeToggled.clear();  // the folders hide the ones with no match
     if (state.tab !== "folders") { state.tab = "folders"; pickHint.hidden = false; treeBox.hidden = false; filterBox.hidden = true; tabs.replaceChildren(...tabButtons()); }
     drawTree(tree);
   };

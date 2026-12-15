@@ -1,6 +1,6 @@
 """Albums written by hand, for a comic the site does not know (``source`` = ``manual``): a form, the albums it makes, the file linked.
 
-The review screen's ``e`` key fills the form for one file (or for several files of one series). Nothing here fetches anything;
+The web page's form is filled for one file (or for several files of one series). Nothing here fetches anything;
 the album is an ordinary library album, so ``bdnex write`` / ``ls`` / ``check`` treat it like any other.
 """
 

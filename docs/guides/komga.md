@@ -71,7 +71,7 @@ The terms are those of [`bdnex ls`](queries.md), so anything you can search (`fo
 
 ## Then send: `bdnex komga push`
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 ```bash
@@ -185,13 +185,15 @@ Komga answers with one, set `komga.url` to the address it redirects to. `komga.u
 
 In the Library view, the **Komga** button of a file opens its book in Komga: the file is paired with a book by name and size, the same pairing `bdnex komga show` makes, and the page is `<komga.url>/book/<id>`. The album window of the Albums view has the same button for each of its files, and the Library toolbar's **Actions ▾** sends the metadata of the ticked files, or of the whole view, to Komga (a preview first). The button carries Komga's own icon (MIT license, kept next to the picture in `bdnex/api/static/komga-logo.LICENSE.txt`). Without `komga.url` and `komga.api_key` the button says what to put, and links to the Settings page. The list of Komga's books is read in the background (when the server starts and when the Library opens), so the button answers at once; if it is still being read, the button says so and tells you when to click. For a quick look at a file's first pages, the page has its own basic reader ([The web page](webapp.md)); Komga stays the place to read.
 
-## From the review screen
+## From the web page
 
-```{how} tui
+```{how} web
 ```
 
-In the review screen (`bdnex`), the **☰ Actions** panel (key `A`) has **Send the tags to Komga**: *this view* (the folder, filter or ticks you are looking at) or *the whole
-collection*. It is `bdnex komga push`, so the same rules hold: a preview first, then **Do it**; only what differs is sent; files whose match waits
-for a review are left out. It needs `komga.url` and a login in the configuration; without them the window says so.
+In the Library, **Actions ▾ → Send the metadata to Komga** works on the ticked files, or on the whole view. It is `bdnex komga push`, so the same
+rules hold: **Preview** first, then **Run for real**; only what differs is sent; files whose match waits for a review are left out. It needs
+`komga.url` and a login in the configuration.
 
-The window works in two steps, and says which one it is on: **Step 1** is a preview (Komga's books are read and compared with your library; nothing is sent), then you press **Send metadata** for **Step 2**, the real run. The second step reads Komga's book list again, so that it works from what Komga holds now, and then sends only what differs. **Cancel** is beside the button (Esc closes it too). Komga refuses a whole update for one invalid value, so an ISBN is sent only when it is a valid one (an ISBN-10 is sent as its ISBN-13); if Komga still refuses a field, that field is left out and every other valid field is still sent (when Komga does not say which field is bad, each is tried on its own to find it). The window lists what was left out, and the log (`-v`, `--log-file`) records the field and Komga's answer.
+Komga refuses a whole update for one invalid value, so an ISBN is sent only when it is a valid one (an ISBN-10 is sent as its ISBN-13); if Komga
+still refuses a field, that field is left out and every other valid field is still sent (when Komga does not say which field is bad, each is tried
+on its own to find it). What was left out is listed, and the log (`-v`, `--log-file`) records the field and Komga's answer.

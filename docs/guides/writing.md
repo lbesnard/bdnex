@@ -59,7 +59,7 @@ on, so with big PDFs use fewer workers.
 
 ## Previewing: `-n`
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 `bdnex write -n`, `move -n` and `repair -n` change nothing: no file is written, converted, moved or deleted, the
@@ -86,7 +86,7 @@ A file that already sits where it belongs says `stays where it is`, and `bdnex w
 
 ## Taking a run back: `bdnex undo`
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 Every `bdnex write` / `move` / `convert` run (and `import --move`) remembers what it changed, under a name made of its date and
@@ -144,7 +144,7 @@ After every write the file's checksum is recomputed and stored in the database.
 
 ## Damaged archives
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 `bdnex import` opens every archive. A file that cannot be opened at all is reported as `failed`. A
@@ -170,7 +170,7 @@ read from the archive's own list (a ZIP keeps each page's size and CRC-32 in a d
 header of each page; neither keeps an MD5), so a page is *good* when its data matches that CRC, *repairable* when
 only the CRC is off but the data is complete and decodes, and *lost* otherwise. A page missing from the list itself
 (a zip cut short loses its directory) cannot be seen at all, so such a file is never called complete. Whatever
-repair cannot make whole is marked **download again**: the filter of that name in the review screen (group *Other*),
+repair cannot make whole is marked **download again**: the filter of that name in the Library (group *Other*),
 `bdnex ls --files attr:download_again` (the mark's value says why). The mark goes when a repair rebuilds the file.
 A page someone took out of an archive on purpose (an advert) is not a damage: nothing is looked for in the names.
 
@@ -297,7 +297,7 @@ paths:
   field never asks for it when it is empty (`paths.missing_field`). Example: `Series/$series/%if{$year,($year) }$title`.
   `$special` is what the site calls the tome when it is no number: `INT` (an intégrale), `HS`, `16B6`; empty otherwise (`bdnex edit` changes it:
   `alternate_number`). To put it in the name: `Series/$series/$series - %if{$special,$special,T$volume:02} - $title`.
-  **Hors-série**: in the review screen (`bdnex`), the form for the marked files (`E`) has a **Hors-série HS 1, HS 2...** button that numbers the files `HS 1`, `HS 2`...: no volume, a special that counts up (one file: `V`, then `HS 2`). With the template above they are named `Series - HS 1 - Title`, next to the numbered tomes.
+  **Hors-série**: on the web page, type `HS 1`, `HS 2`... as each file's volume in **Edit the N ticked…**: no volume, a special that counts up. With the template above they are named `Series - HS 1 - Title`, next to the numbered tomes.
   A function can not contain a `/` (a folder separator), and a typo in a function name is refused when the configuration is read.
 - The site names some series with the year of their first album, to tell them from another series of the same name (`Batman: Dark Victory (1999)`): `$series` has it too. `paths.series_year: strip` leaves a trailing `(year)` out of `$series` in paths (two series told apart only by their year then share a folder).
 - **`$collection` and `$cycle`**: some editions carry the site's own "Collection" and "Cycle" (its edition table, e.g. *Les mondes d'Aldébaran*,

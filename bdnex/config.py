@@ -149,7 +149,7 @@ class Duplicates(_Section):
     prefer: list[Literal["cbz", "cbr", "pdf"]] = Field(min_length=1)
     versions_dir: str = Field(min_length=1)
     versions_place: Literal["top", "beside"] = "top"  # top: `<collection>/_versions/<the album's path>`; beside: a `_versions` folder inside the album's own folder
-    version_labels: list[str] = ["Dossier", "Cahier", "Noir et blanc", "Croquis"]  # the names the review screen offers for a version of an album
+    version_labels: list[str] = ["Dossier", "Cahier", "Noir et blanc", "Croquis"]  # the names the web page offers for a version of an album
 
 
 class Quality(_Section):

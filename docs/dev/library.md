@@ -36,7 +36,7 @@ The library is a single SQLite file (`library:` in the configuration). It is an
 
 ### Indexes
 
-SQLite indexes are B-trees, like PostgreSQL's default, and can be partial (`WHERE ...`). Schema v17 adds the ones the review screen's filters
+SQLite indexes are B-trees, like PostgreSQL's default, and can be partial (`WHERE ...`). Schema v17 adds the ones the Library's filters
 and folder views need, so that a facet or a folder is a lookup and not a scan of every file: `albums(category)`, `albums(collection)` (only the
 rows that have one), `albums(kind)`, `albums(publisher_id)`, `albums(relation)`, `album_genres(genre_id, album_id)`, and one-value partial
 indexes on `files` for spare versions, flagged files and damaged files. The files of a folder are found by a range on the unique index of

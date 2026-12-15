@@ -25,7 +25,7 @@ Then **Library** (look, tick, confirm, edit), **People** (merge the same author 
 ```bash
 bdnex init                                    # 1. the album list
 bdnex import --match --auto=all ~/comics      # 2. link what matches well; nothing is asked, no file changes
-bdnex                                         # 3. the review screen: look, fix, confirm
+bdnex serve --allow-changes                   # 3. http://localhost:8765/ : look, fix, confirm in the Library
 bdnex write -n ; bdnex move -n                # 4. preview first, then without -n
 ```
 

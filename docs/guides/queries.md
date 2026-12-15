@@ -23,11 +23,11 @@ bdnex ls --files tagged:false         # registered files not yet matched to an a
 
 ## Searching the whole album list: `--sitemap`
 
-```{how} cli tui
+```{how} cli web
 ```
 
 `bdnex ls` looks in your library. With **`--sitemap`** the words are searched in the whole album list instead (the sitemap: every album of the
-site, whether you own it or not), the way `fzf` searches it in the review screen: every word has to be in the album's name (case and accents do not
+site, whether you own it or not), the way `fzf` would: every word has to be in the album's name (case and accents do not
 matter); when few names have every word, the letters you typed are looked for in order, spaces ignored, and a number at the end is the volume
 (`batmandarkvic2` finds `Batman Dark Victory Tome 2`); a typo is forgiven; and nothing is requested (the list is stored in the library). `--limit` defaults to 20; `--json` and `-c` work as usual.
 
@@ -52,12 +52,12 @@ saying what moved its score and which searches found it. To link a file to an al
 | `any:text`, `any::regex` | the text in **any** text field: title, series, publisher, ISBN, summary, URL, credits, genres, file name and path |
 | `::regex` or `/regex/` | a regular expression on any text field |
 | `field:2010..2015` | numeric range; `2010..` and `..2015` are open ended |
-| `fileid:3,7,12` | a list of numbers: those files only (the review screen sends the files of its view to Komga this way) |
+| `fileid:3,7,12` | a list of numbers: those files only (the web page sends the ticked files this way) |
 | `field:true` / `false` | yes/no fields |
 | `^term` | negation |
 | `a b , c` | a lone comma is **or**: albums matching `a` and `b`, or `c` (each side is ANDed). The comma must be a word of its own |
 | `attr:name`, `attr:name=value` | a mark you put with [`bdnex mark`](maintaining.md#your-own-marks-bdnex-mark): the file (or album) has it, or has it with that value |
-| `colour:red` (or `color:`) | the colour the review screen gives a file: `green` (you confirmed it), `cyan` (auto matched), `orange` (medium match), `red` (doubtful, or no album, not confirmed). It uses `match.strong_threshold`. `bdnex import --force -s path:OneShots -s colour:red` redoes only the red ones |
+| `colour:red` (or `color:`) | the colour of a file in the Library: `green` (you confirmed it), `cyan` (auto matched), `orange` (medium match), `red` (doubtful, or no album, not confirmed). It uses `match.strong_threshold`. `bdnex import --force -s path:OneShots -s colour:red` redoes only the red ones |
 | `year-`, `title+` | sorts by that field, newest/last first (`-`) or oldest/first (`+`); several give several keys. See `bdnex ls --fields` |
 
 `bdnex ls --fields` lists every field with its kind (text, number, yes/no). `bdnex ls year- --limit 10` shows the ten most
@@ -99,7 +99,7 @@ A word before a colon that is not a field name (as in `Tintin: Le Lotus`) is sea
   `corrupted`, `review` (the match waits for `bdnex review`), `metadata` (file already has a `ComicInfo.xml`), `tagged` (only with `--files`),
   `spare` (an extra version of its album), `staged` (imported but not moved into the library yet) and
   `cover` (similarity of its cover with the album's, 0-100; `cover:..40` finds the doubtful ones) and
-  `colour` / `color` (the review screen's colour of the file: `green`, `cyan`, `orange` or `red`).
+  `colour` / `color` (the colour of the file in the Library: `green`, `cyan`, `orange` or `red`).
   Without `--files`, a file field selects the albums that have a matching file.
 
 ## Output

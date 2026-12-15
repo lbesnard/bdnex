@@ -6,6 +6,32 @@ command runs, never while an import is fetching).
 
 ## Unreleased
 
+### Breaking changes
+
+One interface: the web page. The command line stays the core, and the page runs its commands.
+
+- **The terminal review screen is gone.** `bdnex` alone now prints the usage text. `review --batch`, `--continue`, `--duplicates`, `--unmatched`,
+  `--no-tree`, `--all`, `--again` and `duplicates --review` are removed: use `bdnex serve --allow-changes` (Library, Review, Duplicates).
+  `bdnex review` (one file at a time), `review --list` and `review --auto` are unchanged. Not on the web page: a column chooser, and the tree
+  of where files would go after a move (**Paths** shows each file's destination).
+- **Old command names are removed:** `recheck` (use `review --auto`), `reparse` (`import --reparse`), `relink` (`relocate --find`),
+  `fields` (`ls --fields`), `mirror` (`init --mirror`), `review --scan` (`check --matches --fix`), `komga --overwrite-locked` (it did nothing),
+  and `bdnex -f FILE` / `-d DIR` / `-i` (`import -W`). An unknown command now says so (exit code 2). Check your aliases, scripts and hooks.
+- **The `tui` and `cover` install extras are removed**, and Textual is no longer installed.
+- **The web page's task history moved** to `<library>.tasks.sqlite`. The old list is not carried over: the history starts empty, and
+  `<library>.jobs.json` can be deleted.
+- **API:** the `arguments` of a task list the same options in a different order.
+
+### Also
+
+- **New: every task run is kept** (for `api.keep_tasks_days`, 30 by default), and the Tasks page loads older runs as you scroll.
+  `GET /api/jobs?before=&limit=` returns `{items, more}`.
+- **New on the web page:** the tasks *Check the matches against their album pages* and *Measure how sharp the files are*, and
+  **Show only the ticked** in the Library.
+- **Fixed:** applying a suggestion on a group of duplicates (main file and spare versions) is now written in one step.
+- **Internal:** the API is one router per topic, tasks give commands their options by name (not as command lines), and the core
+  (`library/`, `importer/`, `organizer/`) no longer imports the command line.
+
 - **Changed: `move` says what it does, and does less when it can.** A CBZ whose tags are already right is now only moved: the archive is no longer read, rebuilt and checked just to change its folder (the preview says `(as it is: the archive is not rebuilt)`). New `bdnex move --as-is` (web page: *Only move the files*) puts files where the template says byte for byte, with no tags written and no CBR or PDF converted, for a change of folders. The web page's buttons and help now name the three things a move can do (write the tags, convert, move), and the guide has a table of what happens to each kind of file.
 
 - **New: Komga is scanned after a write or move.** When `komga.url` and a login are set, a `write` / `move` task (CLI, web page, review screen) asks Komga to scan once it is done and changed a file (`komga.scan`, on by default; the account needs the administrator role). The library is the one in `komga.scan_libraries`, else the only one, else the one whose folder looks like `collection_path`; if none does, nothing is scanned and one line says so. A Komga that is down or refuses never fails the task. New command `bdnex komga scan [-n] [--deep] [--library NAME]`.

@@ -1,4 +1,4 @@
-/* The CLI / TUI / WEB tags on the right of a heading (see docs/_ext/how.py). Colours work in the light and the dark theme. */
+/* The CLI / WEB tags on the right of a heading (see docs/_ext/how.py). Colours work in the light and the dark theme. */
 .how-tag {
   float: right;
   clear: none;
@@ -13,11 +13,10 @@
   color: #fff;
 }
 .how-cli { background: #3b6ea8; }
-.how-tui { background: #2e7d5b; }
 .how-web { background: #8a5a9e; }
 .toc-tree .how-tag, .sidebar-tree .how-tag { display: none; }  /* the side menus stay plain */
 
-/* {green}`text`, {cyan}`text`...: the colours of the review screen, readable in the light and the dark theme */
+/* {green}`text`, {cyan}`text`...: the colours of the Library, readable in the light and the dark theme */
 .lv { font-weight: 700; }
 .lv-green { color: #1a7f45; }
 .lv-cyan { color: #0b7c8c; }

@@ -58,7 +58,7 @@ from the links of the page, which follow the same scheme in every layout, so it 
 
 ## Files without an album
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 ```bash
@@ -101,7 +101,7 @@ never changed.
 
 ## Editing an album or a series
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 ```bash
@@ -245,7 +245,7 @@ works for files in the tree, whatever `collection_path` is.
 
 ## Is the library healthy? `bdnex check`
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 ```bash
@@ -259,7 +259,7 @@ with no file and series with no album, at cover files (an album pointing to one 
 write. Each finding says what to do about it. It exits with status 1 when it finds something, so it can run from a
 script.
 
-`--fix` only does what cannot lose anything, and marks it `[fixable]` in the report: remove empty series, **make a spare file the main file of its album** when it is alone on it (an album has one main file; when it went away, linked elsewhere, unlinked or trashed, the file left was still marked spare, and `bdnex move` would have put the only copy of a book in the spare versions folder), **take the review flag off the files you confirmed** (an older version flagged a file again after you chose its album by hand, so it was green in the library and still listed in Review), **give an album its own address back** (a page read through another edition's address used to replace it, and a file linked from that address stayed on an empty record that looks unfetched: the file moves to the real album and the empty record goes) (the review screen looks for these when it opens and offers the same fix behind its red **questions waiting · w** mark), forget cover
+`--fix` only does what cannot lose anything, and marks it `[fixable]` in the report: remove empty series, **make a spare file the main file of its album** when it is alone on it (an album has one main file; when it went away, linked elsewhere, unlinked or trashed, the file left was still marked spare, and `bdnex move` would have put the only copy of a book in the spare versions folder), **take the review flag off the files you confirmed** (an older version flagged a file again after you chose its album by hand, so it was green in the library and still listed in Review), **give an album its own address back** (a page read through another edition's address used to replace it, and a file linked from that address stayed on an empty record that looks unfetched: the file moves to the real album and the empty record goes), forget cover
 files that are gone (the next `bdnex import --fetch` downloads them), remove dead trash records, **forget the albums no file is linked to** that hold nothing of yours (left behind when a file was linked to another album or unlinked; their pages stay cached), **forget undo journal entries whose files are nowhere** (what `bdnex undo` reads; kept when the collection seems not to be mounted), and delete the
 temporary files (bdnex's own `.bdnex-tmp` in your collection, and the `.part` and `.bdnex-tmp` files of the covers folder: a `.part`
 file of yours in the collection, a download that is still going on, is left alone). Files, albums and covers that exist are never
@@ -269,19 +269,18 @@ when it is back; the report says it kept them.
 
 ## The same book twice: `bdnex duplicates`
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 ```bash
 bdnex duplicates            # identical files, and albums with several (non-spare) files
 bdnex duplicates --covers   # also files whose first pages look alike (reads each file once, several at a time)
-bdnex duplicates --review   # decide them in the terminal: the review screen's duplicates screen (`G`), one group at a time
 ```
 
 It only reports, in groups: *identical content* (same checksum at several paths, with the space they waste), *same
 album* (several files linked to one album that are not marked as spare versions) and, with `--covers`, *similar
 cover* (spare versions are left out of it, as they share their album's cover on purpose, and so are blank or uniform first pages). `--workers N` sets how many files are read at once with `--covers` (default `import.workers`; `1` is one by one);
-the hashes are stored, so the next run only reads new files. Deciding is done on the web page's Duplicates view, in the terminal with `bdnex duplicates --review` ([the duplicates screen](checking-matches.md#the-duplicates-screen-g): answer each file, then Enter), by [`bdnex import`](versions.md), which compares the files and asks, and by
+the hashes are stored, so the next run only reads new files. Deciding is done on the web page's Duplicates view, by [`bdnex import`](versions.md), which compares the files and asks, and by
 `bdnex trash` for what was replaced.
 
 `bdnex check --editions` is another: for the files whose album has several editions (the original and its reprints) it names the edition each file's cover looks like (`--fetch` downloads the covers of the editions first, it reaches the site; `--fix` records the clear ones; [Editions](checking-matches.md#editions)).
@@ -346,7 +345,7 @@ To copy the library by hand while bdnex runs, use `sqlite3 bdnex.sqlite ".backup
 `bdnex backup --restore bdnex-20261207-013005.sqlite.gz` (a name from `bdnex backup --list`; it asks first). The copy is checked, the library as
 it is now is copied first (so you can come back), and then the library is put back as the copy has it. What changed since that copy (matches,
 confirmations, edits) is no longer in the library; your comic files are not touched, so files that were moved or renamed since then are found
-again with `bdnex relink`. Stop imports and other commands first (in the web page the restore waits for its tasks by itself). If the library is
+again with `bdnex relocate --find`. Stop imports and other commands first (in the web page the restore waits for its tasks by itself). If the library is
 so damaged that it cannot be copied first, the restore refuses: follow the steps by hand above.
 
 **Making a copy now:** `bdnex backup` (in Docker, `docker exec bdnex bdnex backup`) or, in the web page, the menu at the top right: *Database*, *Back up the library now*
@@ -405,7 +404,7 @@ bdnex reset            # asks, copies the database aside, then empties the libra
 
 `reset` forgets your collection: the files, albums, series, credits, genres, publishers, your
 `bdnex edit` changes, the import history, the trash records, the undo journal (what `bdnex undo` reads),
-the import source folders and the saved view of the review screen. It **keeps everything that was downloaded**: the
+the import source folders and the saved views. It **keeps everything that was downloaded**: the
 Bédéthèque sitemaps and every album / series page and cover already fetched. Importing again
 therefore needs no network for them, and matching starts at once.
 

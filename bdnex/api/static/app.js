@@ -1305,7 +1305,7 @@ function readerDialog(file) {
   draw();
 }
 
-// Both pictures large, side by side, and the file's pages to read the credits on: the review screen's `c`, then `z`
+// Both pictures large, side by side, and the file's pages to read the credits on
 function compareDialog(item) {
   const dialog = $("#dialog"), total = (item.file && item.file.pages) || 1;
   let page = 1;

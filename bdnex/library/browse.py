@@ -1,6 +1,6 @@
 """Find files fast, by folder, by where `bdnex move` would put them, or by a facet (state, kind, category, genre, author, series...).
 
-Everything the review screen's left panel shows comes from here, in one query each (the indexes of schema v17 make a facet a lookup):
+Everything the Library's left panel shows comes from here, in one query each (the indexes of schema v17 make a facet a lookup):
 
 * :func:`rows_for`: the rows of a selection, built by one join, no file read and no page parsed: a few thousand rows in well under a second.
 * :func:`plan`: the destination of every file (a template render is ~0.1 ms, so 17 000 files take ~2 s: run it in the background).
@@ -22,7 +22,7 @@ from bdnex import quality as _quality
 from bdnex.library import inherit
 from bdnex.library.review_batch import CHECKED, Batch, Row, folder_of
 
-LIMIT = 50  # rows to a page by default (the screen passes its batch size): `n` and `b` turn the pages
+LIMIT = 50  # rows to a page by default (a caller says how many it wants)
 NONE = "(none)"
 
 # -- the two ideas a file has: how it was linked (bdnex's) and whether you confirmed it (yours), and the colour they make
@@ -224,14 +224,14 @@ def facets(library, strong: float = 90.0, scope: Optional[str] = None) -> dict[s
 
 
 class Stopped(Exception):
-    """The caller asked a long calculation to stop (the screen is closing): nothing more is worked out."""
+    """The caller asked a long calculation to stop (nobody waits for it any more): nothing more is worked out."""
 
 
 def plan(library, settings, only: Optional[set[int]] = None, files: Optional[list[int]] = None, stop=None) -> dict[int, str]:
     """``{file id: where `bdnex move` would put it}``, relative to the collection and with the extension it would have. Offline and read-only;
     a file the template refuses or that needs a question (a missing field) is left out. ``only``: the album ids to work out (after an edit);
     ``files``: just these file ids (the rows of a page: a few milliseconds, so a page never waits for the plan of the whole library).
-    ``stop``: called now and then; when it says yes, :class:`Stopped` is raised (quitting the screen must not wait for the whole plan)."""
+    ``stop``: called now and then; when it says yes, :class:`Stopped` is raised (stopping must not wait for the whole plan)."""
     from bdnex.organizer.organizer import FileResult, Organizer, _Deferring
 
     organizer = Organizer(library, settings, prompter=_Deferring(), pretend=True)

@@ -103,7 +103,7 @@ MAX_POSTINGS = 4000  # a word in more albums than this ('integrale') is no use t
 
 
 # The album list, its word index and its ids, once per process and per state of the stored sitemaps. The web server makes a source for each request
-# (the likely albums of a file) and each one used to read 373,000 albums and index their words again (1.7 s a time on a fast machine); the review screen
+# (the likely albums of a file) and each one used to read 373,000 albums and index their words again (1.7 s a time on a fast machine); a page
 # keeps one source for its whole session. Built once, then only read: safe to share between threads. Keyed by the library file and the sitemaps'
 # signature, so a new `bdnex init` is picked up; an in-memory library (the tests) is never shared.
 _SHARED: dict = {"key": None, "index": None, "words": None, "ids": None}

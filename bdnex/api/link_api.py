@@ -1,6 +1,6 @@
 """Choose the album of a file on the page: search the album list, a page address, a whole series by volume, Comic Vine.
 
-The same pieces the review screen uses (``library/review_batch``: ``link_now``, ``link_info``, ``propose_for_series_address``;
+What it does is in the library (``library/review_batch``: ``link_now``, ``link_info``, ``propose_for_series_address``;
 ``importer/album_search``; ``importer/comicvine``), as two steps so nothing is written before you have seen the pairing:
 
 * **plan** (``POST /api/browse/link/plan``): what the address or the picked album stands for, and which album each file would get. It may read
@@ -140,14 +140,14 @@ def router(ctx: Context) -> APIRouter:
     settings, guarded, library, can_change, jobs, allow_changes = ctx.settings, ctx.guarded, ctx.library, ctx.can_change, ctx.jobs, ctx.allow_changes
 
     @router.get("/api/albumlist/search", dependencies=guarded,
-             summary="Search the album list (offline, every word must be in the name; a typo or missing letters fall back to a fuzzy match), as the screen's `o`; `series` and `albums` are its two tick boxes")
+             summary="Search the album list (offline, every word must be in the name; a typo or missing letters fall back to a fuzzy match); `series` and `albums` are its two tick boxes")
     def albums_search(q: str = Query(..., min_length=1, max_length=200), limit: int = Query(20, ge=1, le=100),
                       series: bool = Query(False, description="also search the series (their address is a series page: the files get their volumes)"),
                       albums: bool = Query(True, description="search the albums (with `series=true` and `albums=false`: the series only)")):
         listing = album_list(settings)
         found_albums, total = listing.search(q, limit) if albums else ([], 0)
         found_series, more = listing.search_series(q, limit) if series else ([], 0)
-        # each kind is searched on its own, so a name with many series cannot push every album out of the best `limit` (as the screen does)
+        # each kind is searched on its own, so a name with many series cannot push every album out of the best `limit`
         merged = sorted([(c, s, "series") for c, s in found_series] + [(c, s, "album") for c, s in found_albums], key=lambda hit: -hit[1])[:limit]
         items = [hit_json(c, s, kind) for c, s, kind in merged]
         with Library.for_settings(settings, readonly=True) as lib:
@@ -157,7 +157,7 @@ def router(ctx: Context) -> APIRouter:
         return {"count": total + more, "items": items}
 
     @router.get("/api/browse/candidates", dependencies=guarded,
-             summary="The albums one file could be, best first, with where each score comes from (the screen's `t`; what `bdnex candidates` lists)")
+             summary="The albums one file could be, best first, with where each score comes from (what `bdnex candidates` lists)")
     def browse_candidates(file_id: int, limit: int = Query(8, ge=1, le=10), lib: Library = Depends(library)):
         from bdnex.importer import candidates
 

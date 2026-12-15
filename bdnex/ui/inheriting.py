@@ -19,7 +19,7 @@ def conflict_line(conflict) -> str:
     values = ", ".join(f"\"{value}\" ({n})" for value, n in sorted(conflict.values.items()))
     return (f"{conflict.series}: your albums hold several {conflict.field}s: {values}. "
             f"{_plural(len(conflict.album_ids), 'album')} without one: nothing is chosen for you, check them by hand "
-            "(the review screen, filter Other, \"values differ\")")
+            "(the web page's Library, filter Other, \"values differ\")")
 
 
 def show(library, proposals, conflicts, out, on: bool) -> None:

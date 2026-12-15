@@ -1,4 +1,4 @@
-"""What a folder needs, for the tree of the review screen, read from the library (no file is touched).
+"""What a folder needs, for the Library's folder tree, read from the library (no file is touched).
 
 Every file has a colour: **green** when you confirmed it (kept the match, linked it, or said there is no album online: the ``checked`` mark), else
 by how it was linked: **cyan** auto matched (a strong score, nothing against) or an album you wrote by hand, **orange** a medium match, **red** doubtful
