@@ -780,7 +780,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   // small or large icons: the file's first page as a thumbnail (the browser loads the ones in sight only)
   function drawGrid() {
     const width = state.view === "small" ? 200 : 360;
-    const tiles = state.items.map((item, index) => el("div", { class: "tile" + (state.current === item ? " current" : ""), title: [item.name, item.album].filter(Boolean).join(" — "),
+    const tiles = state.items.map((item, index) => el("div", { class: "tile" + (state.current === item ? " current" : "") + (state.ticked.has(item.file_id) ? " ticked" : ""), title: [item.name, item.album].filter(Boolean).join(" — "),
         onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
@@ -795,7 +795,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); drawBar(); return; }  // (the bar too: it still said "Tick all 25")
     if (state.view === "compare") { drawCompare(); return; }
     if (state.view !== "details") { drawGrid(); return; }
-    const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
+    const rows = state.items.map((item, index) => el("tr", { class: [state.current === item ? "current" : "", state.ticked.has(item.file_id) ? "ticked" : ""].join(" ").trim(), onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("td", { onclick: e => { if (!modified(e)) e.stopPropagation(); } }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
         onclick: e => tick(index, e.target.checked, e.shiftKey) })),
       el("td", {}, dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted)),
@@ -910,9 +910,16 @@ async function drawLibrary(params, page = { id: "library" }) {
   }
   function drawBar() {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
+    // "show only the ticked" hides the other rows (the list itself is unchanged); with nothing ticked there is nothing to show, so it ends
+    if (!n) state.onlyTicked = false;
+    table.classList.toggle("only-ticked", !!state.onlyTicked);
+    const unloaded = state.onlyTicked ? n - state.items.filter(i => state.ticked.has(i.file_id)).length : 0;
     setRow(bar, [panelButton,
       el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, also the ones not loaded yet" }, `Tick all ${state.count}`),
       el("button", { disabled: !n, onclick: () => { state.ticked.clear(); drawTable(); }, title: "Untick every file" }, "Clear ticks"),
+      el("button", { disabled: !n, "aria-pressed": state.onlyTicked ? "true" : "false", title: "Hide the rows that are not ticked, to look over your choice before acting on it",
+        onclick: () => { state.onlyTicked = !state.onlyTicked; drawBar(); } }, state.onlyTicked ? "Show all again" : "Show only the ticked"),
+      unloaded > 0 ? el("span", { class: "hint" }, `${unloaded} more ticked further down: "Show more" loads them`) : null,
       state.search ? el("button", { disabled: !state.count || !canChange(), title: "Open the form for every file of this search at once: set the series, the collection, the publisher… on all of them",
         onclick: async () => { state.ticked.clear(); await tickAll(); if (state.ticked.size) bulkDialog([...state.ticked]); } }, `Edit all ${state.count} of this search…`) : null,
       // the two are exclusive (both would list everything): ticking one unticks the other

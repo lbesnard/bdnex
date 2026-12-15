@@ -862,3 +862,4 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 .broken-note { color: #c92a2a; } .broken-note .broken-mark svg { width: 20px; height: 20px; }
 
 .combo .hint.warn { display: block; margin-top: 2px; } .combo .linkish { background: none; border: 0; color: inherit; text-decoration: underline; padding: 0 4px; cursor: pointer; font: inherit; }
+.only-ticked tbody tr:not(.ticked), .only-ticked .lib-grid .tile:not(.ticked), .only-ticked .vs:not(.ticked) { display: none; }
