@@ -76,3 +76,14 @@ def test_the_files_card_says_the_size_of_the_file(show):
     page.wait("[...document.querySelectorAll('.lib-detail tr')].some(r => r.textContent.startsWith('Size'))", 20)  # (the table is filled when the file's details come)
     rows = page.run("return [...document.querySelectorAll('.lib-detail tr')].map(r => r.textContent);")
     assert any(r.startswith("Size") and ("KiB" in r or "MiB" in r) for r in rows)
+
+
+def test_the_popup_title_has_a_copy_button_that_copies_the_title(show):
+    page = show("#/albums/1")
+    page.wait(OPEN)
+    page.run("window.__said = null; navigator.clipboard.writeText = async t => { window.__said = t; };")
+    title = page.run(f"return {OPEN}.firstChild.textContent;")
+    page.click("#dialog h2 .copy-title")
+    page.wait("window.__said !== null")
+    assert page.run("return window.__said;") == title and title
+    assert page.errors == []
