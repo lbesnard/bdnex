@@ -55,6 +55,12 @@ run. When they are on:
 - the page and the terminal can both be open. Looking is always safe, but run changes from one place at a time: only the
   page's own tasks are serialised, the command line takes no lock.
 
+### A change while a task runs: the queue
+
+A change of the library that a task could be working on (trashing files, deleting from the trash, hearts, confirming, unlinking, choosing an edition, marking a series complete, deciding a duplicate, linking, a wish, editing the ticked files) is **not refused** while a task runs: the answer is `{"queued": <job id>, ...}` and the change is done when its turn comes, in order, as an *operation* job (`GET /api/jobs/<id>`; its `result` is what the answer would have been, and a refusal that only shows at its turn, such as an album that was removed meanwhile, fails the job and says why in its `lines`). The page says so and, when the task has run it, how it went. Without a running task the change is done at once and nothing is `queued`.
+
+A few routes still answer **409 "a task is running"** because they cannot wait: the forms for an album, many albums and marks (they give their problems in the answer), the settings and Paths (the running task reads the configuration file), Undo and Redo (a step that waits would take back another one) and the bulk decision of identical pairs. `test/api/test_queue.py` lists them with their reasons and fails when a new refusal is added without one.
+
 ## Options
 
 | option | default | meaning |

@@ -64,7 +64,7 @@ def router(ctx: Context) -> APIRouter:
         if jobs.busy():
             raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
 
-    waiting: dict[str, int] = {}  # "what:group key" -> the queued job that will do it: deciding the same group again while it waits queues nothing more
+    waiting = ctx.waiting  # "what:group key" -> the queued job that will do it: deciding the same group again while it waits queues nothing more
 
     def pending_groups() -> set[str]:
         """The groups with a decision (resolve, dismiss) queued or running: their keys."""
@@ -75,31 +75,7 @@ def router(ctx: Context) -> APIRouter:
                 out.add(what.split(":", 1)[1])
         return out
 
-    def run_or_queue(request: Request, label: str, work, key: str = ""):
-        """Do a change now, or, while a task runs, queue it behind the running one (as linking and confirming do): it is done when its turn comes, in order,
-        and the page follows the job. ``work()`` returns ``(answer, detail)``; a refusal that comes only at its turn fails the job and says why there."""
-        can_change(request)
-        if jobs.busy() or jobs.queued():
-            held = jobs.get(waiting[key]) if key and key in waiting else None
-            if held is not None and held.status in ("queued", "running"):
-                request.state.detail = {"queued": True, "job": held.id, "again": True}
-                return {"queued": held.id, "already": True}  # (the same decision is waiting its turn: a second one would be done twice, or fail)
-
-            def later(log):
-                try:
-                    return work()[0]
-                except HTTPException as err:
-                    raise RuntimeError(str(err.detail)) from err
-                finally:
-                    waiting.pop(key, None)
-            job = jobs.submit(label, later)
-            if key:
-                waiting[key] = job.id
-            request.state.detail = {"queued": True, "job": job.id}
-            return {"queued": job.id}
-        answer, detail = work()
-        request.state.detail = detail
-        return answer
+    run_or_queue = ctx.run_or_queue
 
     @router.get("/api/dupes", dependencies=guarded,
              summary="The files that look like one book, in groups: facts, where each would go, the file to keep (open ones, resolved ones, or both)")

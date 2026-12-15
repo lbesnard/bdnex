@@ -454,30 +454,28 @@ def router(ctx: Context) -> APIRouter:
     def bulk_trash(body: Files, request: Request):
         from bdnex import trash
 
-        can_change(request)
-        if jobs.busy():
-            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
-        moved, left = 0, []
-        with Library.for_settings(settings) as lib:
-            for file_id in dict.fromkeys(body.file_ids):
-                row = lib.file_by_id(file_id)
-                if row is None:
-                    left.append(f"{file_id}: no such file")
-                    continue
-                name = _name_of(row["path"])
-                source = settings.source_for(row["path"])
-                if source is not None and source.mode == "copy":
-                    left.append(f"{name}: under a source that is only copied from, it is never changed")
-                elif not os.path.exists(row["path"]):
-                    left.append(f"{name}: not on the disk (any more)")
-                else:
-                    try:
-                        trash.move_to_trash(lib, settings, row["path"], "moved to the trash from the Library page", row=row)
-                        moved += 1
-                    except OSError as err:
-                        left.append(f"{name}: could not be moved ({err})")
-        request.state.detail = {"files": moved, "left": len(left)}
-        return {"trashed": moved, "left": left[:20], "left_count": len(left)}
+        def work():
+            moved, left = 0, []
+            with Library.for_settings(settings) as lib:
+                for file_id in dict.fromkeys(body.file_ids):
+                    row = lib.file_by_id(file_id)
+                    if row is None:
+                        left.append(f"{file_id}: no such file")
+                        continue
+                    name = _name_of(row["path"])
+                    source = settings.source_for(row["path"])
+                    if source is not None and source.mode == "copy":
+                        left.append(f"{name}: under a source that is only copied from, it is never changed")
+                    elif not os.path.exists(row["path"]):
+                        left.append(f"{name}: not on the disk (any more)")
+                    else:
+                        try:
+                            trash.move_to_trash(lib, settings, row["path"], "moved to the trash from the Library page", row=row)
+                            moved += 1
+                        except OSError as err:
+                            left.append(f"{name}: could not be moved ({err})")
+            return {"trashed": moved, "left": left[:20], "left_count": len(left)}, {"files": moved, "left": len(left)}
+        return ctx.run_or_queue(request, f"Trash {len(set(body.file_ids))} file(s)", work)
 
     @router.post("/api/browse/bulk", dependencies=guarded,
               summary="**Change:** set what the form changed on every ticked file (everything is checked first: one refusal writes nothing)")

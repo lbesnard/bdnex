@@ -98,24 +98,22 @@ def router(ctx: Context) -> APIRouter:
     @router.post("/api/albums/{album_id}/editions/auto", dependencies=guarded,
               summary="**Change:** for every file of an album, choose the edition its cover looks like when it is clearly one")
     def album_by_cover(album_id: int, request: Request):
-        can_change(request)
         from bdnex.library import journal
 
-        if jobs.busy():
-            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
-        with Library.for_settings(settings) as lib:
-            if lib.get_album(album_id) is None:
-                raise HTTPException(404, f"no album {album_id}")
-            chosen, left = [], []
-            with journal.record(lib, "Editions by cover"):
-                for row in lib.files_for_album(album_id):
-                    _, _, best = editions.suggestion_for(lib, settings, row)
-                    if best is None:
-                        left.append(Path(row["path"]).name)
-                    else:
-                        editions.choose(lib, row["path"], str(best.edition["id"]))
-                        chosen.append({"file": Path(row["path"]).name, "name": editions.name(best.edition), "score": best.score})
-        request.state.detail = {"album": album_id, "chosen": len(chosen), "left": len(left)}
-        return {"chosen": chosen, "left": left}
+        def work():
+            with Library.for_settings(settings) as lib:
+                if lib.get_album(album_id) is None:
+                    raise HTTPException(404, f"no album {album_id}")
+                chosen, left = [], []
+                with journal.record(lib, "Editions by cover"):
+                    for row in lib.files_for_album(album_id):
+                        _, _, best = editions.suggestion_for(lib, settings, row)
+                        if best is None:
+                            left.append(Path(row["path"]).name)
+                        else:
+                            editions.choose(lib, row["path"], str(best.edition["id"]))
+                            chosen.append({"file": Path(row["path"]).name, "name": editions.name(best.edition), "score": best.score})
+            return {"chosen": chosen, "left": left}, {"album": album_id, "chosen": len(chosen), "left": len(left)}
+        return ctx.run_or_queue(request, "Editions by cover", work)
 
     return router

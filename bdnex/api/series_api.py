@@ -18,7 +18,7 @@ class SeriesComplete(BaseModel):
 
 def router(ctx: Context) -> APIRouter:
     router = APIRouter()
-    settings, jobs, guarded, library, can_change = ctx.settings, ctx.jobs, ctx.guarded, ctx.library, ctx.can_change
+    settings, guarded, library = ctx.settings, ctx.guarded, ctx.library
 
     @router.get("/api/series", dependencies=guarded, summary="Series, what you own and what is missing")
     def series(name: str = Query("", description="words of the series name"), missing: bool = False,
@@ -35,14 +35,12 @@ def router(ctx: Context) -> APIRouter:
     @router.post("/api/series/{series_id}/complete", dependencies=guarded,
               summary="**Change:** say a series is complete (nothing is missing from it, whatever the site lists), or not")
     def series_complete(series_id: int, body: SeriesComplete, request: Request):
-        can_change(request)
-        if jobs.busy():
-            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
-        with Library.for_settings(settings) as lib, journal.record(lib, "Series complete" if body.complete else "Series not complete"):
-            if not lib.set_series_complete(series_id, body.complete):
-                raise HTTPException(404, f"no series {series_id}")
-        request.state.detail = {"series_id": series_id, "complete": body.complete}
-        return {"complete": body.complete}
+        def work():
+            with Library.for_settings(settings) as lib, journal.record(lib, "Series complete" if body.complete else "Series not complete"):
+                if not lib.set_series_complete(series_id, body.complete):
+                    raise HTTPException(404, f"no series {series_id}")
+            return {"complete": body.complete}, {"series_id": series_id, "complete": body.complete}
+        return ctx.run_or_queue(request, "Series complete" if body.complete else "Series not complete", work)
 
     @router.get("/api/series/{series_id}", dependencies=guarded, summary="One series: each volume, owned or missing")
     def series_detail(series_id: int, lib: Library = Depends(library)):

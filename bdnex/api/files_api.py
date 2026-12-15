@@ -40,7 +40,7 @@ class FileTrash(BaseModel):
 
 def router(ctx: Context) -> APIRouter:
     router = APIRouter()
-    settings, jobs, guarded, library, can_change, file_change = ctx.settings, ctx.jobs, ctx.guarded, ctx.library, ctx.can_change, ctx.file_change
+    settings, guarded, library, can_change, file_change = ctx.settings, ctx.guarded, ctx.library, ctx.can_change, ctx.file_change
 
     @router.post("/api/files/{file_id}/spare", dependencies=guarded, summary="**Change:** mark a file as a spare version of its album (or not)")
     def file_spare(file_id: int, body: FileSpare, request: Request):
@@ -72,19 +72,19 @@ def router(ctx: Context) -> APIRouter:
         can_change(request)
         if not body.file_ids:
             raise HTTPException(400, "give at least one file")
-        if jobs.busy():
-            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
-        with Library.for_settings(settings) as lib, journal.record(lib, f"{'Favorite' if body.favorite else 'Not a favorite'}: {len(body.file_ids)} file(s)"):
-            unknown = [file_id for file_id in dict.fromkeys(body.file_ids) if lib.file_by_id(file_id) is None]
-            if unknown:  # checked first: one that does not exist must not leave the others changed
-                raise HTTPException(404, f"no file {unknown[0]}")
-            for file_id in dict.fromkeys(body.file_ids):
-                if body.favorite:
-                    lib.set_attr("file", file_id, "favorite", "yes")
-                else:
-                    lib.remove_attr("file", file_id, "favorite")
-        request.state.detail = {"files": len(body.file_ids), "favorite": body.favorite}
-        return {"files": len(set(body.file_ids)), "favorite": body.favorite}
+
+        def work():
+            with Library.for_settings(settings) as lib, journal.record(lib, f"{'Favorite' if body.favorite else 'Not a favorite'}: {len(body.file_ids)} file(s)"):
+                unknown = [file_id for file_id in dict.fromkeys(body.file_ids) if lib.file_by_id(file_id) is None]
+                if unknown:  # checked first: one that does not exist must not leave the others changed
+                    raise HTTPException(404, f"no file {unknown[0]}")
+                for file_id in dict.fromkeys(body.file_ids):
+                    if body.favorite:
+                        lib.set_attr("file", file_id, "favorite", "yes")
+                    else:
+                        lib.remove_attr("file", file_id, "favorite")
+            return {"files": len(set(body.file_ids)), "favorite": body.favorite}, {"files": len(body.file_ids), "favorite": body.favorite}
+        return ctx.run_or_queue(request, f"{'Favorite' if body.favorite else 'Not a favorite'}: {len(body.file_ids)} file(s)", work)
 
     @router.post("/api/files/{file_id}/unlink", dependencies=guarded, summary="**Change:** forget which album a file belongs to")
     def file_unlink(file_id: int, request: Request):
@@ -125,14 +125,12 @@ def router(ctx: Context) -> APIRouter:
     def trash_delete(body: TrashDelete, request: Request):
         from bdnex import trash
 
-        can_change(request)
-        if jobs.busy():
-            raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
-        wanted, problems = set(body.ids), []
-        with Library.for_settings(settings) as lib:
-            count, freed = trash.empty(lib, [e for e in lib.trash_entries() if e["id"] in wanted], settings, problems)
-        request.state.detail = {"deleted": count, "freed": freed}
-        return {"deleted": count, "freed": freed, "problems": problems[:10]}
+        def work():
+            wanted, problems = set(body.ids), []
+            with Library.for_settings(settings) as lib:
+                count, freed = trash.empty(lib, [e for e in lib.trash_entries() if e["id"] in wanted], settings, problems)
+            return {"deleted": count, "freed": freed, "problems": problems[:10]}, {"deleted": count, "freed": freed}
+        return ctx.run_or_queue(request, f"Delete {len(body.ids)} file(s) of the trash for good", work)
 
     @router.get("/api/trash", dependencies=guarded, summary="Files waiting in the trash, the room they take and the room left on that disk")
     def trash(lib: Library = Depends(library)):

@@ -750,6 +750,7 @@ const VIEWS = {
         if (!(await askYes(`Delete the ${ticked.size} ticked file(s) (${size(total)}) for good? This cannot be undone.`, "Delete for good", true))) return;
         try {
           const got = await api("/api/trash/delete", { method: "POST", body: { ids: [...ticked] } });
+          if (got.queued) { followQueued(got.queued, `deleting the ${ticked.size} ticked file(s) for good`, () => { VIEWS.trash.draw(); }); ticked.clear(); drawBar(); return; }
           toast(`${got.deleted} file(s) deleted, ${size(got.freed)} freed` + (got.problems.length ? `; ${got.problems.join("; ")}` : ""));
         } catch (e) { alert(e.message); }
         VIEWS.trash.draw(); refreshBadge();
@@ -1224,7 +1225,7 @@ function heart(item, redraw) {
     onclick: async e => {
       if (modified(e)) return;
       e.stopPropagation();
-      try { await api(`/api/files/${item.file_id}/favorite`, { method: "POST", body: { favorite: !on } }); item.favorite = !on; redraw(); } catch (err) { alert(err.message); }
+      try { const got = await api(`/api/files/${item.file_id}/favorite`, { method: "POST", body: { favorite: !on } }); item.favorite = !on; redraw(); if (got.queued) followQueued(got.queued, "the heart"); } catch (err) { alert(err.message); }
     } }, on ? "♥" : "♡");
 }
 
@@ -1253,7 +1254,11 @@ async function seriesVolumes(id, redraw, without = []) {  // `without`: the spec
   // you decide when a series is complete (no integrale wanted, a series the site lists more of than exists): nothing is missing from it then
   const done = el("button", { type: "button", disabled: !canChange(), busy: "Saving…",
     title: canChange() ? "" : "Read-only server: `api.allow_changes` lets you change this",
-    onclick: async () => { await api(`/api/series/${id}/complete`, { method: "POST", body: { complete: !s.complete } }); redraw(); } },
+    onclick: async () => {
+      const got = await api(`/api/series/${id}/complete`, { method: "POST", body: { complete: !s.complete } });
+      if (got.queued) { followQueued(got.queued, "marking the series", redraw); return; }
+      redraw();
+    } },
     s.complete ? "Not complete after all" : "Mark this series as complete");
   return el("div", {}, el("div", { class: "vols" }, tiles), el("div", { class: "row" }, done), el("p", { class: "legend" }, s.list_known ? "Filled: you have it. Dashed: missing (opens its page). ♡ puts a missing volume on your wishlist." : "The list of volumes is unknown: run `bdnex import --fetch`.",
     hidden ? ` ${hidden} excluded special(s) not shown.` : ""));
@@ -1714,6 +1719,25 @@ function toast(text, undoable) {
   box.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { box.hidden = true; }, 6000);
 }
+// A change that waits behind a running task (the server answers `queued: <job id>` instead of doing it): say so now, and when the task has run it say how it went,
+// then `then(job)` (draw the page again). `text` reads "…: done", e.g. "moving 3 files to the trash". The Library, Imports and Duplicates have their own, with a
+// status line; this is for the rest, so a queued change is never taken for a done one.
+async function followQueued(id, text, then) {
+  toast(`A task is running: ${text} waits its turn and is done when it ends (see the Tasks page).`);
+  for (let waited = 0; waited < 7200; waited += 2) {
+    let job;
+    try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
+    if (job.status === "queued" || job.status === "running") { await new Promise(r => setTimeout(r, 2000)); continue; }
+    const r = job.result || {}, last = String((job.lines || []).slice(-1)[0] || "");
+    toast(job.status === "done" ? `✓ ${text}: done` + (r.left_count ? `; ${r.left_count} left: ${(r.left || []).slice(0, 3).join("; ")}` : "") + (r.problems && r.problems.length ? `; ${r.problems.join("; ")}` : "")
+      : `${text}: it did not finish (${job.status})${last ? ": " + last : ""}`);
+    refreshBadge();
+    if (then) await then(job);
+    return;
+  }
+}
+// A call whose failure nobody caught must not vanish (a button that looks dead): the message is shown.
+window.addEventListener("unhandledrejection", e => { const message = e.reason && e.reason.message; if (message) toast(message); });
 async function turn(back) {
   try {
     const done = await api(back ? "/api/undo" : "/api/redo", { method: "POST" });
