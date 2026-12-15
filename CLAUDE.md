@@ -106,7 +106,7 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
   one place that applies verdicts; it never touches a file the user chose). `bdnex ls --sitemap` / `--for FILE` and the web page's album
   search are the same offline search (`album_search.search_folded`).
 - **Going through the whole collection** is the web page's Library, over `library/folders.py` (the tree: counts and colours from the
-  `checked` mark, `fine_folders` / `set_fine`, `to_check`), `library/browse.py` (`rows_for`: one indexed query per selection, 1000 rows at most,
+  `checked` mark, `fine_folders` / `set_fine`, `to_check`), `library/browse.py` (`rows_for_many`: one indexed query per selection, 1000 rows at most,
   never weigh files one by one for a list; `plan`: where a move puts every file; `facets`), `library/bulk.py` (one form for many files:
   `shared` / `apply`, checks first through `edits.doc_changes`, nothing written when one value is refused) and `library/twins.py` (files of
   one album: `same_album`, `own_album`, `keep_as_version`; the Duplicates page is `library/dupes.py`). `category` (`$category`) is a hand-set field apart from `kind`; `parent_id` +
