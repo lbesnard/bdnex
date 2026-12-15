@@ -294,6 +294,46 @@ def sort_fields() -> dict[str, tuple[str, bool]]:
     return fields
 
 
+def split_terms(text: str) -> list[str]:
+    """The words of a query typed in the search bar. Like a shell, a quote at the start of a word groups words (`"le chat" 'x y'`), and `\\`
+    escapes one; unlike a shell, an apostrophe inside a word is just a letter (`l'oiseau du temps` is three words, not an open quote).
+    Raises ValueError for a quote that is never closed."""
+    words: list[str] = []
+    word: list[str] = []
+    started = False  # (an empty `""` is a word)
+    quote = ""
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == quote:
+                quote = ""
+            elif c == "\\" and quote == '"' and i + 1 < len(text) and text[i + 1] in '"\\':
+                i += 1
+                word.append(text[i])
+            else:
+                word.append(c)
+        elif c.isspace():
+            if started:
+                words.append("".join(word))
+                word, started = [], False
+        elif c == "\\" and i + 1 < len(text):
+            i += 1
+            word.append(text[i])
+            started = True
+        elif c == '"' or (c == "'" and (not word or word[-1] == ":")):  # an apostrophe opens a quote only at the start of a word or of a value (`title:'le chat'`)
+            quote, started = c, True
+        else:
+            word.append(c)
+            started = True
+        i += 1
+    if quote:
+        raise ValueError("No closing quotation")
+    if started:
+        words.append("".join(word))
+    return words
+
+
 def split_query(terms: list[str]) -> tuple[list[list[str]], list[str]]:
     """``(alternatives, sort terms)``: the terms cut at each lone ``,`` (OR) and the ``field+`` / ``field-`` ones set aside."""
     groups: list[list[str]] = [[]]

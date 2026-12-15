@@ -267,3 +267,15 @@ def test_colour_follows_the_strong_threshold(lib):
         assert not lib.query(["colour:orange"], files=True) and lib.query(["colour:cyan", "path:Redwin"], files=True)
     finally:
         query.configure(90)
+
+
+def test_an_apostrophe_inside_a_word_is_a_letter_not_an_open_quote():
+    from bdnex.library.query import split_terms
+    assert split_terms("l'oiseau du temps") == ["l'oiseau", "du", "temps"]
+    assert split_terms("d'a d'b title:l'oiseau") == ["d'a", "d'b", "title:l'oiseau"]
+    # quotes that group still do, as in a shell
+    assert split_terms('"l\'oiseau du temps" year:2000') == ["l'oiseau du temps", "year:2000"]
+    assert split_terms("'le chat' x series:\"a b\" title:'c d'") == ["le chat", "x", "series:a b", "title:c d"]
+    assert split_terms("a\\ b") == ["a b"] and split_terms('""') == [""] and split_terms("  ") == []
+    with pytest.raises(ValueError):
+        split_terms("'never closed")

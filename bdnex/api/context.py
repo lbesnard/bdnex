@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -15,6 +14,7 @@ from bdnex.api.jobs import JobManager
 from bdnex.api.watch import Watcher
 from bdnex.config import Settings
 from bdnex.library import Library, journal
+from bdnex.library.query import split_terms
 
 STATIC = Path(__file__).resolve().parent / "static"
 MAX_LIMIT = 1000
@@ -34,7 +34,7 @@ def bare_name(text: str) -> str:
 def terms(q: str) -> list[str]:
     """The words of a query given in a request."""
     try:
-        return shlex.split(q)
+        return split_terms(q)
     except ValueError as err:
         raise HTTPException(400, f"bad query: {err}") from err
 
