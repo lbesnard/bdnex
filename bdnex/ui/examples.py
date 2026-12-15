@@ -111,6 +111,7 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
     ],
     "check": [
         ("bdnex check", "is the library consistent with itself and the disk?"),
+        ("bdnex check --only files", "only the files on disk: gone, changed, damaged (the groups: database, files, matches, albums, covers, trash)"),
         ("bdnex check --matches", "also weigh every match against its album's page"),
         ("bdnex check --matches series:nains", "the same, for one series only"),
         ("bdnex check --fix", "remove empty series, dead trash records, gone covers"),

@@ -259,6 +259,10 @@ with no file and series with no album, at cover files (an album pointing to one 
 write. Each finding says what to do about it. It exits with status 1 when it finds something, so it can run from a
 script.
 
+The checks come in six groups: `database`, `files` (the only one that looks at every file on the disk: slow on a big library), `matches`, `albums`, `covers` and
+`trash`. `bdnex check --only files` runs one (repeat `--only` for more); the web page's Health view does the same, one button per group, and checks nothing until
+you press one. Files that did not open cleanly are a finding of the `files` group (`bdnex repair` rebuilds the ones that can be saved; `bdnex ls --files corrupted:true` lists them).
+
 `--fix` only does what cannot lose anything, and marks it `[fixable]` in the report: remove empty series, **make a spare file the main file of its album** when it is alone on it (an album has one main file; when it went away, linked elsewhere, unlinked or trashed, the file left was still marked spare, and `bdnex move` would have put the only copy of a book in the spare versions folder), **take the review flag off the files you confirmed** (an older version flagged a file again after you chose its album by hand, so it was green in the library and still listed in Review), **give an album its own address back** (a page read through another edition's address used to replace it, and a file linked from that address stayed on an empty record that looks unfetched: the file moves to the real album and the empty record goes), forget cover
 files that are gone (the next `bdnex import --fetch` downloads them), remove dead trash records, **forget the albums no file is linked to** that hold nothing of yours (left behind when a file was linked to another album or unlinked; their pages stay cached), **forget undo journal entries whose files are nowhere** (what `bdnex undo` reads; kept when the collection seems not to be mounted), and delete the
 temporary files (bdnex's own `.bdnex-tmp` in your collection, and the `.part` and `.bdnex-tmp` files of the covers folder: a `.part`

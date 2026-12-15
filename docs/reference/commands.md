@@ -743,46 +743,51 @@ Examples:
 Is the library consistent with itself and the disk? (--matches: do the matches look right?).
 
 ```text
-usage: bdnex check [-h] [--matches] [--fix] [--quality] [--inherit] [--editions]
-                   [--fetch] [--again] [--workers N]
+usage: bdnex check [-h] [--matches] [--fix] [--only GROUP] [--quality] [--inherit]
+                   [--editions] [--fetch] [--again] [--workers N]
                    [query ...]
 
 ``bdnex check``: is the library consistent with itself and with the disk?
 
 positional arguments:
-  query        with --quality, --editions or --matches: only these files, same terms
-               as `bdnex ls --files` (e.g. series:nains)
+  query         with --quality, --editions or --matches: only these files, same terms
+                as `bdnex ls --files` (e.g. series:nains)
 
 options:
-  -h, --help   show this help message and exit
-  --matches    also weigh every match against its album's page (the file's own tags,
-               volume, year, authors, its folder) and list the ones that look wrong;
-               with --fix they are flagged for `bdnex review`
-  --fix        apply the fixes listed as [fixable]: remove empty series and dead trash
-               records, forget cover records whose file is gone, move covers into the
-               per-album layout; with --matches, also flag doubtful matches for `bdnex
-               review`
-  --quality    measure how sharp the files are (dpi: a PDF's own, a CBZ / CBR's
-               estimated from its page height, `quality.page_height_in`) and store it;
-               new files are measured when they are imported, this fills in the ones
-               that are already in the library (only the ones with no number yet
-               unless --again); a query limits the files
-  --inherit    list the albums that lack a collection, cycle or category the other
-               albums of their series have (you set it by hand on those: a new volume
-               does not get it by itself), and the series whose albums hold several
-               values (nothing is chosen for those: check them by hand); with --fix,
-               ask for each series whether to use it
-  --editions   for the files whose album has several editions (the original and its
-               reprints, each with its own cover, ISBN and page count), the edition
-               the file's cover looks like, from the covers on disk; with --fix,
-               record the clear ones (a file is never changed otherwise: the cover has
-               to stand out from the other editions'); a query limits the files
-  --fetch      with --editions: first download the covers of those editions that are
-               not on disk (a plain request each; this reaches the site)
-  --again      with --quality: measure the files that already have a number too (after
-               changing `quality.page_height_in`)
-  --workers N  files measured at once (0: the cores less one, at most 4; 1: one by
-               one); default: `write.workers`
+  -h, --help    show this help message and exit
+  --matches     also weigh every match against its album's page (the file's own tags,
+                volume, year, authors, its folder) and list the ones that look wrong;
+                with --fix they are flagged for `bdnex review`
+  --fix         apply the fixes listed as [fixable]: remove empty series and dead
+                trash records, forget cover records whose file is gone, move covers
+                into the per-album layout; with --matches, also flag doubtful matches
+                for `bdnex review`
+  --only GROUP  look at one group of checks only (repeat it for more): database: the
+                database; files: the files on disk; matches: matches; albums: albums
+                and series; covers: covers; trash: trash and undo. The web page's
+                Health page runs them one at a time too; without it everything is
+                checked
+  --quality     measure how sharp the files are (dpi: a PDF's own, a CBZ / CBR's
+                estimated from its page height, `quality.page_height_in`) and store
+                it; new files are measured when they are imported, this fills in the
+                ones that are already in the library (only the ones with no number yet
+                unless --again); a query limits the files
+  --inherit     list the albums that lack a collection, cycle or category the other
+                albums of their series have (you set it by hand on those: a new volume
+                does not get it by itself), and the series whose albums hold several
+                values (nothing is chosen for those: check them by hand); with --fix,
+                ask for each series whether to use it
+  --editions    for the files whose album has several editions (the original and its
+                reprints, each with its own cover, ISBN and page count), the edition
+                the file's cover looks like, from the covers on disk; with --fix,
+                record the clear ones (a file is never changed otherwise: the cover
+                has to stand out from the other editions'); a query limits the files
+  --fetch       with --editions: first download the covers of those editions that are
+                not on disk (a plain request each; this reaches the site)
+  --again       with --quality: measure the files that already have a number too
+                (after changing `quality.page_height_in`)
+  --workers N   files measured at once (0: the cores less one, at most 4; 1: one by
+                one); default: `write.workers`
 
 Looks at the database (integrity, links between tables), at the files it points to
 (missing, changed), at covers, the trash and leftovers of interrupted writes. Nothing
@@ -792,6 +797,7 @@ doubtful matches for `bdnex review`).
 
 Examples:
   bdnex check                                     is the library consistent with itself and the disk?
+  bdnex check --only files                        only the files on disk: gone, changed, damaged (the groups: database, files, matches, albums, covers, trash)
   bdnex check --matches                           also weigh every match against its album's page
   bdnex check --matches series:nains              the same, for one series only
   bdnex check --fix                               remove empty series, dead trash records, gone covers

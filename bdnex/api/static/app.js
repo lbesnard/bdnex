@@ -323,7 +323,7 @@ const VIEWS = {
       el("div", { class: "tiles" },
         tile(o.albums, "albums", "#/library"), tile(o.series, "series", "#/series"), tile(o.files, "files", "#/files"),
         tile(o.oneshots, "one-shots", "#/library?facet=Kind%3Aoneshot"),
-        tile(o.review, "to review", "#/review", true), tile(o.corrupted, "damaged files", "#/health", true),
+        tile(o.review, "to review", "#/review", true), tile(o.corrupted, "damaged files", "#/library?facet=Other%3Adamaged", true),
         ...(o.to_check != null ? [tile(o.to_check, "folders to check", "#/library?check=1", true)] : []),
         tile(o.untagged, "files without an album", "#/files", true), tile(o.partial, "albums to fetch", "#/tasks", true)),
       el("div", { class: "cols" },
@@ -513,25 +513,50 @@ const VIEWS = {
     render(...out, status, list, more);
   } },
 
+  // Nothing runs when the page opens: each group of checks has its own button (the one that reads every file on the disk takes a while on a big
+  // library), and "Check everything" runs them one after the other. The groups come from the server (`bdnex check --only`).
   health: { name: "Health", icon: "✚", async draw() {
     const mine = ++drawToken;
-    const data = await api("/api/check");
-    const dups = await api("/api/duplicates");
+    const groups = (await api("/api/check/groups")).items;
     if (mine !== drawToken) return;
-    const out = [...header("Library health", "Is the library consistent with itself and with the disk?")];
-    if (!data.items.length) out.push(el("div", { class: "panel ok" }, "Everything is consistent."));
-    const list = el("div", { class: "findings" });
-    for (const f of data.items) list.append(el("div", { class: "panel finding" },
+    const out = [...header("Library health", "Is the library consistent with itself and with the disk? Nothing is checked until you press a button.")];
+    const found = new Map();  // the group's name -> the findings of its last run (what "Fix what is safe" is shown for)
+    const fixArea = el("div", {});
+    const showFix = () => fixArea.replaceChildren(...([...found.values()].flat().some(f => f.fixable) ? [el("p", {}, el("button", { class: "primary", disabled: !canChange(),
+      onclick: async () => (await askYes("Settle what is safe: remove empty series, forget missing cover files, dead trash records and temporary files?", "Fix what is safe")) && startJob("check-fix", { preview: false }) }, "Fix what is safe"))] : []));
+    const card = f => el("div", { class: "panel finding" },
       el("div", { class: "row" }, el("strong", {}, f.problem), f.fixable ? el("span", { class: "tag ok" }, "can be fixed") : null),
-      f.advice ? el("div", { class: "hint" }, rich(f.advice)) : null, f.items.length ? el("ul", {}, f.items.map(i => el("li", {}, i))) : null));
-    out.push(list);
-    if (data.items.some(f => f.fixable)) out.push(el("p", {}, el("button", { class: "primary", disabled: !canChange(),
-      onclick: async () => (await askYes("Settle what is safe: remove empty series, forget missing cover files, dead trash records and temporary files?", "Fix what is safe")) && startJob("check-fix", { preview: false }) }, "Fix what is safe")));
-    out.push(el("h2", {}, "The same book twice"));
-    if (!dups.items.length) out.push(el("div", { class: "panel" }, "No duplicates found."));
-    for (const g of dups.items) out.push(el("div", { class: "panel", style: "margin-bottom:10px" }, el("strong", {}, g.why),
-      g.files.map(f => el("div", { class: "hint", style: "margin:4px 0" }, `${f.format} · ${f.pages ?? "?"} pages · ${size(f.size)}${f.spare ? " · spare" : ""} — ${f.path}`))));
-    render(...out);
+      f.advice ? el("div", { class: "hint" }, rich(f.advice)) : null, f.items.length ? el("ul", {}, f.items.map(i => el("li", {}, i))) : null,
+      f.facet ? el("p", {}, el("a", { href: "#/library?facet=" + encodeURIComponent(f.facet) }, "Show them in the Library")) : null);
+    const sections = [];
+    const section = (title, about, look, extra) => {
+      const result = el("div", { class: "findings" }), when = el("span", { class: "hint" });
+      const go = async () => {
+        when.textContent = "checking…";
+        try {
+          const items = await look();
+          result.replaceChildren(...(items.length ? items.map(card) : [el("div", { class: "panel ok" }, "Nothing to report.")]));
+          found.set(title, items); showFix();
+          when.textContent = "checked at " + new Date().toLocaleTimeString();
+        } catch (err) {
+          result.replaceChildren(el("div", { class: "panel err" }, "This check failed: " + err.message));
+          when.textContent = "";
+          return false;
+        }
+      };
+      sections.push(go);
+      return el("div", { class: "panel", style: "margin-bottom:10px" },
+        el("div", { class: "row" }, el("strong", {}, title), el("button", { type: "button", onclick: go, busy: "Checking…" }, "Check"), when),
+        el("p", { class: "hint" }, about), extra, result);
+    };
+    const weigh = el("input", { type: "checkbox" });
+    for (const g of groups) out.push(section(g.title, g.about, async () => (await api("/api/check", { params: { only: g.name, matches: g.name === "matches" && weigh.checked } })).items,
+      g.name === "matches" ? el("label", { class: "tick" }, weigh, " also weigh every match against its album page (slower)") : null));
+    out.push(section("The same book twice", "files of one album, identical files, covers that look alike. Compares what the library knows: no file is read.", async () => (await api("/api/duplicates")).items.map(g => ({
+      key: "duplicates", problem: g.why, fixable: false, advice: "", facet: "",
+      items: g.files.map(f => `${f.format} · ${f.pages ?? "?"} pages · ${size(f.size)}${f.spare ? " · spare" : ""} — ${f.path}`) })), null));
+    out.splice(1, 0, el("p", {}, el("button", { type: "button", class: "primary", busy: "Checking everything…", onclick: async () => { for (const go of sections) if (await go() === false) return false; } }, "Check everything")));
+    render(...out, fixArea);
   } },
 
   tasks: { name: "Tasks", icon: "▶", async draw(jobId) {

@@ -12,7 +12,7 @@ import time
 from bdnex import formatting
 from bdnex.library import Library
 from bdnex.library.query import QueryError
-from bdnex.library.health import check, fix
+from bdnex.library.health import GROUPS, check, fix
 from bdnex.ui import color, context, results
 from bdnex.ui.output import add_workers
 
@@ -201,6 +201,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="apply the fixes listed as [fixable]: remove empty series and dead trash records, forget cover "
                              "records whose file is gone, move covers into the per-album layout; with --matches, also flag "
                              "doubtful matches for `bdnex review`")
+    parser.add_argument("--only", action="append", choices=list(GROUPS), metavar="GROUP",
+                        help="look at one group of checks only (repeat it for more): " + "; ".join(f"{name}: {title.lower()}" for name, (title, _) in GROUPS.items())
+                             + ". The web page's Health page runs them one at a time too; without it everything is checked")
     parser.add_argument("--quality", action="store_true",
                         help="measure how sharp the files are (dpi: a PDF's own, a CBZ / CBR's estimated from its page height, `quality.page_height_in`) "
                              "and store it; new files are measured when they are imported, this fills in the ones that are already in the library "
@@ -246,7 +249,7 @@ def execute(args: argparse.Namespace, out=sys.stdout) -> int:
     on = color.enabled(out)
     with Library.for_settings(settings, readonly=not args.fix) as library:
         try:
-            findings = check(library, settings, matches=args.matches, terms=args.query)
+            findings = check(library, settings, matches=args.matches, terms=args.query, only=None if not args.only else sorted({*args.only, *({'matches'} if args.matches else ())}))
         except QueryError as err:
             return context.bad_query(err)
         if not findings:
