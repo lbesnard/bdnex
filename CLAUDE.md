@@ -177,6 +177,10 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
 - Terminal pictures (kitty, iTerm2, tmux) cannot be verified without the user's terminal: say so honestly.
 
 ## Checks before a PR
+`test/integration/` runs the real `bdnex` program on a generated library of CBZ, CBR and PDF files (`world.py`): preview/write/move/again with
+the disk and the database checked after (`test_journey.py`), every GET route of the web page (`test_web_smoke.py`: a new route that needs a
+parameter it cannot make must be named in `NOT_ASKED`), and older schema versions opened and upgraded (`test_upgrade.py`). They are part of the normal run.
+
 A test that passes is not a test that checks: for logic that decides (matching, confirm, bulk, twins, the organizer, anything that writes) run
 `uv run python tools/mutation_check.py MODULE TEST_FILES... --n 60` (one deliberate bug at a time in a copy; a *survivor* is behaviour no test pins down: write the
 test, then check it fails when the bug is put back; no `-n` for its tests).

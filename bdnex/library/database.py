@@ -293,7 +293,7 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
             for url in urls:
                 page = self.cache_get("bedetheque", "album", url)
                 if page:
-                    found += self.note_author_ids(author_ids(page.decode("utf-8", "replace")))
+                    found += self.note_author_ids(author_ids(page.decode("utf-8", "replace") if isinstance(page, bytes) else page))  # (a page stored as text by a very old version is read as it is)
         if found:
             logger.info(f"Found the site's id of {found:,} author(s) in the {len(urls):,} album pages stored")
 
