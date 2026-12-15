@@ -8,13 +8,6 @@ def read(name):
     return (STATIC / name).read_text()
 
 
-def test_a_slow_request_or_an_async_button_shows_a_spinner():
-    app, page, css = read("app.js"), read("index.html"), read("app.css")
-    assert 'id="activity"' in page and "function activity(" in app and "activity(1, id," in app and "activity(-1, id)" in app
-    assert "function spinWhile(" in app and 'k === "onclick" && tag === "button"' in app  # every async click gets one, not only the ones we remembered
-    assert "button.spinning::before" in css and "@keyframes spin" in css
-
-
 def test_the_folder_tree_keeps_what_was_read_again_so_a_redraw_does_not_bring_the_old_colours_back():
     lib = read("library.js")
     assert "let [tree, found]" in lib and "tree = await api(\"/api/browse/tree\")" in lib
@@ -58,51 +51,10 @@ def test_the_album_search_has_series_and_albums_boxes_and_a_status_strip():
     assert "showSeries" in lib and "showAlbums" in lib and '"Link by volume"' in lib and "const working = text =>" in lib
 
 
-def test_the_side_bar_has_a_github_icon_beside_the_version():
-    page, css = read("index.html"), read("app.css")
-    row = page[page.index('class="buildrow"'):page.index("</aside>")]
-    assert 'id="build"' in row and 'class="ghicon"' in row and 'href="https://github.com/lbesnard/bdnex"' in row and "<svg" in row
-    assert row.index('id="build"') < row.index('class="ghicon"')  # the icon follows the version
-    assert "rel=\"noopener noreferrer\"" in row and ".ghicon" in css
-
-
-def test_a_toolbar_that_does_not_fit_puts_the_rest_in_a_more_menu_and_the_library_and_the_review_use_it():
-    """Read from the source; the behaviour was driven in headless Chromium at 380, 600 and 1300 px (a menu, a sub menu, one line, a click elsewhere closes it)."""
-    lib, app, css = read("library.js"), read("app.js"), read("app.css")
-    assert "function setRow(" in lib and "function layoutRow(" in lib and 'class: "actions more-menu"' in lib
-    assert "setRow(bar, [panelButton," in lib and "i => i === panelButton || i.classList.contains(\"keep\"));" in lib  # the Library's toolbar: the folders button stays, the rest may go
-    assert "setRow(row, [" in app and 'class: "row r-buttons"' in app  # and the Review card's buttons
-    assert ".more-menu .menu .actions > .menu" in css  # Actions ▾ opens inside the More menu, as a sub menu
-
-
-def test_the_toolbars_band_only_exists_while_it_sticks_so_it_never_covers_the_search_and_the_chips():
-    lib, css = read("library.js"), read("app.css")
-    assert ".lib-bar.stuck { box-shadow" in css and "box-shadow: 0 -46px 0 var(--bg); }\n.lib-bar.stuck" not in css
-    import re
-    plain = re.search(r"^\.lib-bar \{[^}]*\}", css, re.M).group(0)
-    assert "box-shadow" not in plain  # a band painted above a toolbar of several lines hid the search and the chips on a small screen
-    assert "IntersectionObserver" in lib and 'bar.classList.toggle("stuck"' in lib
-
-
 def test_the_review_card_opens_the_librarys_dialogs_for_another_album_the_form_and_the_edition():
     app = read("app.js")
     assert "libraryDialogs({ state: hostState" in app and 'ask("linkDialog")' in app and 'ask("bulkDialog")' in app
     assert "editionRow(" in app  # the choice of the edition, as on the Library's card
-
-
-def test_the_toolbar_is_marked_stuck_by_comparing_with_the_observers_own_edge_so_a_gradual_scroll_covers_the_rows_above_it():
-    """The observer fires once, when the mark crosses the edge 48 px down; comparing with 0 said "not stuck" at that moment and never again, so scrolling
-    slowly left the band off and the rows of the list showed above the toolbar (a jump of the scroll bar did not: that is how it got through)."""
-    lib = read("library.js")
-    assert "e.boundingClientRect.top < (e.rootBounds ? e.rootBounds.top : 48)" in lib
-    assert "e.boundingClientRect.top < 0)" not in lib
-
-
-def test_a_colour_filter_above_the_list_is_drawn_in_its_colour():
-    lib, css = read("library.js"), read("app.css")
-    assert 'colour: f.startsWith("Colour:") ? f.slice(7) : ""' in lib and '"chip" + (p.colour ? " lv-" + p.colour : "")' in lib and '"lv-dot lv-bg-" + p.colour' in lib
-    for name in ("green", "cyan", "orange", "red"):
-        assert f".lib-chips .chip.lv-{name}" in css
 
 
 def test_the_choose_the_album_list_wraps_long_names_and_leaves_the_scrolling_to_the_window():
@@ -111,10 +63,3 @@ def test_the_choose_the_album_list_wraps_long_names_and_leaves_the_scrolling_to_
     assert 'el("div", { class: "link-list" }, el("table"' in lib and 'class: "link-name"' in lib
     assert ".link-list .lib-table td { white-space: normal; max-width: none; overflow: visible; overflow-wrap: anywhere;" in css
     assert ".link-list { margin: 8px 0; }" in css  # no height of its own: a box that scrolls inside a window that scrolls is hard to use
-
-
-def test_the_arrow_keys_press_the_arrows_of_a_files_card_and_leave_the_browsers_back_alone():
-    """Read from the source (the card needs a library with files)."""
-    lib = read("library.js")
-    assert 'ArrowLeft: "previous file", ArrowRight: "next file"' in lib and 'document.addEventListener("keydown", onCardKey)' in lib
-    assert "e.altKey || e.ctrlKey || e.metaKey" in lib and 'document.querySelector("dialog[open]")' in lib

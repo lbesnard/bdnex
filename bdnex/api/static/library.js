@@ -153,6 +153,13 @@ function layoutRow(row) {
 }
 // a menu left open closes when you press elsewhere
 document.addEventListener("click", e => document.querySelectorAll("details.more-menu[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
+// A menu drops down leftwards from its button; where that would put it off the screen (a button at the left of a phone) it goes rightwards instead.
+document.addEventListener("toggle", e => {
+  const menu = e.target.matches && e.target.matches("details.actions") && e.target.open && e.target.querySelector(":scope > .menu");
+  if (!menu) return;
+  menu.style.left = menu.style.right = "";
+  if (menu.getBoundingClientRect().left < 8) { menu.style.left = "0"; menu.style.right = "auto"; }
+}, true);  // (`toggle` does not bubble)
 const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_HINT[level] || level });
 
 // route() asks this first when the address is the Library's: the open page puts a Back / Forward step in place (see `restore`)
@@ -522,7 +529,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   // The toolbar sticks under the page's top bar and paints a band above itself so the list does not show there. That band must only exist while it
   // sticks: otherwise (a small screen, a toolbar of several lines) it covers the search and the chips just above it. A mark before the bar tells which.
   const barMark = el("div", { class: "lib-bar-mark", "aria-hidden": "true" });
-  if (typeof IntersectionObserver !== "undefined") new IntersectionObserver(([e]) => bar.classList.toggle("stuck", !e.isIntersecting && e.boundingClientRect.top < (e.rootBounds ? e.rootBounds.top : 48)), { rootMargin: "-48px 0px 0px 0px" }).observe(barMark);  // (it fires once, when the mark crosses the edge 48 px down: compared with that edge, not with 0, which a gradual scroll never reaches at that moment)
+  if (typeof IntersectionObserver !== "undefined") new IntersectionObserver(([e]) => bar.classList.toggle("stuck", !e.isIntersecting && e.boundingClientRect.width > 0 && e.boundingClientRect.top < (e.rootBounds ? e.rootBounds.top : 48)), { rootMargin: "-48px 0px 0px 0px" }).observe(barMark);  // (it fires once, when the mark crosses the edge 48 px down: compared with that edge, not with 0, which a gradual scroll never reaches at that moment)
   // (a phone only: the button that opens the folders drawer; it lives in the toolbar, which stays in view while the list scrolls)
   const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, scoped ? "\u2630 Filters" : "\u2630 Folders and filters");
 

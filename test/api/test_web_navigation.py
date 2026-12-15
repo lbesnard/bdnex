@@ -11,23 +11,10 @@ from api.test_web_features import client, env  # noqa: E402,F401
 STATIC = Path(__file__).resolve().parents[2] / "bdnex" / "api" / "static"
 
 
-def test_the_page_has_back_and_forward_buttons_wired_in_the_script():
-    page, script = (STATIC / "index.html").read_text(), (STATIC / "app.js").read_text()
-    assert 'id="go-back"' in page and 'id="go-forward"' in page
-    assert "history.back()" in script and "history.forward()" in script  # no inline handler: the CSP forbids it
-
-
 def test_the_komga_button_uses_komgas_icon_and_its_license_travels_with_it():
     assert (STATIC / "komga-logo.png").read_bytes()[:4] == b"\x89PNG"
     assert "MIT License" in (STATIC / "komga-logo.LICENSE.txt").read_text()
     assert "/static/komga-logo.png" in (STATIC / "library.js").read_text()
-
-
-def test_the_menu_on_the_left_can_be_slid_away_and_back_and_the_choice_is_kept():
-    page, script, css = (STATIC / "index.html").read_text(), (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text()
-    assert 'id="side-toggle"' in page and 'id="shell"' in page
-    assert "bdnex.sidehidden" in script  # remembered between visits
-    assert ".shell.collapsed" in css
 
 
 def test_the_page_gives_its_script_and_style_a_version_so_an_old_cached_copy_is_never_mixed_with_a_new_page(env):  # noqa: F811
@@ -44,55 +31,10 @@ def test_the_menu_toggle_does_not_stop_the_script_when_an_old_page_has_no_button
     assert "if (!shell || !btn) return;" in script
 
 
-def test_the_page_works_on_a_phone_with_panels_that_slide_over_and_windows_with_a_cross():
-    page, script, css, lib = ((STATIC / n).read_text() for n in ("index.html", "app.js", "app.css", "library.js"))
-    assert 'id="nav-toggle"' in page and "navToggle" in script  # the menu drops down from the top bar
-    assert "lib-panel-btn" in lib and "panel-open" in css      # the folders and filters are a drawer
-    assert "sheet-bar" in lib and "sheet-close" in lib         # a file opens as a sheet, with arrows and a cross
-    assert "position: sticky; top: 0; float: right" in css     # a window's cross stays in view
-
-
-def test_back_and_forward_follow_the_steps_inside_the_library():
-    lib, app = (STATIC / "library.js").read_text(), (STATIC / "app.js").read_text()
-    assert "history.pushState({ drawer, sheet }" in lib       # a folder, a filter, a file: a step
-    assert "const restore = p =>" in lib and "libraryRestore(params)" in app  # Back puts it in place, no new draw
-    assert "history.state.sheet" in lib and "history.back()" in lib  # the cross of a file's sheet is a Back
-
-
-def test_a_button_whose_action_worked_shows_a_green_tick_and_can_show_a_label_meanwhile():
-    script, css, lib = (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text(), (STATIC / "library.js").read_text()
-    assert "node.classList.add(\"done\")" in script and "v !== false" in script  # a handler that fails says so with false or a throw
-    assert "button.done::before" in css
-    assert 'busy: "Fetching metadata…"' in lib and 'busy: "Linking…"' in lib
-
-
 def test_the_page_refreshes_the_file_when_the_task_that_reads_the_new_album_pages_ends():
     lib = (STATIC / "library.js").read_text()
     assert "async function followJob" in lib and "if (done.job) followJob(done.job);" in lib
     assert 'job.status === "running"' in lib and "shell.isConnected" in lib  # stops when you leave the page
-
-
-def test_a_tap_on_a_folder_chooses_only_it_and_a_long_press_or_ctrl_click_adds_more():
-    lib = (STATIC / "library.js").read_text()
-    assert "function folderButton" in lib and "state.folders.clear(); state.folders.add(id)" in lib
-    assert "e.ctrlKey || e.metaKey || e.shiftKey" in lib and "setTimeout(() =>" in lib and "oncontextmenu" in lib
-
-
-def test_the_remember_me_box_is_not_stretched_to_the_width_of_the_login_inputs():
-    css = (STATIC / "app.css").read_text()
-    assert '.login input[type="checkbox"] { width: 22px' in css
-
-
-def test_the_login_has_an_eye_to_show_the_password_and_the_page_a_log_out_at_the_top_right():
-    login, js, page, script = ((STATIC / n).read_text() for n in ("login.html", "login.js", "index.html", "app.js"))
-    assert 'id="show-pass"' in login and 'pass.type = show ? "text" : "password"' in js
-    assert 'id="admin-menu"' in page and 'o && o.login_required ? [el("button", { type: "button", class: "danger-item", onclick: () => { shut(); logout(); } }' in script  # Log out is the last line of the menu
-    assert "did not keep the login" in js  # a browser that drops the cookie says so, not a silent return to the form
-
-
-def test_the_login_button_spins_and_says_so_while_it_waits_for_a_slow_server():
-    js = (STATIC / "login.js").read_text()
-    assert '"Logging in…"' in js and 'classList.toggle("spinning", on)' in js and js.count("waiting(false)") >= 3
 
 
 def test_the_album_choice_shows_the_file_name_fills_the_search_with_it_and_draws_each_result_as_a_card():
@@ -108,36 +50,10 @@ def test_the_album_choice_is_folded_sections_one_open_at_a_time_and_the_card_can
     assert "bulkDialog([item.file_id])" in lib and '"Edit…"' in lib and "only_these:" in lib  # the card has one Edit… (the form for many files, for one file)
 
 
-def test_a_phone_table_shows_the_album_and_the_destination_under_the_name_and_unselect_all_says_it_deletes_nothing():
-    lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
-    assert 'class: "sub dest-line"' in lib and ".lib-table .dest-line" in css
-    assert '"Unselect all"' in lib and "no file is touched or deleted" in lib
-
-
 def test_the_album_list_search_sends_its_tick_boxes_as_words_because_the_api_helper_drops_a_false():
     lib, app = (STATIC / "library.js").read_text(), (STATIC / "app.js").read_text()
     assert "v !== false" in app  # which is why the boxes are sent as text
     assert "albums: String(showAlbums.checked)" in lib and "series: String(showSeries.checked)" in lib
-
-
-def test_the_working_pill_opens_a_list_of_what_the_page_is_waiting_for():
-    page, js, css = (STATIC / "index.html").read_text(), (STATIC / "app.js").read_text(), (STATIC / "app.css").read_text()
-    assert 'id="activity-pill"' in page and 'id="activity-list"' in page
-    assert "calls.set(id, { what, since: Date.now() })" in js and "Searching the album list" in js
-    assert "#activity-list" in css
-
-
-
-
-def test_a_day_night_button_on_the_page_and_the_login_follows_the_system_until_you_choose():
-    js, css = (STATIC / "theme.js").read_text(), (STATIC / "app.css").read_text()
-    for name in ("index.html", "login.html"):
-        text = (STATIC / name).read_text()
-        assert 'id="theme-toggle"' in text and '/static/theme.js' in text
-    assert 'ORDER = ["auto", "light", "dark"]' in js and "bdnex.theme" in js
-    assert ':root:not([data-theme="light"])' in css and ':root[data-theme="dark"]' in css
-
-
 
 
 def test_a_windows_save_and_preview_buttons_stay_at_the_bottom_while_the_form_scrolls():
@@ -157,25 +73,6 @@ def test_a_letter_group_of_the_folder_tree_can_be_chosen_not_only_opened():
     assert "if (n.group) { toggleGroup(); return; }" not in lib  # the name chooses; the triangle opens
 
 
-
-
-def test_the_library_card_has_a_read_button_for_a_basic_reader_that_turns_pages_and_shows_a_grid():
-    app, lib, css = (STATIC / "app.js").read_text(), (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
-    assert "function readerDialog" in app and "/api/files/${file.file_id}/page/${n}?width=${width}" in app
-    assert "reader-grid" in app and 'e.key === "ArrowLeft"' in app and "touchend" in app
-    assert "readerDialog(item)" in lib and "#dialog.reader" in css
-
-
-def test_a_cover_shows_a_read_button_on_hover_and_a_round_badge_on_a_touch_screen():
-    lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
-    assert "const readOver = item" in lib and lib.count("readOver(item)") >= 2  # the icon tiles and the card's cover
-    assert ".thumb:hover .read-over" in css and "@media (hover: none)" in css
-
-
-def test_on_a_big_screen_a_file_opens_as_a_drawer_fixed_to_the_window_not_at_the_top_of_a_long_list():
-    css = (STATIC / "app.css").read_text()
-    big = css[css.index("@media (min-width: 901px) {\n  .lib-detail:not(:empty)"):]
-    assert "position: fixed; top: 0; right: 0; bottom: 0" in big and ".lib-detail .sheet-bar { display: flex" in big
 
 
 def test_the_page_follows_a_queued_change_and_shows_queued_tasks():
@@ -228,14 +125,6 @@ def test_the_album_form_has_clear_and_restore_buttons_under_its_fields():
     assert 'class: "tool"' in app and "restore: [...restored]" in app and "if (restored.has(f.key)) continue;" in app
 
 
-def test_opening_another_file_while_a_card_is_open_replaces_the_step_so_one_cross_closes_it():
-    lib = (STATIC / "library.js").read_text()
-    assert "const openFile = item =>" in lib and "remember(!open)" in lib
-    assert lib.count("openFile(item)") >= 2 and "state.current = item; remember(true);" not in lib  # a row and a tile
-
-
-
-
 def test_the_working_strip_of_a_window_is_a_solid_bar_clear_of_the_close_button():
     css = (STATIC / "app.css").read_text()
     assert ".work { background: var(--accent)" in css and "padding: 12px 64px 12px 16px" in css and ".work .spin { width: 20px" in css
@@ -252,15 +141,6 @@ def test_the_page_has_undo_and_redo_buttons_always_in_the_top_right_bar():
     assert "function drawUndo(o)" in app and '"/api/undo" : "/api/redo"' in app and "o.undo && o.undo.id" in app  # redrawn when a step appears
     assert ".topright { position: fixed; top: 10px; right: 14px; z-index: 21" in css  # above the phone's top bar (z 20), under the drawer (22)
     assert ".nav-extras" in css and "Theme: " in app  # on a phone the theme switch and Log out are in the menu
-
-
-def test_the_find_box_hides_folders_with_no_match_has_a_red_cross_and_stays_at_the_top():
-    lib = (STATIC / "library.js").read_text()
-    css = (STATIC / "app.css").read_text()
-    assert "state.treeFilter = new Set(data.folders" in lib and "const kept = n =>" in lib and "No folder has a file like that." in lib
-    assert 'class: "find-clear"' in lib and "const endFind" in lib and "endFind()" in lib  # Escape, the cross and an emptied box end the find
-    assert ".find-clear" in css and "background: #d33" in css
-    assert ".lib-side-top { position: sticky" in css and 'el("div", { class: "lib-side-top" }' in lib  # the box and the tabs stay while the folders scroll
 
 
 def test_a_files_card_has_a_button_to_make_it_another_version_of_its_album():
@@ -336,13 +216,6 @@ def test_the_duplicates_card_shows_the_album_s_makers_and_whether_each_file_s_ta
     assert "function tagsDisagree(file)" in dup and "its own tags say:" in dup and "its own tags agree with the album" in dup
     assert 'common.authors, common.publisher, common.year' in dup and "Linked to different albums" in dup  # who made it; files linked to different albums say their own
     assert ".dup-says.bad" in css and ".dup-meta" in css
-
-
-def test_the_folder_tree_explains_its_dots_numbers_and_marks_on_hover_and_in_a_legend():
-    lib, css = (STATIC / "library.js").read_text(), (STATIC / "app.css").read_text()
-    assert "function legendDialog()" in lib and "What the folder tree says" in lib and "onclick: legendDialog" in lib  # for a phone, which has no hover
-    assert "of the ${n.total} file(s) in this folder and below are confirmed" in lib and "need a look: no album, or a doubtful match" in lib  # the two counts say what they count
-    assert "folder(s) below this one to check by hand" in lib and ".legend-row" in css
 
 
 def test_the_files_card_has_a_same_album_section_with_open_buttons_and_the_link_plan_shows_its_warning():

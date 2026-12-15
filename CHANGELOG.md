@@ -35,6 +35,8 @@ One interface: the web page. The command line stays the core, and the page runs 
   in red, as for Review.
 - **Fixed:** in the Library's list view, Shift-click on a tick box ticked the range but not the box you clicked, and Ctrl-click on a box did
   nothing.
+- **Fixed:** on a phone, the Library's **More** menu could open mostly off the left of the screen.
+- **Fixed:** on a slow load the Library's toolbar could paint a band over the search box and the filter chips.
 - **Fixed:** applying a suggestion on a group of duplicates (main file and spare versions) is now written in one step.
 - **Internal:** the API is one router per topic, tasks give commands their options by name (not as command lines), and the core
   (`library/`, `importer/`, `organizer/`) no longer imports the command line.

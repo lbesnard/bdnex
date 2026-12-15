@@ -70,7 +70,9 @@ class Page:
         self._read, from_browser = os.pipe()
         self._process = subprocess.Popen(
             [sys.executable, "-c", LAUNCH, str(to_browser), str(from_browser), browser, "--headless=new", "--no-sandbox", "--disable-gpu",
-             "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check", "--disable-dev-shm-usage",
+             "--remote-debugging-pipe",
+             # a headless browser says it has no mouse, which would give every test the touch screen's layout: a mouse that can hover
+             "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4", "--no-first-run", "--no-default-browser-check", "--disable-dev-shm-usage",
              f"--user-data-dir={profile}", "about:blank"],
             pass_fds=(to_browser, from_browser), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         os.close(to_browser)
@@ -142,7 +144,7 @@ class Page:
                     e.scrollIntoView({{block: "center"}});
                     const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
                     const now = x + "," + y;
-                    if (now === before && document.elementFromPoint(x, y) === e) return [x, y];
+                    if (now === before && e.contains(document.elementFromPoint(x, y))) return [x, y];  // (itself or something drawn inside it)
                     before = now;
                 }}
                 await new Promise(done => setTimeout(done, 100));
