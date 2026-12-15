@@ -623,8 +623,13 @@ class ImportSession(Reporting, FolderSeries, EarlyFetch, CoverPass, CoverVote):
         result = ImportResult(path, outcome, score=score, album_id=album_id, note=note)
         if not partial:
             self._confirm(result)  # (offline: the album is complete, in the library already or just fetched)
-        if not partial and not defer_fetch and (self.cover_check or self.settings.cover.download):
-            self._check_cover(result)  # the page was read just now: keep (and compare) the cover too
+        if not partial and (self.cover_check or self.settings.cover.download):
+            if defer_fetch:
+                # the album is complete already (stored before, or its page read by the cover vote to learn its editions): nothing will fetch it again, so
+                # nothing would compare this file's cover with it (no score, no edition). It joins the covers weighed at the end of the run.
+                self._queue_cover(result)
+            else:
+                self._check_cover(result)  # the page was read just now: keep (and compare) the cover too
         if defer_fetch and partial and "fetch" in self.steps:
             self._pending.append((result, candidate, damaged))
             self._queue_page(self._pending[-1])
