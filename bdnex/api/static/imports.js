@@ -51,7 +51,9 @@
     const onkey = e => { if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return; if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); };
     const go = step => { if (list.length < 2) return; at = (at + step + list.length) % list.length; show(); };
     const facts = x => [x.format, x.pages != null ? `${x.pages} pages` : "pages unknown", size(x.size), x.quality, x.damaged ? "damaged" : null].filter(Boolean).join(" · ");
-    const card = (title, thumb, x, extra) => el("div", { class: "panel", style: "flex:1;min-width:230px" }, el("b", {}, title), thumb, el("div", {}, x.name), el("div", { class: "hint" }, facts(x)), ...extra);
+    // a damaged file is said three times: the icon and a tag on its card, and a warning above the cards (it decides which file to keep)
+    const card = (title, thumb, x, extra) => el("div", { class: "panel", style: "flex:1;min-width:230px" }, el("b", {}, title), thumb,
+      el("div", {}, x.damaged ? [brokenMark(), " "] : null, x.name), x.damaged ? el("div", { class: "tag bad" }, "damaged") : null, el("div", { class: "hint" }, facts(x)), ...extra);
     const RELATION = { identical: "The very same bytes: a true duplicate.", "same book": "Same page count and cover: the same book.", "probably the same book": "Same page count (covers not compared).",
       different: "Different page count or cover: perhaps another version, or not the same book." };
     const head = f => [el("button", { class: "d-close", "aria-label": "close", onclick: close }, "×"),
@@ -71,6 +73,8 @@
             same || tie ? " " : ` ${o.reason}. `, RELATION[o.relation])]);
       });
       dialog.replaceChildren(...head(f), el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Compare"), got.notice ? el("p", { class: "hint warn" }, got.notice) : null,
+        got.file.damaged ? el("p", { class: "hint warn", role: "status" }, brokenMark(), " The inbox file is damaged: it did not open cleanly. ", got.others.some(o => !o.damaged) ? "The library has a file that opens." : "") : null,
+        ...got.others.filter(o => o.damaged).map(o => el("p", { class: "hint warn", role: "status" }, brokenMark(), ` The library file ${o.name} is damaged: it did not open cleanly.`, got.file.damaged ? "" : " The inbox file opens.")),
         el("div", { class: "row", style: "align-items:flex-start;flex-wrap:wrap" }, card("In the inbox", cover(url(f.path), f.name), got.file, [el("div", { class: "hint" }, f.source)]), ...cards),
         got.others.length ? null : el("p", { class: "hint" }, "Nothing in the library looks like this file: its album could not be found there."),
         problem,

@@ -76,3 +76,16 @@ def test_the_ticked_files_wait_behind_a_running_task_and_the_list_says_so(browse
         time.sleep(0.1)
     assert not any(path.exists() for path in files)
     assert page.errors == []
+
+
+def test_the_compare_window_marks_a_damaged_inbox_file_with_the_icon_and_a_warning_on_top(browse, env, tmp_path):
+    on, files = inbox_with_two_duplicates(env, tmp_path)
+    files[0].write_bytes(b"PK\x03\x04 this is not a zip")  # (the first one listed)
+    page = open_compare(browse, on)
+    page.wait("document.querySelector('dialog[open] .panel')")
+    shown = page.run("const d = document.querySelector('dialog[open]'); return [d.querySelectorAll('.broken-mark').length, !!d.querySelector('p.hint.warn .broken-mark'), d.textContent.includes('The inbox file is damaged')];")
+    assert shown[1] and shown[2] and shown[0] >= 2, shown  # the warning's icon and the card's
+    page.click("dialog[open] button.danger")  # (the next file is fine: nothing marked)
+    page.wait("document.querySelector('dialog[open]').textContent.includes('1 / 1')")
+    assert page.run("return document.querySelectorAll('dialog[open] .broken-mark').length;") == 0
+    assert page.errors == []

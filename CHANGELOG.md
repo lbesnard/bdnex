@@ -24,6 +24,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **Imports: the Compare window shows a damaged file.** The torn-page icon and a "damaged" tag on its card, and a warning above the cards ("the inbox file is damaged", or "the library file is damaged") when either file did not open cleanly: it decides which one to keep.
 - **Docker: the first run is explained in order, and the container may use 5 GB.** `mem_limit` / `memswap_limit` in `compose.yaml` go from 2g to 5g (room for an import with several matching workers; lower them on a small machine, `docker compose up -d` applies it). The README and the Docker guide say how to get `compose.yaml` and `.env.example`, that changes are allowed from the start in Docker, which command makes the first import (`import --match --auto=all`, not `--as-is`, which only records files), and give the five steps of auto import (folder, `.env`, `compose.yaml`, `bdnex.yaml`, `docker compose up -d`). The README no longer says the inbox is added in Settings.
 - **The Duplicates page's Compare window marks a damaged file** with the same torn-page icon the cards and the Library use, and says so under its name.
 - **A search with an apostrophe works.** `l'oiseau du temps` in the search bar no longer needs double quotes: an apostrophe inside a word is a letter. Quotes that group words still work.
