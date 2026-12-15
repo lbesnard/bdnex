@@ -754,8 +754,49 @@ const VIEWS = {
         } catch (e) { alert(e.message); }
         VIEWS.trash.draw(); refreshBadge();
       } }, ticked.size ? `Delete the ${ticked.size} ticked for good…` : "Delete the ticked for good…"));
-    const tick = t => { const b = el("input", { type: "checkbox", "aria-label": "tick " + t.path.split("/").pop(), onchange: e => { e.target.checked ? ticked.add(t.id) : ticked.delete(t.id); drawBar(); } }); boxes.push([b, t]); return b; };
-    const all = el("input", { type: "checkbox", "aria-label": "tick every file listed", onchange: e => { boxes.forEach(([b, t]) => { b.checked = e.target.checked; e.target.checked ? ticked.add(t.id) : ticked.delete(t.id); }); drawBar(); } });
+    // The rows in the order they are shown. Click a header to sort (again to turn it round, a third time for the order they were trashed in); "Size now" sorts by the
+    // percentage the converted file grew or shrank, not by its size. A row Ctrl/Cmd-click ticks or unticks, Shift-click ticks everything from the last tick to it (as in the Library).
+    const sort = { key: "", desc: false };
+    const KEYS = { path: t => t.path, reason: t => t.reason, size: t => t.size || 0, made: t => t.made ? t.made.percent : null, trashed: t => t.trashed, found: t => t.in_trash ? 1 : 0 };
+    const shown = () => {
+      const rows = [...data.items];
+      if (!sort.key) return rows;
+      const value = KEYS[sort.key], sign = sort.desc ? -1 : 1;
+      return rows.sort((a, b) => {
+        const x = value(a), y = value(b);
+        if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1;  // (a file with nothing to compare is last, whichever way it is sorted)
+        return sign * (typeof x === "string" ? x.localeCompare(y, undefined, { numeric: true }) : x - y);
+      });
+    };
+    let order = [], last = null;  // what is on screen, and the row ticked last (for Shift-click)
+    const refreshBoxes = () => { boxes.forEach(([b, t]) => { b.checked = ticked.has(t.id); }); all.checked = !!order.length && order.every(t => ticked.has(t.id)); drawBar(); };
+    const tickRow = (index, on, shift) => {
+      const from = shift && last != null && order[last] ? Math.min(last, index) : index, to = shift && last != null && order[last] ? Math.max(last, index) : index;
+      for (let i = from; i <= to; i++) on ? ticked.add(order[i].id) : ticked.delete(order[i].id);
+      last = index; refreshBoxes();
+    };
+    const tick = (t, index) => { const b = el("input", { type: "checkbox", "aria-label": "tick " + t.path.split("/").pop(), onclick: e => { e.stopPropagation(); tickRow(index, e.target.checked, e.shiftKey); } }); boxes.push([b, t]); return b; };
+    const all = el("input", { type: "checkbox", "aria-label": "tick every file listed", onchange: e => { order.forEach(t => e.target.checked ? ticked.add(t.id) : ticked.delete(t.id)); refreshBoxes(); } });
+    const sortHead = (key, label, what) => {
+      const on = sort.key === key;
+      return el("button", { type: "button", class: "sort-head" + (on ? " on" : ""), "aria-sort": on ? (sort.desc ? "descending" : "ascending") : "none",
+        title: "Sort by " + what + (on ? (sort.desc ? " (now largest first: click for the order of trashing)" : " (now smallest first: click to turn it round)") : ""),
+        onclick: () => { if (!on) { sort.key = key; sort.desc = false; } else if (!sort.desc) sort.desc = true; else { sort.key = ""; sort.desc = false; } drawTable(); } }, label, on ? (sort.desc ? " ▼" : " ▲") : "");
+    };
+    const tableBox = el("div", { class: "panel scroll" });
+    const drawTable = () => {
+      boxes.length = 0; order = shown(); last = null;
+      const columns = [["path", "Was at", "where it was"], ["reason", "Why", "the reason"], ["size", "Size", "size"], ["made", "Size now", "how much the converted file grew or shrank, in percent"],
+        ["trashed", "Trashed", "the date"], ["found", "The trashed file", "whether it is in the trash"]];
+      tableBox.replaceChildren(order.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, canChange() ? all : ""), ...columns.map(([key, h, what]) => el("th", { title: key === "made" ? "The file made from this one (the converted CBZ, the repaired file) and how its size compares: a red arrow up is a conversion that grew" : "" }, sortHead(key, h, what))), el("th", {}, ""))),
+        el("tbody", {}, order.map((t, index) => el("tr", { class: "pick-row", onmousedown: e => { if (e.shiftKey) e.preventDefault(); },  // (a shift-click would select the text between the two rows)
+            onclick: e => { if (!canChange() || !(e.shiftKey || e.ctrlKey || e.metaKey) || e.target.closest("button, a, input")) return; tickRow(index, !ticked.has(t.id), e.shiftKey); } },
+          el("td", {}, canChange() ? tick(t, index) : ""), el("td", {}, t.path), el("td", {}, t.reason), el("td", {}, size(t.size)), el("td", {}, madeCell(t.made)), el("td", {}, t.trashed),
+          el("td", { title: t.trash_path }, t.in_trash ? el("span", { class: "tag ok" }, "in the trash") : el("span", { class: "tag bad" }, "not found")),
+          el("td", {}, canChange() ? el("div", { class: "row" }, el("button", { disabled: !t.in_trash, title: t.in_trash ? "" : "the trashed file is not there", onclick: () => restore(t, false) }, "Restore"),
+            el("button", { disabled: !t.in_trash, onclick: () => restore(t, true) }, "Restore and place")) : ""))))) : "The trash is empty.");
+      refreshBoxes();
+    };
     drawBar();
     const out = el("div", {}), days = el("input", { type: "number", min: 1, value: 30, "aria-label": "days", style: "width:5em" });
     const empty = async older => {
@@ -771,11 +812,8 @@ const VIEWS = {
         el("button", { type: "button", onclick: () => empty(Math.max(1, Number(days.value) || 30)) }, "Delete those…")) : null,
       canChange() && data.items.length ? deleteBar : null, out,
       gone ? el("div", { class: "panel warn" }, `${gone} record(s) point at a file that is not in the trash folder: it was trashed while another collection folder was set, or deleted by hand. Nothing here is lost or changed for those: the record is the only thing left. `, el("code", {}, "bdnex check --fix"), " removes such records.") : null,
-      el("div", { class: "panel scroll" }, data.items.length ? el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, canChange() ? all : ""), ...["Was at", "Why", "Size", "Size now", "Trashed", "The trashed file", ""].map(h => el("th", { title: h === "Size now" ? "The file made from this one (the converted CBZ, the repaired file) and how its size compares: a red arrow up is a conversion that grew" : "" }, h)))),
-        el("tbody", {}, data.items.map(t => el("tr", {}, el("td", {}, canChange() ? tick(t) : ""), el("td", {}, t.path), el("td", {}, t.reason), el("td", {}, size(t.size)), el("td", {}, madeCell(t.made)), el("td", {}, t.trashed),
-          el("td", { title: t.trash_path }, t.in_trash ? el("span", { class: "tag ok" }, "in the trash") : el("span", { class: "tag bad" }, "not found")),
-          el("td", {}, canChange() ? el("div", { class: "row" }, el("button", { disabled: !t.in_trash, title: t.in_trash ? "" : "the trashed file is not there", onclick: () => restore(t, false) }, "Restore"),
-            el("button", { disabled: !t.in_trash, onclick: () => restore(t, true) }, "Restore and place")) : ""))))) : "The trash is empty."));
+      tableBox);
+    drawTable();
   } },
 
   settings: { name: "Settings", icon: "⚙", async draw() {

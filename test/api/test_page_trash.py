@@ -74,3 +74,72 @@ def test_the_trash_page_shows_how_a_conversion_changed_the_size_in_a_colour(brow
     assert "▲" in text and "%" in text
     assert page.run("return document.querySelector('.chg').classList.contains('bad') && getComputedStyle(document.querySelector('.chg')).color !== getComputedStyle(document.body).color;")
     assert page.errors == []
+
+
+MIB = 2 * 1024 * 1024
+
+
+def three_trashed(env, make_cbz, sizes):
+    """Three files in the trash; ``sizes`` are their recorded sizes, and the first two have a converted file with a known percentage."""
+    settings, book, album = env
+    with Library.for_settings(settings) as lib:
+        files = [book] + [make_cbz(f"extra{i}.cbz", pages=2 + i, directory=str(settings.collection_path)) for i in (1, 2)]
+        for path in files[1:]:
+            lib.add_file(path, album)
+        for path in files:
+            trash.move_to_trash(lib, settings, path, "test")
+        with lib.conn:
+            for entry, size in zip(lib.trash_entries(), sizes):
+                lib.conn.execute("UPDATE trash SET size = ? WHERE id = ?", (size, entry["id"]))
+    return settings
+
+
+def test_the_trash_ticks_a_range_with_shift_and_one_with_ctrl_and_sorts_by_a_click(browse, env, make_cbz):
+    page = browse(create_app(three_trashed(env, make_cbz, [3 * MIB, MIB, 2 * MIB]), allow_changes=True))
+    page.open(page.url + "/#/trash")
+    page.wait("document.querySelectorAll('tbody tr').length === 3")
+    ticks = "return [...document.querySelectorAll('tbody input[type=checkbox]')].map(b => b.checked ? 1 : 0).join('');"
+    cell = "tbody tr:nth-child(%d) td:nth-child(2)"
+    page.click("tbody input[type=checkbox]", 0)  # a plain click on the box ticks it
+    assert page.run(ticks) == "100"
+    page.click("tbody input[type=checkbox]", 2, modifiers=page.SHIFT)  # shift on a box: everything from the last tick
+    assert page.run(ticks) == "111"
+    page.click(cell % 2, modifiers=page.CTRL)  # ctrl on the row unticks that one only
+    assert page.run(ticks) == "101"
+    page.click(cell % 3, modifiers=page.SHIFT)  # shift on a ticked row: the range from the last one touched (row 2) to it is unticked, as in the Library
+    assert page.run(ticks) == "100"
+    page.click(cell % 3, modifiers=page.SHIFT)  # ... and on an unticked one it is ticked (the last one touched is this row: a range of one)
+    assert page.run(ticks) == "101"
+    page.click("thead input[type=checkbox]")  # the box of the header: all, then none
+    page.click("thead input[type=checkbox]")
+    assert page.run(ticks) == "000"
+    sizes = "return [...document.querySelectorAll('tbody tr td:nth-child(4)')].map(td => td.textContent.trim()).join('|');"
+    page.click("thead button.sort-head", 2)  # Size
+    page.wait("document.querySelector('thead th:nth-child(4) button[aria-sort=ascending]')")
+    assert page.run(sizes) == "2.0 MiB|4.0 MiB|6.0 MiB"
+    page.click("thead button.sort-head", 2)
+    assert page.run(sizes) == "6.0 MiB|4.0 MiB|2.0 MiB"
+    page.click("thead button.sort-head", 2)  # a third click: the order of trashing again
+    assert page.run(sizes) == "6.0 MiB|2.0 MiB|4.0 MiB"
+    assert page.errors == []
+
+
+def test_size_now_sorts_by_the_percentage_not_by_the_size_and_files_without_one_come_last(browse, env, make_cbz, monkeypatch):
+    settings = three_trashed(env, make_cbz, [MIB, 9 * MIB, 5 * MIB])
+    with Library.for_settings(settings, readonly=True) as lib:
+        first, second, _ = [e["id"] for e in lib.trash_entries()]
+    # the second is the biggest file and shrank the most; the first is small and grew; the third has nothing to compare
+    monkeypatch.setattr(trash, "changes_of", lambda lib, rows: {
+        first: {"size": 3 * MIB, "percent": 200, "tone": "bad"}, second: {"size": 4 * MIB, "percent": -55, "tone": "good"}})
+    page = browse(create_app(settings, allow_changes=True))
+    page.open(page.url + "/#/trash")
+    page.wait("document.querySelectorAll('tbody tr').length === 3")
+    now = "return [...document.querySelectorAll('tbody tr td:nth-child(5)')].map(td => (td.textContent.match(/[+−-]\\d+%/) || ['–'])[0]).join('|');"
+    assert page.run(now) == "+200%|−55%|–"  # (the order of trashing)
+    page.click("thead button.sort-head", 3)  # Size now
+    assert page.run(now) == "−55%|+200%|–"
+    page.click("thead button.sort-head", 3)
+    assert page.run(now) == "+200%|−55%|–"  # turned round: the one with nothing to compare is still last
+    page.click("thead button.sort-head", 3)
+    assert page.run(now) == "+200%|−55%|–"  # back to the order of trashing (which here happens to be the same)
+    assert page.errors == []
