@@ -3,7 +3,7 @@
 # The image is the one published by each release (ghcr.io). To build it from this checkout instead (your own changes):
 #   docker compose -f compose.yaml -f compose.build.yaml up -d --build
 # To use the command line from your shell (the path is where this file is; paths you give are paths inside the container):
-#   alias bdnex='docker compose -f ~/bdnex/compose.yaml exec bdnex bdnex'
+#   alias bdnex='docker exec bdnex bdnex'
 services:
   bdnex:
     container_name: bdnex

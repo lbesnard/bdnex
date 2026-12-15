@@ -1,7 +1,7 @@
 # Install
 
-bdnex needs Python 3.11 to 3.13. There are two ways in: install it on your computer (this page), or run it in
-[Docker](docker.md) (the web page and every command, nothing else to install).
+**Docker is the recommended way to run bdnex**: the web page and every command, nothing else to install ([Docker](docker.md)).
+This page is the other way, for those who prefer to install it on their computer (it needs Python 3.11 to 3.13).
 
 ## Stable release (recommended)
 
