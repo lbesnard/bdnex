@@ -179,3 +179,14 @@ def test_the_cover_is_kept_as_a_file_and_a_failure_is_only_a_missing_cover(tmp_p
     monkeypatch.setattr(requests, "get", broken)
     other = comicvine.album_info(issue(id_=222), volume())
     assert comicvine.fetch_cover(cfg, other) is None  # said nowhere: a cover is a help
+
+
+@pytest.mark.parametrize("name,said", [("AuthenticationError", "refused the API key"), ("RateLimitError", "limit is reached"), ("ServiceError", "Comic Vine: boom")])
+def test_a_failure_of_comic_vine_is_said_in_a_sentence(tmp_path, monkeypatch, name, said):
+    class Failing:
+        def search_volumes(self, text, limit):
+            raise type(name, (Exception,), {})("boom")
+
+    monkeypatch.setattr(comicvine, "client", lambda settings: Failing())
+    with pytest.raises(comicvine.ComicvineError, match=said):
+        comicvine.search_volumes(settings(tmp_path), "fell")

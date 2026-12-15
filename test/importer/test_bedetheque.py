@@ -3,6 +3,7 @@ import os
 import pytest
 
 from bdnex.importer.bedetheque import Bedetheque, parser, sitemap
+from bdnex.importer.source import Candidate
 from bdnex.library import Library
 from helpers import FakeWeb, COVER_BYTES
 
@@ -553,3 +554,11 @@ def test_an_in_memory_library_is_never_shared(web):
         a, b = (Bedetheque(lib, fetch=web, delay=(0, 0), sleep=lambda s: None) for lib in (lib_a, lib_b))
         a.update_sitemaps(), b.update_sitemaps()
         assert a.catalogue() is not b.catalogue() and a._word_index() is not b._word_index()
+
+
+def test_the_real_address_of_a_cover_is_read_from_the_album_page_and_the_page_is_kept(bdt, web):
+    candidate = Candidate("245127", ALBUM_URL, "Redwin de la forge", 2)
+    address = bdt.cover_url_of(candidate)
+    assert address and address.startswith("https://") and address.lower().endswith(".jpg")
+    requests = len(web.calls)
+    assert bdt.cover_url_of(candidate) == address and len(web.calls) == requests

@@ -1,4 +1,4 @@
-"""Files that hold the same album: look at them side by side, and decide what each one is.
+"""Files that hold the same album, and what to do about each.
 
 A second file for an album is a *spare version* (``files.spare``) and ``bdnex move`` sends it to the spare versions folder. It is one of:
 
@@ -6,58 +6,16 @@ A second file for an album is a *spare version* (``files.spare``) and ``bdnex mo
 * a **different version** the site does not know (black and white, an older edition): :func:`keep_as_version` gives it an album of its own
   (hand-written, so it has its own number), linked to the first as its ``version`` (or ``child``); it goes on being placed in the spare
   versions folder when it is a version;
-* **no duplicate at all**: it is linked to the wrong album: link it to the right one (the review screen's ``o``);
-* or the **main** file is the wrong one of the two: :func:`make_main` swaps them.
+* a file that only needs its own number: :func:`own_album`;
+* or **no duplicate at all**: it is linked to the wrong album: link it to the right one.
 
-Nothing here reads page data: the facts come from the library (``versions.facts_of``), and the pictures of the covers are compared only
-for the two files asked about.
+Nothing here reads page data.
 """
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
 from typing import Any, Optional
-
-from bdnex import versions
-from bdnex.formatting import human_size
-
-
-@dataclass
-class Twin:
-    path: str
-    facts: versions.FileFacts
-    main: bool  # the file `bdnex move` keeps in the collection (not a spare version)
-
-
-def facts_lines(twin: Twin, root: Optional[str] = None) -> list[str]:
-    """What to show of one file: its name, then format, pages, size, state."""
-    facts = twin.facts
-    path = facts.path
-    if root and path.startswith(root.rstrip("/") + "/"):
-        path = path[len(root.rstrip("/")) + 1:]
-    pages = f"{facts.pages} pages" if facts.pages is not None else "pages unknown"
-    state = "damaged" if facts.corrupted else "ok"
-    return [("MAIN  " if twin.main else "spare ") + path, f"      {facts.format} · {pages} · {human_size(facts.size)} · {state}"]
-
-
-def verdict(twins: list[Twin], prefer: list[str]) -> list[str]:
-    """What the files have in common and which one `move` would keep: the lines under the facts."""
-    if len(twins) < 2:
-        return []
-    main = next((twin for twin in twins if twin.main), twins[0])
-    lines = []
-    for other in twins:
-        if other is main:
-            continue
-        comparison = versions.compare([main.facts], other.facts, prefer)
-        said = {versions.IDENTICAL: "the very same bytes: a true duplicate",
-                versions.SAME_BOOK: "same page count and cover: the same book",
-                versions.PROBABLY_SAME: "same page count (covers could not be compared)",
-                versions.DIFFERENT: "different page count or cover: perhaps another version, or the wrong album"}[comparison.relation]
-        better = "the main file" if comparison.suggestion == versions.KEEP_EXISTING else "the other file"
-        lines.append(f"{other.facts.name}: {said}; better: {better} ({comparison.reason})")
-    return lines
 
 
 def keep_as_version(library, path: str, relation: str = "version", note: str = "", other_is_parent: bool = True) -> int:
@@ -109,17 +67,6 @@ def own_album(library, path: str, volume: Optional[int] = None, special: Optiona
                              (first.get("url"), first.get("cover_url"), first.get("isbn"), new))
     library.set_file_fields(path, spare=0)  # the main file of its own album
     return new
-
-
-def describe(twins: list[Twin], prefer: list[str], root: Optional[str] = None) -> list[str]:
-    lines: list[str] = []
-    for twin in twins:
-        lines.extend(facts_lines(twin, root))
-    verdicts = verdict(twins, prefer)
-    if verdicts:
-        lines.append("")
-        lines.extend(verdicts)
-    return lines
 
 
 def _file_ref(library, row: dict[str, Any]) -> dict[str, Any]:
