@@ -550,7 +550,7 @@ def test_an_unattended_move_sends_the_converted_original_to_the_trash():
     """The Library's write/move asks nothing by default; the flag makes 'ask' mean 'trash' for a converted original."""
     from bdnex.api import jobs
     build = lambda **o: jobs.SPECS["move"].build({"preview": False, "query": ["id:1"], **o}, None)[1]
-    assert build(delete_originals=True)[:2] == ["--delete-originals", "--force"]
+    assert build(delete_originals=True)[:2] == ["--force", "--delete-originals"]
     assert "--delete-originals" not in build()  # not asked for: the original is kept, as before
     assert "--delete-originals" not in build(delete_originals=True, interactive=True)  # asking: the question stays
 
@@ -579,7 +579,7 @@ def test_the_editions_task_previews_then_downloads_and_records_for_the_ticked_fi
     spec = jobs.SPECS["editions"]
     assert spec.writes and spec.lane == "covers" and not spec.exclusive
     assert spec.build({"preview": True, "query": ["fileid:3,7"]}, None)[1] == ["--editions", "fileid:3,7"]
-    assert spec.build({"preview": False, "query": ["fileid:3,7"]}, None)[1] == ["--editions", "--fix", "--fetch", "fileid:3,7"]
+    assert spec.build({"preview": False, "query": ["fileid:3,7"]}, None)[1] == ["--fix", "--editions", "--fetch", "fileid:3,7"]
 
 
 def _until(condition, what):

@@ -36,7 +36,7 @@ def test_convert_and_reparse_take_checked_options(env):
     web = client(settings, allow_changes=True)
     assert post(web, command="convert", formats=["zip"]).status_code == 400
     preview = post(web, command="convert", formats=["pdf", "cbr"], query=["series:nains"]).json()
-    assert preview["arguments"] == ["--from", "pdf", "--from", "cbr", "-n", "series:nains"]
+    assert preview["arguments"] == ["-n", "--from", "pdf", "--from", "cbr", "series:nains"]
     assert wait(web, preview["id"])["status"] in ("done", "failed")
     reparse = post(web, command="reparse", query=["series:nains"]).json()
     assert reparse["arguments"] == ["-n", "series:nains"]
@@ -52,7 +52,7 @@ def test_trash_options_are_checked_and_an_unasked_empty_goes_ahead_only_when_tol
     assert post(web, command="trash-restore").status_code == 400
     assert post(web, command="trash-restore", id=0).status_code == 400
     preview = post(web, command="trash-empty", older_than=30).json()
-    assert preview["arguments"] == ["--empty", "--older-than", "30", "-n"]
+    assert preview["arguments"] == ["-n", "--empty", "--older-than", "30"]
     wait(web, preview["id"])
     unasked = post(web, command="trash-empty", preview=False).json()
     assert unasked["arguments"] == ["--empty", "--yes"]

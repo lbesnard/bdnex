@@ -1,15 +1,15 @@
-"""Every task the web page can start must build a command line the real command accepts.
+"""Every task the web page can start must call its command with options the command has.
 
-The tasks are a fixed list (`jobs.SPECS`) that builds `argv` for the CLI functions. A flag renamed or removed in a command
-would break its task silently (the tests of the page use fake tasks), so each flag a task can build is checked against
-the command's own `--help`, with every option turned on.
+The tasks are a fixed list (`jobs.SPECS`) that gives each command its options by name (`ui/invoke.py`; a name the command does
+not have is an error there), and shows the command line it stands for. Here each task is built with every option turned on, and
+the shown line, read by the command's real parser, has to give exactly the options the task passed.
 """
 
-import re
+import importlib
+import io
 
 import pytest
 
-from bdnex import ui
 from bdnex.api import jobs
 from bdnex.config import build_settings
 
@@ -21,7 +21,7 @@ EVERYTHING = {
     "unattended": True, "sources": True, "skipped": True, "files": "database_only", "force": True,
     "formats": ["pdf", "cbr"], "copy": True, "as_is": True, "older_than": 30, "id": 3, "place": True, "batch": "last",
     "old": "/old", "new": "/new", "all": True, "check_formats": ["cbz", "cbr"], "not_read_for": "2d", "album": "245127", "only": "books", "fields": ["title", "summary"], "with_review": True,
-    "backup": "bdnex-20261207-013005.sqlite.gz", "person": 12, "refresh": True, "series": 9206, "again": True,
+    "backup": "bdnex-20261207-013005.sqlite.gz", "settled": 30, "person": 12, "refresh": True, "series": 9206, "again": True,
 }
 
 
@@ -33,19 +33,17 @@ def settings(tmp_path):
                            "import": {"sources": [{"path": str(tmp_path / "src"), "mode": "copy", "name": "src"}]}})[0]
 
 
-def flags_of(argv):
-    return [a.split("=")[0] for a in argv if re.match(r"--[a-z]", a)]
+MODULE_OF = {"write": "write", "move": "write", "convert": "write", "repair": "write"}
 
 
-def help_of(command, capsys):
-    with pytest.raises(SystemExit):
-        ui.main([command, "--help"])
-    return capsys.readouterr().out
+def module_of(name):
+    command = COMMAND_OF.get(name, name)
+    return importlib.import_module(f"bdnex.ui.{MODULE_OF.get(command, command)}_cmd")
 
 
 @pytest.mark.parametrize("name", sorted(jobs.SPECS))
 @pytest.mark.parametrize("variant", ["preview", "real", "ask"])
-def test_every_flag_a_task_builds_is_one_its_command_has(name, variant, settings, capsys, tmp_path):
+def test_the_shown_line_of_a_task_is_what_it_passes_to_its_command(name, variant, settings, monkeypatch, tmp_path):
     options = dict(EVERYTHING)
     options["paths"] = [str(tmp_path / "collection")]
     if variant == "real":
@@ -54,9 +52,14 @@ def test_every_flag_a_task_builds_is_one_its_command_has(name, variant, settings
         options.update(preview=False, interactive=True, unattended=False)
     if name == "import" and variant != "preview":
         options["files"] = "no_move"
+    module, passed = module_of(name), []
+    monkeypatch.setattr(module, "execute", lambda *args, **given: passed.append(args[-1]) or 0)
     try:
-        _, argv = jobs.SPECS[name].build(options, settings)
+        run, words = jobs.SPECS[name].build(options, settings)
     except jobs.JobError:
         pytest.skip("this combination is refused by the task itself")
-    known = set(re.findall(r"(?<![\w-])--[a-z][a-z0-9-]+", help_of(COMMAND_OF.get(name, name), capsys)))
-    assert [f for f in flags_of(argv) if f not in known] == [], f"{name}: {argv}"
+    parser = module.build_parser(COMMAND_OF.get(name, name)) if name in MODULE_OF else module.build_parser()
+    read = parser.parse_intermixed_args(words)  # (an unknown flag or a bad value ends the test here)
+    if name != "match-again":  # it looks up its files in the library first
+        run(io.StringIO())
+        assert vars(passed[-1]) == vars(read), f"{name}: {words}"

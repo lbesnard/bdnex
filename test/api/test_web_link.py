@@ -331,13 +331,13 @@ def test_matching_ticked_files_again_leaves_out_the_ones_you_decided_about(env, 
     web = client(settings, allow_changes=True)
     assert web.post(f"/api/review/{ids[2]}/decide", json={"action": "keep"}, headers=HEADERS).status_code == 200
     ran = []
-    monkeypatch.setattr(import_cmd, "run", lambda argv, out=None: ran.append(argv) or 0)
+    monkeypatch.setattr(import_cmd, "execute", lambda args, out=None: ran.append(args) or 0)
     started = web.post("/api/jobs", json={"command": "match-again", "query": ["fileid:" + ",".join(map(str, ids))], "preview": False}, headers=HEADERS)
     assert started.status_code == 200, started.text
     job = _finished(web, started.json()["id"])
     assert job["status"] == "done", job
-    assert len(ran) == 1 and ran[0][:5] == ["--force", "--database-only", "--auto=all", "-v", "--select"]
-    assert set(ran[0][5].removeprefix("fileid:").split(",")) == {str(ids[0]), str(ids[1])}  # not the confirmed one, not the one by hand
+    assert len(ran) == 1 and (ran[0].force, ran[0].database_only, ran[0].auto, ran[0].verbose, ran[0].paths) == (True, True, "all", 1, [])
+    assert set(ran[0].select[0].removeprefix("fileid:").split(",")) == {str(ids[0]), str(ids[1])}  # not the confirmed one, not the one by hand
     assert "2 file(s) left as they are" in "\n".join(job["lines"])
 
 

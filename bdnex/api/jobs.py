@@ -1,7 +1,7 @@
 """Jobs for the web page: the commands of the command line, run in a background thread.
 
-A job is one of a short list of commands (never an arbitrary command line), with options that are checked: paths must
-be inside the collection or a source, queries are plain terms. The command writes to a buffer that the page reads while
+A job is one of a short list of commands, with options that are checked and then given to the command by name (see
+`bdnex.ui.invoke`): paths must be inside the collection or a source, queries are plain terms. The command writes to a buffer that the page reads while
 it runs. Only one job runs at a time, because two writers on one library and one set of files would not end well.
 """
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import ctypes
+import importlib
 import io
 import itertools
 import logging
@@ -46,7 +47,7 @@ task_logger = logging.getLogger("bdnex.task")
 class Spec:
     label: str
     writes: bool            # changes files or the library (needs `api.allow_changes`)
-    build: Callable[..., tuple[Callable, list[str]]]  # (options, settings) -> (function(out), argv)
+    build: Callable[..., tuple[Callable, list[str]]]  # (options, settings) -> (function(out), the command line it stands for, to show)
     fields: tuple = ()      # what the page asks for: query, paths, import (its three choices), formats, older_than, update (all, check_formats, not_read_for)
     preview: bool = True    # has a preview (`-n`); else only "Run for real"
     asks: bool = False      # a real run needs the page to ask for a confirmation (it can not go ahead unasked)
@@ -82,81 +83,69 @@ def _paths(options: dict, settings) -> list[str]:
     return chosen
 
 
+def _call(module: str, values: dict, command: Optional[str] = None, **given) -> tuple[Callable, list[str]]:
+    """One command of ``bdnex.ui`` with its options by name: ``(run(out), what is shown)``."""
+    from bdnex.ui.invoke import invocation
+
+    return invocation(importlib.import_module(f"bdnex.ui.{module}"), values, command, **given)
+
+
 def _write_command(command: str):
     def build(options: dict, settings):
-        from bdnex.ui import write_cmd
-
-        argv = _terms(options)
-        if options.get("preview", True):
-            argv = ["-n", *argv]
-        elif not options.get("interactive"):
-            argv = ["--force", *argv]  # nobody to ask: the page did not offer to ask
+        preview = bool(options.get("preview", True))
+        values: dict = {"query": _terms(options), "pretend": preview}
+        if not preview and not options.get("interactive"):
+            values["force"] = True  # nobody to ask: the page did not offer to ask
             if command in ("write", "move", "convert") and options.get("delete_originals"):
-                argv = ["--delete-originals", *argv]  # the converted original goes to the trash, as the page said
-        if command == "move" and options.get("copy"):
-            argv = ["--copy", *argv]
-        if command == "move" and options.get("as_is"):
-            argv = ["--as-is", *argv]
+                values["delete_originals"] = True  # the converted original goes to the trash, as the page said
+        if command == "move":
+            values.update(copy=bool(options.get("copy")), as_is=bool(options.get("as_is")))
         if command == "convert":
             formats = options.get("formats") or []
             if not isinstance(formats, list) or any(fmt not in ("pdf", "cbr") for fmt in formats):
                 raise JobError("`formats` is a list of `pdf` and `cbr`")
-            argv = [arg for fmt in formats for arg in ("--from", fmt)] + argv
-        return (lambda out: write_cmd.run(command, argv, out=out)), argv
+            values["formats"] = formats
+        return _call("write_cmd", values, command)
     return build
 
 
 def _import_command(options: dict, settings):
     """`bdnex import`: the steps, how much to ask, whether files may move, and folders inside the collection or a source."""
-    from bdnex.ui import import_cmd
-
-    preview = options.get("preview", True)
-    argv = ["-n"] if preview else []
+    preview = bool(options.get("preview", True))
     steps = options.get("steps") or []
     if not isinstance(steps, list) or any(step not in ("match", "fetch") for step in steps):
         raise JobError("`steps` is a list of `match` and `fetch`")
-    argv += [f"--{step}" for step in steps]
     auto = options.get("auto") or ""
     if auto not in ("", "strong", "all"):
         raise JobError("`auto` is `strong` or `all`")
-    unattended = bool(options.get("unattended"))
-    if unattended:
-        argv.append("--unattended")  # the confident matches are applied, the others wait for you: nothing is asked
-    elif not preview and not options.get("interactive") and auto != "all":
+    unattended = bool(options.get("unattended"))  # the confident matches are applied, the others wait for you: nothing is asked
+    if not unattended and not preview and not options.get("interactive"):
         auto = "all"  # nobody to ask: never ask
-    if auto:
-        argv.append(f"--auto={auto}")
-    if options.get("sources"):
-        if not settings.import_.sources:
-            raise JobError("there is no import source in the configuration (`import.sources`)")
-        argv.append("--sources")  # what is new in the configured sources, each in its own mode
-    if options.get("skipped"):
-        argv.append("--skipped")  # only the files skipped at an earlier import, asked about again
+    if options.get("sources") and not settings.import_.sources:
+        raise JobError("there is no import source in the configuration (`import.sources`)")
     where = options.get("files") or ""
     if where not in ("", "database_only", "no_move"):
         raise JobError("`files` is `database_only` or `no_move`")
-    if where:
-        argv.append("--" + where.replace("_", "-"))
-    if options.get("force"):
-        argv.append("--force")  # redo the steps for files that are already done: a rematch
     settled = options.get("settled") or 0
     if isinstance(settled, bool) or not isinstance(settled, (int, float)) or not 0 <= settled <= 86400:
         raise JobError("`settled` is a number of seconds, 0 to 86400")
-    if settled:
-        argv += ["--settled", f"{settled:g}"]  # the files still being copied wait for the next run
-    argv += _paths(options, settings)
-    return (lambda out: import_cmd.run(argv, out=out)), argv
+    values = {"pretend": preview, "match": "match" in steps, "fetch": "fetch" in steps, "unattended": unattended, "auto": auto or None,
+              "sources": bool(options.get("sources")),  # what is new in the configured sources, each in its own mode
+              "skipped": bool(options.get("skipped")),  # only the files skipped at an earlier import, asked about again
+              "database_only": where == "database_only", "no_move": where == "no_move",
+              "force": bool(options.get("force")),  # redo the steps for files that are already done: a rematch
+              "settled": float(settled),  # the files still being copied wait for the next run
+              "paths": _paths(options, settings)}
+    return _call("import_cmd", values)
 
 
 def _match_again(options: dict, settings):
     """`bdnex import --force --database-only --auto=all` for the files chosen on the page: matched afresh, the unsure ones decided by their covers.
     A file you confirmed, or whose album you chose, is left out (``--force`` would match it again all the same)."""
-    from bdnex.ui import import_cmd
-
     query = [term for term in options.get("query") or [] if isinstance(term, str) and term.strip()]
     if not query:
         raise JobError("`query` says which files (e.g. `fileid:3,7`): this never runs on the whole library")
-    flags = ["--force", "--database-only", "--auto=all", "-v"]
+    values = {"force": True, "database_only": True, "auto": "all", "verbose": 1}
 
     def run(out):
         from bdnex.library import Library, browse
@@ -170,24 +159,13 @@ def _match_again(options: dict, settings):
         if not todo:
             out.write("Nothing to match again.\n")
             return 0
-        return import_cmd.run([*flags, "--select", "fileid:" + ",".join(map(str, todo))], out=out)
-    return run, [*flags, *(arg for term in query for arg in ("--select", term))]
+        return _call("import_cmd", {**values, "select": ["fileid:" + ",".join(map(str, todo))]})[0](out)
+    return run, _call("import_cmd", {**values, "select": query})[1]
 
 
-def _import_args(argv: list[str], path: str):
-    from bdnex.ui import import_cmd
-
-    argv = [*argv, path]
-    return (lambda out: import_cmd.run(argv, out=out)), argv
-
-
-def _simple(module: str, extra: Callable[[dict, Any], list[str]]):
+def _simple(module: str, values: Callable[[dict, Any], dict]):
     def build(options: dict, settings):
-        import importlib
-
-        run = importlib.import_module(f"bdnex.ui.{module}").run
-        argv = extra(options, settings)
-        return (lambda out: run(argv, out=out)), argv
+        return _call(module, values(options, settings))
     return build
 
 
@@ -198,20 +176,20 @@ def _backup_name(options: dict) -> str:
     return name
 
 
-def _days(options: dict) -> list[str]:
+def _days(options: dict) -> Optional[int]:
     days = options.get("older_than")
     if days in (None, ""):
-        return []
+        return None
     if isinstance(days, bool) or not isinstance(days, int) or not 0 <= days <= 36500:
         raise JobError("`older_than` is a number of days")
-    return ["--older-than", str(days)]
+    return days
 
 
-def _trash_id(options: dict) -> str:
+def _trash_id(options: dict) -> int:
     entry = options.get("id")
     if isinstance(entry, bool) or not isinstance(entry, int) or entry < 1:
         raise JobError("`id` is the number of a trash entry")
-    return str(entry)
+    return entry
 
 
 def _two_folders(options: dict) -> list[str]:
@@ -225,52 +203,51 @@ def _two_folders(options: dict) -> list[str]:
     return found
 
 
-def _batch(options: dict) -> list[str]:
+def _batch(options: dict) -> str:
     batch = str(options.get("batch") or "last")
     if not batch[:1].isalnum() or not all(c.isalnum() or c in "-_" for c in batch):  # not a flag: `--yes`, `-n`...
         raise JobError("`batch` is a run name from `bdnex undo`, or `last`")
-    return [batch]
+    return batch
 
 
-def _update_args(options: dict) -> list[str]:
+def _update_values(options: dict) -> dict:
     """`bdnex update`: ``all`` reads every file (not only the changed ones: the way to check that archives are whole), ``check_formats`` limits it
     to CBZ and / or CBR (a comma is *or* in a query, and each side keeps the chosen files), ``not_read_for`` skips what was read lately
     (`2d`: a long run that was stopped goes on where it was)."""
-    argv = [*_preview(options), *(["--all"] if options.get("all") or options.get("force") else [])]
     age = options.get("not_read_for") or ""
-    if age:
-        if not isinstance(age, str) or not re.fullmatch(r"\d{1,4}[mhd]", age):
-            raise JobError("`not_read_for` is a number and m, h or d: `30m`, `10h`, `2d`")
-        argv += ["--not-read-for", age]
+    if age and (not isinstance(age, str) or not re.fullmatch(r"\d{1,4}[mhd]", age)):
+        raise JobError("`not_read_for` is a number and m, h or d: `30m`, `10h`, `2d`")
     terms, kinds = _terms(options), options.get("check_formats") or []
     if not isinstance(kinds, list) or any(kind not in ("cbz", "cbr") for kind in kinds):
         raise JobError("`check_formats` is a list of `cbz` and `cbr`")
+    query: list[str] = []
     for index, kind in enumerate(dict.fromkeys(kinds)):
-        argv += ([","] if index else []) + [*terms, f"format:{kind}"]
-    return argv if kinds else [*argv, *terms]
+        query += ([","] if index else []) + [*terms, f"format:{kind}"]
+    return {"pretend": _preview(options), "all": bool(options.get("all") or options.get("force")), "not_read_for": age or None,
+            "query": query if kinds else terms}
 
 
-def _preview(options: dict) -> list[str]:
-    return ["-n"] if options.get("preview", True) else []
+def _preview(options: dict) -> bool:
+    return bool(options.get("preview", True))
 
 
 SITE_ADDRESS = re.compile(r"^https?://(?:www\.|m\.)?(?:bedetheque|bdtheque)\.com/", re.I)
 
 
-def _person_id(options: dict) -> str:
+def _person_id(options: dict) -> int:
     """The person an `author-read` task reads the page of: their number in the library."""
     person = options.get("person")
     if isinstance(person, bool) or not isinstance(person, int) or person < 1:
         raise JobError("`person` is the number of the person in the library (a whole number)")
-    return str(person)
+    return person
 
 
-def _site_id(options: dict) -> str:
+def _site_id(options: dict) -> int:
     """The series of an author's page an `author-read` task reads: its number on the site."""
     series = options.get("series")
     if isinstance(series, bool) or not isinstance(series, int) or series < 1:
         raise JobError("`series` is the number of the series on the site (a whole number)")
-    return str(series)
+    return series
 
 
 def _album_ref(options: dict) -> str:
@@ -290,115 +267,106 @@ def _one_path(options: dict, settings) -> str:
 
 def _wish_covers(options: dict, settings):
     """The covers of the wished albums: a task of its own (its own queue) that goes on beside the one reading their pages, and follows it."""
-    from bdnex.ui import wish_cmd
-
     pending = options.get("_pending")
     reading = (lambda: pending("wish-fetch")) if pending else None
-    argv = ["covers"]
-    return (lambda out: wish_cmd.run(argv, out=out, still_reading=reading)), argv
+    return _call("wish_cmd", {"action": "covers"}, still_reading=reading)
 
 
 def _komga_command(action: str):
     def build(options: dict, settings):
-        from bdnex.ui import komga_cmd
-
-        argv = [action, *_terms(options)]
+        values: dict = {"action": action, "query": _terms(options)}
         if action == "push":
-            if options.get("preview", True):
-                argv.append("-n")
-            elif not options.get("interactive"):
-                argv.append("--yes")  # nobody to ask: the page did not offer to ask
-            if options.get("with_review"):
-                argv.append("--with-review")
+            preview = _preview(options)
+            values.update(pretend=preview, yes=not preview and not options.get("interactive"),  # nobody to ask: the page did not offer to ask
+                          with_review=bool(options.get("with_review")))
         if options.get("only") not in (None, ""):
             if options["only"] not in ("books", "series"):
                 raise JobError("`only` is `books` or `series`")
-            argv += ["--only", options["only"]]
+            values["only"] = options["only"]
         fields = options.get("fields")
         if fields:
             if not isinstance(fields, list) or not all(isinstance(f, str) and f.replace("_", "").isalnum() for f in fields):
                 raise JobError("`fields` is a list of field names")
-            argv += ["--fields", ",".join(fields)]
-        return (lambda out: komga_cmd.run(argv, out=out)), argv
+            values["fields"] = ",".join(fields)
+        return _call("komga_cmd", values)
     return build
 
 
 SPECS: dict[str, Spec] = {
-    "check": Spec("Check the library", False, _simple("check_cmd", lambda o, s: [])),
+    "check": Spec("Check the library", False, _simple("check_cmd", lambda o, s: {})),
     # `check` alone changes nothing: it is the preview of `check --fix` (the command has no -n)
     "check-fix": Spec("Check the library, removing empty series and dead records", True,
-                      _simple("check_cmd", lambda o, s: [] if o.get("preview", True) else ["--fix"])),
+                      _simple("check_cmd", lambda o, s: {"fix": not _preview(o)})),
     # a copy of the library file (SQLite's online backup: one consistent state, checked before it is kept; nothing of the library changes): the page's menu offers it
-    "backup": Spec("Back up the library now", True, _simple("backup_cmd", lambda o, s: []), preview=False),
+    "backup": Spec("Back up the library now", True, _simple("backup_cmd", lambda o, s: {}), preview=False),
     # back to one of those copies: alone (every queue done, nothing beside it). The page asks before it starts the task, so the command does not (--force)
-    "restore": Spec("Restore a backup of the library", True, _simple("backup_cmd", lambda o, s: ["--restore", _backup_name(o), "--force"]),
+    "restore": Spec("Restore a backup of the library", True, _simple("backup_cmd", lambda o, s: {"restore": _backup_name(o), "force": True}),
                     preview=False, listed=False, exclusive=True),
     # every match weighed against its album's page (offline): the preview lists the doubtful ones, a real run flags them for review (and settles
     # what `check --fix` settles)
     "matches": Spec("Check the matches against their album pages", True,
-                    _simple("check_cmd", lambda o, s: ["--matches", *([] if o.get("preview", True) else ["--fix"]), *_terms(o)]), fields=("query",)),
+                    _simple("check_cmd", lambda o, s: {"matches": True, "fix": not _preview(o), "query": _terms(o)}), fields=("query",)),
     "quality": Spec("Measure how sharp the files are (dpi)", True,
-                    _simple("check_cmd", lambda o, s: ["--quality", *(["--again"] if o.get("again") else []), *_terms(o)]),
+                    _simple("check_cmd", lambda o, s: {"quality": True, "again": bool(o.get("again")), "query": _terms(o)}),
                     fields=("query", "again"), preview=False),
-    "duplicates": Spec("Find duplicates", False, _simple("duplicates_cmd", lambda o, s: [])),
+    "duplicates": Spec("Find duplicates", False, _simple("duplicates_cmd", lambda o, s: {})),
     "duplicates-covers": Spec("Compare the first pages of every file (for the duplicates page)", True,
-                              _simple("duplicates_cmd", lambda o, s: ["--covers"]), preview=False, listed=False),
-    "init": Spec("Download the album list (init)", True, _simple("init_cmd", lambda o, s: []), preview=False, lane="site"),
+                              _simple("duplicates_cmd", lambda o, s: {"covers": True}), preview=False, listed=False),
+    "init": Spec("Download the album list (init)", True, _simple("init_cmd", lambda o, s: {}), preview=False, lane="site"),
     "record": Spec("Record files as they are", True,
-                   _simple("import_cmd", lambda o, s: ["--as-is", *_preview(o), *_paths(o, s)]), fields=("paths",)),
+                   _simple("import_cmd", lambda o, s: {"as_is": True, "pretend": _preview(o), "paths": _paths(o, s)}), fields=("paths",)),
     "park": Spec("Put files in the holding folder (no matching)", True,
-                 _simple("import_cmd", lambda o, s: ["--park", *_preview(o), *_paths(o, s)]), fields=("paths",), exclusive=True),  # (moves or copies files)
+                 _simple("import_cmd", lambda o, s: {"park": True, "pretend": _preview(o), "paths": _paths(o, s)}), fields=("paths",), exclusive=True),  # (moves or copies files)
     "clear-sources": Spec("Clear the import folders of what was copied (to the trash)", True,
-                          _simple("import_cmd", lambda o, s: ["--clear-sources", *_preview(o)]), exclusive=True),  # (the one thing that removes anything from a `copy` source)
+                          _simple("import_cmd", lambda o, s: {"clear_sources": True, "pretend": _preview(o)}), exclusive=True),  # (the one thing that removes anything from a `copy` source)
     "import": Spec("Match and read new files (import)", True, _import_command, fields=("paths", "import"), lane="site",
                    exclusive=lambda o: (o.get("files") or "") != "database_only"),  # `--database-only` changes no comic file; any other import may move or write them
     "watch": Spec("Watch the import sources (automatic import)", True, _import_command, listed=False, lane="site", exclusive=True),  # (copies or moves what arrives)
     "reparse": Spec("Update albums from the stored pages (reparse)", True,
-                    _simple("reparse_cmd", lambda o, s: [*_preview(o), *_terms(o)]), fields=("query",)),
+                    _simple("reparse_cmd", lambda o, s: {"pretend": _preview(o), "query": _terms(o)}), fields=("query",)),
     "write": Spec("Write tags into the files", True, _write_command("write"), fields=("query",), exclusive=True),
     "move": Spec("Write tags and move the files into the collection", True, _write_command("move"), fields=("query",), exclusive=True),
     "convert": Spec("Convert PDFs (or CBRs) to CBZ", True, _write_command("convert"), fields=("query", "formats"), exclusive=True),
     "repair": Spec("Repair damaged archives", True, _write_command("repair"), fields=("query",), exclusive=True),
     "relocate": Spec("Tell the library your comics moved (relocate)", True,
-                     _simple("relocate_cmd", lambda o, s: [*_preview(o), *_two_folders(o)]), fields=("relocate",), exclusive=True),
+                     _simple("relocate_cmd", lambda o, s: {"pretend": _preview(o), "folders": _two_folders(o)}), fields=("relocate",), exclusive=True),
     "undo": Spec("Take back the files a move run renamed", True,
-                 _simple("undo_cmd", lambda o, s: [*_batch(o), *_preview(o)]), exclusive=True),
+                 _simple("undo_cmd", lambda o, s: {"batch": _batch(o), "pretend": _preview(o)}), exclusive=True),
     "relink": Spec("Find files that were moved by hand", True,
-                   _simple("relink_cmd", lambda o, s: [*_preview(o), *_paths(o, s)]), fields=("paths",), exclusive=True),
+                   _simple("relink_cmd", lambda o, s: {"pretend": _preview(o), "folders": _paths(o, s)}), fields=("paths",), exclusive=True),
     "trash-empty": Spec("Empty the trash (delete for good)", True,
-                        _simple("trash_cmd", lambda o, s: ["--empty", *_days(o), *(["-n"] if o.get("preview", True) else
-                                                                                   [] if o.get("interactive") else ["--yes"])]),
+                        _simple("trash_cmd", lambda o, s: {"empty": True, "older_than": _days(o), "pretend": _preview(o),
+                                                            "yes": not _preview(o) and not o.get("interactive")}),
                         fields=("older_than",), exclusive=True),
     "trash-restore": Spec("Restore a file from the trash", True,
-                          _simple("trash_cmd", lambda o, s: ["--restore", _trash_id(o), *(["--place"] if o.get("place") else []),
-                                                              *_preview(o)]), listed=False, exclusive=True),
+                          _simple("trash_cmd", lambda o, s: {"restore": _trash_id(o), "place": bool(o.get("place")), "pretend": _preview(o)}), listed=False, exclusive=True),
     # the edition of each file by its cover (`check --editions`): the preview lists what it would choose, a real run downloads the covers of the editions that
     # are not on the disk (plain requests, so the covers queue) and records the clear ones. A file that already has an edition is never changed.
     "editions": Spec("Choose the edition of each file by its cover", True,
-                     _simple("check_cmd", lambda o, s: ["--editions", *([] if o.get("preview", True) else ["--fix", "--fetch"]), *_terms(o)]),
+                     _simple("check_cmd", lambda o, s: {"editions": True, "fix": not _preview(o), "fetch": not _preview(o), "query": _terms(o)}),
                      fields=("query",), lane="covers"),
     "update": Spec("Read again the files on the disk, and check their archives (update)", True,
-                   _simple("update_cmd", lambda o, s: _update_args(o)),
+                   _simple("update_cmd", lambda o, s: _update_values(o)),
                    fields=("query", "update")),
     "rematch": Spec("Match one file again (rematch)", True,
-                    lambda o, s: _import_args(["--match", "--force", "--database-only", *_preview(o),
-                                               *([] if o.get("interactive") else ["--auto=strong"])], _one_path(o, s)),
+                    lambda o, s: _call("import_cmd", {"match": True, "force": True, "database_only": True, "pretend": _preview(o),
+                                                    "auto": None if o.get("interactive") else "strong", "paths": [_one_path(o, s)]}),
                     listed=False, lane="site"),
     "match-again": Spec("Match the chosen files again", True, _match_again, fields=("query",), preview=False, listed=False, lane="site"),
     "apply-album": Spec("Use this album for one file (import --album)", True,
-                        lambda o, s: _import_args(["--album", _album_ref(o), "--database-only", *_preview(o)], _one_path(o, s)),
+                        lambda o, s: _call("import_cmd", {"album": _album_ref(o), "database_only": True, "pretend": _preview(o), "paths": [_one_path(o, s)]}),
                         listed=False, lane="site"),
     # an author's page on the site (what you lack of one author): one page, read once and kept; the author popup starts it and follows it
-    "author-read": Spec("Read an author's page on the site", True, _simple("author_cmd", lambda o, s: ["--id", _person_id(o), "--read", *(["--refresh"] if o.get("refresh") else []),
-                                                                                   *(["--series", _site_id(o)] if o.get("series") is not None else [])]),
+    "author-read": Spec("Read an author's page on the site", True, _simple("author_cmd", lambda o, s: {"id": _person_id(o), "read": True, "refresh": bool(o.get("refresh")),
+                                                                                   "series": None if o.get("series") is None else _site_id(o)}),
                         preview=False, listed=False, lane="site"),
-    "wish-fetch": Spec("Read the pages of the wanted albums (wish fetch)", True, _simple("wish_cmd", lambda o, s: ["fetch", "--no-covers"]),
+    "wish-fetch": Spec("Read the pages of the wanted albums (wish fetch)", True, _simple("wish_cmd", lambda o, s: {"action": "fetch", "no_covers": True}),
                        preview=False, listed=False, lane="site"),
     "wish-covers": Spec("Download the covers of the wanted albums (wish covers)", True, _wish_covers, preview=False, listed=False, lane="covers"),
     "komga-show": Spec("Compare the library with Komga (read only)", False, _komga_command("show"), fields=("query",)),
     "komga-push": Spec("Send the library's metadata to Komga", True, _komga_command("push"), fields=("query",), exclusive=True),
     "reset": Spec("Forget the whole library (reset)", True,
-                  _simple("reset_cmd", lambda o, s: _preview(o)), asks=True, exclusive=True),
+                  _simple("reset_cmd", lambda o, s: {"pretend": _preview(o)}), asks=True, exclusive=True),
 }
 
 

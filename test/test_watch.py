@@ -41,7 +41,7 @@ def test_a_look_starts_a_question_free_import_of_the_sources(env, tmp_path):
     assert watcher.look() is True
     job = manager.get(watcher.last_job)
     assert job.command == "watch" and job.interactive is False
-    assert job.argv == ["--unattended", "--sources", "--settled", "60"]  # no "-n": a real run, nothing asked, and a file still being copied waits
+    assert job.argv == ["--sources", "--unattended", "--settled", "60"]  # no "-n": a real run, nothing asked, and a file still being copied waits
     wait_for(manager, job.id)
     assert manager.get(job.id).status in ("done", "failed")  # (there is no album list here: it says so and stops)
 
@@ -101,7 +101,7 @@ def test_the_job_needs_a_source_and_an_import_can_be_unattended_or_only_the_skip
         jobs.SPECS["import"].build({"sources": True, "preview": False, "unattended": True}, settings)
     on = watching(settings, tmp_path)
     _, argv = jobs.SPECS["import"].build({"sources": True, "preview": False, "unattended": True, "skipped": True}, on)
-    assert argv == ["--unattended", "--sources", "--skipped"]
+    assert argv == ["--skipped", "--sources", "--unattended"]
 
 
 def test_unattended_import_asks_nothing_and_leaves_the_unsure_files_for_you(tmp_path, monkeypatch):
@@ -216,7 +216,7 @@ def test_look_now_starts_the_import_even_when_the_watch_is_off_and_does_not_star
     assert watcher.look() is False  # the timer does nothing while the watch is off
     assert watcher.look(now=True) is True and watcher.last_at is not None
     job = manager.get(watcher.last_job)
-    assert job.command == "watch" and job.argv == ["--unattended", "--sources", "--settled", "60"]
+    assert job.command == "watch" and job.argv == ["--sources", "--unattended", "--settled", "60"]
     if job.status in ("running", "queued"):
         assert watcher.look(now=True) is False and "already" in watcher.reason  # one at a time
     nothing = watching(settings, tmp_path, sources=False)
