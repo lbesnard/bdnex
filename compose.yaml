@@ -13,16 +13,16 @@ services:
     ports:
       - "${BDNEX_PORT:-8765}:8765"
     # LIMITS: a runaway task (a long import on a small machine) can slow bdnex down but never the machine; without a limit a container may
-    # take every CPU and all the memory of the host. 2 CPUs and 2 GB suit tens of thousands of files (the page itself needs about 0.5 GB).
-    # Raise `mem_limit` and `memswap_limit` together (3g, 4g) if you write PDFs of hundreds of MB with `write.workers` above 1: each file is
-    # held whole in memory. Apply a change with `docker compose up -d` (no rebuild). Look at what is in force and what it uses:
+    # take every CPU and all the memory of the host. 2 CPUs and 5 GB suit tens of thousands of files (the page itself needs about 0.5 GB), with room for an import with
+    # several matching workers. Lower `mem_limit` and `memswap_limit` together (3g, 2g) on a small machine, or raise them if you write PDFs of hundreds of MB
+    # with `write.workers` above 1: each file is held whole in memory. Apply a change with `docker compose up -d` (no rebuild). Look at what is in force and what it uses:
     #   docker inspect bdnex --format 'cpus={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}}'     docker stats bdnex
     # Killed for memory?  docker inspect bdnex --format '{{.State.OOMKilled}}'  says true, and `dmesg -T | grep -i "killed process"` on the host
     # names the process (a `bdnex` of about 700 MB is a matching worker).
     #
     # MEMORY OF AN IMPORT (measured): the page about 0.5 GB; the import process about 0.3 GB; and each matching worker about 0.7 GB with the language
     # model (`match.text_model: auto`, the default: 0.27 GB for the matcher, 0.29 for the tokenizer, 0.14 for the session), much less with
-    # `match.text_model: ""`. So `mem_limit` wants about 1.5 GB + 0.7 GB x workers: 2g for 1 worker, 3g for 2, 4g for 3. The default number of
+    # `match.text_model: ""`. So `mem_limit` wants about 1.5 GB + 0.7 GB x workers: 2g for 1 worker, 3g for 2, 4g for 3, 5g for 4 (the 5g set here). The default number of
     # workers (`import.workers: 0`) is the CPUs below (a quota: `cpus: 3` is 3) less one, and no more than the memory still free allows, so
     # leave it at 0 unless you share the host; `--workers N` is used as you type it. ONE IMPORT AT A TIME: `docker exec bdnex bdnex import ...`
     # is a second process inside the same limit, with a pool of its own (a preview `-n` too): two pools in 5 GB were killed for memory. A worker
@@ -35,8 +35,8 @@ services:
     # /comics still lists (a stalled network mount freezes everything that reads it). A command you run with `docker exec` prints in your
     # terminal, not in the logs: add `--log-file /data/bdnex.log` to keep it.
     cpus: 2
-    mem_limit: 2g
-    memswap_limit: 2g   # the same as mem_limit: no swap, so a container over its limit is restarted alone instead of swapping the whole host to a crawl
+    mem_limit: 5g
+    memswap_limit: 5g   # the same as mem_limit: no swap, so a container over its limit is restarted alone instead of swapping the whole host to a crawl
     environment:
       # Both come from .env (next to this file); you do not edit these two lines.
       BDNEX_USER: "${BDNEX_USER:-bdnex}"

@@ -7,6 +7,9 @@ container: `docker compose exec bdnex bdnex import ...`.
 ## Start it
 
 ```bash
+mkdir bdnex && cd bdnex       # any folder: it will hold the config, the library and the covers
+curl -fLO https://raw.githubusercontent.com/lbesnard/bdnex/main/compose.yaml
+curl -fLO https://raw.githubusercontent.com/lbesnard/bdnex/main/.env.example
 cp .env.example .env          # then edit it: COMICS_DIR, BDNEX_PASSWORD, PUID / PGID (`id -u`, `id -g`)
 mkdir -p config data covers   # yourself: Docker would create missing folders as root, and the container does not run as root
 docker compose up -d
@@ -19,7 +22,7 @@ from a checkout instead (your own changes): `docker compose -f compose.yaml -f c
 
 Open `http://localhost:8765/`: the browser asks for the user name (`BDNEX_USER`, `bdnex` by default) and the
 password (`BDNEX_PASSWORD`). The compose file refuses to start without a password, because the page can change your
-files. The first start writes a configuration and an empty library. Every start opens the library once for writing, which upgrades a library made by an older release (a copy of the old one is kept beside it first, so **back up `/data` before the first start of a release that changes the schema**, as the changelog says). Until a library is upgraded the page says "this bdnex needs schema vN".
+files: in Docker changes are **allowed from the start** (`api.allow_changes: true` is in the configuration the first start writes, and the image starts `bdnex serve --allow-changes`), and the login is what protects them. Outside Docker the page is read-only until you ask for changes. The first start writes a configuration and an empty library. Every start opens the library once for writing, which upgrades a library made by an older release (a copy of the old one is kept beside it first, so **back up `/data` before the first start of a release that changes the schema**, as the changelog says). Until a library is upgraded the page says "this bdnex needs schema vN".
 
 | Volume | In the container | What it holds |
 |---|---|---|
@@ -32,7 +35,7 @@ Keep `/data` and `/config` in volumes: they are your library (the saved pages of
 your comics folder). If one of the three folders is missing or not yours, the container says so at start and stops. The container runs as `PUID:PGID`, so the files it
 writes in your comics folder belong to you, not to root.
 
-CPU and memory limits, and what to check when the page stops answering, are comments in `compose.yaml`.
+CPU and memory limits, and what to check when the page stops answering, are comments in `compose.yaml`. The container may use up to **5 GB** (`mem_limit: 5g`; it only takes what it uses): on a small machine lower `mem_limit` and `memswap_limit` together.
 An import needs about 1.5 GB plus 0.7 GB per matching worker (with the language model, which is on by default; `match.text_model: ""` makes the workers
 much smaller). The default number of workers follows the container's CPU quota (`cpus`) and the memory still free, so leave `import.workers` at 0. Run
 **one import at a time** in a container: a second one (a preview `-n` included) is a second pool of workers inside the same memory limit.
@@ -88,20 +91,49 @@ import:
       name: downloads
 ```
 
-A ready-made file with this inbox and the folder watch on is `examples/docker/bdnex.yaml` in the repository. Until a source is listed,
+A ready-made file with this inbox and the folder watch on is `examples/docker/bdnex.yaml` in the repository (its steps are just below). Until a source is listed,
 the Imports page of the web app says so, with the lines to add.
 
-After changing `compose.yaml` run `docker compose up -d` (it recreates the container); after changing `bdnex.yaml` restart it
-(`docker compose restart bdnex`). Files bdnex writes in `/comics` belong to `PUID:PGID`, so give them your own ids (`id -u`, `id -g`).
+After changing `compose.yaml` or `.env` run `docker compose up -d` (it recreates the container); after changing `bdnex.yaml` only, restart it
+(`docker compose restart bdnex`). If you changed both, `docker compose up -d` does it all. Files bdnex writes in `/comics` belong to `PUID:PGID`, so give them your own ids (`id -u`, `id -g`).
 
 ## The first time
 
 On an empty library the web page opens a window that does this for you (album list, import, fetch: see the [Quick start](quickstart.md)). The same by the command line, once:
 
 ```bash
-docker compose exec bdnex bdnex init
-docker compose exec bdnex bdnex import --as-is /comics     # or any other command; see the guides
+docker compose exec bdnex bdnex init                                # the album list (once, a minute or two)
+docker compose exec bdnex bdnex import --match --auto=all /comics   # links what matches well; nothing is asked, no comic file changes
 ```
+
+Then open the **Library** to look at the result (`docker compose exec bdnex bdnex ls -c` prints how many albums are linked).
+`import --as-is /comics` is something else: it only *records* the files (name, size, pages, their own tags), with no matching and no network.
+
+## Import new downloads by themselves
+
+New files arrive in a folder (your downloads); bdnex looks at it every few minutes and imports what it matches with confidence. Nothing is asked and nothing goes
+straight into your collection: the files wait in a holding folder (`_unsorted`, inside `/comics`) on the **Imports** page, for you to check. Five steps, in this order:
+
+1. **Make the folder** on your machine, say `/media/bd/inbox` (not inside your comics folder).
+2. **`.env`**: uncomment `INBOX_DIR=` and write that folder.
+3. **`compose.yaml`**: uncomment the line `- "${INBOX_DIR}:/inbox"` under `volumes:`.
+4. **`config/bdnex.yaml`** (the file the first start wrote): add these two blocks, or start from `examples/docker/bdnex.yaml`, which has them
+   (`curl -fLO https://raw.githubusercontent.com/lbesnard/bdnex/main/examples/docker/bdnex.yaml`; copy it over `config/bdnex.yaml` before the very first start, or paste its `import` and `watch` blocks into the existing file):
+
+   ```yaml
+   import:
+     sources:
+       - path: /inbox          # a path INSIDE the container: the volume of step 3
+         mode: move            # move: the file leaves the inbox once imported. copy: the original stays
+         name: inbox
+   watch:
+     enabled: true
+   ```
+
+5. **`docker compose up -d`** (steps 2 and 3 changed the container, so a plain restart is not enough). Open the **Imports** page: it shows the watch on and the time of
+   the next look. Drop a file in the folder, wait (a file is taken once it has stood still for a minute), or press **Import now**.
+
+What the watch does with each file, and the Imports page, are in [Importing](importing.md#watching-the-sources-watchenabled).
 
 ## Using `bdnex` from your shell
 
