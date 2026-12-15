@@ -151,10 +151,3 @@ def test_check_matches_can_be_narrowed_by_a_query(matched):
 def test_a_query_without_matches_or_quality_is_refused(matched, capsys):
     assert check_cmd.run(["series:nains"], out=io.StringIO()) == 2
     assert "narrows" in capsys.readouterr().err
-
-
-def test_the_former_review_scan_still_flags_and_says_where_it_went(matched, capsys):
-    db, good, bad = matched
-    review_cmd.run(["--scan", "--list"], out=io.StringIO())
-    assert "bdnex check --matches --fix" in capsys.readouterr().err
-    assert "looks doubtful" in rows(db)[bad]["review"]

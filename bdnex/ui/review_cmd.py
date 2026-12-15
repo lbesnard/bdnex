@@ -101,7 +101,6 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
                              "flag; the ones something contradicts are switched to another album whose cover is clearly "
                              "the file's (see --candidates), else unlinked (`bdnex import --skipped --auto=all` decides "
                              "them again); the ones nothing confirms or contradicts are left as they are")
-    parser.add_argument("--scan", action="store_true", help=argparse.SUPPRESS)  # now `bdnex check --matches --fix`; kept so a script that passes it still runs
     add_candidate_options(parser)
     parser.add_argument("-y", "--yes", action="store_true", help="with --auto: do not ask for confirmation before unlinking or switching")
     add_pretend(parser, "be settled (with --auto)")
@@ -113,12 +112,6 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
         return 1
     if args.auto:
         return _auto(args, settings, out, prompter)
-    if args.scan:  # the former spelling
-        print("`bdnex review --scan` is now `bdnex check --matches --fix`.", file=sys.stderr)
-        from bdnex.ui import check_cmd
-
-        if check_cmd.run(["--matches", "--fix"], out) > 1:
-            return 1
 
     rematch: list[str] = []
     counts = {"keep": 0, "unlink": 0, "rematch": 0, "skip": 0}
