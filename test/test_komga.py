@@ -690,3 +690,13 @@ def test_the_folders_of_the_by_name_fallback_are_compared_composed_and_whatever_
         assert [how for _, _, how in found["pairs"]] == ["name"], theirs
     other = komga.match([file(mine, 10)], [book("b1", "/books/Autre/Dossier/01.cbz", 99)])  # another series' `01.cbz`: still not paired
     assert other["pairs"] == [] and len(other["no_book"]) == 1
+
+
+def test_the_old_overwrite_locked_flag_is_still_accepted_and_changes_nothing():
+    from bdnex.ui import komga_cmd
+
+    parser = komga_cmd.build_parser()
+    plain = vars(parser.parse_intermixed_args(["push", "series:nains"]))
+    old = vars(parser.parse_intermixed_args(["push", "--overwrite-locked", "series:nains"]))
+    assert old.pop("overwrite_locked") is True and plain.pop("overwrite_locked") is False
+    assert old == plain  # a script that still passes it gets the same push: every field that differs is sent, locked or not
