@@ -32,7 +32,7 @@ Nothing changes in your comic files until you `write` or `move`.
 
 ## How sure is a match: the four colours
 
-The review screen (`bdnex`) and the folders list use four colours. **They say how bdnex linked a file and whether *you* confirmed it**:
+The Library of the web page uses four colours. **They say how bdnex linked a file and whether *you* confirmed it**:
 
 | Colour | Meaning |
 |---|---|
@@ -42,7 +42,7 @@ The review screen (`bdnex`) and the folders list use four colours. **They say ho
 | {red}`red` | **doubtful** (something is against the match) or **no album**: look here first |
 
 A folder takes the colour of its worst file you have not confirmed. Two columns tell the same in words: **Link** (how bdnex linked it)
-and **Review** (what you decided). More in [Checking the matches](checking-matches.md#the-review-screen-bdnex).
+and **Review** (what you decided). More in [Checking the matches](checking-matches.md#in-the-web-page).
 
 ```{important}
 **Precision before coverage.** A wrong match costs more than a missing one, so `--auto=all` applies only strong matches that nothing
@@ -51,5 +51,5 @@ contradicts, and a doubtful one is flagged for you, never unlinked by itself.
 
 ## Preview, undo, trash
 
-`-n` (preview) shows what a command would do and changes nothing. A `write`, `move` or `convert` run can be taken back (`bdnex undo`), and the edits you make to the library itself (a form, a link, a confirm) with the **↶ ↷** buttons of the web page or `z` / `Z` in the review screen.
+`-n` (preview) shows what a command would do and changes nothing. A `write`, `move` or `convert` run can be taken back (`bdnex undo`), and the edits you make to the library itself (a form, a link, a confirm) with the **↶ ↷** buttons of the web page.
 A file that is replaced goes to the trash, not away ([Versions](versions.md#the-trash)). See [Writing](writing.md).

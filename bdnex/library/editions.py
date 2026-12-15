@@ -287,7 +287,7 @@ def choose(library, path, edition_id: Optional[str]) -> None:
         library.set_file_fields(path, spare=0)  # a different edition is not a spare copy of the main file: it is another book
 
 
-# -- what a screen shows (the page and the review screen read the same) ------------------------------------------------------------------------
+# -- what a screen shows  ------------------------------------------------------------------------
 def _item(settings, album: dict, edition: dict, ranked: Optional[Ranked], chosen: Optional[str]) -> dict[str, Any]:
     return {"id": str(edition["id"]), "name": name(edition), "text": describe(edition), "label": edition.get("label"),
             "publisher": edition.get("publisher"), "date": short_date(edition.get("date")), "printed": edition.get("printed"),

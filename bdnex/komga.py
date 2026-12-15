@@ -86,7 +86,12 @@ class Client:
         except KomgaError as err:
             if err.status not in (400, 404, 405, 415, 501):  # only "this server does not take that call": not a login, a network or a passing 500
                 raise
-            first = self._call("GET", "/api/v1/books", params={"page": 0, "size": PAGE_SIZE})
+            try:
+                first = self._call("GET", "/api/v1/books", params={"page": 0, "size": PAGE_SIZE})
+            except KomgaError as old:
+                if old.status in (404, 410):  # Komga 2.0 no longer has the old call: what the current one said is the error to show
+                    raise err from old
+                raise
             fetch = lambda page: self._call("GET", "/api/v1/books",  # noqa: E731
                                             params={"page": page, "size": PAGE_SIZE})
         page, data, seen = 0, first, set()

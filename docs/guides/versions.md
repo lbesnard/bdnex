@@ -14,7 +14,7 @@ and lets you keep one, the other, or both.
 
 ## The question
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 When a second file turns up for an album that already has one, during `bdnex import` or when `bdnex move`
@@ -55,7 +55,7 @@ You can decide in advance with `duplicates.action: skip | keep_both | replace` (
 
 ## Spare versions
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 Each album has one **main** file, in your library tree where the path templates put it. Every other
@@ -73,10 +73,9 @@ With `duplicates.versions_place: beside` the spare versions sit inside the album
 (`Series/Nains/_versions/Nains - T01 - Redwin de la Forge.cbr`): the `_versions` folder is under the series, not at the top. Your
 reader then has to skip a `_versions` folder at every level (Komga has a setting for the folder names it ignores).
 
-A file that is another *edition* of the album (a dossier, a cahier, a black and white scan, sketches) is made a version in
-`bdnex` or on the web page. On the web page: **Library**, tick the files, **Edit the N ticked…**, and choose the name in **Version of the album**
-(it asks before it does it). In `bdnex`: mark one or many files, press `e`, and choose the name in **Version of the album** (the names are
-`duplicates.version_labels`, and the names you chose to remember; "another name" lets you type one: bdnex then offers to keep it for next time, in the web page and the review screen alike, and shows what the title will read). Each file gets an album of its own, titled `Title (Dossier)`,
+A file that is another *edition* of the album (a dossier, a cahier, a black and white scan, sketches) is made a version on
+the web page: **Library**, tick the files, **Edit the N ticked…**, and choose the name in **Version of the album**
+(it asks before it does it). The names are `duplicates.version_labels`, and the names you chose to remember; "another name" lets you type one: bdnex then offers to keep it for next time, and shows what the title will read. Each file gets an album of its own, titled `Title (Dossier)`,
 linked to the first as its *version*, and its file goes to the spare versions folder.
 
 So a reader such as Komga, pointed at your library folder minus `_versions`, sees one book. Spare
@@ -95,7 +94,7 @@ version back into `_versions` and a main file back in the tree. Tags are written
 
 ## The trash
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 Whatever is replaced goes to `trash.dir` (`.bdnex-trash` in your library folder), in a dated sub-folder,

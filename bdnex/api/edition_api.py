@@ -15,6 +15,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from bdnex.library import Library, editions
+from fastapi import APIRouter
+from bdnex.api.context import Context
 
 logger = logging.getLogger(__name__)
 
@@ -23,17 +25,20 @@ class Pick(BaseModel):
     edition: Optional[str] = None  # the site's number of the edition; empty: not chosen (the album's own facts, the original's)
 
 
-def register(app, settings, guarded, library_dep, can_change, jobs, file_change) -> None:
-    @app.get("/api/files/{file_id}/editions", dependencies=guarded,
+def router(ctx: Context) -> APIRouter:
+    router = APIRouter()
+    settings, guarded, library, can_change, jobs, file_change = ctx.settings, ctx.guarded, ctx.library, ctx.can_change, ctx.jobs, ctx.file_change
+
+    @router.get("/api/files/{file_id}/editions", dependencies=guarded,
              summary="The editions of the file's album (the original and its reprints), each with its cover and facts, the one the file's cover looks like, and the one chosen")
-    def file_editions(file_id: int, lib: Library = Depends(library_dep)):
+    def file_editions(file_id: int, lib: Library = Depends(library)):
         row = lib.file_by_id(file_id)
         if row is None:
             raise HTTPException(404, f"no file {file_id}")
         return editions.panel(settings, lib, row)
 
-    @app.get("/api/albums/{album_id}/editions/{edition_id}/cover", dependencies=guarded, summary="The cover of one edition of an album, once downloaded")
-    def edition_cover(album_id: int, edition_id: str, lib: Library = Depends(library_dep)):
+    @router.get("/api/albums/{album_id}/editions/{edition_id}/cover", dependencies=guarded, summary="The cover of one edition of an album, once downloaded")
+    def edition_cover(album_id: int, edition_id: str, lib: Library = Depends(library)):
         album = lib.get_album(album_id)
         found = editions.find(editions.editions_of(lib, album), edition_id)
         if album is None or found is None:
@@ -43,7 +48,7 @@ def register(app, settings, guarded, library_dep, can_change, jobs, file_change)
             raise HTTPException(404, "this edition's cover is not downloaded yet")
         return FileResponse(target, headers={"Cache-Control": "private, max-age=600"})
 
-    @app.post("/api/files/{file_id}/editions/covers", dependencies=guarded,
+    @router.post("/api/files/{file_id}/editions/covers", dependencies=guarded,
               summary="**Reaches the site:** download, in the background, the covers of the album's editions that are not on disk yet")
     def fetch_covers(file_id: int, request: Request):
         can_change(request)
@@ -69,7 +74,7 @@ def register(app, settings, guarded, library_dep, can_change, jobs, file_change)
             saved = editions.download_covers(settings, source, album, options)
         return {"saved": saved}
 
-    @app.post("/api/files/{file_id}/edition", dependencies=guarded, summary="**Change:** say which edition of its album a file is (empty: not chosen)")
+    @router.post("/api/files/{file_id}/edition", dependencies=guarded, summary="**Change:** say which edition of its album a file is (empty: not chosen)")
     def pick(file_id: int, body: Pick, request: Request):
         def act(lib, row):
             try:
@@ -79,7 +84,7 @@ def register(app, settings, guarded, library_dep, can_change, jobs, file_change)
             return {"edition": body.edition or None}
         return file_change(request, file_id, act, "Edition")
 
-    @app.post("/api/files/{file_id}/edition/auto", dependencies=guarded,
+    @router.post("/api/files/{file_id}/edition/auto", dependencies=guarded,
               summary="**Change:** choose the edition the file's cover looks like, when it is clearly one (else nothing changes)")
     def pick_by_cover(file_id: int, request: Request):
         def act(lib, row):
@@ -90,7 +95,7 @@ def register(app, settings, guarded, library_dep, can_change, jobs, file_change)
             return {"edition": str(best.edition["id"]), "name": editions.name(best.edition), "score": best.score}
         return file_change(request, file_id, act, "Edition by cover")
 
-    @app.post("/api/albums/{album_id}/editions/auto", dependencies=guarded,
+    @router.post("/api/albums/{album_id}/editions/auto", dependencies=guarded,
               summary="**Change:** for every file of an album, choose the edition its cover looks like when it is clearly one")
     def album_by_cover(album_id: int, request: Request):
         can_change(request)
@@ -112,3 +117,5 @@ def register(app, settings, guarded, library_dep, can_change, jobs, file_change)
                         chosen.append({"file": Path(row["path"]).name, "name": editions.name(best.edition), "score": best.score})
         request.state.detail = {"album": album_id, "chosen": len(chosen), "left": len(left)}
         return {"chosen": chosen, "left": left}
+
+    return router

@@ -77,12 +77,6 @@ def _rows(library, strong: float) -> list[tuple]:
     return rows
 
 
-def find_files(library, settings, text: str, limit: int = 30) -> tuple[int, list[dict]]:
-    """``(how many files match, the best ``limit`` of them)``: ``{file_id, name, folder, album, level}`` each."""
-    total, items, _ = search(library, settings, text, limit)
-    return total, items
-
-
 FOLDERS_MAX = 3000  # the folders of the matches that are sent (a page hides the other folders of its tree)
 
 
@@ -108,7 +102,7 @@ def search(library, settings, text: str, limit: int = 30) -> tuple[int, list[dic
             if all(word in haystack for word in words):
                 whole.add(folder)
     scored.sort()
-    # the tree hides folders by the review screen's rule (the words themselves are in the name), not by scattered letters: "uderzo" matches
+    # the tree hides folders by this rule (the words themselves are in the name), not by scattered letters: "uderzo" matches
     # nearly every long path that way. With no such file, the folders of the best matches shown.
     folders = sorted(whole or {row[4] for row in scored[:limit]})[:FOLDERS_MAX]
     return len(scored), [{"file_id": fid, "name": name, "folder": folder, "album": album, "level": level}

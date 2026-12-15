@@ -1,6 +1,6 @@
 """Comic Vine, a third place to take an album from (after bedetheque.com, the matching source, and bdtheque.com): by address.
 
-Like bdtheque.com it is not a matching source: you give the address of a page (the review screen's ``i`` and ``a``) and the file is
+Like bdtheque.com it is not a matching source: you give the address of a page (on the web page) and the file is
 linked to what it says. An *issue* page (``…/4000-123456/``) is one album; a *volume* page (``…/4050-18040/``) is a series: the marked
 files get the issue with the number in their name. The API is read with `Simyan <https://github.com/Metron-Project/Simyan>`_ (an optional
 install, ``pip install "bdnex[comicvine]"``), which keeps its own cache and holds Comic Vine's limits (1 request a second, 200 an hour).
@@ -14,8 +14,9 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Callable, Optional
+from typing import Optional
 
+from bdnex.importer.source import Offer, Proposal, SourceError
 from bdnex.library.models import AlbumInfo, SeriesInfo
 
 SOURCE = "comicvine"
@@ -32,7 +33,7 @@ ROLES = {"writer": "Writer", "penciler": "Penciller", "penciller": "Penciller", 
          "letterer": "Letterer", "cover": "CoverArtist", "editor": "Editor", "translator": "Translator"}
 
 
-class ComicvineError(RuntimeError):
+class ComicvineError(SourceError):
     """Said to the person as it is: no key, Simyan missing, a refused key, the hourly limit, a page that is not there."""
 
 
@@ -164,14 +165,6 @@ class VolumeAnswer:
     unmatched: list = field(default_factory=list)  # files with no volume number, or a number the volume has no issue for
 
 
-@dataclass
-class IssuesAnswer:
-    """The second step, after the person confirmed: one request per issue (each kept in the cache)."""
-
-    infos: dict = field(default_factory=dict)  # file path -> AlbumInfo
-    stopped: Optional[str] = None  # why it ended before every file was done (the hourly limit, the network)
-
-
 def read_volume(settings, text: str, paths: list[str]) -> VolumeAnswer:
     """One request: the volume and its list of issues. Which issue each file is (by the number in its name) comes from that list, so the person
     can look at the matching and say yes or no before any per-issue request is spent."""
@@ -196,25 +189,8 @@ def read_volume(settings, text: str, paths: list[str]) -> VolumeAnswer:
     return answer
 
 
-def read_issues(settings, answer: VolumeAnswer, paths: list[str], progress: Optional[Callable[[str], None]] = None) -> IssuesAnswer:
-    """One request per file: its issue, in full (credits, date, summary, cover). If the limit or the network stops it, the files done are
-    returned with ``stopped`` saying why."""
-    cv = client(settings)
-    result = IssuesAnswer()
-    for position, path in enumerate(paths, start=1):
-        if progress:
-            progress(f"{answer.name}: issue {position} of {len(paths)}...")
-        try:
-            issue = _call(cv.get_issue, answer.matches[path].id)
-        except ComicvineError as err:
-            result.stopped = str(err)
-            break
-        result.infos[path] = album_info(issue, answer.volume)
-    return result
-
-
 def fetch_cover(settings, info: AlbumInfo) -> Optional[str]:
-    """Keep the cover of ``info`` as a file (``cover.dir``), so that the review screen's ``c`` can compare it with the file's. A plain request to
+    """Keep the cover of ``info`` as a file (``cover.dir``), so that it can be compared with the file's. A plain request to
     the picture's address (not the API: it does not count against the hourly limit), checked to be a picture. Returns the relative path, or
     ``None`` (downloads are off, no cover address, or the picture did not come): a cover is a help, never a reason for a link to fail."""
     if not info.cover_url or not getattr(settings.cover, "download", False):
@@ -255,3 +231,50 @@ def search_volumes(settings, text: str, limit: int = 20) -> list[VolumeHit]:
     return [VolumeHit(v.id, v.name, v.start_year, getattr(getattr(v, "publisher", None), "name", None), v.issue_count,
                       str(v.site_url) if getattr(v, "site_url", None) else f"https://comicvine.gamespot.com/volume/4050-{v.id}/")
             for v in found[:limit]]
+
+
+class Addresses:
+    """Comic Vine as an :class:`~bdnex.importer.source.AddressSource`: the address of an issue (one album) or of a volume
+    (each file gets the issue with the number in its name)."""
+
+    name = SOURCE
+
+    def __init__(self, settings):
+        self.settings = settings
+
+    def claims(self, text: str) -> bool:
+        return is_address(text)
+
+    def canonical(self, text: str) -> str:
+        return text
+
+    def propose(self, text: str, paths: list[str]) -> Proposal:
+        kind, number = parse(text)
+        if kind == "issue":
+            if len(paths) != 1:
+                raise ValueError("A Comic Vine issue is one album: tick one file, or give the address of the volume (…/4050-NNNN/) to link several.")
+            info = read_issue(self.settings, text)
+            return Proposal(info.title, {paths[0]: Offer(str(number), f"{info.series.name + ' - ' if info.series else ''}{info.title}")})
+        answer = read_volume(self.settings, text, paths)  # ONE request: the volume with the list of its issues
+        issues = sorted((e for e in answer.volume.issues if getattr(e, "id", None)),
+                        key=lambda e: (not str(e.number or "").isdigit(), int(e.number) if str(e.number or "").isdigit() else 0))
+        if not issues:
+            raise ValueError(f"{answer.name}: Comic Vine lists no issue for this volume.")
+
+        def offer(entry) -> Offer:
+            return Offer(str(entry.id), f"{entry.name or 'issue'} (#{entry.number})")
+
+        rows = {path: offer(answer.matches[path]) for path in paths if path in answer.matches}
+        note = (f"{len(rows)} of {len(paths)} file(s) find their issue. Linking reads {len(rows)} issue page(s): {len(rows)} of Comic "
+                "Vine's 200 requests an hour (one was used to read the volume).")
+        return Proposal(f"{answer.name} (Comic Vine)", rows, [offer(e) for e in issues], note)
+
+    def album(self, target: str, path: str) -> AlbumInfo:
+        return read_issue(self.settings, f"4000-{int(target)}" if str(target).isdigit() else target)
+
+    def cover(self, info: AlbumInfo) -> Optional[str]:
+        return fetch_cover(self.settings, info)
+
+
+def create_addresses(settings) -> Addresses:
+    return Addresses(settings)

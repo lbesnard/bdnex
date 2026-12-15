@@ -183,7 +183,7 @@ def test_the_workers_do_a_side_job_per_file_and_keep_its_failures(tmp_path, work
 
 def test_an_import_reads_each_file_once(web, make_cbz, monkeypatch):
     """It used to open every archive four times (the check, the hash, then both again to register it)."""
-    import bdnex.library.database as database
+    import bdnex.library.common as database  # (where `analyse_file` reads a file for the library)
     import bdnex.importer.session as session_module
 
     calls = {"inspect": [], "md5": []}

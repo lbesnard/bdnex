@@ -34,7 +34,7 @@ def doubtful_matches(library: Library, terms: list[str] | None = None) -> list[t
     is nothing to weigh them with). The folder is consulted too: an album of another series than most of its folder.
     """
     from bdnex.importer import confirm
-    from bdnex.ui.describe import label
+    from bdnex.describe import label
 
     albums: dict[int, dict] = {}
     weighed = []

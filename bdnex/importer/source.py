@@ -8,7 +8,9 @@ asks it for candidates, scores them, fetches the chosen one and stores the resul
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+
+from dataclasses import dataclass, field
 from typing import Callable, Optional, Protocol, runtime_checkable
 
 from bdnex.library.models import AlbumInfo
@@ -66,3 +68,72 @@ def check_source(source: object, spec: str = "") -> None:
     missing = [member for member in REQUIRED if not hasattr(source, member)]
     if missing:
         raise TypeError(f"source {spec or type(source).__name__} is missing: {', '.join(missing)}")
+
+
+def display_name(candidate: Candidate) -> str:
+    """A readable title for a candidate: the words of its page address, or its normalised name."""
+    slug = candidate.url.rsplit("/", 1)[-1]
+    if slug.startswith("BD-") and slug.endswith(".html"):
+        return re.sub(r"-\d+$", "", slug[3:-5]).replace("-", " ")
+    return candidate.name
+
+
+# -------------------------------------------------------------------------------------------- sources you give an address to
+# A second kind of source: it has no list to match file names against. The person gives the address of a page, and the
+# source says which album each file would get. Plugins: the ``bdnex.address_sources`` entry point group.
+
+
+class SourceError(RuntimeError):
+    """Said to the person as it is (no key, a limit, a page that is not there...)."""
+
+
+@dataclass(frozen=True)
+class Offer:
+    """One album a file could be given: ``id`` is what :meth:`AddressSource.album` is called with."""
+
+    id: str
+    label: str
+
+
+@dataclass
+class Proposal:
+    """What an address stands for, before anything is linked."""
+
+    title: str
+    rows: dict[str, Offer]  # file path -> the album it would get (a file that is left out gets none)
+    choices: list[Offer] = field(default_factory=list)  # the other albums of the address, to give a file by hand
+    note: str = ""
+
+
+@runtime_checkable
+class AddressSource(Protocol):
+    """Built as ``factory(settings)``."""
+
+    name: str
+    """Short unique name, stored as ``AlbumInfo.source``."""
+
+    def claims(self, text: str) -> bool:
+        """Is ``text`` an address of this source?"""
+
+    def canonical(self, text: str) -> str:
+        """``text`` in the one form of that address."""
+
+    def propose(self, text: str, paths: list[str]) -> Proposal:
+        """Which album each file would get. May use the network; raises ``ValueError`` or :class:`SourceError`."""
+
+    def album(self, target: str, path: str) -> AlbumInfo:
+        """The album of an :class:`Offer` (or of the address of one album), for the file at ``path``."""
+
+
+# Optional: ``cover(info) -> str | None`` saves the album's cover (``cover.dir``) and returns its relative path.
+ADDRESS_REQUIRED = ("name", "claims", "canonical", "propose", "album")
+
+
+def link_file(library, path: str, info: AlbumInfo) -> int:
+    """The album in the library and the file linked to it (a file the library does not know is registered, read once). Returns the album id."""
+    album_id = library.add_album(info)
+    if library.get_file(path) is None:
+        library.add_file(path, album_id)
+    library.set_file_album(path, album_id)
+    library.clear_review(path)
+    return album_id

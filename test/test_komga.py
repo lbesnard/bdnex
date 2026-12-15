@@ -416,6 +416,19 @@ def test_the_deprecated_call_is_only_the_fallback_for_a_server_that_does_not_tak
     assert len(session.calls) == 1  # no second, different call on a 500
 
 
+def test_a_server_without_the_old_call_shows_what_the_current_one_said():
+    """Komga 2.0 removes `GET /api/v1/books`: its 404 must not hide why the list call was refused."""
+    import pytest
+
+    class New(FakeSession):
+        def request(self, method, url, **kwargs):
+            self.calls.append((method, url))
+            return FakeResponse("a new rule", 400) if method == "POST" else FakeResponse("gone", 404)
+
+    with pytest.raises(komga.KomgaError, match="400.*POST /api/v1/books/list.*a new rule"):
+        list(komga.Client(CONFIG, New([])).books())
+
+
 def test_status_words_with_a_negation_are_not_read_as_the_word_they_contain():
     assert komga.status_of("Terminée") == "ENDED" and komga.status_of("En cours") == "ONGOING"
     assert komga.status_of("Non terminée") == "ONGOING"  # not "ended"
@@ -482,14 +495,6 @@ def test_the_plan_changes_a_locked_field_by_default_and_keeps_it_with_the_flag()
     args.keep_locked = True
     plan = komga_cmd._plan(client, pair, {1: ALBUM}, args, True)
     assert plan[0]["locked"] == ["title"] and "title" not in plan[0]["payload"]
-
-
-def test_the_old_flag_is_still_accepted():
-    from bdnex.ui.komga_cmd import run
-    import pytest
-    with pytest.raises(SystemExit) as exit_:  # (--help exits 0: the parser built, and the hidden flag does not break it)
-        run(["push", "--overwrite-locked", "--help"])
-    assert exit_.value.code == 0
 
 
 def test_a_push_stops_after_five_failures_in_a_row_and_says_how_to_finish_it():

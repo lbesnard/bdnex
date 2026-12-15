@@ -1,6 +1,6 @@
-"""Search the whole album list by text, as ``fzf`` does in the review screen: no network, no library write.
+"""Search the whole album list by text, as ``fzf`` would: no network, no library write.
 
-``search_folded`` is the one search (the review screen and ``bdnex search`` both use it). ``search_file`` adds what a person
+``search_folded`` is the one search (the web page and ``bdnex ls --sitemap`` both use it). ``search_file`` adds what a person
 types after looking at a file: the series from its folder, the title words and the volume from its name, then ranks the
 albums found by every query with the volume asked for.
 """
@@ -16,7 +16,7 @@ from typing import Optional
 
 from bdnex.importer.matching import (query_from_filename, queries_for, rerank, series_queries, volumes_for)
 from bdnex.library.query import fold
-from bdnex.ui.prompts import display_name
+from bdnex.importer.source import display_name
 
 COVERAGE_BONUS = 10.0  # at most, for an album whose name has every word of the file's
 POOL = 60  # albums read per query before the volume is looked at

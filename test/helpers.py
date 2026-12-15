@@ -151,3 +151,13 @@ def rar4(members):
             "<IIBIIBBHI", len(data), len(data), 3, zlib.crc32(data), 0, 20, 0x30, len(raw), 0x20) + raw
         out += block(head) + data
     return out + b"\xc4\x3d\x7b\x00\x40\x07\x00"
+
+
+def api_routes(app):
+    """Every route of the application, those of the included routers too (newer FastAPI keeps them nested in ``app.routes``)."""
+    def walk(routes):
+        for route in routes:
+            inner = getattr(route, "original_router", None)
+            yield from walk(inner.routes) if inner is not None else [route]
+
+    return list(walk(app.routes))

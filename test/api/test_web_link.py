@@ -11,7 +11,7 @@ pytest.importorskip("httpx")
 from api.test_web_more import FILE, HEADERS, client, env, wait  # noqa: E402,F401
 from bdnex.api import link_api  # noqa: E402
 from bdnex.importer import comicvine  # noqa: E402
-from bdnex.library import Library  # noqa: E402
+from bdnex.library import AlbumInfo, Library, SeriesInfo  # noqa: E402
 from bdnex.library import review_batch as batch  # noqa: E402
 
 NAINS = "https://www.bedetheque.com/BD-Nains-Tome-1-Redwin-de-la-Forge-245127.html"
@@ -331,13 +331,13 @@ def test_matching_ticked_files_again_leaves_out_the_ones_you_decided_about(env, 
     web = client(settings, allow_changes=True)
     assert web.post(f"/api/review/{ids[2]}/decide", json={"action": "keep"}, headers=HEADERS).status_code == 200
     ran = []
-    monkeypatch.setattr(import_cmd, "run", lambda argv, out=None: ran.append(argv) or 0)
+    monkeypatch.setattr(import_cmd, "execute", lambda args, out=None: ran.append(args) or 0)
     started = web.post("/api/jobs", json={"command": "match-again", "query": ["fileid:" + ",".join(map(str, ids))], "preview": False}, headers=HEADERS)
     assert started.status_code == 200, started.text
     job = _finished(web, started.json()["id"])
     assert job["status"] == "done", job
-    assert len(ran) == 1 and ran[0][:5] == ["--force", "--database-only", "--auto=all", "-v", "--select"]
-    assert set(ran[0][5].removeprefix("fileid:").split(",")) == {str(ids[0]), str(ids[1])}  # not the confirmed one, not the one by hand
+    assert len(ran) == 1 and (ran[0].force, ran[0].database_only, ran[0].auto, ran[0].verbose, ran[0].paths) == (True, True, "all", 1, [])
+    assert set(ran[0].select[0].removeprefix("fileid:").split(",")) == {str(ids[0]), str(ids[1])}  # not the confirmed one, not the one by hand
     assert "2 file(s) left as they are" in "\n".join(job["lines"])
 
 
@@ -347,3 +347,15 @@ def test_matching_again_never_runs_on_the_whole_library_and_needs_changes_allowe
     assert whole.status_code == 400 and "never runs on the whole library" in whole.json()["detail"]
     refused = client(settings).post("/api/jobs", json={"command": "match-again", "query": ["fileid:1"], "preview": False}, headers=HEADERS)
     assert refused.status_code == 403
+
+
+def test_a_search_result_says_who_wrote_it_once_its_page_was_read(env):
+    settings, path, _ = env
+    web = client(settings)
+    before = next(i for i in web.get("/api/albumlist/search", params={"q": "nains redwin"}).json()["items"] if i["url"] == NAINS)
+    assert before["about"] == ""  # nothing is read from the site to say it
+    with Library.for_settings(settings) as lib:
+        lib.add_album(AlbumInfo("bedetheque", "245127", "Redwin de la Forge", url=NAINS, year=2016, series=SeriesInfo("bedetheque", "47467", "Nains"),
+                                credits={"Writer": ["Jarry, Nicolas"]}))
+    after = next(i for i in web.get("/api/albumlist/search", params={"q": "nains redwin"}).json()["items"] if i["url"] == NAINS)
+    assert "Jarry" in after["about"] and "2016" in after["about"]

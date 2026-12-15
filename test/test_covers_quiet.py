@@ -1,9 +1,6 @@
 """The cover phase says what it is doing, and the image library's own warnings do not land in the middle of it."""
-import io
 import logging
 import os
-import subprocess
-import sys
 
 import pytest
 

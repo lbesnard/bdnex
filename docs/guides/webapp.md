@@ -104,7 +104,7 @@ a **search of the whole album list** (offline, words in any order), an **address
 | **Write, convert and move** | the same, then each file goes where your path templates say (see the **Paths** view). A CBZ whose tags are already right is only moved, not rebuilt. Tick **Only move the files** to skip the tags and the conversion for this run (a CBR stays a CBR) | `bdnex move` (`--as-is`) |
 | **Send the metadata to Komga** / **Compare with Komga** | updates the books in Komga through its API, only what differs (needs `komga.url` and `komga.api_key`) | `bdnex komga push` / `show` |
 | Repair, convert PDF or CBR to CBZ | | `bdnex repair`, `convert` |
-| Update the albums from their stored pages, read changed files again | | `bdnex reparse`, `update` |
+| Update the albums from their stored pages, read changed files again | | `bdnex import --reparse`, `update` |
 | **Read again the files on the disk, and check their archives (update)** | tick *read every file again*, choose the formats (CBZ and CBR) and, for a run that was stopped, *skip the files read in the last…* | `bdnex update --all format:cbz , format:cbr --not-read-for 2d` |
 
 **Preview** first (nothing is changed; the report is in the window), then **Run for real**, which asks once more. A view of more than 2000 files is cut to the first 2000.
@@ -189,4 +189,5 @@ The screenshots use the demo library, not a real collection.
 
 ## What is not on the page
 
-The review screen's choice of columns, the *Organised* tree (where a move would put everything), and the terminal's duplicate comparison are in `bdnex` (see [Features by tool](features.md)).
+`missing` (the shopping list), `stats --by`, `review --auto`, `candidates`, `mark` and `init --mirror` are the command line (see
+[Features by tool](features.md)).

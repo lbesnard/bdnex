@@ -1,6 +1,6 @@
 """The library browser of the page: the folder tree, the filters and the files of a selection (read only).
 
-The same ``library/browse.py`` and ``library/folders.py`` the review screen reads; this module only turns their answers into JSON. Deciding a
+``library/browse.py`` and ``library/folders.py`` as JSON. Deciding a
 file (keep / unlink) is the existing ``POST /api/review/{id}/decide``.
 """
 
@@ -19,6 +19,8 @@ from pydantic import BaseModel, Field
 from bdnex import ratings
 from bdnex.library import Library, browse, bulk, folders, journal, labels, manual
 from bdnex.organizer import template as tpl
+from fastapi import APIRouter
+from bdnex.api.context import MAX_LIMIT, Context
 
 MAX_TICKED = 2000  # files one form may change (a bulk edit is checked first, then written in one go)
 LONG = 200  # a filter group with more values than this (authors, series) lists its biggest ones; `q` narrows it
@@ -214,7 +216,7 @@ def row_json(row) -> dict[str, Any]:
 def details_of(file: dict[str, Any], album: Optional[dict[str, Any]], cover_exists: bool = False) -> dict[str, Any]:
     """What the file says (its own tags, its pages, its size) and what the album says (the fields a wrong match shows in), for the pages
     that put the two side by side (Review, Library). ``file`` and ``album`` are library records."""
-    from bdnex.ui.describe import credit_list, credits_line
+    from bdnex.describe import credit_list, credits_line
 
     embedded = file.get("embedded") or {}
     changed = max([v for v in ((album or {}).get("changed_at"), file.get("changed_at")) if v], default=None)  # (when the album or the file last changed, as the filters read it)
@@ -258,7 +260,7 @@ class BulkChange(Files):
     restore: list[str] = []                # fields to put back to what the site says
     mark: Optional[bool] = None            # also confirm the files; left out: only when the form says which album they are (series, title, volume, kind)
     only_these: bool = False               # a file that shares its album with files outside the selection gets an album of its own first: only these change
-    version: str = ""                      # make each file another version of its album with this name (Noir et blanc, Dossier…), as the review screen's form does
+    version: str = ""                      # make each file another version of its album with this name (Noir et blanc, Dossier…)
 
 
 def _name_of(path: str) -> str:
@@ -266,7 +268,7 @@ def _name_of(path: str) -> str:
 
 
 def form_fields(one_album: bool = False) -> list[tuple[str, str, str]]:
-    """The fields the form offers for many files: what they share, and the few that differ file to file (as the review screen's form).
+    """The fields the form offers for many files: what they share, and the few that differ file to file.
     For files of ONE album every field is there (title, ISBN, pages, the date too): a value on many albums would be a mistake, on one it is the edit.
     The same for ONE file that has no album yet (nothing online): its title is what makes the album that is written by hand."""
     if one_album:
@@ -284,12 +286,16 @@ def targets_of(lib: Library, file_ids: list[int]) -> list[bulk.Target]:
     return targets
 
 
-def register(app, settings, guarded, library_dep, max_limit: int, can_change=None, jobs=None) -> None:
+def router(ctx: Context) -> APIRouter:
+    router = APIRouter()
+    settings, guarded, library, can_change, jobs = ctx.settings, ctx.guarded, ctx.library, ctx.can_change, ctx.jobs
+    max_limit = MAX_LIMIT
+
     strong = browse.strong_of(settings)
 
-    @app.get("/api/browse/tree", dependencies=guarded,
+    @router.get("/api/browse/tree", dependencies=guarded,
              summary="The folders of the collection, with what each needs (confirmed / doubtful / medium counts, green cyan orange red)")
-    def browse_tree(lib: Library = Depends(library_dep)):
+    def browse_tree(lib: Library = Depends(library)):
         # (this also starts the background look at the folders when the library has changed, except while a task runs: it is pure Python, takes the
         # interpreter from the page and from the task, and the library changes all the time then: the first tree after the task asks for it)
         checks, ready = CHECKS.get(settings, refresh=not (jobs is not None and (jobs.busy() or jobs.queued())))
@@ -297,8 +303,8 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         body = ANSWERS.get(settings, ("tree", strong, ready, CHECKS.version), lambda: json.dumps(tree(lib, strong, checks, ready), ensure_ascii=False).encode())
         return Response(content=body, media_type="application/json")
 
-    @app.post("/api/version-labels", dependencies=guarded,
-              summary="**Change:** remember a name for \"another version of this album\" (it is offered next time, here and in the review screen)")
+    @router.post("/api/version-labels", dependencies=guarded,
+              summary="**Change:** remember a name for \"another version of this album\" (it is offered next time)")
     def version_label_remember(body: VersionLabel, request: Request):
         can_change(request)
         with Library.for_settings(settings) as lib:
@@ -309,7 +315,7 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
             request.state.detail = {"name": labels.clean(body.name), "added": added}
             return {"added": added, "labels": labels.version_labels(settings, lib), "remembered": labels.remembered(lib)}
 
-    @app.post("/api/version-labels/forget", dependencies=guarded,
+    @router.post("/api/version-labels/forget", dependencies=guarded,
               summary="**Change:** stop offering a name you had remembered (the names of the configuration are changed in the settings)")
     def version_label_forget(body: VersionLabel, request: Request):
         can_change(request)
@@ -318,7 +324,7 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
             request.state.detail = {"name": labels.clean(body.name), "forgotten": gone}
             return {"forgotten": gone, "labels": labels.version_labels(settings, lib), "remembered": labels.remembered(lib)}
 
-    @app.post("/api/browse/folder-fine", dependencies=guarded,
+    @router.post("/api/browse/folder-fine", dependencies=guarded,
               summary="**Change:** say that a folder the tree marks *to check* is fine as it is (or look at it again)")
     def browse_folder_fine(body: FolderFine, request: Request):
         can_change(request)
@@ -327,24 +333,24 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         request.state.detail = {"folder": body.folder, "fine": body.fine}
         return {"folder": body.folder, "fine": body.fine}
 
-    @app.get("/api/browse/find", dependencies=guarded,
+    @router.get("/api/browse/find", dependencies=guarded,
              summary="Find files by a few letters, as fzf does (`gun t3`): the best 30, with their folder, album and colour, and every folder that holds a match")
-    def browse_find(q: str = "", limit: int = Query(30, ge=1, le=100), lib: Library = Depends(library_dep)):
+    def browse_find(q: str = "", limit: int = Query(30, ge=1, le=100), lib: Library = Depends(library)):
         from bdnex.library import find
 
         total, items, folders = find.search(lib, settings, q[:200], limit)
         return {"count": total, "items": items, "folders": folders}  # `folders`: those that hold a match, for the tree
 
-    @app.get("/api/browse/facets", dependencies=guarded,
+    @router.get("/api/browse/facets", dependencies=guarded,
              summary="The filters of the library browser: groups of values with the number of files for each")
     def browse_facets(group: str = Query("", description="one group only, all its values"), q: str = Query("", description="with `group`: values containing this text"),
                       scope: str = Query("", description="only the files added in this window (`last day`, `last 7 days`, `last 30 days`): the counts are of those files"),
-                      lib: Library = Depends(library_dep)):
+                      lib: Library = Depends(library)):
         if group and group not in browse.GROUPS:
             raise HTTPException(400, f"no filter group {group!r}")
         return {"groups": facet_groups(lib, strong, group or None, q, parse_scope(scope, settings.import_.unsorted or ""))}
 
-    @app.get("/api/browse/files", dependencies=guarded,
+    @router.get("/api/browse/files", dependencies=guarded,
              summary="The files of a selection: some folders, and filters `Group:value` (folders are alternatives, values of one group too, groups go together)")
     def browse_files(folder: list[str] = Query([], description="a stored folder, repeat for several"),
                      facet: list[str] = Query([], description="`Group:value`, repeat for several"),
@@ -352,7 +358,7 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
                      scope: str = Query("", description="only the files added in this window (`last day`, `last 7 days`, `last 30 days`)"),
                      sort: str = Query("", description="a column to order by: " + ", ".join(browse.SORTABLE) + " (default: the path)"),
                      desc: bool = Query(False, description="the other way round"),
-                     limit: int = Query(100, ge=1, le=max_limit), offset: int = Query(0, ge=0), lib: Library = Depends(library_dep)):
+                     limit: int = Query(100, ge=1, le=max_limit), offset: int = Query(0, ge=0), lib: Library = Depends(library)):
         selections = [("folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
         try:
             rows = browse.rows_for_many(lib, settings, selections, None, limit, offset, sort, desc)
@@ -363,9 +369,9 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         return {"count": rows.total, "offset": offset, "limit": limit, "items": [{**row_json(row), "favorite": row.file_id in hearts} for row in rows]}
 
 
-    @app.get("/api/browse/file/{file_id}", dependencies=guarded,
+    @router.get("/api/browse/file/{file_id}", dependencies=guarded,
              summary="What one file says (its tags, pages) next to what its album says: the details of the Library view's card")
-    def browse_file(file_id: int, lib: Library = Depends(library_dep)):
+    def browse_file(file_id: int, lib: Library = Depends(library)):
         file = lib.file_by_id(file_id)
         if file is None:
             raise HTTPException(404, f"no file {file_id}")
@@ -384,9 +390,9 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
                 "editions": {"count": len(options), "chosen": editions.name(chosen) if chosen else None, "chosen_id": str(chosen["id"]) if chosen else None,
                              "chosen_cover": bool(chosen and album and editions.cover_file(settings, album, chosen))}}  # (the card shows that edition's cover once it is on disk)
 
-    @app.get("/api/browse/ids", dependencies=guarded,
+    @router.get("/api/browse/ids", dependencies=guarded,
              summary="The ids of every file of a selection (to tick them all), at most 2000")
-    def browse_ids(folder: list[str] = Query([]), facet: list[str] = Query([]), q: str = Query(""), scope: str = Query(""), lib: Library = Depends(library_dep)):
+    def browse_ids(folder: list[str] = Query([]), facet: list[str] = Query([]), q: str = Query(""), scope: str = Query(""), lib: Library = Depends(library)):
         selections = [("folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
         try:
             rows = browse.rows_for_many(lib, settings, selections, None, MAX_TICKED, 0)
@@ -394,9 +400,9 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
             raise HTTPException(400, str(err)) from err
         return {"count": rows.total, "ids": [row.file_id for row in rows], "truncated": rows.total > len(rows)}
 
-    @app.post("/api/browse/bulk/form", dependencies=guarded,
+    @router.post("/api/browse/bulk/form", dependencies=guarded,
               summary="What the edit form for these files shows: the value they share for each field (null: they differ), their kind and numbers")
-    def bulk_form(body: Files, lib: Library = Depends(library_dep)):
+    def bulk_form(body: Files, lib: Library = Depends(library)):
         targets = targets_of(lib, body.file_ids)
         shared = bulk.shared(lib, [t.album_id for t in targets])
         files = []
@@ -415,8 +421,8 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
                 "kind": shared.get("kind"), "files": files, "version_labels": labels.version_labels(settings, lib), "version_labels_remembered": labels.remembered(lib), "path_fields": sorted(tpl.form_fields_used(settings.paths)), "series_hint": folders_of.pop() if len(folders_of) == 1 else "",
                 "restorable": any(manual.is_site_album(lib, t.album_id) for t in targets)}
 
-    @app.post("/api/browse/decide", dependencies=guarded,
-              summary="**Change:** confirm (`keep`) or `unlink` every ticked file, as the review screen's `k` and `u` on marked files")
+    @router.post("/api/browse/decide", dependencies=guarded,
+              summary="**Change:** confirm (`keep`) or `unlink` every ticked file")
     def bulk_decide(body: BulkDecision, request: Request):
         from bdnex.library import review_batch
 
@@ -443,7 +449,7 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         request.state.detail = {"files": result["done"], "answer": body.action}
         return result
 
-    @app.post("/api/browse/trash", dependencies=guarded,
+    @router.post("/api/browse/trash", dependencies=guarded,
               summary="**Change:** move every ticked file to the trash (restorable from the Trash page); a file of a copy-only source, or not on the disk, is left and named")
     def bulk_trash(body: Files, request: Request):
         from bdnex import trash
@@ -473,8 +479,8 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         request.state.detail = {"files": moved, "left": len(left)}
         return {"trashed": moved, "left": left[:20], "left_count": len(left)}
 
-    @app.post("/api/browse/bulk", dependencies=guarded,
-              summary="**Change:** set what the form changed on every ticked file, as the review screen's `E` (everything is checked first: one refusal writes nothing)")
+    @router.post("/api/browse/bulk", dependencies=guarded,
+              summary="**Change:** set what the form changed on every ticked file (everything is checked first: one refusal writes nothing)")
     def bulk_apply(body: BulkChange, request: Request):
         can_change(request)
         what = [*sorted(body.values), *(["kind"] if body.kind else []), *(["volumes"] if body.volumes or body.specials else []),
@@ -528,3 +534,5 @@ def register(app, settings, guarded, library_dep, max_limit: int, can_change=Non
         result = apply_all()
         request.state.detail = {"files": len(body.file_ids), "fields": sorted(body.values), "kind": body.kind, "changed": result["changed"], "version": body.version.strip()}
         return result
+
+    return router

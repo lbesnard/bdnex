@@ -16,10 +16,6 @@ logger = logging.getLogger(__name__)
 
 # What the adjustments after the title score are worth, in points of the 0-100 score (``match.volume_bonus`` and the other options override them).
 DEFAULT_WEIGHTS = {"volume_match": 5.0, "volume_mismatch": 15.0, "year_match": 2.0, "author_match": 3.0}
-VOLUME_MATCH_BONUS = DEFAULT_WEIGHTS["volume_match"]  # (kept for the code and tests that name them)
-VOLUME_MISMATCH_PENALTY = DEFAULT_WEIGHTS["volume_mismatch"]
-YEAR_MATCH_BONUS = DEFAULT_WEIGHTS["year_match"]
-AUTHOR_MATCH_BONUS = DEFAULT_WEIGHTS["author_match"]
 MIN_MARGIN = 10.0  # a first choice with another album this close behind is not sure
 SERIES_QUERY_CAP = 89.0  # matched on series + volume only: always ask, never apply silently
 NO_VOLUME_CAP = 85.0  # the file has a volume but the album has none (e.g. an album named like the series)

@@ -1,6 +1,5 @@
 """A question can wait for hours: its picture, a link to each candidate's page, the 'waiting' signal and the kept history."""
 
-import json
 import time
 
 import pytest
@@ -13,6 +12,7 @@ from api.test_web_questions import answer, conflicted, waiting  # noqa: E402
 from bdnex.api import jobs  # noqa: E402
 from bdnex.api.webprompter import WebPrompter  # noqa: E402
 from bdnex.importer.source import Candidate  # noqa: E402
+from bdnex.library.task_history import TaskHistory  # noqa: E402
 
 
 def png(width=40, height=60):
@@ -87,22 +87,17 @@ def test_the_overview_says_which_task_is_waiting_for_an_answer(env):
 
 def test_earlier_runs_survive_a_restart_and_a_run_cut_short_says_so(env, tmp_path):
     settings, book, album = env
-    store = tmp_path / "history.json"
+    store = tmp_path / "history.sqlite"
     first = jobs.JobManager(settings, store=store)
     job = first.start("check", {})
-    for _ in range(600):  # until the FILE says the run is over: the manager saves it after it sets the status, and this test then
-        try:              # rewrites the file, so a late save of the first manager (a slow machine) would clobber it
-            saved = json.loads(store.read_text())
-        except (OSError, ValueError):
-            saved = []
-        if any(r["id"] == job.id and r["status"] != "running" for r in saved):
+    history = TaskHistory(store)
+    for _ in range(600):  # until the HISTORY says the run is over: the manager saves it after it sets the status
+        saved = history.get(job.id)
+        if saved and saved["status"] not in ("running", "queued"):
             break
         time.sleep(0.05)
-    assert store.exists()
-    records = json.loads(store.read_text())
-    records.append({"id": 7, "command": "write", "label": "Write tags", "argv": [], "status": "running", "started": 1.0,
-                    "finished": None, "exit_code": None, "lines": ["working"]})
-    store.write_text(json.dumps(records))
+    history.save({"id": 7, "command": "write", "label": "Write tags", "argv": [], "status": "running", "started": time.time(),
+                  "finished": None, "exit_code": None, "lines": ["working"]})
     second = jobs.JobManager(settings, store=store)
     assert second.get(job.id).status in ("done", "failed") and second.get(7).status == "interrupted"
     assert "the server stopped while this was running" in second.get(7).lines[-1]
@@ -111,8 +106,7 @@ def test_earlier_runs_survive_a_restart_and_a_run_cut_short_says_so(env, tmp_pat
 
 def test_a_broken_history_file_is_ignored(env, tmp_path):
     settings, book, album = env
-    store = tmp_path / "history.json"
-    store.write_text("{ not json")
+    store = tmp_path / "history.sqlite"
+    store.write_text("{ not a database" * 20)
     assert jobs.JobManager(settings, store=store).all() == []
-    store.write_text(json.dumps([{"id": 1}]))
-    assert jobs.JobManager(settings, store=store).all() == []
+

@@ -2,22 +2,28 @@
 
 A beets-like library manager for French comics (Bédéthèque): SQLite library, `import` (match + fetch), `ls`, `write`/`move`/
 `repair`/`convert`, `edit`, `review`, `check`, `komga`, `serve` (web page + JSON API) and more (`bdnex --help`; the table of
-commands is `bdnex/ui/commands.py`). Python 3.11-3.13, run with **uv** (`uv run ...`). Docs: Sphinx in `docs/` (Read the Docs).
-About 1900 tests; the whole suite takes ~6 minutes, so run the tests of what you touched while working and everything before a PR.
+commands is `bdnex/commands.py`). **Two ways in: the command line (the core) and the web page**, which runs its commands. Python 3.11-3.13, run with **uv** (`uv run ...`). Docs: Sphinx in `docs/` (Read the Docs).
+About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests of what you touched while working and everything before a PR.
 
 ## Layout
-- `bdnex/ui/*_cmd.py`: one module per command, each with a `run(argv)`. **`ui/commands.py` is the one table of commands**
-  (name, module, summary, group): the usage text, the dispatch and the tab completion read it. `RENAMED` holds old names that
-  became options of another command (`recheck`, `reparse`, `relink`, `fields`, `mirror`). Shared UI: `prompts.py`, `keys.py`,
-  `color.py`, `results.py`, `context.py`, `output.py`, `examples.py` (the examples at the end of every `--help`).
+- `bdnex/ui/*_cmd.py`: one module per command, each with `build_parser()`, `execute(args, ...)` and a thin `run(argv, ...)`.
+  **`bdnex/commands.py` is the one table of commands** (name, module, summary, group): the usage text, the dispatch (`ui/dispatch.py`)
+  and the tab completion read it. A module that is only one option of a command is named after it (`import_reparse`, `relocate_find`,
+  `init_mirror`). Shared UI: `prompts.py`, `keys.py`, `color.py`, `results.py`, `context.py`, `output.py`, `examples.py` (the
+  examples at the end of every `--help`).
+- **The core never imports `bdnex.ui` or `bdnex.api`** (`library/`, `importer/`, `organizer/`, and the modules beside them;
+  `test/test_layers.py`). What both need lives in the core (`describe.py`, `pictures.py`, `library/edits.py`).
 - `bdnex/importer/`: `matching.py` (fuzzy), `ranker.py` (a learned second opinion on the candidates: it only reorders and asks, never raises a score; weights `conf/ranker.json`, `tools/rank_weights.py`), `folders.py` (series/versions/unclear), `pipeline.py`, `session.py` (the import loop,
-  split in `session_early.py`, `session_covers.py`, `session_vote.py`, `session_types.py`), `confirm.py`, `covers.py`,
-  `candidates.py`, `album_search.py`, `mirror.py`, `source.py` + `registry.py` (the source plugin contract,
+  split in `session_series.py`, `session_report.py`, `session_early.py`, `session_covers.py`, `session_vote.py`; its options are
+  `ImportOptions` in `session_types.py`), `confirm.py`, `covers.py`,
+  `candidates.py`, `album_search.py`, `mirror.py`, `source.py` + `registry.py` (the plugin contracts: matching sources, and sources you
+  give an address to, as `bdtheque.py` and `comicvine.py`;
   `docs/dev/plugins.md`), `bedetheque/` (the built-in source).
 - `bdnex/organizer/`: `organizer.py` (write/move/repair; `process` is a few small steps, keep it that way), `archive.py`
   (lossless CBZ/CBR/PDF), `comicinfo.py`, `template.py`. Also `bdnex/fileops.py` (see Safety rules), `bdnex/trash.py`, `versions.py`, `komga.py`, `parallel.py`.
-- `bdnex/library/`: `database.py`, `schema.py` (migrations), `query.py` (query language), `scan.py`, `health.py`, `recheck.py`,
-  `review_batch.py`. `bdnex/api/`: `bdnex serve`. `bdnex/config.py` + `bdnex/conf/bdnex.yaml` (every option and default; also
+- `bdnex/library/`: `database.py` (the `Library` class; its methods by topic in `store_paths.py`, `store_people.py`, `store_albums.py`,
+  `store_files.py`, `store_pages.py`), `schema.py` (migrations), `query.py` (query language), `scan.py`, `health.py`, `recheck.py`,
+  `review_batch.py`, `edits.py` (checking values typed by hand), `task_history.py`. `bdnex/api/`: `bdnex serve`. `bdnex/config.py` + `bdnex/conf/bdnex.yaml` (every option and default; also
   the source of the commented user file, `config_template.py`).
 - Generated or enforced: `docs/reference/commands.md` is generated (`uv run python -m bdnex.ui.cli_reference > docs/reference/commands.md`
   after any option change); `test_docs_in_sync` and `test_examples` fail when docs or examples drift from the code.
@@ -91,43 +97,40 @@ About 1900 tests; the whole suite takes ~6 minutes, so run the tests of what you
   question must be asked *before* the new file is built (see `_delete_wanted`); never add one after `_build`. `_independent` keeps files
   with the same destination out of the pool. A file is held whole in memory (PDFs can be hundreds of MB): `write.workers` caps it.
 
-## Match checking (`confirm`, `review`, `recheck`)
+## Match checking (`confirm`, `review`)
 - `confirm.assess(path, album, embedded)` weighs a file against its *complete* album: pure, offline, no file read. `confirm.judge` is the one
   place that decides (never re-implement it). Strong against = another volume, a "supplément" for a tome, the file's tags naming another
   series; weak = another year, unknown names in a `(group)`. The volume agreeing confirms nothing (the match was ranked on it).
   It runs when a page arrives (`ImportSession._confirm`) and over the library with `bdnex check --matches`.
 - **`bdnex review`** is the one command for doubtful matches (`--auto` settles by rule through `ui/verdicts.py`: `settle_verdicts` is the
-  one place that applies verdicts; it never touches a file the user chose). `--batch N` is a Textual screen (`ui/review_tui.py`) over
-  `library/review_batch.py`: keep the logic there and the screen thin; test it with Textual's pilot (`test/test_review_tui.py`). Nothing slow
-  runs in the screen's thread (workers with their own read-only `Library`; the screen's own library writes the decisions; downloads go
-  through `ui/review_fetch.DetailsQueue`). `bdnex ls --sitemap` / `--for FILE` and the screen's `o` are the same offline search
-  (`album_search.search_folded`).
-- **Going through the whole collection** (`review --batch`): `library/folders.py` (the tree: counts and colours from the `checked` mark, `inconsistent`,
-  `mark_reviewed`), `library/bulk.py` (one form for many files: `shared` / `apply`, checks first through `edit_cmd.doc_changes`, nothing written when
-  one value is refused), `library/twins.py` (files of one album: compare, trash, `make_main`, `keep_as_version`). The screen side is `ui/review_panels.py`
-  (`FolderTree`, `DuplicateScreen`, `BulkScreen`) and the mixin `ui/review_extras.py`; keys `f R D E K V`. A hidden `Input` still takes the focus
-  (disable it). `category` (`$category`) is a hand-set field apart from `kind`; `parent_id` + `relation` (`version` goes to the spare versions folder).
-  The left panel (folders / after a move / filters) reads `library/browse.py`: `rows_for` (one indexed query per selection, 1000 rows at most; never
-  weigh files one by one for a list), `plan` (where a move puts every file, ~0.1 ms each, in memory, updated from the albums that change), `facets`.
-  The table's columns are a registry in `ui/review_columns.py` (`COLUMN_TYPES`, `ColumnsMixin`: a new field = a row there, a `cell` branch and a sort key); the
-  view (columns, pane sizes, tab, `d` panel) is saved in `meta` under `review.view`. A mixin cannot use `@on`: name handlers `on_<message>`; a Textual app does
-  not receive its widgets' clicks (subclass the widget, see `ReviewTable`). Colours: a file is green when *you* confirmed it (the `checked` mark, any value but `unlink`), else cyan auto matched / orange medium match / red doubtful or no album (`browse.level_sql`: the import's score against `match.strong_threshold`, `files.review`); a folder takes its worst unconfirmed file. Two columns, not one: **Link** (bdnex's: how it was linked) and **Review** (yours). An unlink never confirms.
-  Schema v17 is indexes only. Long work runs in a worker with its own read-only `Library`.
-  A series / one-shot choice by hand is `Library.assign_series` / `make_oneshot` and is stored in the album's edits so a re-import keeps it.
+  one place that applies verdicts; it never touches a file the user chose). `bdnex ls --sitemap` / `--for FILE` and the web page's album
+  search are the same offline search (`album_search.search_folded`).
+- **Going through the whole collection** is the web page's Library, over `library/folders.py` (the tree: counts and colours from the
+  `checked` mark, `fine_folders` / `set_fine`, `to_check`), `library/browse.py` (`rows_for_many`: one indexed query per selection, 1000 rows at most,
+  never weigh files one by one for a list; `plan`: where a move puts every file; `facets`), `library/bulk.py` (one form for many files:
+  `shared` / `apply`, checks first through `edits.doc_changes`, nothing written when one value is refused) and `library/twins.py` (files of
+  one album: `same_album`, `own_album`, `keep_as_version`; the Duplicates page is `library/dupes.py`). `category` (`$category`) is a hand-set field apart from `kind`; `parent_id` +
+  `relation` (`version` goes to the spare versions folder). Colours: a file is green when *you* confirmed it (the `checked` mark, any value
+  but `unlink`), else cyan auto matched / orange medium match / red doubtful or no album (`browse.level_sql`: the import's score against
+  `match.strong_threshold`, `files.review`); a folder takes its worst unconfirmed file. Two columns, not one: **Link** (bdnex's: how it was
+  linked) and **Review** (yours). An unlink never confirms. A series / one-shot choice by hand is `Library.assign_series` / `make_oneshot`
+  and is stored in the album's edits so a re-import keeps it.
 - Aliases (`aliases: ["NAME = COMMAND  # WHY"]`, `commands.expand_alias`) are a shorter way to type a bdnex command, nothing else: never
   let one run a shell command. Every command needs rows in `ui/examples.py`.
 
 ## The web page (`bdnex/api/`)
 - FastAPI + plain static JS/CSS (`static/`, **no build step**, shipped in the wheel). Everything from the server goes through
   `textContent`, never `innerHTML`; the CSP forbids inline scripts (no `<script>` bodies, no `onclick=`).
+- **One style**: each topic is a module with `router(ctx) -> APIRouter`, listed in `ROUTES` in `app.py`; `context.Context` holds the
+  settings, the task queue and the guards (`guarded`, `changing`, `can_change`, `library`). `app.py` adds only the security layer.
 - Reading opens the library read-only. **Changing is off unless `api.allow_changes`**, then needs the token, the `X-Requested-With: bdnex`
-  header and a same-site `Origin` (`can_change` in `app.py`); a real change is logged (`protect` → `<library>.changes.jsonl`, `GET /api/history`).
-- Tasks are `jobs.SPECS`: a fixed list that runs the CLI `run(argv, out=...)` functions in a thread, one at a time per lane (`Spec.lane`: **site** = reaches the site through the page fetcher, **covers** = plain cover requests, **library** = the rest; the three go side by side, so a long page read never holds up a change of the library: `jobs.busy()` / `queued()` look at the library lane and at `exclusive` jobs). A task that acts on what the library holds (`Spec.exclusive`: write, move, convert, repair, undo, relocate, `komga-push`, an import that may move files, reset) waits until every lane is idle, jobs queued before it included, and nothing starts beside it: a new task of that kind is `exclusive=True`. Never an arbitrary
-  command line. A real run adds `--force`; previews use `-n`. **New web feature that writes = a new spec + tests**, a row in `COMMAND_OF` /
-  `EVERYTHING` in `test/api/test_jobs_match_the_cli.py` (it checks every flag a task builds against the command's `--help`), and the route
-  or task in `docs/guides/api.md`.
+  header and a same-site `Origin` (`can_change` in `context.py`); a real change is logged (`protect` → `<library>.changes.jsonl`, `GET /api/history`).
+- Tasks are `jobs.SPECS`: a fixed list that gives the commands their options **by name** (`ui/invoke.py`; never a command line to be parsed
+  back) and runs their `execute` in a thread, one at a time per lane (`Spec.lane`: **site** = reaches the site through the page fetcher, **covers** = plain cover requests, **library** = the rest; the three go side by side, so a long page read never holds up a change of the library: `jobs.busy()` / `queued()` look at the library lane and at `exclusive` jobs). A task that acts on what the library holds (`Spec.exclusive`: write, move, convert, repair, undo, relocate, `komga-push`, an import that may move files, reset) waits until every lane is idle, jobs queued before it included, and nothing starts beside it: a new task of that kind is `exclusive=True`. A real run adds `force`; previews use `pretend`. **New web feature that writes = a new spec + tests**, a row in `COMMAND_OF` /
+  `EVERYTHING` in `test/api/test_jobs_match_the_cli.py` (the line a task shows must read back as the options it passed), and the route
+  or task in `docs/guides/api.md`. Finished runs are kept in `<library>.tasks.sqlite` (`library/task_history.py`, `api.keep_tasks_days`).
 - A command's logic is a function the CLI and the API both call (`candidates.build_report`, `stats_cmd.summary`, `mark_cmd.apply_marks`,
-  `review_cmd.settle`, `edit_cmd.doc_changes`/`describe_changes`/`parse_assignments`): never a second copy, never validate a field twice.
+  `review_batch.settle`, `edits.doc_changes`/`describe_changes`/`parse_assignments`): never a second copy, never validate a field twice.
 - **Questions on the page**: `api/webprompter.py` replaces the four low-level prompts (`_select`, `_fuzzy`, `_text`, `_checkbox`) so a job
   can wait for an answer. Commands build their prompter with `prompts.new_prompter(...)`, never `InquirerPrompter(...)`; a new question goes
   through those four methods, not `inquirer.*`, and works with `fragments=None`.
@@ -174,6 +177,10 @@ About 1900 tests; the whole suite takes ~6 minutes, so run the tests of what you
 - Terminal pictures (kitty, iTerm2, tmux) cannot be verified without the user's terminal: say so honestly.
 
 ## Checks before a PR
+`test/integration/` runs the real `bdnex` program on a generated library of CBZ, CBR and PDF files (`world.py`): preview/write/move/again with
+the disk and the database checked after (`test_journey.py`), every GET route of the web page (`test_web_smoke.py`: a new route that needs a
+parameter it cannot make must be named in `NOT_ASKED`), and older schema versions opened and upgraded (`test_upgrade.py`). They are part of the normal run.
+
 A test that passes is not a test that checks: for logic that decides (matching, confirm, bulk, twins, the organizer, anything that writes) run
 `uv run python tools/mutation_check.py MODULE TEST_FILES... --n 60` (one deliberate bug at a time in a copy; a *survivor* is behaviour no test pins down: write the
 test, then check it fails when the bug is put back; no `-n` for its tests).

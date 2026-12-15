@@ -4,11 +4,11 @@ import json
 
 import pytest
 
-from bdnex.importer.session import ALREADY, PARTIAL, SKIPPED, ImportAborted
+from bdnex.importer.session import ALREADY, PARTIAL, ImportAborted
 from bdnex.ui.prompts import InquirerPrompter
 from helpers import ALBUM_URL, FakeWeb
 
-from .test_session import FILE, Bedetheque, Env, make_settings
+from .test_session import Bedetheque, Env, make_settings
 
 
 class Aborter:

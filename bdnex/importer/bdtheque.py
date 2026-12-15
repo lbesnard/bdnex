@@ -1,7 +1,7 @@
 """A second place to take an album from: a series page of bdtheque.com (``https://www.bdtheque.com/series/14922/le-pere-des-etoiles``).
 
 Not a matching source: bdnex has no list of its pages, so nothing here searches. It is for the file Bédéthèque does not know: the
-person gives the address of the page (the review screen's ``i``, ``bdnex import --album ADDRESS FILE``), the page is fetched with the
+person gives the address of the page (on the web page, or ``bdnex import --album ADDRESS FILE``), the page is fetched with the
 same fetcher as Bédéthèque's (``fetch``, its endpoints included), kept compressed in its own table (``bdtheque_pages``),
 and read into an ordinary library album with ``source = bdtheque``.
 
@@ -20,6 +20,7 @@ from typing import Callable, Optional
 
 from bs4 import BeautifulSoup
 
+from bdnex.importer.source import Offer, Proposal, link_file  # noqa: F401  (link_file: how a page read here is linked)
 from bdnex.library.models import AlbumInfo, SeriesInfo
 
 SOURCE = "bdtheque"
@@ -174,11 +175,36 @@ def create(library, settings) -> Bdtheque:
     return Bdtheque(library, build_fetcher(settings))
 
 
-def link_file(library, path: str, info: AlbumInfo) -> int:
-    """The album in the library and the file linked to it (a file the library does not know is registered, read once). Returns the album id."""
-    album_id = library.add_album(info)
-    if library.get_file(path) is None:
-        library.add_file(path, album_id)
-    library.set_file_album(path, album_id)
-    library.clear_review(path)
-    return album_id
+class Addresses:
+    """bdtheque.com as an :class:`~bdnex.importer.source.AddressSource`: the address of a series page is one album."""
+
+    name = SOURCE
+
+    def __init__(self, settings):
+        self.settings = settings
+
+    def claims(self, text: str) -> bool:
+        return is_address(text)
+
+    def canonical(self, text: str) -> str:
+        return canonical(text) or text
+
+    def propose(self, text: str, paths: list[str]) -> Proposal:
+        if len(paths) != 1:
+            raise ValueError("A bdtheque.com page is one album: tick one file.")
+        address = self.canonical(text)
+        info = self.album(address, paths[0])  # the page is fetched once and stored
+        label = f"{info.series.name + ' - ' if info.series else ''}{info.title}"
+        return Proposal(info.title, {paths[0]: Offer(address, label)})
+
+    def album(self, target: str, path: str) -> AlbumInfo:
+        """The volume is the one in the file's name. Its own writable library: slow when it fetches, run it in a thread."""
+        from bdnex.importer.folders import title_and_volume
+        from bdnex.library import Library
+
+        with Library.for_settings(self.settings) as library:
+            return create(library, self.settings).album_info(target, title_and_volume(path)[1])
+
+
+def create_addresses(settings) -> Addresses:
+    return Addresses(settings)

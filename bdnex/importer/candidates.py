@@ -13,7 +13,7 @@ from typing import Any, Optional
 from bdnex.importer import confirm, covers
 from bdnex.importer.matching import find_matches
 from bdnex.importer.registry import offline_settings, create_source
-from bdnex.ui.describe import label
+from bdnex.describe import label
 
 logger = logging.getLogger(__name__)
 

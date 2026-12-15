@@ -1,5 +1,5 @@
 "use strict";
-// The library browser: the review screen's folder tree, filters and table, on the page. Loaded after app.js, which holds the helpers
+// The library browser: the folder tree, the filters and the table. Loaded after app.js, which holds the helpers
 // (el, api, render, header, cover, label, canChange...). Everything from the server goes through textContent (the `el` helper).
 const STATUS_LEVEL = { done: "green", auto: "cyan", medium: "orange", problem: "red" };
 const LEVEL_HINT = { green: "confirmed", cyan: "auto matched", orange: "medium match", red: "doubtful or no album" };
@@ -37,7 +37,7 @@ function komgaButton(fileId) {
 }
 
 // What the toolbar's Actions menu offers for the ticked files (or the whole view): the tasks of the Tasks page that take "only these files" (`fileid:`
-// terms, which the review screen uses as well), like the review screen's Actions panel. A preview first for the ones that change something.
+// terms). A preview first for the ones that change something and have one.
 const ACTIONS = [
   { command: "write", icon: "✎", label: "Write the tags into the files", help: "`bdnex write`: the album's values go into each file's ComicInfo.xml. A CBZ is rewritten; a CBR or PDF becomes a CBZ next to the original, and the original goes to the trash. Nothing moves. A file whose tags are already right is left alone." },
   { command: "move", icon: "➜", label: "Write, convert and move", help: "`bdnex move` does three things, and only the ones a file needs: it writes the tags, converts a CBR or PDF to CBZ (the original goes to the trash), then puts the file where the `paths` template says. A CBZ whose tags are already right is only moved, not rebuilt. The preview says, for each file, what it would do. `bdnex undo` takes a run back.", asIs: true },
@@ -46,7 +46,9 @@ const ACTIONS = [
   { command: "komga-push", icon: "komga", label: "Send the metadata to Komga", help: "`bdnex komga push`: title, summary, credits and the rest, for the books Komga also holds (paired by file name and size). Only what differs is sent, and the fields sent are locked in Komga. No comic file is changed.", komga: true },
   { command: "komga-show", icon: "komga", label: "Compare with Komga", help: "`bdnex komga show`: what Komga holds next to what the library would send. Changes nothing.", komga: true },
   { command: "editions", icon: "◫", label: "Choose the edition by the cover (automatic)", help: "`bdnex check --editions --fix`: for the files whose album has several editions (the original and its reprints), the edition the file's cover looks like. The preview lists what would be chosen; a real run downloads the covers of the editions that are not on disk (a plain request each) and records the ones that clearly stand out. A file that already has an edition, or whose cover looks like none of them clearly, is left alone." },
-  { command: "reparse", icon: "↻", label: "Update the albums from their stored pages", help: "`bdnex reparse`: reads the saved album pages again (no download)." },
+  { command: "matches", icon: "≟", label: "Check the matches against their album pages", help: "`bdnex check --matches`: weighs each file's tags, volume, year, authors and folder against its album. The preview lists the ones that look wrong; a real run flags them for the Review page (and settles what `bdnex check --fix` settles). No comic file is changed." },
+  { command: "quality", icon: "◎", label: "Measure how sharp the files are", help: "`bdnex check --quality`: the dpi of the files that have none yet. It reads the files and stores a number; no comic file is changed.", noPreview: true },
+  { command: "reparse", icon: "↻", label: "Update the albums from their stored pages", help: "`bdnex import --reparse`: reads the saved album pages again (no download)." },
   { command: "update", icon: "⟲", label: "Read the changed files again", help: "`bdnex update`: files that another tool changed (size, checksum, pages, damage)." },
   // not a task: the ticked files go to the trash folder at once (after a question), and the Trash page restores them. Only ticked files: never "the whole view".
   { command: "trash", icon: "🗑", label: "Move to the trash", help: "Moves the ticked files to the trash folder (restore them from the Trash page). A file of a source that is only copied from is never touched.", trash: true },
@@ -86,7 +88,8 @@ function actionDialog(action, ids, what, truncated) {
       formats || only || withReview ? el("div", { class: "row" }, formats, only ? el("label", {}, "Send ", only) : null,
         withReview ? el("label", { class: "tick" }, withReview, " also the files whose match waits for a review") : null) : null,
       el("div", { class: "row d-actions" },
-        el("button", { type: "button", onclick: () => run(true) }, writes ? "Preview" : "Run"), writes ? real : null), out));
+        el("button", { type: "button", disabled: !!action.noPreview && !canChange(), onclick: () => run(!action.noPreview) }, writes && !action.noPreview ? "Preview" : "Run"),
+        writes && !action.noPreview ? real : null), out));
   if (!dialog.open) dialog.showModal();
 }
 
@@ -150,12 +153,19 @@ function layoutRow(row) {
 }
 // a menu left open closes when you press elsewhere
 document.addEventListener("click", e => document.querySelectorAll("details.more-menu[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
+// A menu drops down leftwards from its button; where that would put it off the screen (a button at the left of a phone) it goes rightwards instead.
+document.addEventListener("toggle", e => {
+  const menu = e.target.matches && e.target.matches("details.actions") && e.target.open && e.target.querySelector(":scope > .menu");
+  if (!menu) return;
+  menu.style.left = menu.style.right = "";
+  if (menu.getBoundingClientRect().left < 8) { menu.style.left = "0"; menu.style.right = "auto"; }
+}, true);  // (`toggle` does not bubble)
 const dot = level => el("span", { class: "lv-dot lv-bg-" + level, title: LEVEL_HINT[level] || level });
 
 // route() asks this first when the address is the Library's: the open page puts a Back / Forward step in place (see `restore`)
 // The choice of the name of a version ("Noir et blanc", "Autres couleurs"…), the same in every place that makes one: the names of the list (the
 // configuration's, and the ones people chose to remember: marked ★), "another name…", what the title will read, and, for a name that is not in the
-// list, a box to remember it for next time (the review screen offers the same list). `none`: the label of a first choice that means "not a version".
+// list, a box to remember it for next time. `none`: the label of a first choice that means "not a version".
 function versionControl({ labels = [], remembered = [], base = "", none = null }) {
   let known = new Set(), kept = new Set();
   const select = el("select", { "aria-label": "Version of the album" });
@@ -214,7 +224,7 @@ function versionControl({ labels = [], remembered = [], base = "", none = null }
 // The Library and the Duplicates page each pass their own, so a dialog works on top of either, and closing it leaves the page as it was.
 function libraryDialogs(host) {
   const { state, status, reloadAll, drawTable, drawBar, followOperation, followJob } = host;
-  // ---------------------------------------------------------------- one form for the ticked files (the review screen's E)
+  // ---------------------------------------------------------------- one form for the ticked files
   async function bulkDialog(ids) {
     const dialog = $("#dialog");
     let form;
@@ -421,7 +431,7 @@ function libraryDialogs(host) {
       if (box) box.forEach(b => b.addEventListener("change", go));  // a tick box asks again
       return [el("form", { class: "row", onsubmit: e => { e.preventDefault(); go(); } }, input, el("button", { class: "primary", type: "submit" }, "Search")), list];
     };
-    // what the album list search looks in, as the screen's tick boxes: the series (a series gives each file its volume) and the albums (one book)
+    // what the album list search looks in: the series (a series gives each file its volume) and the albums (one book)
     const showSeries = el("input", { type: "checkbox", checked: true }), showAlbums = el("input", { type: "checkbox", checked: true });
     const likely = el("div", { class: "hits" }, thinking("Looking for the likely albums…"));
     if (!many) api("/api/browse/candidates", { params: { file_id: ids[0] } }).then(got => likely.replaceChildren(...(got.items.length ? got.items.map(c =>
@@ -438,7 +448,7 @@ function libraryDialogs(host) {
       !many ? section("Likely albums", el("p", { class: "hint" }, "What the matcher thinks, best first, with the score."), likely) : null,
       section("Search the album list", el("p", { class: "hint" }, "Offline, over every series and album of Bédéthèque: words in any order, a typo is forgiven. A series gives each file its volume; an album is just that one book."),
         el("div", { class: "row" }, el("label", { class: "tick" }, showSeries, " Series"), el("label", { class: "tick" }, showAlbums, " Albums")),
-        ...search("series, title…", "/api/albumlist/search", h => hitRow(h, h.type === "series" ? "series" : ""),
+        ...search("series, title…", "/api/albumlist/search", h => hitRow(h, h.about || ""),
           // as words: api() leaves a `false` out, and the server's default for `albums` is on
           () => ({ series: String(showSeries.checked), albums: String(showAlbums.checked) }), [showSeries, showAlbums], guess)),
       section("An address or a number", el("p", { class: "hint" }, "Bédéthèque: an album's page or number, or a series page (the files get their volumes). bdtheque.com: a series page. Comic Vine: an issue, or a volume (needs `comicvine.api_key`)."),
@@ -519,7 +529,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   // The toolbar sticks under the page's top bar and paints a band above itself so the list does not show there. That band must only exist while it
   // sticks: otherwise (a small screen, a toolbar of several lines) it covers the search and the chips just above it. A mark before the bar tells which.
   const barMark = el("div", { class: "lib-bar-mark", "aria-hidden": "true" });
-  if (typeof IntersectionObserver !== "undefined") new IntersectionObserver(([e]) => bar.classList.toggle("stuck", !e.isIntersecting && e.boundingClientRect.top < (e.rootBounds ? e.rootBounds.top : 48)), { rootMargin: "-48px 0px 0px 0px" }).observe(barMark);  // (it fires once, when the mark crosses the edge 48 px down: compared with that edge, not with 0, which a gradual scroll never reaches at that moment)
+  if (typeof IntersectionObserver !== "undefined") new IntersectionObserver(([e]) => bar.classList.toggle("stuck", !e.isIntersecting && e.boundingClientRect.width > 0 && e.boundingClientRect.top < (e.rootBounds ? e.rootBounds.top : 48)), { rootMargin: "-48px 0px 0px 0px" }).observe(barMark);  // (it fires once, when the mark crosses the edge 48 px down: compared with that edge, not with 0, which a gradual scroll never reaches at that moment)
   // (a phone only: the button that opens the folders drawer; it lives in the toolbar, which stays in view while the list scrolls)
   const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, scoped ? "\u2630 Filters" : "\u2630 Folders and filters");
 
@@ -777,7 +787,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   // small or large icons: the file's first page as a thumbnail (the browser loads the ones in sight only)
   function drawGrid() {
     const width = state.view === "small" ? 200 : 360;
-    const tiles = state.items.map((item, index) => el("div", { class: "tile" + (state.current === item ? " current" : ""), title: [item.name, item.album].filter(Boolean).join(" — "),
+    const tiles = state.items.map((item, index) => el("div", { class: "tile" + (state.current === item ? " current" : "") + (state.ticked.has(item.file_id) ? " ticked" : ""), title: [item.name, item.album].filter(Boolean).join(" — "),
         onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
@@ -792,9 +802,9 @@ async function drawLibrary(params, page = { id: "library" }) {
     if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); drawBar(); return; }  // (the bar too: it still said "Tick all 25")
     if (state.view === "compare") { drawCompare(); return; }
     if (state.view !== "details") { drawGrid(); return; }
-    const rows = state.items.map((item, index) => el("tr", { class: state.current === item ? "current" : "", onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
+    const rows = state.items.map((item, index) => el("tr", { class: [state.current === item ? "current" : "", state.ticked.has(item.file_id) ? "ticked" : ""].join(" ").trim(), onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("td", { onclick: e => { if (!modified(e)) e.stopPropagation(); } }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
-        onclick: e => tick(index, e.target.checked, e.shiftKey) })),
+        onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } })),  // (or the row takes it as a second click)
       el("td", {}, dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted)),
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
       el("td", {}, heart(item, drawTable), formatBadge(item.format), " ", item.corrupted ? brokenMark() : null, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
@@ -907,9 +917,16 @@ async function drawLibrary(params, page = { id: "library" }) {
   }
   function drawBar() {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
+    // "show only the ticked" hides the other rows (the list itself is unchanged); with nothing ticked there is nothing to show, so it ends
+    if (!n) state.onlyTicked = false;
+    table.classList.toggle("only-ticked", !!state.onlyTicked);
+    const unloaded = state.onlyTicked ? n - state.items.filter(i => state.ticked.has(i.file_id)).length : 0;
     setRow(bar, [panelButton,
       el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, also the ones not loaded yet" }, `Tick all ${state.count}`),
       el("button", { disabled: !n, onclick: () => { state.ticked.clear(); drawTable(); }, title: "Untick every file" }, "Clear ticks"),
+      el("button", { disabled: !n, "aria-pressed": state.onlyTicked ? "true" : "false", title: "Hide the rows that are not ticked, to look over your choice before acting on it",
+        onclick: () => { state.onlyTicked = !state.onlyTicked; drawBar(); } }, state.onlyTicked ? "Show all again" : "Show only the ticked"),
+      unloaded > 0 ? el("span", { class: "hint" }, `${unloaded} more ticked further down: "Show more" loads them`) : null,
       state.search ? el("button", { disabled: !state.count || !canChange(), title: "Open the form for every file of this search at once: set the series, the collection, the publisher… on all of them",
         onclick: async () => { state.ticked.clear(); await tickAll(); if (state.ticked.size) bulkDialog([...state.ticked]); } }, `Edit all ${state.count} of this search…`) : null,
       // the two are exclusive (both would list everything): ticking one unticks the other
@@ -925,7 +942,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       n ? el("button", { disabled: !canChange(), busy: "Starting…",
         title: canChange() ? "Look for the album of every ticked file again, as an import does: sure matches are applied, unsure ones are decided by their covers. Files you confirmed or matched yourself are left alone. No comic file is changed." : "Read-only server: `api.allow_changes` lets you do this",
         onclick: () => matchAgain([...state.ticked]) }, `Match the ${n} ticked again`) : null,
-      n ? el("button", { class: "keep", disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green, as the review screen's k on marked files",
+      n ? el("button", { class: "keep", disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green",
         onclick: () => decideTicked("keep") }, `Confirm the ${n} ticked`) : null,
       n ? el("button", { disabled: !canChange(), title: "Remove the match with the online album (Bédéthèque): for a file that was matched to the wrong book. It stays on disk and in the library, with no album, and is not matched again by itself",
         onclick: async () => (await askYes(`Remove the match of the ${n} ticked file(s) with their online albums (they were the wrong books)? The files stay on disk, with no album.`, "Unlink", true)) && decideTicked("unlink") }, `Unlink the ${n} ticked`) : null,
@@ -1183,7 +1200,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       : el("p", { class: "hint" }, "No file looks like that."),
       data.count > data.items.length ? el("p", { class: "hint" }, `${data.count - data.items.length} more: type more letters`) : null);
     findList.hidden = false;
-    state.treeFilter = new Set(data.folders || []); treeToggled.clear();  // the folders hide the ones with no match, as the review screen's find
+    state.treeFilter = new Set(data.folders || []); treeToggled.clear();  // the folders hide the ones with no match
     if (state.tab !== "folders") { state.tab = "folders"; pickHint.hidden = false; treeBox.hidden = false; filterBox.hidden = true; tabs.replaceChildren(...tabButtons()); }
     drawTree(tree);
   };

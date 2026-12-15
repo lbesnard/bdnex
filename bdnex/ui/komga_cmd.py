@@ -14,7 +14,7 @@ from bdnex.ui import color, context, results
 from bdnex.ui.output import add_pretend, add_verbosity, setup_logging
 
 
-def run(argv: list[str], out=sys.stdout, prompter=None, session=None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex komga", description=__doc__,
         epilog="Komga does not read the ComicInfo.xml inside a PDF, so `push` is how a PDF gets its title, summary, "
@@ -40,7 +40,6 @@ def run(argv: list[str], out=sys.stdout, prompter=None, session=None) -> int:
     parser.add_argument("--keep-locked", action="store_true",
                         help="push: leave alone a field that is locked in Komga and differs (by default every field that differs is "
                              "sent: a lock only keeps a Komga rescan from replacing a value, and bdnex's own earlier push set it)")
-    parser.add_argument("--overwrite-locked", action="store_true", help=argparse.SUPPRESS)  # the old flag: now what push does anyway
     parser.add_argument("--library", action="append", metavar="NAME",
                         help="scan: the Komga library to scan, by name or id (repeat for several; default: komga.scan_libraries, "
                              "else the one that holds your collection)")
@@ -52,7 +51,16 @@ def run(argv: list[str], out=sys.stdout, prompter=None, session=None) -> int:
     parser.add_argument("-y", "--yes", action="store_true", help="push: do not ask for confirmation")
     add_pretend(parser, "be sent to Komga (push)")
     add_verbosity(parser)
-    args = parser.parse_intermixed_args(argv)  # `push -y series:x` and `push series:x -y`, on every Python
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout, prompter=None, session=None) -> int:
+    return execute(build_parser().parse_intermixed_args(argv), out=out, prompter=prompter, session=session)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout, prompter=None, session=None) -> int:
+    """``komga`` with its options already read (the web page's tasks call this)."""
+    parser = build_parser()
     setup_logging(args.verbose)
     try:
         args.wanted = _wanted(args.fields)

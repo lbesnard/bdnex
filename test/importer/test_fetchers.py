@@ -435,7 +435,6 @@ def test_covers_and_sitemaps_go_one_at_a_time_through_the_direct_channel_with_it
 
 
 def test_the_source_adds_no_pause_before_a_cover_the_scheduler_paces():
-    from bdnex.importer.bedetheque import bedetheque
 
     slept = []
     source = Bedetheque(Library(":memory:"), fetch=lambda url: b"", sleep=slept.append)

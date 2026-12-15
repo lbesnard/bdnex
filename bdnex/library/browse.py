@@ -1,6 +1,6 @@
 """Find files fast, by folder, by where `bdnex move` would put them, or by a facet (state, kind, category, genre, author, series...).
 
-Everything the review screen's left panel shows comes from here, in one query each (the indexes of schema v17 make a facet a lookup):
+Everything the Library's left panel shows comes from here, in one query each (the indexes of schema v17 make a facet a lookup):
 
 * :func:`rows_for`: the rows of a selection, built by one join, no file read and no page parsed: a few thousand rows in well under a second.
 * :func:`plan`: the destination of every file (a template render is ~0.1 ms, so 17 000 files take ~2 s: run it in the background).
@@ -15,14 +15,14 @@ from __future__ import annotations
 import bisect
 import json
 import os
-from typing import Any, Optional
+from typing import Optional
 
 from bdnex import ratings
 from bdnex import quality as _quality
 from bdnex.library import inherit
 from bdnex.library.review_batch import CHECKED, Batch, Row, folder_of
 
-LIMIT = 50  # rows to a page by default (the screen passes its batch size): `n` and `b` turn the pages
+LIMIT = 50  # rows to a page by default (a caller says how many it wants)
 NONE = "(none)"
 
 # -- the two ideas a file has: how it was linked (bdnex's) and whether you confirmed it (yours), and the colour they make
@@ -113,12 +113,6 @@ def link_sql(strong: float) -> str:
     import recorded no score; it is most of a library that was matched with ``--album``), ``auto matched`` (the import's score is strong) or ``medium match``."""
     return (f"(CASE WHEN f.album_id IS NULL THEN 'no album' WHEN a.source = 'manual' THEN 'manual' WHEN f.review IS NOT NULL THEN 'doubtful' "
             f"WHEN {SCORE_SQL} IS NULL THEN 'manual' WHEN {SCORE_SQL} >= {float(strong)} THEN 'auto matched' ELSE 'medium match' END)")
-
-
-def link_of_file(library, file_id: int, strong: float) -> tuple[str, Optional[float]]:
-    """``(link word, import score)`` of one file as the library says now (after a link, a fetch): the same SQL as the lists."""
-    row = library.conn.execute(f"SELECT {link_sql(strong)}, {SCORE_SQL} {JOINS} WHERE f.id = ?", (file_id,)).fetchone()
-    return (row[0], row[1]) if row else ("no album", None)
 
 
 def settled_by_you(library, file_ids: list[int], strong: float) -> set[int]:
@@ -230,14 +224,14 @@ def facets(library, strong: float = 90.0, scope: Optional[str] = None) -> dict[s
 
 
 class Stopped(Exception):
-    """The caller asked a long calculation to stop (the screen is closing): nothing more is worked out."""
+    """The caller asked a long calculation to stop (nobody waits for it any more): nothing more is worked out."""
 
 
 def plan(library, settings, only: Optional[set[int]] = None, files: Optional[list[int]] = None, stop=None) -> dict[int, str]:
     """``{file id: where `bdnex move` would put it}``, relative to the collection and with the extension it would have. Offline and read-only;
     a file the template refuses or that needs a question (a missing field) is left out. ``only``: the album ids to work out (after an edit);
     ``files``: just these file ids (the rows of a page: a few milliseconds, so a page never waits for the plan of the whole library).
-    ``stop``: called now and then; when it says yes, :class:`Stopped` is raised (quitting the screen must not wait for the whole plan)."""
+    ``stop``: called now and then; when it says yes, :class:`Stopped` is raised (stopping must not wait for the whole plan)."""
     from bdnex.organizer.organizer import FileResult, Organizer, _Deferring
 
     organizer = Organizer(library, settings, prompter=_Deferring(), pretend=True)
@@ -266,23 +260,12 @@ def plan(library, settings, only: Optional[set[int]] = None, files: Optional[lis
     return found
 
 
-def plan_counts(planned: dict[int, str], levels: dict[int, str]) -> dict[str, list[int]]:
-    """``{planned folder: [files, confirmed, red, orange, cyan]}``, the shape ``folders.build`` reads: the tree of where a move would put things."""
-    counts: dict[str, list[int]] = {}
-    slot = {"green": 1, "red": 2, "orange": 3, "cyan": 4}
-    for file_id, dest in planned.items():
-        entry = counts.setdefault(os.path.dirname(dest), [0, 0, 0, 0, 0])
-        entry[0] += 1
-        entry[slot.get(levels.get(file_id, "cyan"), 4)] += 1
-    return counts
-
-
 def checked_ids(library) -> set[int]:
     return {r[0] for r in library.conn.execute("SELECT file_id FROM file_attrs WHERE key = ? AND value != 'unlink'", (CHECKED,))}
 
 
 def _label(row) -> Optional[str]:
-    from bdnex.ui.describe import label
+    from bdnex.describe import label
 
     if row["album_id"] is None:
         return None
@@ -336,11 +319,6 @@ def fill_destinations(library, settings, rows) -> None:
         return
     for row in missing:
         row.dest = found.get(row.file_id, "")
-
-
-def rows_for(library, settings, kind: str, value: Any, planned: Optional[dict[int, str]] = None, limit: int = LIMIT, offset: int = 0) -> Batch:
-    """The rows of one selection (``limit`` of them from ``offset``, in path order); ``.total`` is how many there are in all."""
-    return rows_for_many(library, settings, [(kind, value)], planned, limit, offset)
 
 
 def _planned_rows(library, ids: list[int], planned: dict[int, str], limit: int, offset: int = 0, strong: float = 90.0) -> Batch:

@@ -1,6 +1,6 @@
 """Keep the whole catalogue of the source in the library: every album page, its series page and its cover.
 
-``bdnex mirror``. The album list (the sitemaps) says what exists; the library says what is already here. What is missing
+``bdnex init --mirror``. The album list (the sitemaps) says what exists; the library says what is already here. What is missing
 (or only matched, its page never read) is fetched through the same page queue as an import (several endpoints at once,
 the polite delay of each request), the album is built from the stored pages and its cover is saved as a file. Only the calling
 thread touches SQLite. Nothing is lost when it stops: the library is the state, so the next run goes on with what is left.

@@ -15,17 +15,10 @@ from typing import Optional
 
 from bdnex.importer.matching import Match, query_from_filename
 from bdnex.importer.session import GoBack, ImportAborted, NeedsTerminal, SkipFolder
-from bdnex.importer.source import Candidate
+from bdnex.importer.source import Candidate, display_name
 from bdnex.library.query import fold
+from bdnex import pictures
 from bdnex.ui import color, keys as ui_keys, thumbnail
-
-
-def display_name(candidate: Candidate) -> str:
-    """A readable title for a candidate: the words of its page address, or its normalised name."""
-    slug = candidate.url.rsplit("/", 1)[-1]
-    if slug.startswith("BD-") and slug.endswith(".html"):
-        return re.sub(r"-\d+$", "", slug[3:-5]).replace("-", " ")
-    return candidate.name
 
 
 FUZZY_POOL = 2000  # albums offered to the Python fuzzy prompt: its engine is too slow for the whole list
@@ -384,7 +377,7 @@ class InquirerPrompter:
         print(f"  why flagged  {color.paint(reason, 'yellow', on)}")
         if file_cover and album_cover:
             print(f"  {color.paint('left: the file', 'dim', on)}   {color.paint('right: the album on the site', 'dim', on)}")
-            both = thumbnail.pair(file_cover, album_cover)
+            both = pictures.pair(file_cover, album_cover)
             if both:
                 self._draw_image(both)
         elif not album_cover:

@@ -2,6 +2,7 @@
 
 import base64
 import io
+import os
 import types
 import zipfile
 
@@ -11,6 +12,7 @@ from InquirerPy import inquirer
 from bdnex.importer.matching import Match
 from bdnex.importer.session import GoBack, ImportAborted
 from bdnex.importer.source import Candidate
+from bdnex import pictures
 from bdnex.ui import color, prompts, thumbnail
 from bdnex.ui.prompts import InquirerPrompter, bind_open, bind_shortcuts, shortcut
 
@@ -170,7 +172,7 @@ def test_the_setting_and_the_environment_can_force_or_forbid():
 
 
 def test_a_picture_is_scaled_and_keeps_its_shape():
-    result = thumbnail.small_png(png(1, size=(300, 450)))
+    result = pictures.small_png(png(1, size=(300, 450)))
     assert result is not None
     data, width, height = result
     assert data.startswith(b"\x89PNG") and (width, height) == (360, 540)
@@ -178,11 +180,11 @@ def test_a_picture_is_scaled_and_keeps_its_shape():
 
 
 def test_something_that_is_not_an_image_gives_no_picture():
-    assert thumbnail.small_png(b"not an image") is None and thumbnail.small_png(b"") is None
+    assert pictures.small_png(b"not an image") is None and pictures.small_png(b"") is None
 
 
 def test_the_kitty_sequence_is_chunked_and_silent():
-    data = thumbnail.small_png(png(1, size=(300, 450)))[0]
+    data = pictures.small_png(png(1, size=(300, 450)))[0]
     sequence = thumbnail.escape(data, thumbnail.KITTY, 14, 10)
     pieces = sequence.split("\x1b\\")[:-1]
     assert len(pieces) > 1 and all(p.startswith("\x1b_G") for p in pieces)
@@ -194,7 +196,7 @@ def test_the_kitty_sequence_is_chunked_and_silent():
 
 
 def test_the_iterm2_sequence():
-    data = thumbnail.small_png(png(1, size=(300, 450)))[0]
+    data = pictures.small_png(png(1, size=(300, 450)))[0]
     sequence = thumbnail.escape(data, thumbnail.ITERM2, 14, 10)
     assert sequence.startswith("\x1b]1337;File=inline=1;width=14;height=10;preserveAspectRatio=1:") and sequence.endswith("\x07")
     assert base64.b64decode(sequence.split(":", 1)[1][:-1]) == data
@@ -233,7 +235,7 @@ def cbz(tmp_path, name="Foo - T01.cbz"):
 def test_the_first_page_of_the_file_is_what_is_shown(tmp_path, monkeypatch):
     shown = []
     monkeypatch.setattr(prompts.thumbnail, "protocol", lambda setting="auto", *a, **k: thumbnail.KITTY)
-    monkeypatch.setattr(prompts.shutil, "get_terminal_size", lambda fallback=(80, 24): types.SimpleNamespace(columns=200))
+    monkeypatch.setattr(prompts.shutil, "get_terminal_size", lambda fallback=(80, 24): os.terminal_size((200, 24)))  # (a real one: pytest's own `-v` output asks too)
     monkeypatch.setattr(prompts.thumbnail, "draw", lambda picture, *a, **k: shown.append(picture))
     prompter = InquirerPrompter(None)
     prompter._thumbnail(cbz(tmp_path))
@@ -370,8 +372,8 @@ def test_the_series_question_has_coloured_keys_like_the_match_question(monkeypat
 
 def test_two_covers_become_one_picture_side_by_side():
     left, right = png(1, size=(200, 300)), png(2, size=(300, 300))
-    both = thumbnail.pair(left, right, height=100, gap=10)
+    both = pictures.pair(left, right, height=100, gap=10)
     import pymupdf
     pixmap = pymupdf.Pixmap(both)
     assert pixmap.height == 100 and pixmap.width == 67 + 10 + 100  # each scaled to the same height
-    assert thumbnail.pair(left, b"not an image") is None
+    assert pictures.pair(left, b"not an image") is None

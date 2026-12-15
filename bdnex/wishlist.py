@@ -2,7 +2,7 @@
 
 A wanted album is an album record of the library, with no file, carrying the album mark ``wanted`` (its value is the day it was added). That is all
 it is, so ``attr:wanted`` finds them in any query, an undo takes an addition back, and the album is not swept away as unused. When a file is linked
-to the album, whatever way (an import, the page, the review screen) the wish is granted and the mark goes: two triggers of the schema do it.
+to the album, whatever way (an import, the page, a review) the wish is granted and the mark goes: two triggers of the schema do it.
 
 The logic is here, once: the command and the web page both call it.
 """
@@ -112,7 +112,7 @@ def remove(library: Library, album_id: int) -> bool:
 
 
 def label(library: Library, album_id: int) -> str:
-    from bdnex.ui.describe import label as describe
+    from bdnex.describe import label as describe
 
     return describe(library.get_album(album_id) or {})
 
@@ -120,7 +120,7 @@ def label(library: Library, album_id: int) -> str:
 def _all(library: Library) -> list[dict[str, Any]]:
     """Every wished album with what the library says of it, in three queries (a wishlist can hold thousands): the album list's own search for the fields,
     one for the days, one for the genres and the covers."""
-    from bdnex.ui.describe import label as describe
+    from bdnex.describe import label as describe
 
     conn = library.conn
     added = {r[0]: r[1] for r in conn.execute("SELECT album_id, value FROM album_attrs WHERE key = ?", (MARK,))}

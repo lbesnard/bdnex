@@ -35,8 +35,7 @@ options:
                    1: one by one); default: `fetch.parallel`
   -n, --pretend    show what would be fetched by --mirror: how many albums and covers
                    are missing, and about how much room they take; change nothing
-  --yes            with --mirror: do not ask before fetching (a script, or the old
-                   `bdnex mirror`)
+  --yes            with --mirror: do not ask before fetching (for a script)
   -v, --verbose    more detail: -v what is decided and why (every file), -vv how
                    (reads, cache, requests, threads), -vvv everything, libraries and
                    SQL included
@@ -126,9 +125,9 @@ options:
   --album ADDRESS|NUMBER
                         use this Bédéthèque album for the one file given (its page
                         address, or its number), or the album of a bdtheque.com series
-                        page (its address), instead of searching: nothing is asked,
-                        and a file already imported is redone. `bdnex candidates`
-                        finds the numbers
+                        page or a Comic Vine issue (its address), instead of
+                        searching: nothing is asked, and a file already imported is
+                        redone. `bdnex candidates` finds the numbers
   --keep-both           with --album: link the file even when the album already has
                         another file; this one becomes a spare version (`bdnex
                         duplicates`). Only the library changes, no file is touched
@@ -237,14 +236,12 @@ Examples:
 Go through the doubtful matches: one by one with both covers, or settled by rule with --auto.
 
 ```text
-usage: bdnex review [-h] [--list] [--json] [--auto] [--batch N] [--continue]
-                    [--duplicates] [--unmatched] [--no-tree] [--all] [--again]
-                    [--candidates N] [--no-cover] [-y] [-n] [-v] [--log-file PATH]
+usage: bdnex review [-h] [--list] [--json] [--auto] [--candidates N] [--no-cover] [-y]
+                    [-n] [-v] [--log-file PATH]
                     [query ...]
 
 ``bdnex review``: the flagged matches, one file at a time in the terminal, both covers
-side by side. The screen (folders, filters, bulk edits) is `bdnex` alone, or `--batch
-N`.
+side by side.
 
 positional arguments:
   query            only these files, same terms as `bdnex ls --files` (e.g.
@@ -263,28 +260,6 @@ options:
                    the file's (see --candidates), else unlinked (`bdnex import
                    --skipped --auto=all` decides them again); the ones nothing
                    confirms or contradicts are left as they are
-  --batch N        the size of a batch in the review screen (default 50): the next N
-                   files to check: file, folder, album now, match score, cover score;
-                   keep, unlink or pick another album from the album list. Every
-                   decision is saved at once and the files checked are not shown
-                   again: run it again to continue; a query limits the files, as in
-                   `bdnex ls --files`
-  --continue       open the review screen where you left it: the folder or filters you
-                   were looking at, the page, the sort, the find boxes, the ticks and
-                   the query (the columns and panes are always kept). Options you type
-                   now win over the saved ones
-  --duplicates     open the review screen on its duplicates screen (`G`): every group
-                   of files that look like one book, one at a time; answer each file
-                   (keep, spare version, another version, trash), then Enter. `bdnex
-                   duplicates --review` is the same
-  --unmatched      in the screen: also the files that have no album
-  --no-tree        in the screen: start with the left panel hidden (`f` shows it; the
-                   screen remembers how you left it)
-  --all            in the screen: every file of the query, not only the doubtful ones
-                   (those come first, then the files without album, then the rest): to
-                   look through a series, e.g. `--batch 50 series:batman --all`
-  --again          in the screen: also the files already checked (the table says what
-                   you decided then)
   --candidates N   for each contradicted file, compare the covers of its N best other
                    candidates (the saved cover when there is one, else one request
                    each; needs OpenCV) and propose the album whose cover is clearly
@@ -309,18 +284,12 @@ another album, or leave it for later. `bdnex candidates` lists the other albums 
 could be.
 
 Examples:
-  bdnex review                        the flagged matches one file at a time, both covers side by side (the screen is `bdnex` alone)
-  bdnex review --continue             the review screen as you left it (the same as `bdnex --continue`): folder or filters, page, sort, find boxes, ticks
-  bdnex review series:nains           one at a time, only the files of one series
-  bdnex review --list series:nains    only list the flagged files of one series
-  bdnex review --unmatched            the review screen with the files that have no album too (also `bdnex --unmatched`)
-  bdnex review series:batman --all    the review screen on every Batman file, the doubtful ones first (also `bdnex series:batman --all`)
-  bdnex review --again                also the files you already checked, with what you decided then
-  bdnex review --batch 100 --no-tree  100 files to a batch, the left panel hidden
-  bdnex review --duplicates           open the review screen on its duplicates screen (`G`): every group of files that look like one book, one at a time
-  bdnex review --list                 only list the flagged files and why; ask nothing
-  bdnex review --auto -n              preview the rule: how many are confirmed, switched, unlinked; changes nothing
-  bdnex review --auto                 settle the doubtful matches by rule (asks once before changing anything)
+  bdnex review                      the flagged matches one file at a time, both covers side by side
+  bdnex review series:nains         one at a time, only the files of one series
+  bdnex review --list series:nains  only list the flagged files of one series
+  bdnex review --list               only list the flagged files and why; ask nothing
+  bdnex review --auto -n            preview the rule: how many are confirmed, switched, unlinked; changes nothing
+  bdnex review --auto               settle the doubtful matches by rule (asks once before changing anything)
 ```
 
 ## Look at the library
@@ -496,7 +465,7 @@ Examples:
 The same book in several files.
 
 ```text
-usage: bdnex duplicates [-h] [--covers] [--workers N] [--editions] [--review]
+usage: bdnex duplicates [-h] [--covers] [--workers N] [--editions]
 
 ``bdnex duplicates``: the same book in several files.
 
@@ -509,20 +478,16 @@ options:
   --editions   also list files you chose different editions for (the original and a
                reprint of one album): they are two books, so they are left out by
                default
-  --review     decide them in the terminal: opens the review screen on its duplicates
-               screen (`G`), one group at a time (the same as `bdnex review
-               --duplicates`)
 
 Groups files with the same content, several files for one album (not marked as spare
 versions), and files whose first page looks alike. It only reports: `bdnex import`
 asks what to do about a duplicate when it meets one, and `bdnex trash` holds what was
-replaced. `--review` is the screen to decide them.
+replaced. The web page (`bdnex serve`, Duplicates) is where you decide them.
 
 Examples:
   bdnex duplicates             the same book in several files, found by name and size
   bdnex duplicates --covers    also compare the first pages (reads every file: slow on a big library)
   bdnex duplicates --editions  also the files you chose different editions for (the original and a reprint: two books, left out by default)
-  bdnex duplicates --review    decide them in the terminal: the duplicates screen, one group at a time (answer each file, then Enter)
 ```
 
 ### `bdnex author`

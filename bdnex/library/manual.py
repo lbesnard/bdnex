@@ -1,6 +1,6 @@
 """Albums written by hand, for a comic the site does not know (``source`` = ``manual``): a form, the albums it makes, the file linked.
 
-The review screen's ``e`` key fills the form for one file (or for several files of one series). Nothing here fetches anything;
+The web page's form is filled for one file (or for several files of one series). Nothing here fetches anything;
 the album is an ordinary library album, so ``bdnex write`` / ``ls`` / ``check`` treat it like any other.
 """
 
@@ -163,10 +163,6 @@ def is_site_album(library: Library, album_id: Optional[int]) -> bool:
     return bool(album) and album.get("source") != MANUAL and bool(album.get("url"))
 
 
-def is_manual(library: Library, album_id: Optional[int]) -> bool:
-    return album_id is not None and (library.get_album(album_id) or {}).get("source") == MANUAL
-
-
 def series_key(name: str) -> str:
     """The source id of a series written by hand: a readable slug and a short hash of the exact name, so that "C++" and "C#"
     (or two names made only of symbols) are two series, and one name is always one series."""
@@ -252,13 +248,3 @@ def update(library: Library, album_id: int, values: dict[str, str]) -> None:
         library.make_oneshot(album_id)
     elif not series_kind and new.series is not None:
         library.assign_series(album_id, new.series.name)
-
-
-def create_series(library: Library, files: list[tuple[str, Optional[int]]], values: dict[str, str]) -> list[int]:
-    """One album per file, all of one series with what the form says, each with its own volume. ``files``: (path, volume)."""
-    if not (values.get("series") or "").strip():
-        raise FormError("a series needs its name")
-    done = []
-    for path, volume in files:
-        done.append(create(library, path, {**values, "title": "", "volume": ""}, volume))
-    return done

@@ -28,9 +28,3 @@ def test_no_git_means_the_version_alone_and_an_image_can_say_its_commit(monkeypa
 def test_a_package_inside_someone_elses_repository_is_not_taken_for_a_checkout(tmp_path):
     (tmp_path / ".git").mkdir()  # a repository, but not bdnex's (no pyproject.toml beside it)
     assert buildinfo._git_describe(tmp_path) is None
-
-
-def test_the_overview_and_the_page_carry_it():
-    from pathlib import Path
-    static = Path(buildinfo.__file__).parent / "static"
-    assert 'id="build"' in (static / "index.html").read_text() and "o.build.label" in (static / "app.js").read_text()

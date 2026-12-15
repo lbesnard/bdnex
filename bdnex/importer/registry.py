@@ -14,12 +14,17 @@ The factory is called as ``factory(library, settings)`` and returns a
 from __future__ import annotations
 
 import importlib
+import logging
 from importlib.metadata import entry_points
 
-from bdnex.importer.source import MetadataSource, check_source
+from bdnex.importer.source import ADDRESS_REQUIRED, AddressSource, MetadataSource, check_source
 
 ENTRY_POINT_GROUP = "bdnex.sources"
 BUILTIN = {"bedetheque": "bdnex.importer.bedetheque:create_source"}
+ADDRESS_ENTRY_POINT_GROUP = "bdnex.address_sources"
+ADDRESS_BUILTIN = {"comicvine": "bdnex.importer.comicvine:create_addresses", "bdtheque": "bdnex.importer.bdtheque:create_addresses"}
+
+logger = logging.getLogger(__name__)
 
 
 class UnknownSource(Exception):
@@ -54,6 +59,29 @@ def create_source(name: str, library, settings) -> MetadataSource:
     source = _load(spec)(library, settings)
     check_source(source, spec)
     return source
+
+
+def address_sources(settings) -> dict[str, AddressSource]:
+    """name -> source, for every source you give an address to: the built-in ones, then the installed ones. A plugin that does
+    not load is left out with a warning: it must not take the others with it."""
+    installed = {ep.name: ep.value for ep in entry_points(group=ADDRESS_ENTRY_POINT_GROUP)}
+    found: dict[str, AddressSource] = {}
+    for name, spec in {**ADDRESS_BUILTIN, **{n: v for n, v in installed.items() if n not in ADDRESS_BUILTIN}}.items():
+        try:
+            source = _load(spec)(settings)
+            missing = [member for member in ADDRESS_REQUIRED if not hasattr(source, member)]
+            if missing:
+                raise TypeError(f"missing: {', '.join(missing)}")
+        except Exception as err:  # (a plugin's own error, whatever it is)
+            logger.warning("address source %s can not be used: %s", name, err)
+            continue
+        found[name] = source
+    return found
+
+
+def address_source_for(settings, text: str) -> AddressSource | None:
+    """The source ``text`` is an address of, else ``None`` (then it is the matching source's business)."""
+    return next((source for source in address_sources(settings).values() if source.claims(text)), None)
 
 
 class OfflineError(FileNotFoundError):

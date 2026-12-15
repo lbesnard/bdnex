@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from bdnex.library import AlbumInfo, Library, SeriesInfo
+from bdnex.library import edits
 from bdnex.ui import edit_cmd, ls_cmd, relocate_cmd
 
 
@@ -265,16 +266,16 @@ def test_a_string_for_credits_or_genres_is_a_list_as_with_set(env):
     db, (one, two, shot) = env
     doc = {"id": two, "credits": {"Writer": "A; B"}, "genres": "Humour; Fantasy"}
     changes, problems = {}, []
-    changes = edit_cmd.doc_changes(album(db, two), doc, problems)
+    changes = edits.doc_changes(album(db, two), doc, problems)
     assert not problems and changes["credits"] == {"Writer": ["A", "B"]} and changes["genres"] == ["Humour", "Fantasy"]
 
 
 def test_a_credit_role_must_be_a_known_one_and_its_case_is_fixed(env):
     db, (one, two, shot) = env
     problems = []
-    assert edit_cmd.doc_changes(album(db, two), {"id": two, "credits": {"writer": ["X"]}}, problems)["credits"] == {"Writer": ["X"]}
+    assert edits.doc_changes(album(db, two), {"id": two, "credits": {"writer": ["X"]}}, problems)["credits"] == {"Writer": ["X"]}
     assert not problems
-    edit_cmd.doc_changes(album(db, two), {"id": two, "credits": {"Auteur": ["X"]}}, problems)
+    edits.doc_changes(album(db, two), {"id": two, "credits": {"Auteur": ["X"]}}, problems)
     assert problems and "not a credit role" in problems[0]
     code, text = run(["series:nains", "--set", "credits.Auteur=X", "-y"])
     assert code == 2 and "Auteur" not in album(db, one)["credits"]  # refused as a whole, nothing stored
@@ -283,13 +284,13 @@ def test_a_credit_role_must_be_a_known_one_and_its_case_is_fixed(env):
 def test_text_values_are_one_line_short_and_numbers_that_lose_digits_must_be_quoted(env):
     db, (one, two, shot) = env
     problems = []
-    edit_cmd.doc_changes(album(db, two), {"id": two, "title": "a\nb"}, problems)
-    edit_cmd.doc_changes(album(db, two), {"id": two, "publisher": "x" * 2000}, problems)
-    edit_cmd.doc_changes(album(db, two), {"id": two, "isbn": 42798}, problems)  # `isbn: 0123456` read by YAML as octal
+    edits.doc_changes(album(db, two), {"id": two, "title": "a\nb"}, problems)
+    edits.doc_changes(album(db, two), {"id": two, "publisher": "x" * 2000}, problems)
+    edits.doc_changes(album(db, two), {"id": two, "isbn": 42798}, problems)  # `isbn: 0123456` read by YAML as octal
     assert len(problems) == 3 and "one line" in problems[0] and "characters long" in problems[1] and "quotes" in problems[2]
-    assert edit_cmd.doc_changes(album(db, two), {"id": two, "summary": "two\nlines"}, [])["summary"] == "two\nlines"  # a summary may have lines
+    assert edits.doc_changes(album(db, two), {"id": two, "summary": "two\nlines"}, [])["summary"] == "two\nlines"  # a summary may have lines
     with pytest.raises(ValueError, match="one line"):
-        edit_cmd.parse_assignments(["title=a\tb"])
+        edits.parse_assignments(["title=a\tb"])
 
 
 def test_an_edit_that_touches_more_albums_than_the_limit_is_refused(env, monkeypatch):

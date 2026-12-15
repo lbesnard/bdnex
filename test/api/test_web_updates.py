@@ -112,16 +112,3 @@ def test_the_route_says_the_newer_release_and_makes_no_request_when_turned_off(t
     asked.clear()
     off = web(tmp_path, check_updates=False).get("/api/update").json()
     assert off["enabled"] is False and off["newer"] is None and off["releases"] == [] and asked == []
-
-
-def test_the_page_asks_once_and_shows_the_link_under_the_version():
-    from pathlib import Path
-
-    static = Path(__file__).resolve().parents[2] / "bdnex" / "api" / "static"
-    page, app, css = (static / "index.html").read_text(), (static / "app.js").read_text(), (static / "app.css").read_text()
-    row = page[page.index('class="buildrow"'):page.index("</aside>")]
-    assert row.index('id="build"') < row.index('id="update"') < row.index('class="source"') and 'id="update"' in row and "hidden" in row.split('id="update"')[1].split(">")[0]
-    assert 'api("/api/update")' in app and "app.updateAsked" in app and ".update" in css
-    assert "setInterval(checkUpdate" in app  # again every few minutes: a release shows without a restart
-    assert "releasesDialog" in app and '["#update", "#build"]' in app and "dialog.releases" in css  # a click on the version or the note lists the releases and their notes
-    assert "innerHTML" not in app.split("function notesOf")[1].split("function drawMode")[0]  # release notes are text, never markup

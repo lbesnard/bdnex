@@ -7,7 +7,7 @@ from bdnex.importer.session import DUPLICATE, SKIPPED, TAGGED
 
 from helpers import ALBUM_URL, FakeWeb
 from .test_duplicates import Chooser, two_files
-from .test_session import FILE, Bedetheque, Env, make_settings
+from .test_session import Bedetheque, Env, make_settings
 
 
 def strict_env(tmp_path, **kw):

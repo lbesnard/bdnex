@@ -182,7 +182,6 @@ def test_files_count_not_allowed_in_files_mode(lib):
 
 
 def test_any_and_slash_regex_search_everywhere(lib):
-    from bdnex.library.query import compile_query, run_query
     for terms in (["any:bibliomule"], ["any::^la bibliomule"], ["/^la .*cordoue$/"], ["::bibliomule"],
                   ["title:/BIBLIOMULE/"]):
         assert any("bibliomule" in (r["title"] or "").lower() for r in lib.query(terms)), terms
@@ -242,7 +241,6 @@ def test_an_attr_with_a_value_matches_that_value_only(lib):
 
 
 def test_colour_is_the_review_screens_colour_of_a_file(lib):
-    from bdnex.library import query
 
     names = lambda terms: sorted(r["path"].rsplit("/", 1)[-1] for r in lib.query(terms, files=True))
     assert names(["colour:red"]) == ["broken.cbz"]  # no album

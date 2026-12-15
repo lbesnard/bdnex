@@ -13,6 +13,15 @@ import yaml
 
 from bdnex.config import SECRET_KEYS, ConfigError, Settings, build_settings, hide_userinfo, load_defaults, write_config_file
 from bdnex.config_template import _help_of, packaged, set_value
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+from bdnex.api.context import Context
+from bdnex.config import user_config_path
+
+
+class SettingsChange(BaseModel):
+    changes: dict[str, Any]     # {"write.pdf": "tag", "import.workers": 2}
+    preview: bool = True
 
 HIDDEN = SECRET_KEYS  # secrets: never sent to the page
 # where the volumes are, and where the Komga login is sent: set in the file, not from the page (a changed `komga.url` would send the key to another host)
@@ -156,3 +165,31 @@ def change(settings: Settings, path: Path, changes: dict[str, Any], apply: bool)
         for name in type(settings).model_fields:  # the running server follows at once (its closures hold this object)
             setattr(settings, name, getattr(new_settings, name))
     return {"changes": lines, "restart": restart, "stored": apply}
+
+
+def router(ctx: Context) -> APIRouter:
+    router = APIRouter()
+    settings, jobs, guarded, can_change, allow_changes = ctx.settings, ctx.jobs, ctx.guarded, ctx.can_change, ctx.allow_changes
+
+    @router.get("/api/settings", dependencies=guarded, summary="Every option with its kind, default and help (no secrets)")
+    def settings_list():
+        path = user_config_path()
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        return {"path": str(path), "allow_changes": allow_changes, "sections": describe(settings, text)}
+
+    @router.post("/api/settings", dependencies=guarded,
+              summary="**Change (unless a preview):** set options in your configuration file, checked as a whole before it is written")
+    def settings_change(body: SettingsChange, request: Request):
+        if not body.preview:
+            can_change(request)
+            if jobs.busy():
+                raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
+        path = user_config_path()
+        if not path.exists():
+            raise HTTPException(409, f"there is no configuration file yet ({path}): run `bdnex config --update`")
+        try:
+            return change(settings, path, body.changes, apply=not body.preview)
+        except ValueError as err:
+            raise HTTPException(400, str(err)) from err
+
+    return router

@@ -1,4 +1,4 @@
-"""The names offered for "another version of this album" (Noir et blanc, Autres couleurs, Dossier...): one list for the terminal screen and the web page.
+"""The names offered for "another version of this album" (Noir et blanc, Autres couleurs, Dossier...): one list for the web page and the command line.
 
 It is the names of the configuration (``duplicates.version_labels``) and the names people typed and chose to remember. Those are kept in the
 library's ``meta`` (one JSON list: no schema change), so a name typed once is offered next time, everywhere. A name of the configuration is changed
@@ -36,11 +36,6 @@ def version_labels(settings, library) -> list[str]:
             seen.add(name.casefold())
             names.append(name)
     return names
-
-
-def is_new(settings, library, name: str) -> bool:
-    name = clean(name)
-    return bool(name) and name.casefold() not in {known.casefold() for known in version_labels(settings, library)}
 
 
 def remember(library, name: str) -> bool:

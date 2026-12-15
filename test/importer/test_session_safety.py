@@ -3,13 +3,12 @@
 import os
 import time
 
-import pytest
 
 from bdnex.importer import pipeline
 from bdnex.importer.session_types import ImportReport, ImportResult
 from bdnex.importer.source import Candidate
 
-from .test_back import Script, env_for, files, volume_of
+from .test_back import Script, env_for, files
 
 
 def test_a_file_in_a_read_only_source_is_never_trashed_as_a_replaced_file(make_cbz, tmp_path):

@@ -6,9 +6,8 @@ Short answers to the things you will actually want to do, with the commands. Eve
 On the right of each title, a tag says **where** it is done:
 
 - **CLI**: with a command you type in the terminal (the only way for some).
-- **TUI**: in the review screen, `bdnex` (the way to do it while you look at your files; see [the workflow](workflow.md)).
-- **WEB**: on the web page, `bdnex serve` (changes need `api.allow_changes`; see [the web page](api.md)).
-- Several tags: any of them does it. The command is for a script or a whole library at once, the screen for looking as you go.
+- **WEB**: on the web page, `bdnex serve` (changes need `api.allow_changes`; see [the web page](webapp.md)).
+- Both: either does it. The command is for a script or a whole library at once, the page for looking as you go.
 
 [Features by tool](features.md) lists everything in one table.
 
@@ -43,7 +42,7 @@ unknown options, wrong values, or a file written by an older version. See
 
 ## …keep a second library (another database, another collection folder)?
 
-```{how} cli tui
+```{how} cli
 ```
 
 One config file per library, chosen with `$BDNEX_CONFIG`. The second file only lists what differs:
@@ -61,7 +60,7 @@ cover:
 alias bdkids='BDNEX_CONFIG=~/.config/bdnex/kids.yaml uv run bdnex'    # one alias per library
 bdkids init            # once: the album list is downloaded into this database
 bdkids import --match --auto=all ~/comics/kids
-bdkids review          # the title says "bdnex · kids.sqlite"
+bdkids review          # one file at a time
 bdkids config --path   # which file this is (and whether it came from $BDNEX_CONFIG)
 bdkids config --update # adds the options this file does not list yet; each file has its own
 ```
@@ -95,13 +94,15 @@ Details and the settings (`import.auto`, `import.workers`, `import.lookahead`) a
 
 ## …pick the album myself when the right one is not offered?
 
-```{how} cli tui
+```{how} cli web
 ```
 
 In the match question, press **E** (*Enter a search in the album list...*). With `fzf`
 installed (any recent version), it searches all ~370,000 albums as you type, ignoring case, starting from the
 file's name. Without `fzf` you type a few words and filter their best hits. **O** (or Ctrl-O) opens the highlighted
 album's page in your browser so you can check it before choosing. Esc goes back to the list. Pressed a wrong key? **B** goes back to the previous file and undoes what was decided for it.
+
+On the web page, **Match with a different album…** on a file's card searches the whole album list.
 
 ## …import a folder that holds a series?
 
@@ -193,17 +194,13 @@ The ones nothing confirms are left alone: no evidence is no reason to ask you. S
 
 ## …go through thousands of doubtful matches without doing it one by one?
 
-```{how} cli tui
+```{how} web
 ```
 
-```bash
-bdnex --batch 50                      # a table of the next 50, folder by folder; each decision is saved at once
-bdnex --unmatched                     # with the files that have no album
-```
-
-`k` keeps, `u` unlinks, `o` searches another album (`O` for fzf), `c` shows the file's cover next to the album's, `p` copies or opens the album's
-page, `space` marks files and `a` gives them all the album of one series by volume number, a click on a header sorts. Stop with `q`
-and come back later: you continue with the files not checked yet. See [the table](checking-matches.md#the-review-screen-bdnex).
+`bdnex serve --allow-changes`, then **Library**: tick the filter **Link: doubtful** (or a {red}`red` folder). The fourth view button shows each file as a pair
+of covers, its own and the album's: tick the pairs that are right and **Confirm the N ticked**. Open the others to **Unlink** them or
+**Match with a different album…**. The **Review** view does the same one card at a time. Stop when you like: what you decided is saved. See
+[Checking the matches](checking-matches.md#in-the-web-page).
 
 ## …shorten a command I type often?
 
@@ -258,15 +255,15 @@ linked files, never for a preview, and its failure never fails the import.
 
 ## …link a whole folder (a series) to its albums in a few keys?
 
-```{how} tui
+```{how} web
 ```
 
-In `bdnex` (the screen): click the folder, **`m`** to mark all its files, **`a`** and pick the series (or `e` to write it by hand), answer yes, **`k`** to
-confirm. The table of keys is in [Fixing a whole folder at once](workflow.md#fixing-a-whole-folder-at-once).
+In the Library: click the folder, **Tick all**, **Match the N ticked with an album…** and pick the series (or **Edit the N ticked…** to write it by hand), check the
+table, **Link N files**, then **Confirm the N ticked**. The steps are in [Fixing a whole folder at once](workflow.md#fixing-a-whole-folder-at-once).
 
 ## …say which album a file is, when the match is wrong?
 
-```{how} cli tui
+```{how} cli web
 ```
 
 ```bash
@@ -274,9 +271,11 @@ bdnex candidates filename:valise            # the other albums that file could b
 bdnex import --album 245127 ~/comics/La\ Valise.cbz
 ```
 
+On the web page: **Match with a different album…** on the file's card.
+
 ## …see what is in my library?
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 ```bash
@@ -295,12 +294,11 @@ in [Querying](queries.md).
 
 ## …write the metadata into my files, without moving anything?
 
-```{how} cli tui web
+```{how} cli web
 ```
 
-In the review screen, press **W** (or click **Write** under the table): it writes the tags of every file of the view on the screen (a folder, a
-filter, what you ticked: all its pages, not only the page you see). A window says what would change first, then **Do it**. The command line is
-for the whole library or a query:
+In the web page's Library, tick the files (or choose a folder or a filter), then **Actions ▾ → Write the tags into the files**: **Preview** says what would
+change, **Run for real** does it. The command line is for the whole library or a query:
 
 ```bash
 bdnex write -n               # preview
@@ -318,12 +316,11 @@ erased from the file. `--force` lets the database win without asking. See
 
 ## …rename and organise my files into a tree?
 
-```{how} cli tui web
+```{how} cli web
 ```
 
-In the review screen, press **M** (or click **Move** under the table): it moves the files of the view on the screen to where your `paths`
-templates put them (the **Organised** tab of the left panel shows the result before you do it), writing their tags too. A window lists what
-would change, then **Do it**. From the command line:
+In the web page, **Paths** shows where your `paths` templates would put every file, and **Actions ▾ → Write, convert and move** in the Library moves the
+ticked files (or the view) there, writing their tags too: **Preview**, then **Run for real**. From the command line:
 
 ```bash
 bdnex move -n                # preview: each file's new path on the `->` line, nothing is touched
@@ -336,15 +333,14 @@ handled by `paths.missing_field`. See [Path templates](writing.md#path-templates
 
 ## …put my mangas in a Manga folder, my comics in a Comics folder?
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 The site does not say whether an album is a manga, a comic or a BD, and it is not a *genre* (that is polar, humour…). bdnex has a field for it that
 is **yours**: the **category**. You set it on the albums you choose, and the path templates can use it (`$category`).
 
 1. **Set the category.** In the web page: **Library**, choose the folder or the filter (a Series folder, a *Genre*, a publisher), **Tick all**, then
-   **Edit the N ticked…**, choose `Manga` in *Category* (the box lists the categories you already have, with their number of albums; typing a new name adds it, and a spelling that differs only by its capitals warns you) and **Save**. In the review screen: `space` marks files (`m` marks all the files not decided yet), `E`,
-   *Category*. From the command line: `bdnex edit --set category=Manga 'series:/^(naruto|bleach)$/' -y`. Only the fields you type change: the series, titles,
+   **Edit the N ticked…**, choose `Manga` in *Category* (the box lists the categories you already have, with their number of albums; typing a new name adds it, and a spelling that differs only by its capitals warns you) and **Save**. From the command line: `bdnex edit --set category=Manga 'series:/^(naruto|bleach)$/' -y`. Only the fields you type change: the series, titles,
    volumes and authors of the albums stay as they are, files that have no album are left alone (and named), and a category never confirms a match.
    Nothing is written into the comic files and nothing moves yet.
 2. **Say where each category goes.** In the web page, **Paths**: press **Folder by category** (it writes
@@ -359,7 +355,7 @@ has, and `bdnex edit` or the form puts it on them ([the workflow](workflow.md#ne
 
 ## …fix a wrong or incomplete metadata?
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 ```bash
@@ -391,7 +387,7 @@ said at the end. See [Maintaining](maintaining.md#series-what-you-have-and-what-
 
 ## …find the files that did not match?
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 ```bash
@@ -449,11 +445,10 @@ copy of the PDF's own picture: see [Writing](writing.md#formats).
 
 ## …repair a damaged archive?
 
-```{how} cli tui web
+```{how} cli web
 ```
 
-In the review screen: the **damaged** filter (group *Other*) lists them, and **H** (the **Repair** chip) rebuilds the damaged files of the
-view, or of the whole collection (a choice at the top of the window), after a preview. From the command line:
+In the web page's Library, the **damaged** filter lists them and **Actions ▾ → Repair** rebuilds them, after a preview. From the command line:
 
 ```bash
 bdnex repair -n
@@ -509,7 +504,7 @@ If the album already has a file, you are shown both before anything moves: see t
 
 ## …find the files that are low quality, to get them again?
 
-```{how} cli tui
+```{how} cli web
 ```
 
 Every file has a resolution in dots per inch (dpi), measured when it is imported. The ones already in your library are measured once with
@@ -522,13 +517,14 @@ bdnex ls --files dpi:..120             # the soft ones (under 120 dpi)
 bdnex ls --files dpi:..120 series:nains
 ```
 
-In the review screen, open **Filters, Quality, low** (or *fair*, *good*, *high*, *not measured*), and add the **DPI** column (`C`). A PDF's number is
+In the web page's Library, open **Filters, Quality, low** (or *fair*, *good*, *high*, *not measured*); the task **Measure how sharp the files are** fills in
+the missing numbers. A PDF's number is
 real; a CBZ's or CBR's is an estimate (shown with a `~`). When a new file arrives for an album you already have, the question shows both
 numbers and suggests the sharper one. See [Quality](checking-matches.md#quality-how-sharp-a-file-is).
 
 ## …keep two versions of a book, or replace one?
 
-```{how} cli tui
+```{how} cli web
 ```
 
 When an album already has a file, bdnex shows the two side by side (format, pages, size, whether the
@@ -542,30 +538,30 @@ bdnex ls --files spare:true     # the spare versions
 
 See [Duplicates, versions and the trash](versions.md).
 
-## …delete a file (a duplicate, a bad scan) from the review screen?
+## …delete a file (a duplicate, a bad scan)?
 
-```{how} tui web
+```{how} cli web
 ```
 
-Put the cursor on the file (or mark several with space) and press **Delete**: after a yes / no it goes to the trash, never deleted for good.
-**U** (or **Actions, Undo**) puts the last ones back (and takes back the last move). For the duplicates of one album, **D** shows them side by side first
-(see [Checking matches](checking-matches.md)). Older ones are brought back with `bdnex trash --restore`.
+In the web page's Library, tick the file (or several) and press **Move to the trash**: after a yes / no it goes to the trash, never deleted for good.
+The **Trash** page puts it back, as does `bdnex trash --restore`. For the files of one album, the **Duplicates** page shows them side by side first
+(see [Versions](versions.md)).
 
 ## …link a file to Comic Vine (an American comic)?
 
-```{how} tui
+```{how} web
 ```
 
 Install bdnex with the `all` extra (`uv tool install "bdnex[all] @ ..."`, see [Install](install.md)), put your key in `comicvine.api_key` (or `BDNEX_COMICVINE_API_KEY`), then
-in the review screen press `i` and paste the address of the **issue** page for one file, or `a` and the address of the **volume** page for a whole
-folder (mark the files with `m`). No address at hand: in `o` or `a`, **F4** searches Comic Vine by name. See [Comic Vine](comicvine.md).
+on the web page open **Match with a different album…** and paste the address of the **issue** page for one file, or tick a folder's files and paste
+the address of the **volume** page. No address at hand: search **Comic Vine** by name in the same window. See [Comic Vine](comicvine.md).
 
 ## …take back a move, or find files I moved by hand?
 
-```{how} cli tui web
+```{how} cli web
 ```
 
-In the review screen: **U**, or **Actions, Undo** (a preview first). Finding files moved by hand is the command line.
+On the web page: **Tasks**, the task that takes back a move run (preview first). Finding files moved by hand is the task **Find files that were moved by hand**, or the command line.
 
 ```bash
 bdnex undo                 # the runs of write / move / convert that can be taken back
@@ -578,7 +574,7 @@ bdnex relocate --find -n ~/comics   # files moved or renamed outside bdnex: foun
 
 ## …look at the doubtful covers and the duplicates?
 
-```{how} cli tui web
+```{how} cli web
 ```
 
 ```bash

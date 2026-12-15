@@ -136,7 +136,7 @@ def test_long_with_count(setup):
 
 
 def test_long_view_columns_never_run_together(tmp_path, monkeypatch, make_cbz):
-    from bdnex.ui import describe
+    from bdnex import describe
     album = {"kind": "oneshot", "series": None, "volume": None, "alternate_number": None, "title": "T",
              "credits": {"CoverArtist": ["Goux"], "Writer": ["W"]}, "genres": [], "source": "s", "source_id": "1",
              "extra": {}}
@@ -145,7 +145,7 @@ def test_long_view_columns_never_run_together(tmp_path, monkeypatch, make_cbz):
 
 
 def test_long_shows_the_site_s_collection_and_cycle():
-    from bdnex.ui import describe
+    from bdnex import describe
     album = {"kind": "series", "series": "Antarès", "volume": 1, "alternate_number": None, "title": "Épisode 1",
              "credits": {}, "genres": [], "source": "s", "source_id": "1",
              "extra": {"edition_fields": {"Collection": "Les mondes d'Aldébaran", "Cycle": "3"}}}

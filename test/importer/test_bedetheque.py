@@ -3,6 +3,7 @@ import os
 import pytest
 
 from bdnex.importer.bedetheque import Bedetheque, parser, sitemap
+from bdnex.importer.source import Candidate
 from bdnex.library import Library
 from helpers import FakeWeb, COVER_BYTES
 
@@ -225,33 +226,6 @@ def test_volume_from_slug():
 def test_empty_sitemap_detected():
     assert sitemap.is_empty_sitemap(b'<urlset xmlns="x">\n</urlset>')
     assert not sitemap.is_empty_sitemap(read(NEW_SITEMAP))
-
-
-def test_oneshot_desktop_page_parsed(lib, web):
-    html = open(ONESHOT_HTML, encoding="utf-8").read()
-    info = Bedetheque(lib, fetch=web, sleep=lambda s: None).album_info_from_html(html, ONESHOT_URL)
-    assert info.kind == "oneshot" and info.series is None
-    assert info.source_id == "433432" and info.title == "La bibliomule de Cordoue"
-    assert info.publisher == "Dargaud" and info.isbn == "9782505078647"
-    assert (info.year, info.month, info.day) == (2021, 11, 26) and info.pages == 251
-    assert info.language == "fr" and info.rating == 4.2
-    assert info.credits["Writer"] == ["Lupano, Wilfrid"]
-    assert info.credits["Penciller"] == ["Chemineau, Léonard"]
-    assert info.credits["Colorist"] == ["Bouchard, Christophe"]
-    assert info.genres == ["Conte ou légende", "Satire"]
-    assert info.extra["Origine"] == "Franco-Belge"
-    assert info.extra["autres_credits"] == {"Autres": ["Ferté, Ségolène"]}
-    assert info.summary.startswith("Califat")
-    assert info.cover_url == "https://www.bedetheque.com/media/Couvertures/Couv_433432.jpg"
-
-
-def test_saved_page_is_cached_for_offline_reuse(lib, web):
-    html = open(ONESHOT_HTML, encoding="utf-8").read()
-    plugin = Bedetheque(lib, fetch=web, sleep=lambda s: None)
-    plugin.album_info_from_html(html, ONESHOT_URL)
-    web.calls.clear()
-    assert plugin.album_info(ONESHOT_URL).source_id == "433432"
-    assert web.calls == []
 
 
 # ------------------------------------------------- delays and progress
@@ -580,3 +554,11 @@ def test_an_in_memory_library_is_never_shared(web):
         a, b = (Bedetheque(lib, fetch=web, delay=(0, 0), sleep=lambda s: None) for lib in (lib_a, lib_b))
         a.update_sitemaps(), b.update_sitemaps()
         assert a.catalogue() is not b.catalogue() and a._word_index() is not b._word_index()
+
+
+def test_the_real_address_of_a_cover_is_read_from_the_album_page_and_the_page_is_kept(bdt, web):
+    candidate = Candidate("245127", ALBUM_URL, "Redwin de la forge", 2)
+    address = bdt.cover_url_of(candidate)
+    assert address and address.startswith("https://") and address.lower().endswith(".jpg")
+    requests = len(web.calls)
+    assert bdt.cover_url_of(candidate) == address and len(web.calls) == requests

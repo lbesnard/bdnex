@@ -11,7 +11,8 @@ from __future__ import annotations
 import os
 from typing import Any, Callable, Optional
 
-from bdnex.ui import keys as ui_keys, thumbnail
+from bdnex import pictures
+from bdnex.ui import keys as ui_keys
 from bdnex.ui.prompts import InquirerPrompter
 
 TONE_OF = {style: name for name, style in ui_keys.TONES.items()}
@@ -54,14 +55,14 @@ class WebPrompter(InquirerPrompter):
             from bdnex.importer import covers
 
             data = covers.front_cover(path, os.path.splitext(path)[1].lstrip(".").lower())
-            small = thumbnail.small_png(data, 360) if data else None
+            small = pictures.small_png(data, 360) if data else None
             self._image = small[0] if small else None
         except Exception as err:  # a picture is a help, never the reason a question can not be asked
             import logging
             logging.getLogger(__name__).debug(f"no picture for {path}: {err}")
 
     def _draw_image(self, image: bytes) -> None:
-        small = thumbnail.small_png(image, 720)
+        small = pictures.small_png(image, 720)
         self._image = small[0] if small else None
 
     def _clear_thumbnail(self) -> None:

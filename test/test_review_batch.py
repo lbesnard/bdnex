@@ -71,28 +71,6 @@ def test_each_decision_is_written_at_once_and_a_checked_file_leaves_the_next_bat
         assert "checked" not in lib.attrs_of("file", lib.get_file(files["wrong"])["id"])
 
 
-def test_a_switch_to_another_album_is_recorded_and_a_refusal_changes_nothing(env, monkeypatch):
-    from bdnex.ui import verdicts
-
-    db, files = env
-    settings = load_config().settings
-    with Library(db) as lib:
-        row = batch.next_batch(lib, settings, size=50)[0]
-        monkeypatch.setattr(verdicts, "rematch", lambda path, url, keep_both=False: True)  # a refused import: exit code 0, nothing changed
-        ok, message = batch.link_to(lib, row, "https://www.bedetheque.com/BD-Forge-2.html")
-        assert not ok and "refused" in message and not row.status
-        assert batch.CHECKED not in lib.attrs_of("file", lib.get_file(row.path)["id"])
-
-        def switch(path, url, keep_both=False):
-            lib.set_file_album(path, lib.find_album("bedetheque", "2"))
-            return True
-
-        monkeypatch.setattr(verdicts, "rematch", switch)
-        ok, message = batch.link_to(lib, row, "https://www.bedetheque.com/BD-Forge-2.html")
-        assert ok and "Forge" in message and row.status == "linked"
-        assert lib.attrs_of("file", lib.get_file(row.path)["id"])["checked"].startswith("other:")
-
-
 def test_an_unknown_decision_is_refused(env):
     db, _ = env
     with Library(db) as lib:
@@ -124,14 +102,6 @@ def test_again_shows_the_files_already_checked_with_what_was_decided(env):
         again = batch.next_batch(lib, settings, size=50, again=True)
         assert wrong.path in [r.path for r in again]
         assert next(r for r in again if r.path == wrong.path).previous == "keep"
-
-
-def test_the_batch_options_need_batch(env, capsys):
-    from bdnex.ui import review_cmd
-
-    for flag in ("--all", "--again", "--unmatched"):
-        assert review_cmd.run([flag]) == 2
-    assert "is a screen" in capsys.readouterr().err  # (no terminal here)
 
 
 def test_an_album_without_series_proposes_nothing():

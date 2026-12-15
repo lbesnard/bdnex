@@ -12,7 +12,6 @@ resumes).
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import time
@@ -20,11 +19,10 @@ from typing import Callable, Optional
 
 from bdnex import trash
 from bdnex.config import Settings
-from bdnex.importer import covers, folders, unsorted
+from bdnex.importer import covers, unsorted
 from bdnex.importer.matching import Match, Recommendation, find_matches, recommend
 from bdnex.importer.pipeline import match_ahead, resolve_workers, workers_warning
 from bdnex.importer.source import Candidate, MetadataSource
-from bdnex.formatting import human_duration
 from bdnex.library import Library
 from bdnex.library.database import analyse_file
 from bdnex.library.hashing import file_md5
@@ -38,13 +36,13 @@ logger = logging.getLogger(__name__)
 from bdnex.importer.session_covers import CoverPass  # noqa: E402
 from bdnex.importer.session_vote import RETRY_MARGIN, CoverVote  # noqa: E402
 from bdnex.importer.session_early import EarlyFetch  # noqa: E402
+from bdnex.importer.session_report import Reporting  # noqa: E402
+from bdnex.importer.session_series import FolderSeries  # noqa: E402
 from bdnex.importer.session_types import (  # noqa: E402,F401
     ALREADY, DUPLICATE, FAILED, OUTCOME_LABELS, PARTIAL, PRETEND, REJECTED, SKIPPED, STEPS, TAGGED, GoBack, ImportAborted,
-    ImportReport, ImportResult, Journal, NeedsTerminal, Prompter, SkipFolder, album_label)
+    ImportOptions, ImportReport, ImportResult, Journal, NeedsTerminal, Prompter, SkipFolder, album_label)
 
 
-
-FOLDER_SAID_EVERY = 10  # files of a folder matched between two words of progress
 
 def unfinished(album: dict) -> bool:
     """An album whose page still has to be read: known from the album list only (``partial``), or made from a page that held nothing (no title, no more than
@@ -53,7 +51,7 @@ def unfinished(album: dict) -> bool:
     return bool(extra.get("partial")) or (not (album.get("title") or "").strip() and set(extra) <= {"album_url"})
 
 
-class ImportSession(EarlyFetch, CoverPass, CoverVote):
+class ImportSession(Reporting, FolderSeries, EarlyFetch, CoverPass, CoverVote):
     """Import files in steps: ``match`` (file -> album, offline) and ``fetch`` (album -> metadata).
 
     ``steps`` selects them; both by default. A step that is already done for a file is skipped,
@@ -62,42 +60,40 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
     (nothing is asked: strong and medium matches are applied, the rest skipped).
     """
 
-    def __init__(self, library: Library, source: MetadataSource, settings: Settings,
-                 prompter: Optional[Prompter] = None, pretend: bool = False, force: bool = False,
-                 auto=None, steps=STEPS, progress: Optional[Callable[[str], None]] = None,
-                 workers: Optional[int] = None, bar: Optional[Callable] = None,
-                 cover_check: Optional[bool] = None, series: Optional[str] = None,
-                 phase: Optional[Callable[[str, str], None]] = None, retry_skipped: bool = False,
-                 files_untouched: bool = False, verbosity: int = 1,
-                 pinned: Optional[Candidate] = None, duplicates: Optional[str] = None, refetch: Optional[bool] = None, settled: float = 0, park: bool = False):
+    def __init__(self, library: Library, source: MetadataSource, settings: Settings, prompter: Optional[Prompter] = None,
+                 progress: Optional[Callable[[str], None]] = None, bar: Optional[Callable] = None,
+                 phase: Optional[Callable[[str, str], None]] = None, **options):
+        """``progress`` is told each line, ``phase`` what is about to happen, ``bar(total, label)`` draws a progress bar.
+        ``options``: the fields of :class:`~bdnex.importer.session_types.ImportOptions`."""
+        o = ImportOptions(**options)
         self.library = library
-        self.park = park  # an unattended run: a file of a source that was skipped is put in the holding folder (`import.unsorted`)
+        self.park = o.park  # an unattended run: a file of a source that was skipped is put in the holding folder (`import.unsorted`)
         self._unsettled: set[str] = set()  # files left for the next run because they are still being written
-        self.settled = settled  # seconds a file must have stood still to be imported (`--settled`): one still being copied is left for the next run
+        self.settled = o.settled  # seconds a file must have stood still to be imported (`--settled`): one still being copied is left for the next run
         self._fresh: set[str] = set()  # album pages the queue has just downloaded
-        self.refetch = refetch  # None: --force also asks the site again; False: match again but read the stored pages
-        self.duplicates = duplicates  # `--keep-both`: this file is linked even when the album has another file (a spare version)
+        self.refetch = o.refetch  # None: --force also asks the site again; False: match again but read the stored pages
+        self.duplicates = o.duplicates  # `--keep-both`: this file is linked even when the album has another file (a spare version)
         self._loop_started = time.monotonic()
-        self.verbosity = verbosity  # 0: a count now and then and what needs a look; 1 (-v): every file and why; 2 (-vv): + logging
+        self.verbosity = o.verbosity  # 0: a count now and then and what needs a look; 1 (-v): every file and why; 2 (-vv): + logging
         self.source = source
         self.settings = settings
         self.prompter = prompter
-        self.pretend = pretend
-        self.force = force
-        self.pinned = pinned  # `--album`: the album to use for the file, instead of searching
-        self.steps = frozenset(steps)
+        self.pretend = o.pretend
+        self.force = o.force
+        self.pinned = o.pinned  # `--album`: the album to use for the file, instead of searching
+        self.steps = frozenset(o.steps)
         self.progress = progress or (lambda message: None)
         self._analysed: dict = {}  # file -> (FileInfo, md5) read ahead by the matching workers
-        self.files_untouched = files_untouched  # `--database-only`: no comic file may be moved, replaced or deleted
-        self.retry_skipped = retry_skipped  # ask again about files skipped earlier (`import --skipped`)
+        self.files_untouched = o.files_untouched  # `--database-only`: no comic file may be moved, replaced or deleted
+        self.retry_skipped = o.retry_skipped  # ask again about files skipped earlier (`import --skipped`)
         self.phase = phase or (lambda step, title: None)  # ("match" | "fetch", what is about to happen)
         self.bar = bar  # (total, label) -> object with update(detail) and finish(message)
-        wanted = settings.import_.auto if auto is None else auto
+        wanted = settings.import_.auto if o.auto is None else o.auto
         self.auto = "all" if wanted == "all" else "strong" if wanted in (True, "strong") else None
         from bdnex.importer import textmodel
 
         per_worker = textmodel.WORKER_MB if textmodel.wanted(settings.match) else 0
-        self.workers = resolve_workers(settings.import_.workers if workers is None else workers, per_worker)
+        self.workers = resolve_workers(settings.import_.workers if o.workers is None else o.workers, per_worker)
         warning = workers_warning(self.workers, per_worker)  # (a number you set is used as it is: it is said when it does not fit)
         if warning:
             self.progress("warning: " + warning)
@@ -113,9 +109,9 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         self._stream = None  # the background matching of this run (closed by `run` however it ends)
         self._identical_to_trash: list[str] = []  # identical files the person chose to replace: trashed only once the new file is linked
         self._asked = False  # the user was asked about the file being matched
-        self.series_mode = settings.import_.series if series is None else series  # ask | always | never
+        self.series_mode = settings.import_.series if o.series is None else o.series  # ask | always | never
         self._covers: list[ImportResult] = []  # complete albums whose file's cover was never compared
-        wanted_check = settings.cover.check if cover_check is None else cover_check
+        wanted_check = settings.cover.check if o.cover_check is None else o.cover_check
         self.cover_check = covers.opencv_installed() if wanted_check == "auto" else bool(wanted_check)
         self._voting = None  # the file whose cover vote is being applied
         self._vote_executor = None  # threads that request the covers of the files about to be voted on
@@ -290,171 +286,6 @@ class ImportSession(EarlyFetch, CoverPass, CoverVote):
         result = ImportResult(path, SKIPPED, note=note)
         result.journal = journal
         return result
-
-    # ------------------------------------------------------------ aborting and resuming
-    ABORT_KEY = "import_aborted"
-
-    def _remember_abort(self, report: ImportReport, paths: list[str]) -> None:
-        """Keep, in the library, where the user stopped. The decisions themselves were saved one by one."""
-        if self.pretend:
-            return
-        self.library.set_meta(self.ABORT_KEY, json.dumps({
-            "file": report.aborted_at, "done": len(report.results), "total": report.total, "paths": list(paths)}))
-
-    def detail(self, message: str) -> None:
-        """A line about one file: shown from ``-v``. At the default level only the files that need a look are reported."""
-        if self.verbosity >= 1:
-            self.progress(message)
-
-    def _heartbeat(self, number: int, total: int) -> None:
-        """The default level's progress: a line every percent or so (at least every 25 files), with the time left."""
-        started = self._loop_started
-        if number == 1 or number == total or number % max(25, total // 100) == 0:
-            elapsed = time.monotonic() - started
-            left = f"  about {human_duration(elapsed / number * (total - number))} left" if number >= 25 else ""
-            pages = (f"  ·  {self._completed_early} album(s) complete"
-                     if self._early is not None and self._completed_early else "")
-            self.progress(f"[{number}/{total}] {100 * number // total}%{left}{pages}")
-
-    def _attention(self, result: "ImportResult") -> None:
-        """What happened to a file that was not matched, at the default level (``-v`` shows every file, with its reason)."""
-        if result.outcome not in (SKIPPED, DUPLICATE, FAILED) or not result.note:
-            return
-        if self.verbosity >= 1:
-            self.progress(f"    {result.outcome}: {result.note}")  # under the file's own line
-        else:
-            self.progress(f"{result.outcome}: {os.path.basename(result.path)} - {result.note}")
-
-    def _announce_resume(self) -> None:
-        """Say that this run continues an aborted one, then forget the record."""
-        raw = self.library.get_meta(self.ABORT_KEY)
-        if not raw or self.pretend:
-            return
-        try:
-            state = json.loads(raw)
-            self.progress(f"Resuming: the last import was aborted at {os.path.basename(state['file'])} "
-                          f"({state['done']} of {state['total']} files looked at). Files already decided are not asked again.")
-        except (ValueError, KeyError, TypeError):
-            pass
-        self.library.delete_meta(self.ABORT_KEY)
-
-    # ------------------------------------------------------- folders are series
-    @staticmethod
-    def _read(stream, ready: dict, wanted: list[str]) -> dict:
-        """Take matches from the stream (in file order) until every wanted file has its own."""
-        while any(path not in ready for path in wanted):
-            path, found = next(stream)
-            ready[path] = found
-        return ready
-
-    def _read_folder(self, stream, ready: dict, group: list[str]) -> None:
-        """:meth:`_read` for a whole folder, saying how far it is: a folder of a hundred files takes minutes, and without a word the run looks stuck
-        on its first file."""
-        if len(group) < FOLDER_SAID_EVERY:
-            self._read(stream, ready, group)
-            return
-        self.progress(f"  first matching the {len(group)} files of this folder, to see whether they are one series...")
-        for done in range(FOLDER_SAID_EVERY, len(group), FOLDER_SAID_EVERY):
-            self._read(stream, ready, group[:done])
-            self.progress(f"  ... {done}/{len(group)}")
-        self._read(stream, ready, group)
-
-    def _folder_decision(self, group: list[str], ready: dict) -> dict[str, tuple]:
-        """For a folder with several files: ``{file: (album, score, why)}`` for the ones that are a series.
-
-        A folder whose names make it obvious (every file has its own volume number and they start alike) is
-        taken for a series; otherwise the user is asked, unless ``import.series: always``. The series is
-        found by letting the files vote (see :mod:`bdnex.importer.folders`). When the user says only some of
-        the files belong to it, the ones left over are looked at as the next series, and so on.
-        """
-        paths = [path for path in group if not isinstance(ready[path], Exception)]
-        decided: dict[str, tuple] = {}
-        while len(paths) > 1:
-            mapping, paths = self._one_series(paths, ready, first=not decided and len(paths) == len(group))
-            decided.update(mapping)
-        return decided
-
-    def _one_series(self, paths: list[str], ready: dict, first: bool) -> tuple[dict, list[str]]:
-        """-> (``{file: (album, score, why)}`` of one series, the files left for another look)."""
-        kind = folders.classify(paths)
-        if first and kind in (None, folders.VERSIONS):  # versions of one album are the duplicate dialog's business
-            return {}, []
-        proposal = folders.propose_series(self.source, paths, {path: ready[path] for path in paths})
-        if proposal is None:
-            return {}, []
-        left: list[str] = []
-        if self.series_mode == "always" or (first and kind == folders.SERIES and proposal.solid):
-            self.progress(f"Series folder {folders.folder_name(paths)}: {len(paths)} files, "
-                          f"{proposal.covered} found by volume in \"{proposal.name}\"")
-        else:
-            self._series_asked.add(os.path.dirname(paths[0]))  # you are asked about this folder once
-            answer = self._ask_series(paths, proposal)
-            if answer == "skip":
-                raise SkipFolder(paths[0])
-            if answer == "choose":
-                paths, left = self._choose_files(paths, proposal)
-                if not paths:
-                    return {}, []  # nothing ticked: match every file by itself (and never loop on the same files)
-                proposal = folders.propose_series(self.source, paths, {path: ready[path] for path in paths}) \
-                    if len(paths) > 1 else None
-                if proposal is None:
-                    return {}, left
-            elif answer != "series":
-                return {}, []
-        why = f"series \"{proposal.name}\""
-        mapping = {path: (candidate, next((m.score for m in ready[path] if m.candidate == candidate), None), why)
-                   for path, candidate in proposal.mapping.items()}
-        return mapping, left
-
-    def _choose_files(self, paths: list[str], proposal) -> tuple[list[str], list[str]]:
-        """The user ticks the files that belong to the series: -> (ticked, the others)."""
-        pick = getattr(self.prompter, "pick_files", None)
-        ticked = pick(folders.folder_name(paths), paths, folders.likely_members(proposal, paths)) if pick else list(paths)
-        ticked = [path for path in paths if path in set(ticked)]
-        return ticked, [path for path in paths if path not in set(ticked)]
-
-    def _series_from_choice(self, path: str, result, rest: list[str], ready: dict, stream):
-        """You picked an album of a series by hand for one file of a folder whose files were not taken for a series:
-        offer that series for the other files, by volume number. ``{file: (album, score, why)}``, ``"skip"`` (skip the
-        folder), or ``None`` (nothing to offer, or you said no)."""
-        folder = os.path.dirname(path)
-        ask = getattr(self.prompter, "confirm_same_series", None)
-        if (ask is None or self.pretend or self.auto == "all" or self.series_mode == "never" or folder in self._series_asked
-                or result.outcome not in (TAGGED, PARTIAL) or result.album_id is None):
-            return None
-        series = self.library.series_of_album(result.album_id)
-        if series is None:
-            return None  # a one-shot: there is no series to offer
-        self._read(stream, ready, rest)
-        matches = {p: ready[p] for p in rest if not isinstance(ready[p], Exception)}
-        proposal = folders.propose_for_series(self.source, series[0], series[1], rest, matches)
-        if proposal is None:
-            return None
-        self._series_asked.add(folder)
-        first = os.path.basename(path)
-        try:
-            answer = ask(folders.folder_name(rest), rest, proposal, first)
-        except NeedsTerminal:
-            return None
-        why = f'series "{series[1]}" (from {first})'
-        mapping = {p: (candidate, next((m.score for m in matches.get(p, []) if m.candidate == candidate), None), why)
-                   for p, candidate in proposal.mapping.items()}
-        if answer == "skip":
-            return "skip"
-        if answer == "choose":
-            ticked = self._choose_files(rest, proposal)[0]
-            return {p: m for p, m in mapping.items() if p in ticked}
-        return mapping if answer == "series" else None
-
-    def _ask_series(self, paths: list[str], proposal) -> str:
-        """``series``, ``each``, ``choose`` or ``skip``. Nobody to ask (preview, ``--auto=all``, no prompter, no terminal): ``each``."""
-        ask = getattr(self.prompter, "confirm_series", None)
-        if ask is None or self.pretend or self.auto == "all":
-            return "each"
-        try:
-            return ask(folders.folder_name(paths), paths, proposal)
-        except NeedsTerminal:
-            return "each"
 
     # ----------------------------------------------------- what to do with a file
     def _classify(self, path: str) -> tuple[str, Optional[dict]]:

@@ -6,7 +6,7 @@ import zipfile
 import pytest
 
 from bdnex.config import build_settings
-from bdnex.library import AlbumInfo, Library, SeriesInfo, twins
+from bdnex.library import AlbumInfo, Library, SeriesInfo
 from bdnex.library.hashing import file_md5
 from bdnex import fileops
 from bdnex import trash as trash_module
@@ -421,7 +421,6 @@ def test_batch_continues_after_a_failure(lib, make_cbz, tmp_path):
 
 
 def test_move_needs_a_real_library_directory(lib, make_cbz):
-    from bdnex.config import ConfigError
     settings = build_settings({"config_version": 2})[0]  # placeholder directory
     row = registered(lib, make_cbz(), add_series_album(lib))
     results = Organizer(lib, settings).run([row], MOVE)
@@ -1060,7 +1059,7 @@ def test_a_file_that_needs_an_answer_is_done_in_the_main_process_in_order(shared
     conflicting = rows[2]  # a ComicInfo.xml that disagrees with the library: a question
     with zf.ZipFile(conflicting["path"], "a") as archive:
         archive.writestr("ComicInfo.xml", "<ComicInfo><Title>Another title</Title><Series>Elsewhere</Series></ComicInfo>")
-    lib.refresh_file(conflicting["path"])
+    lib.add_file(conflicting["path"])
     prompter = FakePrompter()
     prompter.conflict_answer = "database"
     results = Organizer(lib, settings, prompter=prompter).run(rows, MOVE, workers=3)
@@ -1516,7 +1515,7 @@ def test_delete_originals_flag_trashes_the_converted_original_without_asking(lib
     shutil.copy(BD_CBR, src)
     registered(lib, src, add_oneshot(lib))
     settings = settings_for(tmp_path, write={"delete_original": "ask"})
-    parser = write_cmd._parser("write")
+    parser = write_cmd.build_parser("write")
     assert parser.parse_args(["--force", "--delete-originals"]).delete_originals is True
     organizer = Organizer(lib, settings, prompter=None, force=True)
     assert organizer._delete_wanted(src, str(tmp_path / "old.cbz"), WRITE, True) is False  # --force alone keeps it
@@ -1624,7 +1623,9 @@ def test_the_file_made_main_takes_the_place_of_the_old_one(tmp_path, lib, make_c
     """It found the old one (now a spare) in its place, took that for a clash, and ended up a spare version too: no main file left."""
     _, organizer, _ = _two_files(tmp_path, lib, make_cbz)
     old_place = _by_pages(lib)[3][0]
-    twins.make_main(lib, _by_pages(lib)[4][0])
+    new_main = _by_pages(lib)[4][0]
+    for row in lib.query([], files=True):  # what Duplicates → Keep does: that one is the main file, the others are spares
+        lib.set_file_fields(row["path"], spare=int(row["path"] != new_main))
     rows = sorted(lib.query([], files=True), key=lambda row: row["page_count"], reverse=True)  # the new main first
     organizer.run(rows[:1] if only_the_new_main else rows, MOVE)
     files = _by_pages(lib)

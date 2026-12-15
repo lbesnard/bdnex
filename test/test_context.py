@@ -6,7 +6,7 @@ from bdnex import ui
 from bdnex.ui import context
 
 
-@pytest.mark.parametrize("command", ["ls", "check", "duplicates", "undo", "review", "series", "trash", "reparse", "relocate OLD NEW"])
+@pytest.mark.parametrize("command", ["ls", "check", "duplicates", "undo", "review", "series", "trash", "import --reparse", "relocate OLD NEW"])
 def test_a_missing_library_is_one_message_and_exit_code_1(command, capsys):
     with pytest.raises(SystemExit) as stop:
         ui.main(command.split())

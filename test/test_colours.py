@@ -2,7 +2,6 @@
 
 import io
 import re
-import types
 
 import pytest
 from InquirerPy import inquirer
@@ -170,7 +169,6 @@ def test_the_import_report_is_in_colour_only_when_asked_or_on_a_terminal(world, 
 
 
 def test_outcomes_have_a_colour_each():
-    from bdnex.ui import import_cmd
 
     assert results.STYLES.keys() >= {"tagged", "partial", "skipped", "failed", "already", "duplicate", "pretend"}
 

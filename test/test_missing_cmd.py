@@ -5,9 +5,8 @@ import datetime
 import io
 import json
 
-import pytest
 
-from bdnex.library import AlbumInfo, Library, SeriesInfo
+from bdnex.library import Library, SeriesInfo
 from bdnex.ui import missing_cmd
 from test_series import library_with_series  # noqa: F401  (Complete / Foo / Bar, as `bdnex series` is tested)
 

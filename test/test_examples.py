@@ -5,7 +5,7 @@ import shlex
 
 import pytest
 
-from bdnex.ui.commands import COMMANDS
+from bdnex.commands import COMMANDS
 from bdnex.ui.examples import EXAMPLES, text
 
 
@@ -42,7 +42,7 @@ def test_the_examples_follow_the_help_of_the_command(capsys):
 def test_the_default_aliases_are_valid_explained_and_use_options_that_exist():
     from bdnex.config import load_config
     from bdnex.ui.cli_reference import help_of
-    from bdnex.ui.commands import parse_alias
+    from bdnex.commands import parse_alias
 
     aliases = load_config().settings.aliases
     assert len(aliases) >= 8

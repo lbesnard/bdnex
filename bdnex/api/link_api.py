@@ -1,6 +1,6 @@
 """Choose the album of a file on the page: search the album list, a page address, a whole series by volume, Comic Vine.
 
-The same pieces the review screen uses (``library/review_batch``: ``link_now``, ``link_info``, ``propose_for_series_address``;
+What it does is in the library (``library/review_batch``: ``link_now``, ``link_info``, ``propose_for_series_address``;
 ``importer/album_search``; ``importer/comicvine``), as two steps so nothing is written before you have seen the pairing:
 
 * **plan** (``POST /api/browse/link/plan``): what the address or the picked album stands for, and which album each file would get. It may read
@@ -19,8 +19,12 @@ from typing import Any
 from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from bdnex.importer import bdtheque, comicvine
+from bdnex.importer import comicvine  # (its search by name is Comic Vine's own)
+from bdnex.importer.registry import address_source_for, address_sources
+from bdnex.importer.source import SourceError
 from bdnex.library import Library, journal, review_batch as batch
+from fastapi import APIRouter
+from bdnex.api.context import Context
 
 MAX_FILES = 500
 _lock = threading.Lock()
@@ -100,7 +104,7 @@ def warm(settings) -> None:
 
 def label_of(candidate) -> str:
     from bdnex.importer.bedetheque import parser
-    from bdnex.ui.describe import label
+    from bdnex.describe import label
 
     info = parser.partial_album_info(candidate)
     return label({"series": info.series.name if info.series else None, "volume": info.volume, "alternate_number": info.alternate_number,
@@ -133,22 +137,30 @@ def row_of(file: dict[str, Any]) -> batch.Row:
     return batch.Row(file["path"], "", None, None, None, None, None, "ok", [], file["file_id"])
 
 
-def register(app, settings, guarded, library_dep, can_change, jobs, allow_changes) -> None:
-    @app.get("/api/albumlist/search", dependencies=guarded,
-             summary="Search the album list (offline, every word must be in the name; a typo or missing letters fall back to a fuzzy match), as the screen's `o`; `series` and `albums` are its two tick boxes")
+def router(ctx: Context) -> APIRouter:
+    router = APIRouter()
+    settings, guarded, library, can_change, jobs, allow_changes = ctx.settings, ctx.guarded, ctx.library, ctx.can_change, ctx.jobs, ctx.allow_changes
+
+    @router.get("/api/albumlist/search", dependencies=guarded,
+             summary="Search the album list (offline, every word must be in the name; a typo or missing letters fall back to a fuzzy match); `series` and `albums` are its two tick boxes")
     def albums_search(q: str = Query(..., min_length=1, max_length=200), limit: int = Query(20, ge=1, le=100),
                       series: bool = Query(False, description="also search the series (their address is a series page: the files get their volumes)"),
                       albums: bool = Query(True, description="search the albums (with `series=true` and `albums=false`: the series only)")):
         listing = album_list(settings)
         found_albums, total = listing.search(q, limit) if albums else ([], 0)
         found_series, more = listing.search_series(q, limit) if series else ([], 0)
-        # each kind is searched on its own, so a name with many series cannot push every album out of the best `limit` (as the screen does)
+        # each kind is searched on its own, so a name with many series cannot push every album out of the best `limit`
         merged = sorted([(c, s, "series") for c, s in found_series] + [(c, s, "album") for c, s in found_albums], key=lambda hit: -hit[1])[:limit]
-        return {"count": total + more, "items": [hit_json(c, s, kind) for c, s, kind in merged]}
+        items = [hit_json(c, s, kind) for c, s, kind in merged]
+        with Library.for_settings(settings, readonly=True) as lib:
+            for item, (candidate, _, kind) in zip(items, merged):
+                author, year = batch.known_about(lib, "bedetheque", candidate.source_id, series=kind == "series")
+                item["about"] = ", ".join(part for part in (author, year) if part)  # (empty until its page was read once)
+        return {"count": total + more, "items": items}
 
-    @app.get("/api/browse/candidates", dependencies=guarded,
-             summary="The albums one file could be, best first, with where each score comes from (the screen's `t`; what `bdnex candidates` lists)")
-    def browse_candidates(file_id: int, limit: int = Query(8, ge=1, le=10), lib: Library = Depends(library_dep)):
+    @router.get("/api/browse/candidates", dependencies=guarded,
+             summary="The albums one file could be, best first, with where each score comes from (what `bdnex candidates` lists)")
+    def browse_candidates(file_id: int, limit: int = Query(8, ge=1, le=10), lib: Library = Depends(library)):
         from bdnex.importer import candidates
 
         file = lib.file_by_id(file_id)
@@ -160,7 +172,7 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
             raise HTTPException(409, str(err)) from err
         return {"items": items[0]["candidates"] if items else []}
 
-    @app.get("/api/comicvine/volumes", dependencies=guarded,
+    @router.get("/api/comicvine/volumes", dependencies=guarded,
              summary="Search Comic Vine for a volume (a series) by name: one request (cached); needs `comicvine.api_key`")
     def comicvine_volumes(q: str = Query(..., min_length=1, max_length=200)):
         try:
@@ -169,7 +181,7 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
             raise HTTPException(409, str(err)) from err
         return {"items": [{"id": h.url, "label": h.name, "year": h.year, "publisher": h.publisher, "issues": h.issues, "url": h.url} for h in hits]}
 
-    @app.post("/api/browse/link/plan", dependencies=guarded,
+    @router.post("/api/browse/link/plan", dependencies=guarded,
               summary="**Reaches the site:** what an address, an album or a Comic Vine volume stands for, and the album each file would get (nothing is linked yet)")
     def link_plan(body: Plan, request: Request):
         can_change(request)  # reading a series page fetches and stores it; Comic Vine counts against its hourly limit
@@ -178,27 +190,27 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
             files = files_of(lib, body.file_ids)
             paths = [f["path"] for f in files]
             try:
-                if comicvine.is_address(text):
-                    result = plan_comicvine(settings, files, paths, text)
-                elif bdtheque.is_address(text):
-                    result = plan_bdtheque(settings, files, text)
+                by_address = address_source_for(settings, text)
+                if by_address:
+                    result = plan_by_address(by_address, files, paths, text)
                 else:
                     result = plan_bedetheque(settings, lib, files, paths, text, body.as_series)
             except HTTPException:
                 raise
             except batch.NoVolumeFound as err:  # (the page has no album to pick from: with some, the plan offers them)
                 raise HTTPException(409, str(err) + by_hand(err, files)) from err
-            except (comicvine.ComicvineError, ValueError) as err:
+            except (SourceError, ValueError) as err:
                 raise HTTPException(409, str(err)) from err
         request.state.detail = {"files": len(files), "plan": result["source"], "text": text[:120]}
         return result
 
-    @app.post("/api/browse/link/apply", dependencies=guarded,
+    @router.post("/api/browse/link/apply", dependencies=guarded,
               summary="**Change:** link the files to the albums of a plan (written at once; the pages are read by a task)")
     def link_apply(body: Apply, request: Request):
         can_change(request)
-        if body.source not in ("bedetheque", "bdtheque", "comicvine"):
-            raise HTTPException(400, "`source` is bedetheque, bdtheque or comicvine")
+        known = ["bedetheque", *address_sources(settings)]
+        if body.source not in known:
+            raise HTTPException(400, f"`source` is {', '.join(known[:-1])} or {known[-1]}")
         if jobs.busy() or jobs.queued():
             # a task is running: the links wait their turn behind it (and the ones queued before), and are written when it is over
             job = jobs.submit(f"Link {len(body.links)} file(s) to their albums", lambda log: apply_links(body))
@@ -215,35 +227,32 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
         with Library.for_settings(settings) as lib, journal.record(lib, f"Link {len(body.links)} file(s) to their albums"):  # one step for undo and redo
             files = {f["file_id"]: f for f in files_of(lib, [link.file_id for link in body.links])}
             source = source_of(settings, lib)
+            by_address = address_sources(settings).get(body.source)
             for link in body.links:
                 file = files[link.file_id]
                 row = row_of(file)
                 try:
-                    if body.source == "bedetheque":
+                    if by_address is None:
                         candidate = source.candidate_for(link.target)
                         if candidate is None:
                             raise ValueError(f"{link.target!r} is not an album of the list")
                         batch.link_now(lib, row, candidate)
-                    elif body.source == "bdtheque":
-                        info = batch.read_bdtheque(settings, link.target, file["path"])
-                        batch.link_info(lib, row, info)
-                    elif body.source == "comicvine":
-                        info = comicvine.read_issue(settings, f"4000-{int(link.target)}")
+                    else:
+                        info = by_address.album(link.target, file["path"])
                         batch.link_info(lib, row, info)
                         covers.append((row.album_id, info))
-                    else:
-                        raise HTTPException(400, "`source` is bedetheque, bdtheque or comicvine")
                 except HTTPException:
                     raise
-                except (comicvine.ComicvineError, ValueError, KeyError, OSError) as err:
+                except (SourceError, ValueError, KeyError, OSError) as err:
                     messages.append(f"{file['name']}: {err}")
                     continue
                 linked.append(file["path"])
                 messages.append(f"{file['name']}: {row.message}")
-            for album_id, info in covers:  # a plain request to Comic Vine's picture (no API limit): a help, never a reason to fail
-                kept = comicvine.fetch_cover(settings, info)
-                if kept and album_id is not None:
-                    lib.set_cover_file(album_id, kept)
+            if hasattr(by_address, "cover"):  # a picture, not the site's API: a help, never a reason to fail
+                for album_id, info in covers:
+                    kept = by_address.cover(info)
+                    if kept and album_id is not None:
+                        lib.set_cover_file(album_id, kept)
         job = None
         if body.fetch and body.source == "bedetheque" and linked:  # the albums are matched, not complete: their pages are read in the background
             from bdnex.api.jobs import Busy, JobError
@@ -254,6 +263,8 @@ def register(app, settings, guarded, library_dep, can_change, jobs, allow_change
             except (JobError, Busy) as err:
                 messages.append(f"the pages were not requested ({err}): `bdnex import --fetch` does it")
         return {"linked": len(linked), "messages": messages, "job": job}
+
+    return router
 
 
 # ---------------------------------------------------------------------------------------------------- the plans
@@ -331,32 +342,15 @@ def series_plan(files, found, lib=None) -> dict[str, Any]:
     return {"source": "bedetheque", "title": found.name, "choices": choices, "rows": rows, "note": note}
 
 
-def plan_bdtheque(settings, files, text: str) -> dict[str, Any]:
-    if len(files) != 1:
-        raise ValueError("A bdtheque.com page is one album: tick one file.")
-    canonical = bdtheque.canonical(text) or text
-    info = batch.read_bdtheque(settings, canonical, files[0]["path"])  # the page is fetched once and stored
-    return {"source": "bdtheque", "title": info.title, "choices": [],
-            "rows": [{"file_id": files[0]["file_id"], "name": files[0]["name"], "target": target(canonical, f"{info.series.name + ' - ' if info.series else ''}{info.title}")}]}
+def plan_by_address(source, files, paths, text: str) -> dict[str, Any]:
+    """The plan of a source you give an address to (`importer/source.py:AddressSource`)."""
+    found = source.propose(text, paths)
 
+    def offer(o):
+        return target(o.id, o.label)
 
-def plan_comicvine(settings, files, paths, text: str) -> dict[str, Any]:
-    kind = comicvine.parse(text)[0]
-    if kind == "issue":
-        if len(files) != 1:
-            raise ValueError("A Comic Vine issue is one album: tick one file, or give the address of the volume (…/4050-NNNN/) to link several.")
-        info = comicvine.read_issue(settings, text)
-        return {"source": "comicvine", "title": info.title, "choices": [],
-                "rows": [{"file_id": files[0]["file_id"], "name": files[0]["name"],
-                          "target": target(str(comicvine.parse(text)[1]), f"{info.series.name + ' - ' if info.series else ''}{info.title}")}]}
-    answer = comicvine.read_volume(settings, text, paths)  # ONE request: the volume with the list of its issues
-    issues = sorted((e for e in answer.volume.issues if getattr(e, "id", None)),
-                    key=lambda e: (not str(e.number or "").isdigit(), int(e.number) if str(e.number or "").isdigit() else 0))
-    name = lambda e: f"{e.name or 'issue'} (#{e.number})"  # noqa: E731
-    rows = [{"file_id": f["file_id"], "name": f["name"],
-             "target": target(str(answer.matches[f["path"]].id), name(answer.matches[f["path"]])) if f["path"] in answer.matches else None} for f in files]
-    kept = sum(1 for r in rows if r["target"])
-    if not issues:
-        raise ValueError(f"{answer.name}: Comic Vine lists no issue for this volume.")
-    return {"source": "comicvine", "title": f"{answer.name} (Comic Vine)", "rows": rows, "choices": [target(str(e.id), name(e)) for e in issues],
-            "note": f"{kept} of {len(rows)} file(s) find their issue. Linking reads {kept} issue page(s): {kept} of Comic Vine's 200 requests an hour (one was used to read the volume)."}
+    rows = [{"file_id": f["file_id"], "name": f["name"], "target": offer(found.rows[f["path"]]) if f["path"] in found.rows else None} for f in files]
+    plan = {"source": source.name, "title": found.title, "choices": [offer(o) for o in found.choices], "rows": rows}
+    if found.note:
+        plan["note"] = found.note
+    return plan

@@ -157,9 +157,9 @@ def test_a_job_that_reports_done_has_already_freed_the_slot(env, monkeypatch):
     web = client(settings, allow_changes=True)
     original = jobs.JobManager._save
 
-    def slow_save(self):
+    def slow_save(self, job):
         time.sleep(0.05)
-        return original(self)
+        return original(self, job)
 
     monkeypatch.setattr(jobs.JobManager, "_save", slow_save)
     for _ in range(5):

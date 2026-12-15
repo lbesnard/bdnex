@@ -130,16 +130,12 @@ def test_find_album(lib):
     assert lib.find_album("bedetheque", "nope") is None
 
 
-def test_cache_roundtrip_and_clear(lib):
+def test_cache_roundtrip(lib):
     lib.cache_put("bedetheque", "album", "http://x/1", "héllo")
     assert lib.cache_get("bedetheque", "album", "http://x/1").decode() == "héllo"
     lib.cache_put("bedetheque", "album", "http://x/1", b"new")
     assert lib.cache_get("bedetheque", "album", "http://x/1") == b"new"
     lib.cache_put("bedetheque", "series", "http://x/s", b"s")
-    assert lib.cache_clear("bedetheque", "album") == 1
-    assert lib.cache_get("bedetheque", "album", "http://x/1") is None
-    assert lib.cache_get("bedetheque", "series", "http://x/s") == b"s"
-    assert lib.cache_clear("bedetheque") == 1
 
 
 def test_import_log(lib):
@@ -273,7 +269,6 @@ def test_the_second_file_of_a_folded_stub_becomes_a_spare_version(lib, tmp_path)
 
 
 def test_check_fix_repairs_an_album_already_stored_under_another_address(lib, tmp_path):
-    from bdnex.library import health
 
     made = lib.add_album(stub())
     path = tmp_path / "Batman - Année Un (Digital).cbz"

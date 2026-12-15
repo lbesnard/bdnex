@@ -45,12 +45,12 @@ duplicates:
   prefer: [cbz, cbr, pdf]               # when two files are the same book, the format suggested first
   versions_dir: _versions               # spare versions of an album go here, inside `collection_path`
   versions_place: top                   # top: `_versions/<the album's path>`; beside: `_versions` inside the album's own folder (`Series/X/_versions/file.cbz`)
-  version_labels: [Noir et blanc, Autres couleurs, Nouvelle édition, Édition originale, Édition spéciale, Tirage de tête, Version numérique, Dossier, Cahier, Croquis]  # the names offered for "another version of this album" (the web page and the review screen, key `e`); you can type another and bdnex offers to remember it
+  version_labels: [Noir et blanc, Autres couleurs, Nouvelle édition, Édition originale, Édition spéciale, Tirage de tête, Version numérique, Dossier, Cahier, Croquis]  # the names offered for "another version of this album" (on the web page); you can type another and bdnex offers to remember it
 
 quality:
   page_height_in: 11.7                  # inches of page height a CBZ / CBR picture stands for, to estimate its dpi (11.7 = A4; an album is 11.5 to 12.2); a PDF knows its own
 
-comicvine:                              # Comic Vine, by address (the review screen's `i` and `a`); needs `pip install "bdnex[comicvine]"`
+comicvine:                              # Comic Vine, by address (on the web page); needs `pip install "bdnex[comicvine]"`
   api_key: null                         # your key (https://comicvine.gamespot.com/api/): or set BDNEX_COMICVINE_API_KEY. Comic Vine allows 200 requests an hour
   timeout: 20                           # seconds to wait for each answer
   cache_days: 14                        # an answer is kept this long next to the library (comicvine-cache.sqlite), so a second look costs no request
@@ -104,6 +104,7 @@ api:
   password: null                        # when set, the web page asks for `username` and this password (HTTP Basic: use HTTPS beyond your LAN)
   allow_changes: false                  # true: the web page can run jobs and change the library (see the docs)
   check_updates: true                   # the web page asks GitHub (one plain request, at most every hour) whether a newer release exists and says so under the version; false: no request
+  keep_tasks_days: 30                   # the Tasks page keeps the runs of this many days (in <library>.tasks.sqlite); older ones are removed
 
 komga:
   url: null                             # your Komga server, e.g. http://localhost:25600 (`bdnex komga` sends the library's metadata there)

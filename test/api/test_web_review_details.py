@@ -52,22 +52,6 @@ def test_a_thumbnail_can_be_asked_at_a_size_for_the_icon_views(shelf):
     assert web.get(f"/api/files/{file_id}/cover", params={"width": 5000}).status_code == 422
 
 
-def test_the_library_page_offers_details_small_and_large_icons():
-    from pathlib import Path
-
-    script = (Path(__file__).resolve().parents[2] / "bdnex" / "api" / "static" / "library.js").read_text()
-    for needle in ('"details", "small", "large"', "function drawGrid", "bdnex.libview", "/api/browse/file/"):
-        assert needle in script
-
-
-def test_ticks_are_cleared_when_the_selection_changes():
-    from pathlib import Path
-
-    script = (Path(__file__).resolve().parents[2] / "bdnex" / "api" / "static" / "library.js").read_text()
-    body = script[script.index("function changed(keepFilters)"):][:260]
-    assert "state.ticked.clear()" in body  # a tick in another folder must not reach an edit or an action that is not on screen
-
-
 def test_the_card_gives_each_name_of_the_credits_apart_for_the_links(shelf):
     """A name holds a comma (`Arleston, Scotch`), so the line `Writer: Arleston, Scotch · …` cannot be split back into people: the names come as a list."""
     from bdnex.library import AlbumInfo, SeriesInfo

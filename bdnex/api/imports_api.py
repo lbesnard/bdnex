@@ -14,6 +14,8 @@ from pydantic import BaseModel, Field
 
 from bdnex.importer import arrivals
 from bdnex.library import Library
+from fastapi import APIRouter
+from bdnex.api.context import Context
 
 RUNS = 8  # the watch's latest runs shown
 
@@ -25,10 +27,13 @@ class Paths(BaseModel):
 LOOK_KEPT = 20  # seconds the folders' state is kept (a file that was just copied in shows at the next look: the watch settles files for longer than that)
 
 
-def register(app, settings, guarded, can_change, jobs, watcher) -> None:
+def router(ctx: Context) -> APIRouter:
+    router = APIRouter()
+    settings, guarded, can_change, jobs, watcher = ctx.settings, ctx.guarded, ctx.can_change, ctx.jobs, ctx.watcher
+
     kept: dict[str, Any] = {"key": None, "at": 0.0, "found": None}
 
-    @app.get("/api/imports", dependencies=guarded,
+    @router.get("/api/imports", dependencies=guarded,
              summary="The folder watch (on or off, when it looks next, its latest runs) and what waits in the import folders: new, still being copied, skipped")
     def imports_state() -> dict[str, Any]:
         found: dict[str, Any] = {"sources": [], "counts": {"imported": 0, "skipped": 0, "changing": 0, "new": 0, "clearable": 0, "corrupted": 0, "duplicate": 0, "failed": 0}, "files": {"skipped": [], "changing": [], "new": [], "corrupted": [], "duplicate": [], "failed": []}, "max": arrivals.LIST_MAX}
@@ -49,7 +54,7 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
                           "tail": [line for line in job.lines if line.strip()][-3:], "progress": _progress(job), "seconds": round((job.finished or time.time()) - job.started) if job.started else None, "outcomes": summaries.get(job.id, {})} for job in runs],
                 "unsorted": _unsorted(settings)}
 
-    @app.get("/api/imports/run/{job_id}", dependencies=guarded,
+    @router.get("/api/imports/run/{job_id}", dependencies=guarded,
              summary="What one run of the watch did, file by file: imported (with its album), skipped, failed, duplicate")
     def run_files(job_id: int) -> dict[str, Any]:
         job = jobs.get(job_id)
@@ -67,27 +72,27 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
             raise HTTPException(404, "not a comic file of an import folder")
         return full
 
-    @app.get("/api/imports/compare", dependencies=guarded,
+    @router.get("/api/imports/compare", dependencies=guarded,
              summary="A file of an import folder next to the library files it may duplicate (the identical bytes, its album, the closest names): format, size, pages, sharpness and which is better. Reads the whole file: it takes a moment")
     def compare_file(path: str = Query(...)) -> dict[str, Any]:
         full = inbox_file(path)
         with Library.for_settings(settings, readonly=True) as lib:
             return _compare(lib, settings, full)
 
-    @app.get("/api/imports/cover", dependencies=guarded, summary="The first page of a file of an import folder, as a small picture")
+    @router.get("/api/imports/cover", dependencies=guarded, summary="The first page of a file of an import folder, as a small picture")
     def inbox_cover(path: str = Query(...), width: int = Query(320, ge=60, le=800)) -> Response:
         from bdnex.importer import covers
         from bdnex.library.scan import detect_format
-        from bdnex.ui import thumbnail
+        from bdnex import pictures
 
         full = inbox_file(path)
         image = covers.front_cover(full, detect_format(full) or "")
-        small = thumbnail.small_png(image, width=width) if image else None
+        small = pictures.small_png(image, width=width) if image else None
         if not small:
             raise HTTPException(404, "no first page could be read from this file")
         return Response(small[0], media_type="image/png", headers={"Cache-Control": "private, max-age=600"})
 
-    @app.get("/api/imports/history", dependencies=guarded,
+    @router.get("/api/imports/history", dependencies=guarded,
              summary="What the imports did with files, newest first: look a file up by a part of its name (outcome, score, album, the reason). The import log, not only the runs still in memory")
     def history(q: str = Query("", description="part of a file name"), limit: int = Query(60, ge=1, le=300)) -> dict[str, Any]:
         if not settings.library_path.exists():
@@ -101,7 +106,7 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
         return {"items": [{"name": os.path.basename(r["path"]), "outcome": OUTCOMES.get(r["outcome"], r["outcome"]), "score": r["score"], "at": r["at"], "why": r["note"] or "",
                            "album": " ".join(x for x in (r["series"], f"T{r['volume']}" if r["volume"] else None, r["title"]) if x) or None} for r in rows]}
 
-    @app.post("/api/imports/trash", dependencies=guarded,
+    @router.post("/api/imports/trash", dependencies=guarded,
               summary="**Change:** move to the trash the ticked files of the import folders that an import found in the library already (restorable from the Trash page); a copy-only source is left alone")
     def trash_duplicates(body: Paths, request: Request) -> dict[str, Any]:
         from bdnex import trash
@@ -134,13 +139,15 @@ def register(app, settings, guarded, can_change, jobs, watcher) -> None:
         request.state.detail = {"files": moved, "left": len(left)}
         return {"trashed": moved, "left": left[:20], "left_count": len(left)}
 
-    @app.post("/api/imports/look", dependencies=guarded,
+    @router.post("/api/imports/look", dependencies=guarded,
               summary="**Change:** look at the import folders now (the task the watch starts; it waits behind a running task)")
     def look_now(request: Request) -> dict[str, Any]:
         can_change(request)
         started = watcher.look(now=True)
         request.state.detail = {"started": started}
         return {"started": started, "job": watcher.last_job if started else None, "reason": watcher.reason}
+
+    return router
 
 
 def _unsorted(settings) -> dict[str, Any]:

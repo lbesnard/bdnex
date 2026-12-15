@@ -117,7 +117,7 @@ def _take_back(op: dict, library, settings, organizer, pretend: bool) -> tuple[s
     return "back", lines, problem
 
 
-def run(argv: list[str], out=sys.stdout) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex undo", description=__doc__,
         epilog="Every `bdnex write` / `move` run (and `import --move`) remembers what it changed. `bdnex undo` lists "
@@ -128,7 +128,15 @@ def run(argv: list[str], out=sys.stdout) -> int:
                "again since (they are listed and left alone).")
     parser.add_argument("batch", nargs="?", help="the run to take back: its name from the list, or `last`")
     add_pretend(parser, "be taken back")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout) -> int:
+    return execute(build_parser().parse_args(argv), out=out)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout) -> int:
+    """``undo`` with its options already read (the web page's tasks call this)."""
     settings = context.settings()
     if settings is None:
         return 1

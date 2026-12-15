@@ -16,7 +16,7 @@ LABELS = (("files", "files"), ("albums", "albums"), ("series", "series"), ("peop
           ("trash", "trash records"), ("operations", "undo journal entries (moves, writes, conversions)"), ("roots", "import source folders"))
 
 
-def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex reset", description=__doc__,
         epilog="Deletes the files, albums, series, credits, genres and publishers recorded in the "
@@ -29,7 +29,15 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
     parser.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     parser.add_argument("--no-backup", action="store_true",
                         help="do not copy the database to <library>.before-reset-<date> first")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
+    return execute(build_parser().parse_args(argv), out=out, prompter=prompter)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout, prompter=None) -> int:
+    """``reset`` with its options already read (the web page's tasks call this)."""
     settings = context.settings(doing="nothing to reset.")
     if settings is None:
         return 1

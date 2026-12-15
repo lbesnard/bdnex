@@ -27,7 +27,6 @@ dependencies = [
   "pymupdf",
   "python-dateutil",
   "pyyaml",
-  "textual>=0.86",  # `bdnex review --batch`: a table to check the matches a batch at a time
   "opencv-python-headless>=4.8",  # the cover check, `recheck`, the cover vote: part of the core
   "rapidfuzz",
   "rarfile",
@@ -43,9 +42,7 @@ docs = ["sphinx>=7", "furo", "myst-parser"]
 api = ["fastapi>=0.110", "uvicorn>=0.29", "opentelemetry-api<1.46"]  # `bdnex serve`: read-only HTTP API and web page
 all = ["fastapi>=0.110", "uvicorn>=0.29", "Simyan>=4.2", "opentelemetry-api<1.46"]  # everything optional: `uv tool install "bdnex[all] @ ..."`, `uv sync --extra all`
 text-model = ["onnxruntime", "tokenizers"]  # `match.text_model`: the small language model that gives the matcher a second opinion (docs/guides/importing.md)
-comicvine = ["Simyan>=4.2"]  # a Comic Vine source by address (`i` and `a` in the review screen): see docs/guides/comicvine.md
-tui = []  # kept so that `bdnex[tui]` still installs: Textual is now a normal dependency
-cover = []  # kept so that `bdnex[cover]` still installs: OpenCV is now a normal dependency
+comicvine = ["Simyan>=4.2"]  # a Comic Vine source by address (search and addresses on the web page): see docs/guides/comicvine.md
 
 [project.urls]
 Homepage = "https://github.com/lbesnard/bdnex"
@@ -53,6 +50,10 @@ Issues = "https://github.com/lbesnard/bdnex/issues"
 
 [project.entry-points."bdnex.sources"]
 bedetheque = "bdnex.importer.bedetheque:create_source"
+
+[project.entry-points."bdnex.address_sources"]
+comicvine = "bdnex.importer.comicvine:create_addresses"
+bdtheque = "bdnex.importer.bdtheque:create_addresses"
 
 [project.scripts]
 bdnex = "bdnex.ui:main"

@@ -49,7 +49,7 @@ them. A file you **skipped** is remembered and not asked about again, until you 
 ```{important}
 **Every file of your collection that an import looks at ends up in the library.** A match that is applied links the file to its album. A file
 that is not sure enough (skipped), a second copy of an album that already has a file (a duplicate) and a file that failed are **recorded with
-no album**: only what the disk says (name, size, format), nothing is read. They show red in the Library and the review screen, in
+no album**: only what the disk says (name, size, format), nothing is read. They show red in the Library, in
 `bdnex ls --unmatched` and in the web page, so what is left for you is where you look; `bdnex import --skipped` asks about them again.
 Files that arrived under a source folder (not the collection) are not recorded this way. Imports made before this was so left such files out
 of the library: `bdnex check` lists them (skipped, duplicate or never seen) and `bdnex import --as-is` records them.
@@ -346,7 +346,7 @@ A flagged file is **not written or moved** by that import (`--write`, `--move`, 
 ```{how} cli
 ```
 
-This is the one-file-at-a-time version in the terminal. For a whole collection use the review screen, `bdnex` ([the workflow](workflow.md#3-review-look-fix-confirm), [every key](checking-matches.md#the-review-screen-bdnex)).
+This is the one-file-at-a-time version in the terminal. For a whole collection use the web page's Library ([the workflow](workflow.md#3-review-look-fix-confirm)).
 
 ```bash
 bdnex import --auto=all ~/comics     # match, read the pages, save and compare the covers: doubtful ones are flagged
@@ -360,7 +360,7 @@ bdnex review --list --json           # the flagged files with the reason, for a 
 
 ### Saying which album it is: `import --album`
 
-```{how} cli tui
+```{how} cli web
 ```
 
 ```bash
@@ -439,7 +439,7 @@ An import only reads the pages of the albums your files match, so the library ho
 compares it with the library and fetches every album that is missing (or only matched), with its series
 page and its cover (saved in `cover.dir`). It uses the same endpoints and the same polite delay as an import, several pages at once
 (`fetch.endpoint`, `fetch.parallel`, `--workers`). It is a long run (tens of GB of requests), so it asks before it
-fetches: `--yes` answers for a script, and without a terminal it refuses to start without it. `bdnex mirror` still works, as `init --mirror --skip-list --skip-series --yes`.
+fetches: `--yes` answers for a script, and without a terminal it refuses to start without it.
 
 ```bash
 bdnex init --mirror -n                          # how many are missing, and about how much room they take; fetches nothing
@@ -467,15 +467,15 @@ stops and names the command.
 
 `bdnex init` also reads the **series index**: the 27 letter pages of the site (`bandes_dessinees_0.html`, `_a` ... `_z`), one request each,
 which list every series by name (about 25,000 lines, with the country flag). Nothing else is read for it: a series page is fetched only when
-you ask for it (a series address, `bdnex import` of a file that needs it). The index is what the review screen's search (`a`, with a series
-in the list marked `SERIES`) and `bdnex ls --sitemap WORDS` search besides the albums. `bdnex init --skip-series` leaves it out,
+you ask for it (a series address, `bdnex import` of a file that needs it). The index is what the web page's album search (series are listed
+beside the albums) and `bdnex ls --sitemap WORDS` search besides the albums. `bdnex init --skip-series` leaves it out,
 `bdnex init --series-only` reads only it (and tries again after a failed page without downloading the album list).
 
 ### An album from another site: bdtheque.com
 
 When Bédéthèque has no page for a file, give the address of its **series page on bdtheque.com**
-(`https://www.bdtheque.com/series/14922/le-pere-des-etoiles-pere-ou-impairs`): in the review screen with `i`,
-or `bdnex import --album ADDRESS FILE`. The page is fetched once with your `fetch.fetcher` (FlareSolverr and all its endpoints; there
+(`https://www.bdtheque.com/series/14922/le-pere-des-etoiles-pere-ou-impairs`): on the web page (**Match with a different album…**),
+or with `bdnex import --album ADDRESS FILE`. The page is fetched once with your `fetch.fetcher` (FlareSolverr and all its endpoints; there
 is nothing to configure), kept compressed in its own table, and read into an ordinary album with `source: bdtheque`: title, summary,
 credits (`Scénario`, `Dessin`, `Couleurs`...), publisher, genre, date, rating and cover address. `bdnex write` then puts it in the file.
 The site's album list is loaded by its JavaScript, so a series page gives the **series' own data**: a series of one tome is a one-shot,
@@ -577,7 +577,7 @@ What the watch does with each file it takes:
 
 2. **Import.** Drop files in the folder and wait for the watch, or press **Import now** on the Imports page. From a terminal it is the same run:
    `bdnex import --sources --unattended`. Valid, matched files go to the holding folder (`_unsorted`); damaged ones and exact copies stay in the inbox.
-3. **Check the matches.** Imports page, or `bdnex review staged:true` (the terminal screen: `bdnex review --batch 50 staged:true`). Fix a wrong album, or unlink it.
+3. **Check the matches.** Imports page, or `bdnex review staged:true` (or one at a time in the terminal: `bdnex review staged:true`). Fix a wrong album, or unlink it.
 4. **Resolve the duplicates.** The Imports page has a link to the Duplicates page showing only the pairs with a file you just imported; in a terminal, `bdnex duplicates`.
 5. **Write and move.** In the list (Imports page, or the Library with the filter above), tick the files you trust (**Tick all** ticks the whole selection) and choose **Actions ▾ → Write, convert and move**; on the Imports page the **Write and move the N ticked** button next to it does the same. In a terminal: `bdnex move staged:true`.
    Their tags are written and they go where the `paths` template puts them.
@@ -686,7 +686,6 @@ The table of options, the keys of every question and what `-v`, `-vv` and `-vvv`
 ```{how} cli web
 ```
 
-(This was the command `bdnex reparse`, which still works, with a note.)
 
 Every album page bdnex fetches is stored in the library exactly as received, so the library is the
 permanent copy of what the source said. If bdnex later learns to read more of a page (or you want to

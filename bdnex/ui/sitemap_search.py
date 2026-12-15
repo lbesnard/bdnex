@@ -1,4 +1,4 @@
-"""``bdnex ls --sitemap``: look through the whole album list (the sitemap) by words, or for the albums a file could be (what ``fzf`` does in the review screen)."""
+"""``bdnex ls --sitemap``: look through the whole album list (the sitemap) by words, or for the albums a file could be (what ``fzf`` does screen)."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def build(settings, library):
 
 
 def entry(candidate, score: float, found_by=(), parts=()) -> dict:
-    from bdnex.ui.prompts import display_name
+    from bdnex.importer.source import display_name
 
     return {"score": round(float(score), 1), "name": display_name(candidate), "volume": candidate.volume, "url": candidate.url,
             "found_by": list(found_by), "evidence": list(parts)}

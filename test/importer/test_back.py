@@ -1,6 +1,5 @@
 """Going back to the previous question: what was decided from there is taken back, and asked again."""
 
-import json
 import os
 
 import pytest

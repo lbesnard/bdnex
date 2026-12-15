@@ -149,7 +149,7 @@ class Duplicates(_Section):
     prefer: list[Literal["cbz", "cbr", "pdf"]] = Field(min_length=1)
     versions_dir: str = Field(min_length=1)
     versions_place: Literal["top", "beside"] = "top"  # top: `<collection>/_versions/<the album's path>`; beside: a `_versions` folder inside the album's own folder
-    version_labels: list[str] = ["Dossier", "Cahier", "Noir et blanc", "Croquis"]  # the names the review screen offers for a version of an album
+    version_labels: list[str] = ["Dossier", "Cahier", "Noir et blanc", "Croquis"]  # the names the web page offers for a version of an album
 
 
 class Quality(_Section):
@@ -238,6 +238,7 @@ class Api(_Section):
     allowed_hosts: list[str] = Field(default_factory=list)  # the names the server may be reached by (the `Host` header); empty: this machine's names while it listens on 127.0.0.1
     allow_changes: bool  # the web page (and the API) may start jobs and change the library; read-only otherwise
     check_updates: bool  # the web page asks GitHub whether a newer release exists (one request, at most every hour); false: never
+    keep_tasks_days: int = Field(default=30, ge=1, le=3650)  # the history of the page's tasks: older runs are removed
 
 
 class Komga(_Section):
@@ -416,7 +417,7 @@ class Settings(_Section):
     @classmethod
     def _aliases_are_commands(cls, value):
         """``"fix-flagged-matches = review --auto  # what it does"``: a new name for a command and its options."""
-        from bdnex.ui.commands import parse_alias
+        from bdnex.commands import parse_alias
 
         seen = set()
         for text in value:
@@ -525,13 +526,6 @@ def config_source() -> str:
     return "from $BDNEX_CONFIG" if os.environ.get("BDNEX_CONFIG") else "the default place"
 
 
-def library_label(settings: "Settings") -> str:
-    """The library's file name when it is NOT the default library (``kids.sqlite``), else empty: shown in the review screen's title."""
-    default = Path(os.path.expanduser(load_defaults()["library"]))
-    path = Path(os.path.expanduser(str(settings.library)))
-    return "" if path == default else path.name
-
-
 def load_defaults() -> dict[str, Any]:
     with open(DEFAULTS_PATH, encoding="utf-8") as fh:
         return yaml.safe_load(fh)
@@ -610,7 +604,7 @@ def build_settings(user: Optional[dict]) -> tuple[Settings, list[str], dict]:
             user["aliases"] = combine_aliases(defaults.get("aliases") or [], user["aliases"])
     warnings: list[str] = []
     errors: list[str] = []
-    from bdnex.ui.commands import parse_alias
+    from bdnex.commands import parse_alias
 
     for item in user.get("aliases") or []:  # a name a newer bdnex made a command: the command wins, the alias is only reported
         try:

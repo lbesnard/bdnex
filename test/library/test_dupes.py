@@ -385,3 +385,59 @@ def test_a_file_with_no_album_has_none_to_leave_and_nothing_is_changed(env):
     rows = [library.file_by_id(i) for i in ids]
     with pytest.raises(dupes.Refused, match="no album"):
         dupes.check(library, rows, {ids[0]: {"action": "keep"}, ids[1]: {"action": "trash"}, ids[2]: {"action": "unlink"}})
+
+
+# ------------------------------------------------------------------------------------------------------------------- guards that only the old review screen used to pin
+def test_a_file_under_a_copy_source_is_never_trashed_by_a_decision(tmp_path, make_cbz):
+    nas, root = tmp_path / "nas", tmp_path / "comics"
+    nas.mkdir()
+    root.mkdir()
+    settings = build_settings({"config_version": 2, "collection_path": str(root), "library": str(tmp_path / "l.sqlite"),
+                               "import": {"sources": [{"path": str(nas), "mode": "copy"}]}})[0]
+    library = Library.for_settings(settings)
+    album = library.add_album(AlbumInfo("b", "1", "Same", volume=1))
+    shutil.copy(make_cbz("a.cbz", pages=3), nas / "a.cbz")
+    shutil.copy(make_cbz("a.cbz", pages=3), root / "b.cbz")
+    for path in (nas / "a.cbz", root / "b.cbz"):
+        library.add_file(str(path), album)
+    rows = [library.get_file(str(nas / "a.cbz")), library.get_file(str(root / "b.cbz"))]
+    choices = {rows[0]["id"]: {"action": "trash"}, rows[1]["id"]: {"action": "keep"}}
+    with pytest.raises(dupes.Refused, match="only copied from"):
+        dupes.apply(library, settings, rows, choices, "k")
+    assert (nas / "a.cbz").exists() and library.get_file(str(nas / "a.cbz")) is not None  # nothing was touched, before or after the refusal
+
+
+def test_a_spare_file_with_no_album_is_a_card_of_one(env, make_cbz):
+    settings, library, album, paths, ids = env
+    lone = paths[0].replace("T05.cbz", "noalbum.cbz")
+    shutil.copy(make_cbz("na.cbz", pages=2), lone)
+    library.add_file(lone, None)
+    library.set_file_fields(lone, spare=1)
+    (item,) = dupes.listing(library, settings, why="spare without a main file")["items"]
+    assert [f["name"] for f in item["files"]] == ["noalbum.cbz"]
+
+
+def test_a_group_already_decided_is_left_out_of_the_bulk_answer(env):
+    settings, library, album, paths, ids = env
+    (key, rows, choices), = dupes.best_of_identical(library, settings)
+    dupes.mark(library, key, "kept as they are")
+    assert dupes.best_of_identical(library, settings) == []
+
+
+def test_a_template_that_cannot_say_leaves_the_destination_out_and_the_card_still_shows(env, monkeypatch):
+    from bdnex.library import browse
+
+    settings, library, album, paths, ids = env
+
+    def broken(*args, **kwargs):
+        raise ValueError("bad template")
+
+    monkeypatch.setattr(browse, "plan", broken)
+    assert dupes.planned_for(library, settings, ids) == {}
+    assert len(dupes.listing(library, settings)["items"]) == 1
+
+
+def test_a_library_with_no_file_on_disk_is_never_cached():
+    import types
+
+    assert dupes._stamp(types.SimpleNamespace(path="/no/such/folder/l.sqlite")) is None

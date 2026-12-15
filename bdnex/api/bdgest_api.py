@@ -17,6 +17,9 @@ from pydantic import BaseModel
 from bdnex import wishlist
 from bdnex.importer import bdgest, covers
 from bdnex.library import Library
+from fastapi import APIRouter
+from bdnex.api.context import Context
+from bdnex.api import link_api
 
 COVER = re.compile(r"^https://www\.bedetheque\.com/cache/thb_couv/(?P<name>[\w.\-]{1,120}\.(?:jpe?g|png|gif|webp))$", re.I)  # nothing else is fetched for a cover
 
@@ -37,8 +40,12 @@ def make_fetch(settings):
     return build_fetcher(settings)
 
 
-def register(app, settings, guarded, can_change, source_of) -> None:
-    @app.post("/api/bdgest/preview", dependencies=guarded,
+def router(ctx: Context) -> APIRouter:
+    router = APIRouter()
+    settings, guarded, can_change = ctx.settings, ctx.guarded, ctx.can_change
+    source_of = link_api.source_of
+
+    @router.post("/api/bdgest/preview", dependencies=guarded,
               summary="**Reaches the site (unless the page is already kept):** the albums of a bdgest.com Top 5 of a month or a year, each marked `new`, `wished` or `owned`")
     def bdgest_preview(body: Preview, request: Request):
         can_change(request)  # the page is fetched and kept; a read-only server does not reach the site
@@ -73,7 +80,7 @@ def register(app, settings, guarded, can_change, source_of) -> None:
         request.state.detail = {"url": found["url"], "kept": kept, "albums": sum(len(one["items"]) for one in page["lists"])}
         return {**page, "url": found["url"], "fetched": fetched, "from_library": kept}
 
-    @app.get("/api/bdgest/cover", dependencies=guarded,
+    @router.get("/api/bdgest/cover", dependencies=guarded,
              summary="A cover thumbnail of a Top 5 page (Bédéthèque's `cache/thb_couv/…` only), fetched once and kept: the page's content policy does not let it load a picture from another site")
     def bdgest_cover(url: str = Query(..., max_length=300)):
         found = COVER.match(url)
@@ -91,3 +98,5 @@ def register(app, settings, guarded, can_change, source_of) -> None:
             folder.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         return FileResponse(target, headers={"Cache-Control": "private, max-age=86400"})
+
+    return router

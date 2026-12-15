@@ -88,7 +88,7 @@ def _quality(args, settings, out) -> int:
         print(f"{counts.get(name, 0):>7}  {name}  ({text})", file=out)
     if counts.get(quality.NOT_MEASURED):
         print(f"{counts[quality.NOT_MEASURED]:>7}  {quality.NOT_MEASURED}  (no pictures to measure: drawn with vectors, or unreadable)", file=out)
-    print(color.hints("`bdnex review`: the Quality filter lists them; `bdnex ls --files dpi:..120` too.", on), file=out)
+    print(color.hints("`bdnex ls --files dpi:..120` lists the soft ones.", on), file=out)
     return 0
 
 
@@ -181,13 +181,13 @@ def _editions(args, settings, out) -> int:
         parts.insert(2, (f"{freed} spare version(s) that are another edition {'freed' if args.fix else 'to free'}", "fixed" if args.fix else "to inherit"))
     print(results.footer(parts, on), file=out)
     if nocover and not args.fetch:
-        print(color.hints("`bdnex check --editions --fetch` downloads the covers (it reaches the site); the review screen (`I`) and the web page do it for one album.", on), file=out)
+        print(color.hints("`bdnex check --editions --fetch` downloads the covers (it reaches the site); the web page does it for one album.", on), file=out)
     if (chosen or freed) and not args.fix:
         print(color.hints("`bdnex check --editions --fix` records them (one step for `bdnex review`'s `z` and the page's Undo).", on), file=out)
     return 0
 
 
-def run(argv: list[str], out=sys.stdout) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex check", description=__doc__,
         epilog="Looks at the database (integrity, links between tables), at the files it points to (missing, changed), "
@@ -218,7 +218,15 @@ def run(argv: list[str], out=sys.stdout) -> int:
     parser.add_argument("--again", action="store_true", help="with --quality: measure the files that already have a number too (after changing `quality.page_height_in`)")
     add_workers(parser, "files measured", "write.workers", ", at most 4")
     parser.add_argument("query", nargs="*", help="with --quality, --editions or --matches: only these files, same terms as `bdnex ls --files` (e.g. series:nains)")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout) -> int:
+    return execute(build_parser().parse_args(argv), out=out)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout) -> int:
+    """``check`` with its options already read (the web page's tasks call this)."""
     settings = context.settings()
     if settings is None:
         return 1

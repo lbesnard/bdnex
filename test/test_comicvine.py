@@ -105,26 +105,6 @@ def test_a_volume_is_one_request_and_says_which_issue_each_file_is_before_any_is
     assert fake.calls == [("volume", 18040)]  # one request, and no issue: the person confirms the matching first
 
 
-def test_the_issues_are_read_after_the_confirmation_one_request_each(tmp_path, monkeypatch):
-    fake = FakeClient()
-    monkeypatch.setattr(comicvine, "client", lambda settings: fake)
-    paths = ["/c/Fell/Fell T02.cbz", "/c/Fell/Fell T05.cbz"]
-    answer = comicvine.read_volume(settings(tmp_path), "https://comicvine.gamespot.com/fell/4050-18040/", paths)
-    said = []
-    result = comicvine.read_issues(settings(tmp_path), answer, paths, progress=said.append)
-    assert result.infos["/c/Fell/Fell T05.cbz"].volume == 5 and result.infos["/c/Fell/Fell T05.cbz"].series.name == "Fell" and result.stopped is None
-    assert fake.calls == [("volume", 18040), ("issue", 102), ("issue", 105)] and said[-1].endswith("issue 2 of 2...")  # the volume is not asked again
-
-
-def test_the_limit_stops_the_reading_and_keeps_the_files_done(tmp_path, monkeypatch):
-    fake = FakeClient(fail_after=1)
-    monkeypatch.setattr(comicvine, "client", lambda settings: fake)
-    paths = [f"/c/Fell/Fell T0{n}.cbz" for n in (1, 2, 3)]
-    answer = comicvine.read_volume(settings(tmp_path), "https://comicvine.gamespot.com/fell/4050-18040/", paths)
-    result = comicvine.read_issues(settings(tmp_path), answer, paths)
-    assert list(result.infos) == [paths[0]] and "limit" in result.stopped
-
-
 def test_no_key_and_no_simyan_are_said_in_a_sentence(tmp_path, monkeypatch):
     monkeypatch.delenv(comicvine.KEY_ENV, raising=False)
     with pytest.raises(comicvine.ComicvineError, match="no Comic Vine API key.*comicvine.api_key"):
@@ -199,3 +179,54 @@ def test_the_cover_is_kept_as_a_file_and_a_failure_is_only_a_missing_cover(tmp_p
     monkeypatch.setattr(requests, "get", broken)
     other = comicvine.album_info(issue(id_=222), volume())
     assert comicvine.fetch_cover(cfg, other) is None  # said nowhere: a cover is a help
+
+
+@pytest.mark.parametrize("name,said", [("AuthenticationError", "refused the API key"), ("RateLimitError", "limit is reached"), ("ServiceError", "Comic Vine: boom")])
+def test_a_failure_of_comic_vine_is_said_in_a_sentence(tmp_path, monkeypatch, name, said):
+    class Failing:
+        def search_volumes(self, text, limit):
+            raise type(name, (Exception,), {})("boom")
+
+    monkeypatch.setattr(comicvine, "client", lambda settings: Failing())
+    with pytest.raises(comicvine.ComicvineError, match=said):
+        comicvine.search_volumes(settings(tmp_path), "fell")
+
+
+def test_import_album_takes_a_comic_vine_issue_address(tmp_path, make_cbz, monkeypatch, capsys):
+    """The command line links a file to an issue by its address, as it does with a bdtheque.com page."""
+    import io
+
+    from bdnex.library import AlbumInfo, Library
+    from bdnex.ui import import_cmd
+
+    found = AlbumInfo("comicvine", "111", "Feral City", url="https://comicvine.gamespot.com/x/4000-111/", volume=1)
+    monkeypatch.setattr(comicvine, "read_issue", lambda settings, text: found)
+    conf = settings(tmp_path)
+    path = make_cbz("Feral City - T01.cbz", pages=2)
+    monkeypatch.setattr(import_cmd.context, "settings", lambda *args, **kwargs: conf)
+    out = io.StringIO()
+    assert import_cmd.run([str(path), "--album", "https://comicvine.gamespot.com/x/4000-111/"], out=out, configure_logging=False) == 0
+    with Library.for_settings(conf) as library:
+        assert library.get_album(library.get_file(path)["album_id"])["title"] == "Feral City"
+
+
+def test_an_issue_address_is_one_album_so_two_files_are_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(comicvine, "client", lambda s: FakeClient(issues={111: issue()}))
+    source = comicvine.Addresses(settings(tmp_path))
+    with pytest.raises(ValueError, match="tick one file"):
+        source.propose("https://comicvine.gamespot.com/fell-1/4000-111/", ["/c/a.cbz", "/c/b.cbz"])
+    proposal = source.propose("https://comicvine.gamespot.com/fell-1/4000-111/", ["/c/a.cbz"])
+    assert list(proposal.rows) == ["/c/a.cbz"] and proposal.rows["/c/a.cbz"].id == "111"
+
+
+def test_a_volume_that_lists_no_issue_is_said_in_a_sentence(tmp_path, monkeypatch):
+    fake = FakeClient()
+    fake.vol.issues = []
+    monkeypatch.setattr(comicvine, "client", lambda s: fake)
+    with pytest.raises(ValueError, match="lists no issue"):
+        comicvine.Addresses(settings(tmp_path)).propose("https://comicvine.gamespot.com/fell/4050-18040/", ["/c/Fell T02.cbz"])
+
+
+def test_an_address_that_is_not_a_comic_vine_volume_or_issue_is_refused(tmp_path):
+    with pytest.raises(comicvine.ComicvineError, match="not the address"):
+        comicvine.read_volume(settings(tmp_path), "https://comicvine.gamespot.com/fell-1/4000-111/", ["/c/a.cbz"])

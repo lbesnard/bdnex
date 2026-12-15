@@ -49,7 +49,7 @@ duplicates:
   prefer: [cbz, cbr, pdf]                # the format suggested first when two files are the same book
   versions_dir: _versions                # spare versions of an album, inside `collection_path`
   versions_place: top          # top: `_versions/<the album's path>`; beside: `_versions` inside the album's own folder
-  version_labels: [Noir et blanc, Autres couleurs, Nouvelle édition, Édition originale, Édition spéciale, Tirage de tête, Version numérique, Dossier, Cahier, Croquis]  # the names offered for "another version of this album" (the web page and the review screen, key `e`); you can type another and bdnex offers to remember it
+  version_labels: [Noir et blanc, Autres couleurs, Nouvelle édition, Édition originale, Édition spéciale, Tirage de tête, Version numérique, Dossier, Cahier, Croquis]  # the names offered for "another version of this album" (on the web page); you can type another and bdnex offers to remember it
 
 quality:
   page_height_in: 11.7                   # inches of page height a CBZ / CBR picture stands for, to estimate its dpi (11.7 = A4); a PDF knows its own
@@ -81,7 +81,7 @@ cover:
   check: auto                            # compare each file's cover with its album's: auto (when OpenCV is installed) | true | false
   delay: [0.5, 2]                        # seconds this machine rests after a cover (or sitemap) request before the next one: every plain request goes one at a time through the scheduler
   match_percentage: 3                    # similarity (0-100) below which a cover is not the album's: a right match scores about 50, another series about 0 (measured)
-  # the review screen, c then z: how a page is drawn. One of:
+  # how a picture is drawn in the terminal. One of:
   #   symbols  text drawn by chafa (any terminal, ssh, tmux; without chafa it falls back to blocks)
   #   blocks   text drawn by bdnex itself (nothing to install, the coarsest)
   #   kitty    a real picture (the sharpest, when your terminal shows it: kitty, Ghostty, WezTerm); needs chafa
@@ -103,6 +103,7 @@ api:
   password: null                         # when set, the web page asks for `username` and this password (HTTP Basic: use HTTPS beyond your LAN)
   allow_changes: false                   # true: the web page can run jobs and change the library (see the docs)
   check_updates: true                    # the web page asks GitHub (one plain request, at most every hour) whether a newer release exists and says so under the version; false: no request
+  keep_tasks_days: 30                    # the Tasks page keeps the runs of this many days; older ones are removed
 
 comicvine:
   api_key: null                          # your key (https://comicvine.gamespot.com/api/): or set BDNEX_COMICVINE_API_KEY, which wins. Comic Vine allows 200 requests an hour

@@ -1,7 +1,6 @@
 """More tasks on the web page: convert, reparse, init, trash and reset, with their options checked."""
 
 import os
-import time
 
 import pytest
 
@@ -37,7 +36,7 @@ def test_convert_and_reparse_take_checked_options(env):
     web = client(settings, allow_changes=True)
     assert post(web, command="convert", formats=["zip"]).status_code == 400
     preview = post(web, command="convert", formats=["pdf", "cbr"], query=["series:nains"]).json()
-    assert preview["arguments"] == ["--from", "pdf", "--from", "cbr", "-n", "series:nains"]
+    assert preview["arguments"] == ["-n", "--from", "pdf", "--from", "cbr", "series:nains"]
     assert wait(web, preview["id"])["status"] in ("done", "failed")
     reparse = post(web, command="reparse", query=["series:nains"]).json()
     assert reparse["arguments"] == ["-n", "series:nains"]
@@ -53,7 +52,7 @@ def test_trash_options_are_checked_and_an_unasked_empty_goes_ahead_only_when_tol
     assert post(web, command="trash-restore").status_code == 400
     assert post(web, command="trash-restore", id=0).status_code == 400
     preview = post(web, command="trash-empty", older_than=30).json()
-    assert preview["arguments"] == ["--empty", "--older-than", "30", "-n"]
+    assert preview["arguments"] == ["-n", "--empty", "--older-than", "30"]
     wait(web, preview["id"])
     unasked = post(web, command="trash-empty", preview=False).json()
     assert unasked["arguments"] == ["--empty", "--yes"]
@@ -131,3 +130,19 @@ def test_bdnex_trash_lists_a_record_whose_file_is_not_there_and_says_so(env, tmp
     out = io.StringIO()
     assert trash_cmd.run([], out=out) == 0
     assert "the trashed file is not there" in out.getvalue()
+
+
+def test_the_match_check_task_previews_what_looks_wrong_and_flags_it_for_real(env):
+    settings, book, album = env
+    web = client(settings, allow_changes=True)
+    preview = wait(web, post(web, command="matches").json()["id"])
+    assert preview["arguments"] == ["--matches"] and any("thing(s) to look at" in line for line in preview["lines"])
+    real = wait(web, post(web, command="matches", preview=False, query=["series:nains"]).json()["id"])
+    assert real["arguments"] == ["--matches", "--fix", "series:nains"]
+
+def test_the_quality_task_measures_the_files_and_stores_it(env):
+    settings, book, album = env
+    web = client(settings, allow_changes=True)
+    started = web.post("/api/jobs", json={"command": "quality", "preview": False, "again": True}, headers=HEADERS)
+    job = wait(web, started.json()["id"])
+    assert job["status"] == "done" and job["arguments"] == ["--quality", "--again"] and "Measuring" in "\n".join(job["lines"])

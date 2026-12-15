@@ -3,10 +3,8 @@
 import pytest
 import os
 
-from bdnex.importer.source import Candidate
 
-from bdnex.importer.bedetheque import Bedetheque
-from helpers import ALBUM_URL, FakeWeb
+from helpers import FakeWeb
 
 from .test_cover_check import COVER_URL, FILE, art, cbz_with_cover, env_for, jpeg
 from bdnex.importer import covers

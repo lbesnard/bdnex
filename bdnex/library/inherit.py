@@ -4,7 +4,7 @@ What you set by hand is kept on each album, so a volume that arrives later has n
 (often the inconsistent one you corrected). This module finds the albums of a series that lack a value the rest of the
 series has, **only when the others agree**. When they hold several values nothing can be chosen: that is a *conflict*, shown
 for you to check, never settled by bdnex. Nothing is written here without the caller asking: the import asks, `bdnex check
---inherit --fix` asks, and the review screen lists both cases (filter *Other*).
+--inherit --fix` asks, and the web page's Library lists both cases (filter *Other*).
 
 An album you said no to (the mark ``no_inherit``, a list of fields) is left alone for those fields.
 """
@@ -96,7 +96,7 @@ def decline(library, proposal: Proposal) -> None:
 
 
 def _filter_sql(many: bool) -> str:
-    """The ``Other`` filter conditions of the review screen (aliases ``a`` and the file's ``f``): one per field, joined with OR."""
+    """The ``Other`` filter conditions of the Library (aliases ``a`` and the file's ``f``): one per field, joined with OR."""
     parts = []
     for name in FIELDS:
         site = f"COALESCE(json_extract(a.extra, '$.edition_fields.{SITE_KEYS[name]}'), '')" if name in SITE_KEYS else "''"

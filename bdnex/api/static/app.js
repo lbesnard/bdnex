@@ -267,13 +267,41 @@ const copyButton = (text, what = "title") => {
 const runLine = (j, current) => el("a", { class: "task-run", href: "#/tasks?job=" + j.id, "aria-current": j.id === current ? "page" : null },
   el("b", {}, `#${j.id}`), " ", j.label, " ", el("span", { class: "tag " + (j.status === "done" ? "ok" : j.status === "running" || j.status === "queued" ? "warn" : "bad") }, j.status));
 
+// Runs, newest first: the older ones are read when the end of the list comes into view (or with the button, which is what is watched).
+function runList(first, line) {
+  const going = j => j.status === "running" || j.status === "queued";
+  const shown = new Set(first.items.map(j => j.id));
+  let before = Math.min(...first.items.filter(j => !going(j)).map(j => j.id)), reading = false, watcher = null;
+  const more = el("button", { type: "button", class: "older-runs" }, "Older runs");
+  const read = async () => {
+    if (reading || !more.isConnected) return;
+    reading = true;
+    try {
+      const next = await api("/api/jobs", { params: { before } });
+      more.before(...next.items.filter(j => !shown.has(j.id)).map(line));
+      for (const j of next.items) { shown.add(j.id); before = Math.min(before, j.id); }
+      if (!next.more) more.remove();
+      else if (watcher) { watcher.unobserve(more); watcher.observe(more); }  // still in view: it says so again
+    } catch (e) { more.textContent = "The older runs could not be read: try again"; }
+    reading = false;
+  };
+  more.addEventListener("click", read);
+  if (first.more && "IntersectionObserver" in window) {
+    watcher = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) read(); });
+    watcher.observe(more);
+  }
+  return [...first.items.map(line), ...(first.more && Number.isFinite(before) ? [more] : [])];
+}
+
 // The page of one task: what it is, its output (and its question), the other runs beside it. Nothing here starts a task.
-function taskPage(id, runs) {
+async function taskPage(id, runs) {
   const box = el("div", { class: "task-log" });
-  const mine = runs.find(j => j.id === id);
+  const token = drawToken;
+  const mine = runs.items.find(j => j.id === id) || await api(`/api/jobs/${id}`).catch(() => null);  // an old run: not on the first page of the list
+  if (token !== drawToken) return;
   render(...header(mine ? `#${id} ${mine.label}` : `Task #${id}`, ""),
     el("div", { class: "row" }, el("a", { class: "btn", href: "#/tasks" }, "+ New task")),
-    el("div", { class: "task-view" }, box, el("div", { class: "panel task-runs" }, el("h3", {}, "Runs"), runs.length ? runs.map(j => runLine(j, id)) : el("span", { class: "hint" }, "No other run."))));
+    el("div", { class: "task-view" }, box, el("div", { class: "panel task-runs" }, el("h3", {}, "Runs"), runs.items.length ? runList(runs, j => runLine(j, id)) : el("span", { class: "hint" }, "No other run."))));
   followJob(id, box);
 }
 
@@ -511,7 +539,7 @@ const VIEWS = {
     const history = await api("/api/jobs");
     if (mine !== drawToken) return;
     // one task is one page (`#/tasks?job=973`: what every "see the output" link opens): its log and nothing to start; the forms are `#/tasks`
-    if (jobId) return taskPage(Number(jobId), history.items);
+    if (jobId) return taskPage(Number(jobId), history);
     const available = await api("/api/jobs/available");
     if (mine !== drawToken) return;
     app.overview = app.overview || await api("/api/overview");
@@ -604,13 +632,14 @@ const VIEWS = {
       const kinds = choose(["", "all formats"], ["cbz,cbr", "CBZ and CBR files"], ["cbr", "CBR files only"], ["cbz", "CBZ files only"]);
       const lately = choose(["", "whatever was read before"], ["1d", "skip the files read in the last day"], ["7d", "skip the files read in the last 7 days"], ["12h", "skip the files read in the last 12 hours"]);
       const oldDir = el("input", { type: "text", placeholder: "the folder the files used to be in" }), newDir = el("input", { type: "text", placeholder: "the folder they are in now" });
+      const again = el("label", { class: "tick" }, el("input", { type: "checkbox" }), " measure again the files that have a number already");
       const komga = j.command.startsWith("komga");
       const only = komga ? choose(["", "books and series"], ["books", "books only"], ["series", "series only"]) : null;
       const withReview = j.command === "komga-push" ? el("label", { class: "tick" }, el("input", { type: "checkbox" }), " also the files whose match waits for a review") : null;
       const where = has("paths") ? el("label", {}, "Where ", folder) : null;
       const extras = [where, has("import") ? [steps, files, auto, skipped] : null, has("formats") ? formats : null, has("older_than") ? days : null,
         has("update") ? [everything, el("label", {}, "Formats ", kinds), el("label", {}, "Resume ", lately)] : null,
-        has("relocate") ? [oldDir, newDir] : null, only ? el("label", {}, "Send ", only) : null, withReview];
+        has("relocate") ? [oldDir, newDir] : null, has("again") ? again : null, only ? el("label", {}, "Send ", only) : null, withReview];
       const opts = () => ({ query: onFiles && pick.ids !== null ? ["fileid:" + [...pick.ids].join(",")] : [], paths: has("paths") && folder.value ? [folder.value] : [],
                             copy_files: false, interactive: true,  // a question (a confirmation, a doubtful match) is asked on the page
                             ...(has("import") ? { steps: steps.value ? [steps.value] : [], files: files.value, auto: auto.value, skipped: skipped.querySelector("input").checked } : {}),
@@ -618,6 +647,7 @@ const VIEWS = {
                             ...(has("older_than") && days.value !== "" ? { older_than: Number(days.value) } : {}),
                             ...(has("update") ? { all: everything.querySelector("input").checked, check_formats: kinds.value ? kinds.value.split(",") : [], not_read_for: lately.value } : {}),
                             ...(has("relocate") ? { old: oldDir.value, new: newDir.value } : {}),
+                            ...(has("again") ? { again: again.querySelector("input").checked } : {}),
                             ...(only && only.value ? { only: only.value } : {}), ...(withReview ? { with_review: withReview.querySelector("input").checked } : {}) });
       const scary = j.asks || j.command === "trash-empty";
       const scope = onFiles ? el("p", { class: "hint" }, "On ", el("b", {}, scopeText())) : null;
@@ -644,9 +674,9 @@ const VIEWS = {
     showScope();
     const live = history.items.filter(j => j.status === "running" || j.status === "queued");
     render(...header("Run a task", "The operations of the command line. Choose the files, pick a task, preview it (a preview changes nothing), then run it for real: its page shows the output."),
-      live.length ? el("div", { class: "panel task-step" }, el("h2", {}, "Running now"), ...live.map(runLine)) : null,
+      live.length ? el("div", { class: "panel task-step" }, el("h2", {}, "Running now"), ...live.map(j => runLine(j))) : null,
       filesPanel, tasksPanel,
-      el("h2", {}, "Earlier runs"), el("div", { class: "panel" }, history.items.length ? history.items.map(runLine) : el("span", { class: "hint" }, "Nothing has run yet.")));
+      el("h2", {}, "Earlier runs"), el("div", { class: "panel" }, history.items.length ? runList(history, j => runLine(j)) : el("span", { class: "hint" }, "Nothing has run yet.")));
   } },
   files: { name: "Files", icon: "▤", async draw(q = "", offset = 0) {
     const mine = ++drawToken;
@@ -681,6 +711,7 @@ const VIEWS = {
     const restore = async (t, place) => (await askYes(`Put ${t.path} back${place ? " and move it where its album belongs" : ""}?`, "Put it back")) &&
       startJob("trash-restore", { id: t.id, place, preview: false, interactive: true });
     const gone = data.items.filter(t => !t.in_trash).length;
+    const figure = (value, text) => el("div", { class: "tile" }, el("b", {}, value), el("span", {}, text));
     // Emptying deletes the files for good: after a question that says how many and how much, as a task (it waits for the others), followed here
     const ticked = new Set(), boxes = [], deleteBar = el("div", { class: "row" });
     const drawBar = () => deleteBar.replaceChildren(el("button", { class: "danger", type: "button", disabled: !ticked.size || !canChange(), onclick: async () => {
@@ -690,7 +721,7 @@ const VIEWS = {
           const got = await api("/api/trash/delete", { method: "POST", body: { ids: [...ticked] } });
           toast(`${got.deleted} file(s) deleted, ${size(got.freed)} freed` + (got.problems.length ? `; ${got.problems.join("; ")}` : ""));
         } catch (e) { alert(e.message); }
-        VIEWS.trash.draw();
+        VIEWS.trash.draw(); refreshBadge();
       } }, ticked.size ? `Delete the ${ticked.size} ticked for good…` : "Delete the ticked for good…"));
     const tick = t => { const b = el("input", { type: "checkbox", "aria-label": "tick " + t.path.split("/").pop(), onchange: e => { e.target.checked ? ticked.add(t.id) : ticked.delete(t.id); drawBar(); } }); boxes.push([b, t]); return b; };
     const all = el("input", { type: "checkbox", "aria-label": "tick every file listed", onchange: e => { boxes.forEach(([b, t]) => { b.checked = e.target.checked; e.target.checked ? ticked.add(t.id) : ticked.delete(t.id); }); drawBar(); } });
@@ -699,9 +730,11 @@ const VIEWS = {
     const empty = async older => {
       if (!(await askYes(`Delete ${older ? `the files trashed more than ${older} days ago` : "everything in the trash"} for good? ${older ? "" : `${data.items.length} file(s), ${size(data.items.reduce((a, t) => a + (t.size || 0), 0))}. `}This cannot be undone.`, "Delete for good", true))) return;
       const job = await api("/api/jobs", { method: "POST", body: { command: "trash-empty", queue: true, preview: false, ...(older ? { older_than: older } : {}) } });
-      followJob(job.id, out, () => VIEWS.trash.draw());
+      followJob(job.id, out, () => { VIEWS.trash.draw(); refreshBadge(); });
     };
     render(...header("Trash", "Files that were replaced or removed wait here, in " + data.folder + ". Restore one, or delete them for good."),
+      el("div", { class: "tiles" }, figure(data.count, data.count === 1 ? "file in the trash" : "files in the trash"),
+        figure(data.size ? size(data.size) : "0", "taken by the trash"), figure(data.free == null ? "?" : size(data.free), "free on its disk")),
       canChange() && data.items.length ? el("div", { class: "row" }, el("button", { class: "danger", type: "button", onclick: () => empty(0) }, "Empty the trash…"),
         el("span", { class: "hint" }, "or only what was trashed more than"), days, el("span", { class: "hint" }, "days ago"),
         el("button", { type: "button", onclick: () => empty(Math.max(1, Number(days.value) || 30)) }, "Delete those…")) : null,
@@ -1275,7 +1308,7 @@ function readerDialog(file) {
   draw();
 }
 
-// Both pictures large, side by side, and the file's pages to read the credits on: the review screen's `c`, then `z`
+// Both pictures large, side by side, and the file's pages to read the credits on
 function compareDialog(item) {
   const dialog = $("#dialog"), total = (item.file && item.file.pages) || 1;
   let page = 1;
@@ -1442,7 +1475,7 @@ async function refreshBadge() {
   badgeBusy = true;
   let overview;
   try { overview = await api("/api/overview"); } catch (e) { return; } finally { badgeBusy = false; }
-  const key = o => o && JSON.stringify([o.review, o.busy, (o.running || []).map(j => j.progress), o.allow_changes, o.watch && o.watch.enabled, o.undo && o.undo.id, o.redo && o.redo.id]);
+  const key = o => o && JSON.stringify([o.review, o.trash, o.busy, (o.running || []).map(j => j.progress), o.allow_changes, o.watch && o.watch.enabled, o.undo && o.undo.id, o.redo && o.redo.id]);
   const before = key(app.overview);
   app.overview = overview;
   if (before !== key(overview)) { drawNav(); drawMode(); }
@@ -1457,7 +1490,7 @@ function drawNav() {
       "◐ Theme: " + ({ light: "day", dark: "night" }[(() => { try { return localStorage.getItem("bdnex.theme"); } catch (e) { return null; } })()] || "system")),
     ...(app.overview && app.overview.login_required ? [el("button", { type: "button", class: "nav-extra", onclick: logout }, "⎋ Log out")] : [])),
     ...Object.entries(VIEWS).filter(([id]) => !MENU_VIEWS.includes(id)).map(([id, v]) => el("a", { href: "#/" + id, "aria-current": id === here ? "page" : null },
-    el("span", {}, v.icon), v.name, id === "review" && app.overview && app.overview.review ? el("span", { class: "count" }, app.overview.review) : null)),
+    el("span", {}, v.icon), v.name, app.overview && (id === "review" || id === "trash") && app.overview[id] ? el("span", { class: "count" }, app.overview[id]) : null)),
   );  // (on a phone the theme switch and Log out are the first line of this menu: the bar keeps undo and redo)
 }
 // A question can wait for hours: say so in the tab title, in a banner on every page, and (if allowed) as a notification.

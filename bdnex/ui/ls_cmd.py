@@ -12,7 +12,8 @@ from typing import Any
 
 from bdnex.library import Library
 from bdnex.library.query import ALL_FIELDS, QueryError
-from bdnex.ui import color, context, describe
+from bdnex import describe
+from bdnex.ui import color, context
 
 DEFAULT_ALBUM_FORMAT = "$label$flag  ($authors) [$year]  $files_label"
 DEFAULT_FILE_FORMAT = "$path  $label"

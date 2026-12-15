@@ -5,7 +5,7 @@ description: Add a column or table to the bdnex library database without breakin
 
 1. Append a new string to `MIGRATIONS` in `bdnex/library/schema.py` (`ALTER TABLE ... ADD COLUMN`, or `CREATE TABLE`).
    Never edit an earlier entry: `SCHEMA_VERSION` is `len(MIGRATIONS)`, and libraries migrate in place.
-2. Expose it in `bdnex/library/database.py` (a small method, e.g. `set_...`) and, if files or albums are queried,
+2. Expose it in `bdnex/library/` (a small method of `Library`, e.g. `set_...`, in `database.py` or the `store_*.py` of its topic) and, if files or albums are queried,
    in `bdnex/library/query.py` (`FILE_COLUMNS` / `ALBUM_COLUMNS`, plus a field in `ALL_FIELDS` when it can be searched).
    A column that is JSON is decoded in `_file_row`.
 3. Document it: `docs/dev/library.md` (every table; the docs test checks tables), `docs/guides/queries.md` (every

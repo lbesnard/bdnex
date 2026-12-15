@@ -12,26 +12,27 @@ from bdnex.ui import color, context, results
 from bdnex.ui.output import add_workers, progress
 
 
-def run(argv: list[str], out=sys.stdout) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex duplicates", description=__doc__,
         epilog="Groups files with the same content, several files for one album (not marked as spare versions), and "
                "files whose first page looks alike. It only reports: `bdnex import` asks what to do about a duplicate "
-               "when it meets one, and `bdnex trash` holds what was replaced. `--review` is the screen to decide them.")
+               "when it meets one, and `bdnex trash` holds what was replaced. The web page (`bdnex serve`, Duplicates) is where you decide them.")
     parser.add_argument("--covers", action="store_true",
                         help="also compare the first pages of every file (reads each file once; slow on a big library)")
     add_workers(parser, "files read with --covers")
     parser.add_argument("--editions", action="store_true",
                         help="also list files you chose different editions for (the original and a reprint of one album): they are two books, "
                              "so they are left out by default")
-    parser.add_argument("--review", action="store_true",
-                        help="decide them in the terminal: opens the review screen on its duplicates screen (`G`), one group at a time "
-                             "(the same as `bdnex review --duplicates`)")
-    args = parser.parse_args(argv)
-    if args.review:
-        from bdnex.ui import review_cmd
+    return parser
 
-        return review_cmd.run(["--duplicates"])
+
+def run(argv: list[str], out=sys.stdout) -> int:
+    return execute(build_parser().parse_args(argv), out=out)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout) -> int:
+    """``duplicates`` with its options already read (the web page's tasks call this)."""
     settings = context.settings()
     if settings is None:
         return 1

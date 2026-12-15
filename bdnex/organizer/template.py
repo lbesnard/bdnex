@@ -126,7 +126,7 @@ def fields_for(album: dict[str, Any]) -> dict[str, Any]:
         # (the organizer applies it: it needs the file's path) wins over the site's value, but never over a hand-set one
         "collection": effective(album, "collection"),
         "cycle": effective(album, "cycle"),  # the site's own "Cycle", unless overridden by hand ("" is an override: none)
-        "category": album.get("category") or "",  # hand-set (`bdnex edit`, the review screen): BD, Manga, Comics...
+        "category": album.get("category") or "",  # hand-set (`bdnex edit`, the web page): BD, Manga, Comics...
         "subseries": album.get("subseries") or "",  # hand-set (`bdnex edit`): a subfolder inside the series, for an album the site does not list
         "edition": "",  # the edition a FILE is (`a2005`, `b2016`): the organizer fills it per file; nothing chosen (or the original's facts): empty
     }

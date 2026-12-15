@@ -28,18 +28,10 @@ def test_help_flag(conf, capsys):
     assert run_main("--help") == 0 and "usage: bdnex" in capsys.readouterr().out
 
 
-def test_legacy_file_and_dir_flags_run_import_with_write(conf, monkeypatch, capsys):
-    seen = []
-    monkeypatch.setattr("bdnex.ui.import_cmd.run", lambda argv: seen.append(argv) or 0)
-    assert run_main("-f", "album.cbz") == 0
-    assert run_main("-d", "/comics") == 0
-    assert seen == [["-W", "album.cbz"], ["-W", "/comics"]]
-    assert "now run `bdnex import -W`" in capsys.readouterr().err
-
-
-def test_legacy_init_flag_explains(conf, capsys):
-    assert run_main("-i") == 0
-    assert "no longer needed" in capsys.readouterr().err
+def test_an_unknown_command_says_so(conf, capsys):
+    for argv in (["recheck"], ["-f", "album.cbz"], ["nothing"]):
+        assert run_main(*argv) == 2
+        assert "there is no command" in capsys.readouterr().err
 
 
 def test_invalid_config_blocks_every_command(tmp_path, monkeypatch, capsys):

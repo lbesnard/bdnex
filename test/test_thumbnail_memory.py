@@ -9,7 +9,7 @@ import pytest
 
 from bdnex.formatting import trim_heap
 from bdnex.library import filecovers
-from bdnex.ui import thumbnail
+from bdnex import pictures
 
 pytest.importorskip("cv2")
 
@@ -30,26 +30,26 @@ def anon_mb():
 
 def test_a_thumbnail_has_the_asked_width_and_the_shape_of_the_page():
     for kind in ("jpeg", "png"):
-        png, width, height = thumbnail.small_png(picture(1000, 1500, kind), 200)
+        png, width, height = pictures.small_png(picture(1000, 1500, kind), 200)
         pixmap = pymupdf.Pixmap(png)
         assert (pixmap.width, pixmap.height) == (width, height) == (200, 300)
 
 
 def test_a_cmyk_jpeg_is_left_to_pymupdf_which_knows_its_colours():
     cmyk = picture(300, 400, "jpeg", pymupdf.csCMYK)
-    assert thumbnail.jpeg_components(cmyk) == 4 and thumbnail.opencv_scaled(cmyk, 100) is None
-    assert thumbnail.jpeg_components(picture(300, 400)) == 3 and thumbnail.jpeg_components(b"not a jpeg") is None
-    assert thumbnail.small_png(cmyk, 100) is not None  # (PyMuPDF did it)
+    assert pictures.jpeg_components(cmyk) == 4 and pictures.opencv_scaled(cmyk, 100) is None
+    assert pictures.jpeg_components(picture(300, 400)) == 3 and pictures.jpeg_components(b"not a jpeg") is None
+    assert pictures.small_png(cmyk, 100) is not None  # (PyMuPDF did it)
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
 def test_many_thumbnails_leave_the_memory_as_it_was():
     page = picture(1500, 2200)
-    thumbnail.small_png(page, 360)  # (imports and caches are warm)
+    pictures.small_png(page, 360)  # (imports and caches are warm)
     kept = filecovers.make(page)
     before = anon_mb()
     for _ in range(120):
-        thumbnail.small_png(page, 360)
+        pictures.small_png(page, 360)
         filecovers.scaled(kept, 200)
     grown = anon_mb() - before
     assert grown < 30, f"the memory grew by {grown} MB over 120 thumbnails"  # (the leak was 0.7 MB each: about 90 MB)

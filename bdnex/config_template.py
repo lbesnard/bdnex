@@ -29,10 +29,6 @@ class Section:
     children: list[tuple[str, str]] = field(default_factory=list)  # (option, its line)
     extra: list[str] = field(default_factory=list)  # the `  - item` lines of an option whose value is a block list
 
-    @property
-    def is_option(self) -> bool:
-        return not self.children and not self.line.rstrip().endswith(":")
-
 
 TOP = re.compile(r"^([A-Za-z_][\w-]*):(.*)$")
 CHILD = re.compile(r"^  ([A-Za-z_][\w-]*):(.*)$")

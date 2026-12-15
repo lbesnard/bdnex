@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("cv2")
 
-from bdnex.importer.session import ALREADY, PARTIAL, SKIPPED, TAGGED
+from bdnex.importer.session import ALREADY, SKIPPED, TAGGED
 from helpers import ALBUM_URL, FakeWeb
 
 from .test_covers import art, jpeg

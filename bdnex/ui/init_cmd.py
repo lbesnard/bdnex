@@ -8,7 +8,7 @@ import sys
 from bdnex.fetchers import FetcherError
 from bdnex.importer.registry import UnknownSource, create_source
 from bdnex.library import Library
-from bdnex.ui import context, mirror_cmd
+from bdnex.ui import context, init_mirror
 from bdnex.ui.output import Bar, add_verbosity, setup_logging
 from bdnex.ui.prompts import new_prompter
 
@@ -47,7 +47,7 @@ def download_series(source, out=sys.stdout, bar_stream=None, recache: bool = Fal
     return before, source.series_count()
 
 
-def run(argv: list[str], out=sys.stdout, bar_stream=None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex init", description=__doc__,
         epilog="The matching of file names works offline from this list (about 55 files, 70 MB). Run it "
@@ -62,10 +62,19 @@ def run(argv: list[str], out=sys.stdout, bar_stream=None) -> int:
                         help="only read the series index, not the album list")
     parser.add_argument("--mirror", action="store_true",
                         help="after the list, download every album page, series page and cover the library lacks (long: asks first)")
-    mirror_cmd.add_options(parser)
+    init_mirror.add_options(parser)
     add_verbosity(parser)
-    args = parser.parse_args(argv)
-    mirror_cmd.check_options(args, parser)
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout, bar_stream=None) -> int:
+    return execute(build_parser().parse_args(argv), out=out, bar_stream=bar_stream)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout, bar_stream=None) -> int:
+    """``init`` with its options already read (the web page's tasks call this)."""
+    parser = build_parser()
+    init_mirror.check_options(args, parser)
     if args.series_only and args.skip_series:
         parser.error("--series-only and --skip-series cancel each other")
     if args.mirror and not (args.yes or args.pretend or sys.stdin.isatty()):
@@ -108,6 +117,6 @@ def run(argv: list[str], out=sys.stdout, bar_stream=None) -> int:
             print(f"{color.role('Done', 'good', on)}: {color.role(f'{series_after:,}', 'count', on)} series in the index{more}.", file=out)
         if args.mirror:
             ask = None if args.yes else (lambda question: new_prompter().confirm(question))
-            return mirror_cmd.mirror_albums(args, settings, library, source, out, bar_stream, ask)
+            return init_mirror.mirror_albums(args, settings, library, source, out, bar_stream, ask)
     print(color.hints("Next: `bdnex import <folder>`.", on), file=out)
     return 0

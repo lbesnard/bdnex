@@ -17,7 +17,7 @@ the version you use. See the [roadmap](roadmap.md) for what exists and what is p
 
 New here? The [Quick start](guides/quickstart.md) takes you from an empty library to tagged files, in the web page or in a terminal.
 [The workflow](guides/workflow.md) explains each step, [How do I…?](guides/cookbook.md) answers the common tasks, and
-[Features by tool](guides/features.md) says what the command line, the review screen and the web page can each do.
+[Features by tool](guides/features.md) says what the command line and the web page can each do.
 
 ```{toctree}
 :maxdepth: 1

@@ -139,7 +139,7 @@ def _numeric(expr: str, value: str) -> tuple[str, list[Any]]:
         except ValueError:
             raise QueryError(f"{text!r} is not a number") from None
 
-    if "," in value:  # fileid:3,7,12: a list of numbers (the screen sends the files of its view this way)
+    if "," in value:  # fileid:3,7,12: a list of numbers (the web page sends the ticked files this way)
         return f"{expr} IN ({','.join(str(int(num(part))) for part in value.split(',') if part)})", []
     if ".." in value:
         low, high = value.split("..", 1)
@@ -247,7 +247,7 @@ def compile_term(term: str, files_mode: bool) -> Compiled:
         if name == "tagged" and not files_mode:
             raise QueryError("`tagged:` applies to files: use `bdnex ls --files tagged:false`")
         sql = on_file(cond)
-    elif name in ("colour", "color"):  # green / cyan / orange / red: the review screen's colour of a file
+    elif name in ("colour", "color"):  # green / cyan / orange / red: the colour of a file in the Library
         from bdnex.library import browse
 
         wanted = fold(value)

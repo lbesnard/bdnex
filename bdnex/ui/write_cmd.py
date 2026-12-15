@@ -21,7 +21,7 @@ from bdnex.ui.prompts import new_prompter
 OUTCOMES = ("repaired", "written", "moved", "copied", "unchanged", "skipped", "failed", "pretend")
 
 
-def _parser(command: str) -> argparse.ArgumentParser:
+def build_parser(command: str) -> argparse.ArgumentParser:
     if command == "convert":
         doc = ("Convert PDF (or CBR) files that are in the library to CBZ, next to the original, with the ComicInfo.xml. "
                "What happens to the original follows write.delete_original. Only files matched to an album are converted.")
@@ -196,7 +196,11 @@ def aborted_message(path: str, command: str = "write") -> str:
 
 
 def run(command: str, argv: list[str], out=sys.stdout) -> int:
-    args = _parser(command).parse_args(argv)
+    return execute(command, build_parser(command).parse_args(argv), out=out)
+
+
+def execute(command: str, args: argparse.Namespace, out=sys.stdout) -> int:
+    """``write`` with its options already read (the web page's tasks call this)."""
     setup_logging(args.verbose)
     mode = WRITE if command in ("write", "repair", "convert") else (COPY if args.copy else MOVE)
     settings = context.settings(collection=mode != WRITE)
@@ -263,19 +267,3 @@ def place(settings, path: str, out=sys.stdout) -> int:
             print(aborted_message(path, "move"), file=out)
             return 1
     return report(results, out, settings.collection_path)
-
-
-def run_write(argv: list[str], out=sys.stdout) -> int:
-    return run("write", argv, out)
-
-
-def run_move(argv: list[str], out=sys.stdout) -> int:
-    return run("move", argv, out)
-
-
-def run_convert(argv: list[str], out=sys.stdout) -> int:
-    return run("convert", argv, out)
-
-
-def run_repair(argv: list[str], out=sys.stdout) -> int:
-    return run("repair", argv, out)
