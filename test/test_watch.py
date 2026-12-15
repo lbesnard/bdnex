@@ -532,3 +532,26 @@ def test_ticked_trash_entries_are_deleted_for_good_and_the_others_stay(env, tmp_
     assert not os.path.exists(entries[ids[0]]["trash_path"]) and not os.path.exists(entries[ids[1]]["trash_path"])
     assert os.path.exists(entries[ids[2]]["trash_path"])  # (not ticked: still there, and still restorable)
     assert [e["id"] for e in web.get("/api/trash").json()["items"]] == [ids[2]]
+
+
+def test_trashing_inbox_files_waits_its_turn_behind_a_running_task(env, tmp_path, monkeypatch):
+    """A running task may be reading those very files: the request is accepted, queued, and done by the queue (checked again when it runs)."""
+    from api.test_web_more import HEADERS, client
+    from bdnex.api import jobs as job_module
+    from bdnex.library import Library
+
+    settings, book, album = env
+    on = watching(settings, tmp_path, mode="move")
+    twin = _fresh_comic(tmp_path / "inbox", "twin.cbz")
+    other = _fresh_comic(tmp_path / "inbox", "other.cbz")  # not a duplicate: refused when the job runs, as it would have been at once
+    with Library.for_settings(on) as lib:
+        lib.log_import(str(twin), "duplicate")
+    web = client(on, allow_changes=True)
+    monkeypatch.setattr(job_module.JobManager, "busy", lambda self, lane="library": True)
+    got = web.post("/api/imports/trash", json={"paths": [str(twin), str(other)]}, headers=HEADERS).json()
+    assert got["queued"] and got["trashed"] == 0
+    monkeypatch.undo()
+    job = wait(web, got["queued"], **HEADERS)
+    assert job["status"] == "done" and job["result"]["trashed"] == 1 and job["result"]["left_count"] == 1
+    assert not twin.exists() and other.exists()
+    assert "queued" not in web.post("/api/imports/trash", json={"paths": [str(other)]}, headers=HEADERS).json()  # (nothing running: done at once, as before)

@@ -24,7 +24,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
-- **Imports: a refused trash is said on screen.** *Trash the inbox file* (in Compare) and *Move the ticked to the trash* did nothing visible when the server refused (a task was running, a copy-only source): the error was lost. The reason now shows in the window, or above the list.
+- **Imports: trashing inbox files waits its turn, and a refusal is said.** *Trash the inbox file* (in Compare) and *Move the ticked to the trash* answered an error while a task was running (the watch looks every 15 minutes), and the page lost it, so the button looked dead. They now queue behind the running task like a confirm or an edit: Compare goes on to the next file at once, and says what was done when the task is over (`POST /api/imports/trash` answers `queued`). A real refusal (a copy-only source, a file that is not a duplicate) shows its reason in the window, or above the list.
 
 - **New: keyboard shortcuts in the Library.** `j`/`k` go through the files, `Space` ticks, `a`/`n` tick all or none, `c` confirms the ticked files' match, `w` / `v` / `m` open the write / convert / write-convert-and-move window (preview first, nothing runs by itself), `e` edits, `f` hearts, `l` matches with an album, `r` matches again, `u` unlinks and `Delete` trashes (both ask first); `?` lists them (also **More ▾ → ⌨ Keys**). Not while you type in a box or a window is open; a read-only server only says so.
 

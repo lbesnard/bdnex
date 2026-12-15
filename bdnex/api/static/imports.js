@@ -28,6 +28,18 @@
 
   // A file of the inbox next to the library files it may duplicate: the first pages side by side, format, size, pages, sharpness, and which one is better. Read from the whole file: a moment.
   // ← and → (or the arrows) go to the next file of the list; trashing one goes to the next. `after()` redraws the page once the dialog is closed.
+  // A trash that waits behind a running task: the window (or the list) goes on at once; when the task is over this says what was done, then `then` draws the list again.
+  async function followTrash(id, then) {
+    for (let waited = 0; waited < 7200; waited += 2) {
+      let job;
+      try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
+      if (job.status === "queued" || job.status === "running") { await new Promise(r => setTimeout(r, 2000)); continue; }
+      const r = job.result || {};
+      toast(job.status === "done" ? `${r.trashed || 0} inbox file(s) moved to the trash` + (r.left_count ? `; ${r.left_count} left: ${(r.left || []).join("; ")}` : "") : `The trash did not finish (${job.status}).`);
+      if (then && location.hash.startsWith("#/imports")) await then(r);  // (not when you went to another page meanwhile)
+      return;
+    }
+  }
   async function compareDialog(files, start, after) {
     const dialog = $("#dialog");
     const list = [...files];
@@ -67,8 +79,9 @@
             problem.textContent = "";
             let done;
             try { done = await api("/api/imports/trash", { method: "POST", body: { paths: [f.path] } }); } catch (e) { problem.textContent = e.message; return; }
-            if (!done.trashed) { problem.textContent = done.left.join("; "); return; }  // (a copy-only source, a file that is not a duplicate: the reason stays on screen)
-            toast("The inbox file is in the trash.");
+            if (done.queued) { toast("A task is running: this file goes to the trash when it ends."); followTrash(done.queued, () => after([])); }  // (on to the next one; the list is drawn again when it is done)
+            else if (!done.trashed) { problem.textContent = done.left.join("; "); return; }  // (a copy-only source, a file that is not a duplicate: the reason stays on screen)
+            else toast("The inbox file is in the trash.");
             changed = true; trashed.push(f.path); list.splice(at, 1);
             if (!list.length) { close(); return; }
             at = Math.min(at, list.length - 1); show();
@@ -148,6 +161,13 @@
         if (!(await askYes(`Move ${dupes.size} file(s) of the import folder to the trash? An import found them in the library already; the Trash page restores them.`, "Move to the trash", true))) return;
         let got;
         try { got = await api("/api/imports/trash", { method: "POST", body: { paths: [...dupes] } }); } catch (e) { progress.replaceChildren(el("p", { class: "hint warn", role: "alert" }, e.message)); return; }  // (say a task is running: nothing was moved)
+        if (got.queued) {  // a task is running: they go when it ends
+          const n = dupes.size;
+          dupes.clear(); drawDupBar();
+          progress.replaceChildren(el("p", { class: "hint warn" }, `A task is running: the ${n} file(s) go to the trash when it ends. `, el("a", { href: "#/tasks?job=" + got.queued }, "the queue")));
+          followTrash(got.queued, reload);
+          return;
+        }
         dupes.clear(); drawDupBar();
         progress.replaceChildren(el("p", { class: got.left_count ? "hint warn" : "hint ok" }, `${got.trashed} file(s) moved to the trash.` + (got.left_count ? ` ${got.left_count} left: ${got.left.join("; ")}` : "")));
         await reload();
