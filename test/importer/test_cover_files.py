@@ -714,3 +714,62 @@ def test_the_albums_not_looked_at_further_still_count_in_the_vote_and_the_page_r
     scored, missing = env.session._compare_covers(path, local, pool)
     assert [m.candidate.source_id for _, m in scored] == ["0", "1", "2"] and scored[0][0] == 75.0  # all three, the first with its edition's score
     assert closed == [True]
+
+
+# ---------------------------------------------------------------- the vote and the editions
+REPRINT_URL = "https://www.bedetheque.com/media/Couvertures/Couv_999999.jpg"
+TWO_EDITIONS = [{"id": "245127", "label": "Tome 1", "badge": "EO", "cover_url": COVER_URL},
+                {"id": "999999", "label": "Tome 1 b2017", "cover_url": REPRINT_URL}]
+
+
+def _with_two_editions(monkeypatch):
+    from bdnex.library import editions
+
+    real = editions.editions_of
+    monkeypatch.setattr(editions, "editions_of", lambda library, album: TWO_EDITIONS if album else real(library, album))
+
+
+def test_a_file_decided_by_the_vote_with_the_reprints_cover_is_that_edition(tmp_path, monkeypatch):
+    _with_two_editions(monkeypatch)
+    env, web, path = _vote_env(tmp_path, file_seed=2, album_seed=1)  # the file's cover is not the original's
+    web.pages[REPRINT_URL] = jpeg(art(2))  # ... it is the reprint's
+    _unattended(env, tmp_path)
+    result = env.session.run([path]).results[0]
+    row = env.lib.get_file(path)
+    assert row["album_id"] is not None
+    assert row["edition"] == "999999" and row["cover_score"] is not None
+
+
+def test_a_file_decided_by_the_vote_on_an_album_already_complete_is_compared_too(tmp_path, monkeypatch):
+    """The vote reads an album's page to learn its editions: the album is complete when the file is linked, and the cover was then never compared
+    (no score, no edition) because only an album still to be fetched was queued for it."""
+    from helpers import ALBUM_URL
+
+    from bdnex.importer.bedetheque.bedetheque import Bedetheque
+
+    _with_two_editions(monkeypatch)
+    env, web, path = _vote_env(tmp_path, file_seed=2, album_seed=1)
+    web.pages[REPRINT_URL] = jpeg(art(2))
+    _unattended(env, tmp_path)
+    env.lib.add_album(Bedetheque.album_info(env.source, ALBUM_URL))  # (the page was read and stored: the album is complete)
+    result = env.session.run([path]).results[0]
+    row = env.lib.get_file(path)
+    assert row["album_id"] is not None
+    assert row["edition"] == "999999" and row["cover_score"] is not None
+
+
+def test_a_strong_match_on_an_album_already_complete_is_compared_too(tmp_path, monkeypatch):
+    from helpers import ALBUM_URL
+
+    from bdnex.importer.bedetheque.bedetheque import Bedetheque
+
+    _with_two_editions(monkeypatch)
+    web = FakeWeb()
+    web.pages[COVER_URL] = jpeg(art(1))
+    web.pages[REPRINT_URL] = jpeg(art(2))
+    env = env_for(web, check=True, download=True)
+    env.lib.add_album(Bedetheque.album_info(env.source, ALBUM_URL))
+    path = cbz_with_cover(tmp_path, "Nains Redwin.cbz", 2)
+    result = env.session.run([path]).results[0]
+    row = env.lib.get_file(path)
+    assert result.outcome == "tagged" and row["cover_score"] is not None and row["edition"] == "999999"
