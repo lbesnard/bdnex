@@ -661,10 +661,12 @@ const VIEWS = {
       const komga = j.command.startsWith("komga");
       const only = komga ? choose(["", "books and series"], ["books", "books only"], ["series", "series only"]) : null;
       const withReview = j.command === "komga-push" ? el("label", { class: "tick" }, el("input", { type: "checkbox" }), " also the files whose match waits for a review") : null;
+      // a converted original goes to the trash, so the disk holds both until the trash is emptied: this deletes each as soon as its new file is checked
+      const erase = ["write", "move", "convert", "repair"].includes(j.command) ? el("label", { class: "tick" }, el("input", { type: "checkbox" }), " Delete each original as soon as its new file has been checked, instead of sending it to the trash. The trash otherwise keeps every original until you empty it, so the disk holds both; this frees the room file by file. There is no taking it back.") : null;
       const where = has("paths") ? el("label", {}, "Where ", folder) : null;
       const extras = [where, has("import") ? [steps, files, auto, skipped] : null, has("formats") ? formats : null, has("older_than") ? days : null,
         has("update") ? [everything, el("label", {}, "Formats ", kinds), el("label", {}, "Resume ", lately)] : null,
-        has("relocate") ? [oldDir, newDir] : null, has("again") ? again : null, only ? el("label", {}, "Send ", only) : null, withReview];
+        has("relocate") ? [oldDir, newDir] : null, has("again") ? again : null, only ? el("label", {}, "Send ", only) : null, withReview, erase];
       const opts = () => ({ query: onFiles && pick.ids !== null ? ["fileid:" + [...pick.ids].join(",")] : [], paths: has("paths") && folder.value ? [folder.value] : [],
                             copy_files: false, interactive: true,  // a question (a confirmation, a doubtful match) is asked on the page
                             ...(has("import") ? { steps: steps.value ? [steps.value] : [], files: files.value, auto: auto.value, skipped: skipped.querySelector("input").checked } : {}),
@@ -673,7 +675,7 @@ const VIEWS = {
                             ...(has("update") ? { all: everything.querySelector("input").checked, check_formats: kinds.value ? kinds.value.split(",") : [], not_read_for: lately.value } : {}),
                             ...(has("relocate") ? { old: oldDir.value, new: newDir.value } : {}),
                             ...(has("again") ? { again: again.querySelector("input").checked } : {}),
-                            ...(only && only.value ? { only: only.value } : {}), ...(withReview ? { with_review: withReview.querySelector("input").checked } : {}) });
+                            ...(erase && erase.querySelector("input").checked ? { erase_originals: true } : {}), ...(only && only.value ? { only: only.value } : {}), ...(withReview ? { with_review: withReview.querySelector("input").checked } : {}) });
       const scary = j.asks || j.command === "trash-empty";
       const scope = onFiles ? el("p", { class: "hint" }, "On ", el("b", {}, scopeText())) : null;
       const preview = j.preview ? el("button", { onclick: () => run(j.command, { ...opts(), preview: true }) }, j.writes ? "Preview" : "Run") : null;

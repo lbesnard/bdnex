@@ -6,6 +6,8 @@ the group; it is checked first and nothing is changed when one answer is refused
 
 from __future__ import annotations
 
+from typing import Optional
+
 from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
@@ -105,8 +107,9 @@ def router(ctx: Context) -> APIRouter:
                    offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=MAX_PAGE),
                    editions: bool = Query(False, description="also the files that are different editions of their album (you chose them), which are two books and not listed by default"),
                    staged: bool = Query(False, description="only the groups with a file that waits in the holding folder (what the watch imported and nobody accepted yet)"),
+                   album: Optional[int] = Query(None, description="only the groups with a file of this album (its id)"),
                    lib: Library = Depends(library)):
-        found = dupes.listing(lib, settings, state, why, offset, limit, editions, staged)
+        found = dupes.listing(lib, settings, state, why, offset, limit, editions, staged, album)
         if state == "open":  # a group decided and waiting its turn behind a running task is not open to decide again (the queue lives in memory: a restart drops it, and the group is back)
             hidden = pending_groups()
             found["items"] = [item for item in found["items"] if item["key"] not in hidden]

@@ -817,8 +817,8 @@ Examples:
 Write ComicInfo.xml into files (converts CBR/PDF to CBZ).
 
 ```text
-usage: bdnex write [-h] [-n] [--workers N] [--force] [--delete-originals] [-v]
-                   [--log-file PATH]
+usage: bdnex write [-h] [-n] [--workers N] [--force] [--delete-originals]
+                   [--erase-originals] [-v] [--log-file PATH]
                    [query ...]
 
 Write ComicInfo.xml into the files where they are. CBR and PDF files are converted to
@@ -837,6 +837,12 @@ options:
   --delete-originals  with --force: the original of a converted file goes to the trash
                       (write.delete_original: yes) instead of staying; for a run
                       nobody watches
+  --erase-originals   delete the original of a converted file (and the copy kept of a
+                      damaged file repaired in place) as soon as the new file has been
+                      written and checked, one file at a time, instead of sending it
+                      to the trash: the disk never holds both for more than one file.
+                      Nothing is asked, and there is no taking it back (`bdnex undo`
+                      cannot restore it)
   -v, --verbose       more detail: -v what is decided and why (every file), -vv how
                       (reads, cache, requests, threads), -vvv everything, libraries
                       and SQL included
@@ -844,8 +850,9 @@ options:
                       this file (for a long run)
 
 Examples:
-  bdnex write -n            preview: which files would get a ComicInfo.xml
-  bdnex write series:nains  write the tags into the files of one series
+  bdnex write -n                 preview: which files would get a ComicInfo.xml
+  bdnex write series:nains       write the tags into the files of one series
+  bdnex write --erase-originals  delete each converted original as soon as its new file is checked, instead of keeping it in the trash (the disk is never doubled)
 ```
 
 ### `bdnex move`
@@ -853,8 +860,8 @@ Examples:
 Write tags and rename files into the library tree (--copy keeps the originals).
 
 ```text
-usage: bdnex move [-h] [-n] [--workers N] [--force] [--delete-originals] [--copy]
-                  [--as-is] [-v] [--log-file PATH]
+usage: bdnex move [-h] [-n] [--workers N] [--force] [--delete-originals]
+                  [--erase-originals] [--copy] [--as-is] [-v] [--log-file PATH]
                   [query ...]
 
 Write ComicInfo.xml and rename the files into the library tree (`collection_path`,
@@ -875,6 +882,12 @@ options:
   --delete-originals  with --force: the original of a converted file goes to the trash
                       (write.delete_original: yes) instead of staying; for a run
                       nobody watches
+  --erase-originals   delete the original of a converted file (and the copy kept of a
+                      damaged file repaired in place) as soon as the new file has been
+                      written and checked, one file at a time, instead of sending it
+                      to the trash: the disk never holds both for more than one file.
+                      Nothing is asked, and there is no taking it back (`bdnex undo`
+                      cannot restore it)
   --copy              leave the source files untouched; the copy is what the database
                       tracks
   --as-is             only put the files where the template says, byte for byte: no
@@ -898,8 +911,8 @@ Examples:
 Rebuild damaged archives (wrong page checksums) as clean CBZ files.
 
 ```text
-usage: bdnex repair [-h] [-n] [--workers N] [--force] [--delete-originals] [-v]
-                    [--log-file PATH]
+usage: bdnex repair [-h] [-n] [--workers N] [--force] [--delete-originals]
+                    [--erase-originals] [-v] [--log-file PATH]
                     [query ...]
 
 Rebuild damaged archives (a page whose checksum is wrong but whose data is intact) as
@@ -919,6 +932,12 @@ options:
   --delete-originals  with --force: the original of a converted file goes to the trash
                       (write.delete_original: yes) instead of staying; for a run
                       nobody watches
+  --erase-originals   delete the original of a converted file (and the copy kept of a
+                      damaged file repaired in place) as soon as the new file has been
+                      written and checked, one file at a time, instead of sending it
+                      to the trash: the disk never holds both for more than one file.
+                      Nothing is asked, and there is no taking it back (`bdnex undo`
+                      cannot restore it)
   -v, --verbose       more detail: -v what is decided and why (every file), -vv how
                       (reads, cache, requests, threads), -vvv everything, libraries
                       and SQL included
@@ -936,7 +955,7 @@ Convert the PDF files of the library to CBZ (next to the original).
 
 ```text
 usage: bdnex convert [-h] [-n] [--workers N] [--force] [--delete-originals]
-                     [--from FORMAT] [-v] [--log-file PATH]
+                     [--erase-originals] [--from FORMAT] [-v] [--log-file PATH]
                      [query ...]
 
 Convert PDF (or CBR) files that are in the library to CBZ, next to the original, with
@@ -956,6 +975,12 @@ options:
   --delete-originals  with --force: the original of a converted file goes to the trash
                       (write.delete_original: yes) instead of staying; for a run
                       nobody watches
+  --erase-originals   delete the original of a converted file (and the copy kept of a
+                      damaged file repaired in place) as soon as the new file has been
+                      written and checked, one file at a time, instead of sending it
+                      to the trash: the disk never holds both for more than one file.
+                      Nothing is asked, and there is no taking it back (`bdnex undo`
+                      cannot restore it)
   --from FORMAT       the format to convert: pdf (the default) or cbr; repeat it for
                       both
   -v, --verbose       more detail: -v what is decided and why (every file), -vv how
@@ -967,6 +992,7 @@ options:
 Examples:
   bdnex convert -n          preview: which PDF files would become CBZ
   bdnex convert --from cbr  convert CBR files instead
+  bdnex convert -n          the preview ends with the disk room the run needs, next to what is free
 ```
 
 ### `bdnex undo`

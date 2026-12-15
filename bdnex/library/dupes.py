@@ -277,11 +277,15 @@ def planned_for(library, settings, ids: list[int]) -> dict[int, str]:
         return {}
 
 
-def listing(library, settings, state: str = "open", why: str = "", offset: int = 0, limit: int = 20, include_editions: bool = False, staged_only: bool = False) -> dict[str, Any]:
+def listing(library, settings, state: str = "open", why: str = "", offset: int = 0, limit: int = 20, include_editions: bool = False, staged_only: bool = False,
+            album_id: Optional[int] = None) -> dict[str, Any]:
     """The groups to show: ``state`` ``open`` (not decided yet), ``resolved`` or ``all``; ``why`` narrows to one reason; ``staged_only`` keeps the groups with a file
-    that waits in the holding folder (what the watch imported and nobody accepted). Only the page asked for is worked out in full."""
+    that waits in the holding folder (what the watch imported and nobody accepted); ``album_id`` keeps the groups with a file of that album (a card's
+    "look at them in Duplicates"). Only the page asked for is worked out in full."""
     marks = resolved_marks(library)
     everything = [(g, key_of(g["files"])) for g in raw_groups(library, include_editions)]
+    if album_id is not None:
+        everything = [(g, k) for g, k in everything if any(row.get("album_id") == album_id for row in g["files"])]
     if staged_only:
         staged = {row[0] for row in library.conn.execute("SELECT file_id FROM staged_files")}
         everything = [(g, k) for g, k in everything if any(row["id"] in staged for row in g["files"])]

@@ -212,3 +212,20 @@ def test_unlink_is_an_answer_of_the_page_and_undo_takes_it_back(twins):
     assert web.post("/api/undo", headers=HEADERS).status_code == 200
     with Library.for_settings(settings, readonly=True) as lib:
         assert lib.get_file(paths[0])["album_id"] == album  # back on its album
+
+
+def test_the_duplicates_of_one_album_can_be_asked_for_alone(twins, make_cbz):
+    settings, album, paths, ids = twins
+    with Library.for_settings(settings) as lib:  # another album with its own pair
+        other = lib.add_album(AlbumInfo("bedetheque", "32", "Autre", volume=1))
+        for name, pages in (("A.cbz", 3), ("B.cbz", 5)):
+            path = os.path.join(os.path.dirname(paths[0]), name)
+            shutil.copy(make_cbz(name, pages=pages), path)
+            lib.add_file(path, other)
+    web = client(settings)
+    everything = web.get("/api/dupes").json()
+    assert everything["total"] == 2
+    mine = web.get("/api/dupes", params={"album": album}).json()
+    assert mine["total"] == 1 and {f["file_id"] for f in mine["items"][0]["files"]} == set(ids)
+    assert web.get("/api/dupes", params={"album": other}).json()["total"] == 1
+    assert web.get("/api/dupes", params={"album": 99999}).json()["total"] == 0

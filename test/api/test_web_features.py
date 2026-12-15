@@ -557,6 +557,16 @@ def test_an_unattended_move_sends_the_converted_original_to_the_trash():
     assert "--delete-originals" not in build(delete_originals=True, interactive=True)  # asking: the question stays
 
 
+def test_the_erase_originals_tick_reaches_the_command_in_a_preview_and_a_real_run_asking_or_not():
+    from bdnex.api import jobs
+    for name in ("write", "move", "convert", "repair"):
+        build = lambda **o: jobs.SPECS[name].build({"query": ["id:1"], **o}, None)[1]
+        assert "--erase-originals" in build(preview=True, erase_originals=True)  # the estimate then says what it needs without the originals
+        assert "--erase-originals" in build(preview=False, erase_originals=True)
+        assert "--erase-originals" in build(preview=False, erase_originals=True, interactive=True)  # it settles the question by itself
+        assert "--erase-originals" not in build(preview=False)  # not ticked: the original still goes to the trash
+
+
 def test_progress_of_a_task_is_the_last_counted_file():
     from types import SimpleNamespace
     from bdnex.api import jobs

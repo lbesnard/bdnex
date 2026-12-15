@@ -9,11 +9,12 @@ import sys
 from typing import Optional
 
 from bdnex.config import ConfigError
-from bdnex.formatting import short_path
+from bdnex.formatting import human_size, short_path
 from bdnex.library import Library
 from bdnex.library.query import QueryError
 from bdnex.organizer.organizer import (auto_workers, COPIED, COPY, FAILED, MOVE, MOVED, WRITE, WRITTEN, Organizer,
                                       WriteAborted)
+from bdnex.organizer import space
 from bdnex.ui import color, context, results
 from bdnex.ui.output import Bar, add_pretend, add_verbosity, add_workers, banner, setup_logging
 from bdnex.ui.prompts import new_prompter
@@ -44,6 +45,10 @@ def build_parser(command: str) -> argparse.ArgumentParser:
     parser.add_argument("--delete-originals", action="store_true",
                         help="with --force: the original of a converted file goes to the trash (write.delete_original: yes) "
                              "instead of staying; for a run nobody watches")
+    parser.add_argument("--erase-originals", action="store_true",
+                        help="delete the original of a converted file (and the copy kept of a damaged file repaired in place) as soon as the new file has "
+                             "been written and checked, one file at a time, instead of sending it to the trash: the disk never holds both for more than "
+                             "one file. Nothing is asked, and there is no taking it back (`bdnex undo` cannot restore it)")
     if command == "convert":
         parser.add_argument("--from", dest="formats", action="append", choices=["pdf", "cbr"], metavar="FORMAT",
                             help="the format to convert: pdf (the default) or cbr; repeat it for both")
@@ -102,6 +107,40 @@ def summary(results, out) -> int:
     if failed:
         print(color.paint(f"{len(failed)} file(s) failed (listed above); the others were not affected.", "red", on), file=out)
     return 1 if failed else 0
+
+
+def space_lines(disks, erasing: bool, on: bool) -> list[str]:
+    """The disk room a previewed run would take, next to what each disk has: and when it will not fit, what could be done.
+    A disk that is short is a ``problem`` block, so the web page lists it above the output like the files that failed."""
+    lines = ["", color.role("Disk space", "title", on) + color.paint("  (an estimate from the sizes: nothing was read)", "dim", on)]
+    for d in disks:
+        need = f"about {human_size(d.stays + d.peak)} needed" + (f", and {human_size(d.keep)} kept free (write.min_free_space)" if d.keep else "")
+        later = ""
+        if d.stays:
+            what = ("the files it writes" if erasing else
+                    "the new files, and the originals of the converted ones, which wait in the trash (or stay where they are) until you delete them")
+            later = color.paint(f"after the run, {human_size(d.stays)} stay taken: {what}", "dim", on)
+        if not d.short:
+            lines.append(f"  {d.where}: {need}; {human_size(d.free)} free: " + color.role("enough room", "good", on))
+            if later:
+                lines.append(f"    {later}")
+            continue
+        advice = [f"{need}; only {human_size(d.free)} free"]
+        if later:
+            advice.append(later)
+        if d.trash:
+            advice.append(f"the trash holds {human_size(d.trash)} on this disk: " + (
+                "emptying it first (`bdnex trash --empty`) is enough" if d.trash >= d.short else
+                "emptying it first (`bdnex trash --empty`) helps, but is not enough"))
+        if d.erasable and not erasing:
+            advice.append("`--erase-originals` deletes each original as soon as its new file is checked, so only one file is doubled at a time: it needs "
+                          f"{human_size(d.stays - d.erasable + d.peak + d.keep)} and would " + ("fit" if not d.short_if_erased else f"still be {human_size(d.short_if_erased)} short")
+                          + " (nothing can bring an original back)")
+        advice.append("or run it on fewer files at a time (add a query: `bdnex write series:nains`)")
+        lines.append(results.block("problem", f"{d.where}: not enough room, {human_size(d.short)} short", advice, on, "problem"))
+    if any(d.short for d in disks):
+        lines.append(color.role("\nA run that starts anyway fails file by file where the room is not there (nothing is left half written).", "note", on))
+    return lines
 
 
 def report(results, out, root: Optional[str] = None) -> int:
@@ -230,11 +269,15 @@ def execute(command: str, args: argparse.Namespace, out=sys.stdout) -> int:
         if args.force and args.delete_originals:
             settings.write.delete_original = "yes"
         organizer = Organizer(library, settings, prompter=None if args.force else new_prompter(),
-                              pretend=args.pretend, force=args.force, as_is=command == "move" and args.as_is)
+                              pretend=args.pretend, force=args.force, as_is=command == "move" and args.as_is,
+                              erase_originals=args.erase_originals)
         workers = args.workers if args.workers is not None else settings.write.workers
         results = _run_files(organizer, rows, mode, out, settings.collection_path, command,
                              workers or auto_workers(rows), repair=command == "repair")
+        disks = space.report([r.cost for r in results if r.cost], settings, library) if args.pretend else []
     code = summary(results, out)
+    if disks:
+        print("\n".join(space_lines(disks, args.erase_originals, color.enabled(out))), file=out)
     if organizer.aborted_at:
         print(aborted_message(organizer.aborted_at, command), file=out)
     if not args.pretend and command in ("write", "move"):

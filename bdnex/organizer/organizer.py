@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional, Protocol
 
 from bdnex import fileops, trash
+from bdnex.organizer import space
 from bdnex.config import Settings
 from bdnex.fileops import free_space
 from bdnex.formatting import human_size
@@ -89,6 +90,7 @@ class FileResult:
     dest: Optional[str] = None
     note: str = ""
     seconds: float = 0.0  # how long the file took
+    cost: Optional[space.Cost] = None  # a preview: the disk room it would take (see ``bdnex.organizer.space``)
 
 
 NUMBERED = re.compile(r"(?: \(\d+\))+$")  # what `trash.unique` adds to a name that is taken
@@ -173,7 +175,7 @@ def auto_workers(rows: Optional[list[dict[str, Any]]] = None) -> int:
 
 class Organizer:
     def __init__(self, library: Library, settings: Settings, prompter: Optional[Prompter] = None,
-                 pretend: bool = False, force: bool = False, as_is: bool = False):
+                 pretend: bool = False, force: bool = False, as_is: bool = False, erase_originals: bool = False):
         self.library = library
         self.settings = settings
         self.prompter = prompter
@@ -181,6 +183,9 @@ class Organizer:
         self.pretend = pretend
         self.force = force
         self.as_is = as_is  # `move --as-is`: files are only put in place, byte for byte: no tags, no conversion, nothing rebuilt
+        # the original of a converted file (and the copy kept of a damaged file repaired in place) is deleted as soon as the new file has been checked,
+        # not sent to the trash: the disk never holds both for more than one file at a time. There is no taking it back.
+        self.erase_originals = erase_originals
         self.batch = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")  # what `bdnex undo` takes back together
         self.on_stage: Optional[Callable[[str, str], None]] = None  # (file, what is happening), for a live display
         self._current = ""
@@ -418,15 +423,17 @@ class Organizer:
         if self.pretend:
             where = "; stays where it is" if same_place else (
                 "; the destination already exists (you would be asked what to do)" if os.path.exists(dest) else "")
-            return FileResult(path, PRETEND, dest, "would: " + "; ".join(steps) + where)
+            cost = self._cost(path, dest, mode, rebuilt=converted or xml != existing or bool(repaired_pages), converted=converted,
+                              backup=bool(repaired_pages) and same_place and not converted)
+            return FileResult(path, PRETEND, dest, "would: " + "; ".join(steps) + where, cost=cost)
         backup = self._keep_damaged(path, row) if repaired_pages and same_place and not converted else None
         try:
             result = self._carry_out(row, mode, dest, entries, xml, steps, converted, same_place, spare)
         except Exception:
             self._drop_backup(backup)
             raise
-        if result.outcome in (FAILED, SKIPPED):
-            self._drop_backup(backup)  # the original was left as it was
+        if result.outcome in (FAILED, SKIPPED) or self.erase_originals:
+            self._drop_backup(backup)  # the original was left as it was; or it was rebuilt and checked, and the copy is not wanted
         return result
 
     def _left_as_is(self, fmt: str) -> Optional[str]:
@@ -471,7 +478,8 @@ class Organizer:
         if self.pretend:
             return FileResult(path, PRETEND, dest, "would: " + "; ".join(steps) + (
                 "; stays where it is" if same_place else
-                "; the destination already exists (you would be asked what to do)" if os.path.exists(dest) else ""))
+                "; the destination already exists (you would be asked what to do)" if os.path.exists(dest) else ""),
+                cost=self._cost(path, dest, mode, rebuilt=xml != existing))
         return self._carry_out(row, mode, dest, None, xml, steps, False, same_place, spare, pdf_fields=fields)
 
     def _build_pdf(self, path: str, dest: str, xml: bytes, fields: dict, replace: bool) -> None:
@@ -621,6 +629,8 @@ class Organizer:
         if removed == "trash":
             trash_id = self._send_to_trash(path, old_row, f"converted to {os.path.basename(dest)}")
             steps.append("original moved to the trash")
+        elif removed is True and converted:
+            steps.append("original deleted (it was checked first)")
         if removed and mode == MOVE:
             self._prune_empty_dirs(path)
         self._remember_change(path, dest, mode, converted, xml, trash_id)
@@ -658,11 +668,12 @@ class Organizer:
         dest = path if fmt == "cbz" else os.path.splitext(path)[0] + ".cbz"
         note = f"{len(recovered.repaired)} page(s) with a wrong checksum rebuilt: {', '.join(recovered.repaired)}"
         if self.pretend:
-            return FileResult(path, PRETEND, dest, "would repair: " + note)
+            return FileResult(path, PRETEND, dest, "would repair: " + note,
+                              cost=self._cost(path, dest, WRITE, rebuilt=True, converted=dest != path, backup=dest == path))
         if dest != path and os.path.exists(dest):
             return FileResult(path, SKIPPED, note=f"{dest} already exists")
-        delete = dest != path and self.settings.write.delete_original != "no" and (  # asked before anything is written
-            self.settings.write.delete_original == "yes" or self._confirm(f"Delete the damaged original {path}?"))
+        delete = dest != path and self._delete_policy() != "no" and (  # asked before anything is written
+            self._delete_policy() == "yes" or self._confirm(f"Delete the damaged original {path}?"))
         old_row = self.library.get_file(path)
         backup = self._keep_damaged(path, old_row) if dest == path else None  # the replacement is in place
         try:
@@ -674,8 +685,10 @@ class Organizer:
         analysed = analyse_file(dest)
         with self.library.change():
             self._update_library(path, dest, analysed)
+        if backup is not None and self.erase_originals:
+            self._drop_backup(backup)  # rebuilt and checked: the copy of the damaged original goes too
         if delete:
-            if self.settings.write.use_trash:
+            if self.settings.write.use_trash and not self.erase_originals:
                 self._send_to_trash(path, old_row, f"repaired as {os.path.basename(dest)}")
             else:
                 fileops.delete(path, settings=self.settings)
@@ -788,7 +801,8 @@ class Organizer:
         if os.path.abspath(dest) == os.path.abspath(path):
             return FileResult(path, UNCHANGED, dest, why + " (already in place)")
         if self.pretend:
-            return FileResult(path, PRETEND, dest, f"would: {'copy' if mode == COPY else 'move'} as it is, no tags written ({why})")
+            return FileResult(path, PRETEND, dest, f"would: {'copy' if mode == COPY else 'move'} as it is, no tags written ({why})",
+                              cost=self._cost(path, dest, mode, rebuilt=False))
         self._replacing, self._replace_backup = None, None
         if not spare:
             self._make_way(path, dest, mode)
@@ -1099,8 +1113,40 @@ class Organizer:
         written, so that a question never comes in the middle of the work. ``None``: it is not a question here."""
         if os.path.abspath(src) == os.path.abspath(dest) or mode == COPY or not converted:
             return None
-        policy = self.settings.write.delete_original
+        policy = self._delete_policy()
         return policy != "no" and (policy == "yes" or self._confirm(f"Delete the original {src}?"))
+
+    def _cost(self, path: str, dest: str, mode: str, *, rebuilt: bool, converted: bool = False, backup: bool = False) -> Optional[space.Cost]:
+        """What this file would cost on the disk it goes to (a preview only; ``bdnex.organizer.space``). ``rebuilt``: a new archive is built;
+        ``converted``: it is a CBR or PDF, so its original is left behind; ``backup``: a damaged file repaired in place keeps a copy in the trash."""
+        try:
+            size = os.path.getsize(path)
+            folder = space.existing_folder(dest)
+            disk = os.stat(folder).st_dev
+            from_elsewhere = os.stat(path).st_dev != disk
+        except OSError:
+            return None
+        in_place = os.path.abspath(dest) == os.path.abspath(path)
+        copies = mode == COPY or (from_elsewhere and not in_place)  # the bytes are written on this disk and the source stays (or goes later)
+        peak = int(size * ROOM_FACTOR) if rebuilt else (size if copies else 0)
+        stays = erasable = 0
+        if converted:  # the new CBZ is a new file; the original is deleted, trashed or kept
+            gone_at_once = mode != COPY and (self.erase_originals or (self._delete_policy() == "yes" and not self.settings.write.use_trash))
+            stays = size if (from_elsewhere or not gone_at_once) else 0
+            if not gone_at_once and mode != COPY and not from_elsewhere:
+                erasable = size  # deleting the original would give its bytes back
+        elif rebuilt and in_place:
+            if backup and self.settings.write.use_trash and not self.erase_originals:
+                stays = erasable = size
+        elif copies:
+            stays = size
+        if not (peak or stays):
+            return None
+        return space.Cost(disk, folder, peak, stays, erasable)
+
+    def _delete_policy(self) -> str:
+        """``write.delete_original``, unless this run was asked to erase the originals."""
+        return "yes" if self.erase_originals else self.settings.write.delete_original
 
     def _dispose_source(self, src: str, dest: str, mode: str, converted: bool, delete: Optional[bool] = None):
         """Remove the original when appropriate. Returns ``True`` if it was deleted, ``"trash"`` if it is to be
@@ -1112,7 +1158,7 @@ class Organizer:
                 delete = self._delete_wanted(src, dest, mode, converted)
             if not delete:
                 return False
-            if self.settings.write.use_trash:
+            if self.settings.write.use_trash and not self.erase_originals:
                 return "trash"  # moved once the library knows the new path
         fileops.delete(src, settings=self.settings)
         return True

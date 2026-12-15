@@ -62,11 +62,13 @@ function actionDialog(action, ids, what, truncated) {
   const withReview = action.command === "komga-push" ? el("input", { type: "checkbox" }) : null;
   const writes = !action.command.endsWith("show");
   const asking = ["write", "move", "convert"].includes(action.command) ? el("input", { type: "checkbox" }) : null;
+  const erase = ["write", "move", "convert", "repair"].includes(action.command) ? el("input", { type: "checkbox" }) : null;  // delete each original at once, not to the trash
   const asIs = action.asIs ? el("input", { type: "checkbox" }) : null;  // `move --as-is`: only the place changes
   const run = preview => {
     // By default nothing is asked: a run of 58 files must not wait on 58 questions. The tick brings the questions back.
     const options = { query: ["fileid:" + ids.join(",")], preview, interactive: !!(asking && asking.checked), delete_originals: true };
     if (asIs && asIs.checked) options.as_is = true;
+    if (erase && erase.checked) options.erase_originals = true;
     if (formats) options.formats = formats.value.split(",");
     if (only && only.value) options.only = only.value;
     if (withReview) options.with_review = withReview.checked;
@@ -76,7 +78,8 @@ function actionDialog(action, ids, what, truncated) {
   };
   let previewed = false;
   const real = el("button", { class: "danger", type: "button", disabled: true, title: canChange() ? "Run it for real: preview first" : "Read-only server: `api.allow_changes` lets you run for real",
-    onclick: async () => { if (previewed && await askYes(`${action.label}: ${ids.length} file(s), for real? It changes your files or your library.`, "Run for real", true)) run(false); } }, "Run for real");
+    onclick: async () => { if (previewed && await askYes(`${action.label}: ${ids.length} file(s), for real? It changes your files or your library.` + (erase && erase.checked ? " Each converted original is deleted for good once its new file is checked." : ""), "Run for real", true)) run(false); } }, "Run for real");
+  if (erase) erase.addEventListener("change", () => { previewed = false; real.disabled = true; });  // the preview's room estimate was for the other choice: look again
   dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
     el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, action.label),
       el("p", {}, `For ${what}.`), el("p", { class: "hint" }, ...rich(action.help)),
@@ -84,6 +87,7 @@ function actionDialog(action, ids, what, truncated) {
       action.komga ? el("p", { class: "hint" }, "Komga needs ", el("code", {}, "komga.url"), " and an API key: ", el("a", { href: "#/settings", onclick: () => dialog.close() }, "the settings"), ".") : null,
       asking ? el("p", { class: "hint" }, "Nothing is asked: the database wins, name clashes get a number, a converted original goes to the trash. ",
         el("label", { class: "tick" }, asking, " Ask me about each file instead")) : null,
+      erase ? el("p", { class: "hint" }, el("label", { class: "tick" }, erase, " Delete each original as soon as its new file has been checked, instead of sending it to the trash. The trash otherwise keeps every original until you empty it, so the disk holds both; this frees the room file by file. There is no taking it back.")) : null,
       asIs ? el("p", { class: "hint" }, el("label", { class: "tick" }, asIs, " Only move the files: write no tags, convert nothing, rebuild nothing (a CBR stays a CBR). Quick; for a change of folders.")) : null,
       formats || only || withReview ? el("div", { class: "row" }, formats, only ? el("label", {}, "Send ", only) : null,
         withReview ? el("label", { class: "tick" }, withReview, " also the files whose match waits for a review") : null) : null,
@@ -1002,6 +1006,9 @@ async function drawLibrary(params, page = { id: "library" }) {
         el("a", { href: "#/albums?q=" + encodeURIComponent(`id:${v.album_id}`) }, "the album")), v.files.length ? v.files.map(row) : el("small", { class: "hint" }, "no file of its own"));
       return el("details", { class: "same-album", open: true }, el("summary", {}, info.files.length > 1 ? `Same album: ${info.files.length} files` : "Linked albums"),
         info.files.length > 1 ? el("div", { class: "hint" }, info.album.label) : null, info.files.length > 1 ? info.files.map(row) : null,
+        // the Duplicates page, for this album only: compare the files side by side and decide which stays, which is a spare version, which goes
+        info.files.length > 1 ? el("p", {}, el("a", { class: "btn", href: "#/dupes?album=" + info.album.id, title: "Compare these files side by side and decide: keep, spare version, trash",
+          onclick: () => { const open = $("#dialog"); if (open && open.open) open.close(); } }, "Compare and resolve in Duplicates")) : null,
         info.version_of ? linked(`This album is a ${info.version_of.relation} of`, info.version_of) : null,
         ...info.versions.map(v => linked(`A ${v.relation} of this album:`, v)));
     };
@@ -1175,6 +1182,12 @@ async function drawLibrary(params, page = { id: "library" }) {
   };
   let findTimer = 0, findSeq = 0, findBusy = false, findAgain = false;
   const openFound = item => {
+    if (scoped) {  // (the Imports page lists only what came in lately: a filter by this file's folder would hide it, and the page just changes)
+      const here = state.items.find(i => i.file_id === item.file_id);
+      if (!here) { location.hash = `#/library?folder=${encodeURIComponent(item.folder)}&file=${item.file_id}`; return; }  // the Library shows every file
+      state.current = here; remember(); drawTable(); drawDetail();
+      return;
+    }
     // the file you pick is shown whatever was set before: the folders, the filters and the search above the list (an author, a year...) would hide it
     state.folders = new Set([item.folder]); state.facets.clear(); state.ticked.clear(); state.search = ""; searchInput.value = "";
     state.tab = "folders"; pickHint.hidden = false; treeBox.hidden = false; filterBox.hidden = true; tabs.replaceChildren(...tabButtons());

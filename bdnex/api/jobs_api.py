@@ -22,6 +22,7 @@ class JobRequest(BaseModel):
     batch: Optional[str] = None
     interactive: bool = False   # a real run asks its questions on the page (else it never asks)
     delete_originals: bool = False  # write / move / convert, not asking: a converted original goes to the trash
+    erase_originals: bool = False   # write / move / convert / repair: the converted original is deleted at once, not trashed (cannot be undone)
     steps: list[str] = []       # import: match and / or fetch
     auto: str = ""              # import: how much to ask (`strong`, `all`)
     files: str = ""             # import: `database_only` (touch no file) or `no_move`
@@ -87,7 +88,7 @@ def router(ctx: Context) -> APIRouter:
                        "interactive": body.interactive, "steps": body.steps, "auto": body.auto, "files": body.files, "force": body.force,
                        "formats": body.formats, "older_than": body.older_than, "id": body.id, "place": body.place, "old": body.old, "new": body.new,
                        "album": body.album, "only": body.only, "fields": body.fields, "with_review": body.with_review,
-                       "delete_originals": body.delete_originals, "all": body.all, "check_formats": body.check_formats, "not_read_for": body.not_read_for,
+                       "delete_originals": body.delete_originals, "erase_originals": body.erase_originals, "all": body.all, "check_formats": body.check_formats, "not_read_for": body.not_read_for,
                        "backup": body.backup, "person": body.person, "refresh": body.refresh, "again": body.again, "series": body.series}
             job = jobs.start(body.command, options, allow_changes=allow_changes, queue=body.queue)
             request.state.detail = {"command": body.command, "arguments": job.argv, "preview": body.preview}
