@@ -797,7 +797,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     if (state.view !== "details") { drawGrid(); return; }
     const rows = state.items.map((item, index) => el("tr", { class: [state.current === item ? "current" : "", state.ticked.has(item.file_id) ? "ticked" : ""].join(" ").trim(), onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("td", { onclick: e => { if (!modified(e)) e.stopPropagation(); } }, el("input", { type: "checkbox", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
-        onclick: e => tick(index, e.target.checked, e.shiftKey) })),
+        onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } })),  // (or the row takes it as a second click)
       el("td", {}, dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted)),
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
       el("td", {}, heart(item, drawTable), formatBadge(item.format), " ", item.corrupted ? brokenMark() : null, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
