@@ -320,6 +320,8 @@ class ImportSession(Reporting, FolderSeries, EarlyFetch, CoverPass, CoverVote):
             return not unsorted.changed_since(path, last["at"])  # (the same file: not read again; a file that was written to since may be a good copy now)
         if self.park and last and last["outcome"] == DUPLICATE and last["score"] is not None:
             return False  # (the watch takes another file of the same album as a spare version now: the ones set aside before are looked at again; identical files stay remembered)
+        if last and last["outcome"] == DUPLICATE and unsorted.still_identical(path, last) is False:
+            return False  # (it was the same bytes as a file that is gone or changed since: look at it again, it may be another version now)
         if self.retry_skipped or not last or last["outcome"] not in (SKIPPED, DUPLICATE):  # (a duplicate is as settled as a skip: asking again every 15 minutes finds the same thing)
             return False
         refreshed = self.library.get_meta("sitemaps_at")
@@ -755,7 +757,7 @@ class ImportSession(Reporting, FolderSeries, EarlyFetch, CoverPass, CoverVote):
             if not self.pretend:  # a preview trashes nothing, and nothing is trashed for a file that ends up unlinked or skipped:
                 self._identical_to_trash = same  # it is done when the new file is linked (`_import_matched`)
             return None
-        self._log(path, DUPLICATE, note=f"the identical file is in the library: {same[0]}")
+        self._log(path, DUPLICATE, note=f"{unsorted.IDENTICAL_NOTE}{same[0]}")
         return ImportResult(path, DUPLICATE, note=f"identical to {same[0]}")
 
     def _duplicate_album(self, path, candidate: Candidate) -> tuple[str, list[str]]:

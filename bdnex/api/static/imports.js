@@ -57,7 +57,7 @@
           [el("div", { class: "hint" }, o.path), el("p", {}, same || tie ? el("span", { class: "tag" }, "nothing to choose") : el("span", { class: "tag " + (o.suggestion === "library" ? "ok" : "warn") }, o.suggestion === "library" ? "the library file looks better" : "the inbox file looks better"),
             same || tie ? " " : ` ${o.reason}. `, RELATION[o.relation])]);
       });
-      dialog.replaceChildren(...head(f), el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Compare"),
+      dialog.replaceChildren(...head(f), el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, "Compare"), got.notice ? el("p", { class: "hint warn" }, got.notice) : null,
         el("div", { class: "row", style: "align-items:flex-start;flex-wrap:wrap" }, card("In the inbox", cover(url(f.path), f.name), got.file, [el("div", { class: "hint" }, f.source)]), ...cards),
         got.others.length ? null : el("p", { class: "hint" }, "Nothing in the library looks like this file: its album could not be found there."),
         el("div", { class: "row d-actions" },

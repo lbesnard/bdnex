@@ -182,6 +182,7 @@ def _closest(lib, name: str, limit: int = 3) -> list[dict[str, Any]]:
 
 def _compare(lib, settings, path: str) -> dict[str, Any]:
     from bdnex import versions
+    from bdnex.importer import unsorted
     from bdnex.library import dupes
 
     new = versions.facts_of(lib, path)
@@ -202,7 +203,11 @@ def _compare(lib, settings, path: str) -> dict[str, Any]:
         verdict = versions.compare([facts], new, settings.duplicates.prefer)
         shown.append({"file_id": row["id"], "name": os.path.basename(row["path"]), "path": os.path.relpath(row["path"], str(settings.collection_path)) if str(row["path"]).startswith(str(settings.collection_path)) else row["path"],
                       "how": how, **_facts_json(facts), "relation": verdict.relation, "suggestion": "inbox" if verdict.suggestion == versions.KEEP_NEW else "library", "reason": verdict.reason})
-    return {"file": {"name": os.path.basename(path), "path": path, **_facts_json(new)}, "others": shown[:5]}
+    notice = None
+    named = unsorted.identical_file((last or {}).get("note"))
+    if named and not any(how == "the identical file" for how in seen.values()):
+        notice = f"The last import found a byte-identical file ({os.path.basename(named)}), but it is not in the library any more: these are the closest files instead, none of them the same bytes."
+    return {"file": {"name": os.path.basename(path), "path": path, **_facts_json(new)}, "others": shown[:5], "notice": notice}
 
 
 def _facts_json(facts) -> dict[str, Any]:

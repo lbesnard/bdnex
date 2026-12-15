@@ -54,6 +54,8 @@ def look(library, settings, settle: float) -> dict[str, Any]:
             problem = (last.get("note") or None) if last and state in ("corrupted", "skipped", "duplicate", "failed") else None
             if state == "duplicate" and not problem:  # (logged before the note existed: the same bytes were logged with no score, the same album with the best guess's score)
                 problem = "the identical file is in the library" if last["score"] is None else "another file of the same album is in the library"
+            if state == "duplicate" and unsorted.still_identical(path, last) is False:  # (the file it was the same as is gone or has changed: it is not a duplicate any more, so not said to be)
+                state, problem = "new", "it was the same as a file the library no longer has (or that changed since): looked at again at the next import"
             if state in ("skipped", "failed"):  # (one an import looked at and could not link: is it damaged? answered once and kept)
                 known = unsorted.damage_known(path)
                 if known or reads:

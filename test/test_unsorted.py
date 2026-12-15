@@ -1,6 +1,7 @@
 """The holding folder (files of a source that nothing could be matched to) and clearing the import folders of what was copied."""
 
 import os
+import shutil
 import time
 from pathlib import Path
 import zipfile
@@ -431,3 +432,80 @@ def test_a_linked_file_still_in_an_import_folder_is_listed_as_waiting_not_as_imp
         seen = arrivals.look(lib, on, 0)
         assert seen["counts"]["new"] == 1 and seen["counts"]["imported"] == 1
         assert seen["files"]["new"][0]["name"] == "linked.cbz" and "holding folder" in seen["files"]["new"][0]["problem"]
+
+
+# ---- a file logged as "the identical file is in the library" must still be that, or it is looked at again
+FUTURE, PAST = "2999-01-01 00:00:00", "2000-01-01 00:00:00"
+
+
+def _logged_identical(lib, path, other, at=FUTURE):
+    lib.log_import(str(path), "duplicate", note=unsorted.IDENTICAL_NOTE + str(other))
+    with lib.conn:
+        lib.conn.execute("UPDATE import_log SET at = ? WHERE path = ?", (at, lib._store(str(path))))
+
+
+def test_a_duplicate_is_still_identical_only_while_neither_file_changed(env, tmp_path):
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "copy")
+    mine, twin = comic(inbox, "mine.cbz"), comic(inbox, "twin.cbz")
+    shutil.copy(mine, twin)
+    with Library.for_settings(on) as lib:
+        _logged_identical(lib, mine, twin)
+        assert unsorted.still_identical(str(mine), lib.last_import(str(mine))) is True
+        assert unsorted.still_identical(str(mine), {"note": None, "at": FUTURE}) is None  # (no file is named: another kind of duplicate)
+        assert unsorted.still_identical(str(mine), {"note": "another file of the same album", "at": FUTURE}) is None
+        _logged_identical(lib, mine, twin, PAST)
+        assert unsorted.still_identical(str(mine), lib.last_import(str(mine))) is False  # (written since the run that said so)
+        _logged_identical(lib, mine, twin)
+        twin.write_bytes(twin.read_bytes() + b"x")
+        assert unsorted.still_identical(str(mine), lib.last_import(str(mine))) is False  # (another size)
+        twin.unlink()
+        assert unsorted.still_identical(str(mine), lib.last_import(str(mine))) is False  # (gone)
+
+
+def test_the_list_does_not_call_a_file_a_duplicate_when_what_it_was_identical_to_is_gone(env, tmp_path):
+    from bdnex.importer import arrivals
+
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "copy")
+    kept, lost = comic(inbox, "kept.cbz"), comic(inbox, "lost.cbz")
+    twin = comic(inbox, "twin.cbz")
+    shutil.copy(kept, twin)
+    with Library.for_settings(on) as lib:
+        _logged_identical(lib, kept, twin)
+        _logged_identical(lib, lost, tmp_path / "not-there.cbz")
+        seen = arrivals.look(lib, on, 0)
+        assert [f["name"] for f in seen["files"]["duplicate"]] == ["kept.cbz"]  # still the same as a file that is there
+        gone = [f for f in seen["files"]["new"] if f["name"] == "lost.cbz"]
+        assert len(gone) == 1 and "no longer has" in gone[0]["problem"] and seen["counts"]["duplicate"] == 1
+
+
+def test_an_import_looks_again_at_a_file_whose_identical_twin_is_gone(env, tmp_path):
+    from helpers import FakeSource
+
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "move")
+    lost = comic(inbox, "lost.cbz")
+    with Library.for_settings(on) as lib:
+        _logged_identical(lib, lost, tmp_path / "not-there.cbz")
+        source = FakeSource(lib, {})
+        source.prepare()
+        report = ImportSession(lib, source=source, settings=on, park=True, steps={"match"}).run([str(inbox)])
+        assert [r.outcome for r in report.results] != ["duplicate"]  # (it is no longer remembered as settled: it was looked at, and parked)
+
+
+def test_compare_says_so_when_the_identical_file_is_gone(env, tmp_path):
+    pytest.importorskip("fastapi")
+    from bdnex.api import imports_api
+
+    settings, _, _ = env
+    on, inbox = world(settings, tmp_path, "copy")
+    lost = comic(inbox, "lost.cbz")
+    with Library.for_settings(on) as lib:
+        _logged_identical(lib, lost, tmp_path / "Not There.cbz")
+        got = imports_api._compare(lib, on, str(lost))
+        assert "Not There.cbz" in got["notice"] and "none of them the same bytes" in got["notice"]
+        twin = comic(inbox, "twin.cbz")
+        shutil.copy(lost, twin)
+        lib.add_file(str(twin), None)
+        assert imports_api._compare(lib, on, str(lost))["notice"] is None  # (an identical file is there: nothing to warn about)

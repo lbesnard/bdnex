@@ -94,6 +94,27 @@ def changed_since(path: str, stamp: str) -> bool:
         return True
 
 
+IDENTICAL_NOTE = "the identical file is in the library: "  # (what the import log says of a file with the same bytes as one the library holds; the path follows)
+
+
+def identical_file(note: Optional[str]) -> Optional[str]:
+    """The library file a "the identical file is in the library: PATH" note names, or ``None`` (another kind of note, or none)."""
+    return note[len(IDENTICAL_NOTE):] if note and note.startswith(IDENTICAL_NOTE) else None
+
+
+def still_identical(path: str, last: dict[str, Any]) -> Optional[bool]:
+    """Is a file logged as a duplicate of the same bytes still that? ``False``: the file it was identical to is gone, another size, or written to since (or this one was),
+    so the log's word is no longer to be trusted; ``True``: nothing changed; ``None``: the log does not name a file (another kind of duplicate, or an old log). No file is read:
+    the bytes were compared at the run, and a size or a time that moved is what says they may not be the same any more."""
+    other = identical_file(last.get("note"))
+    if other is None:
+        return None
+    try:
+        return os.path.getsize(other) == os.path.getsize(path) and not changed_since(other, last["at"]) and not changed_since(path, last["at"])
+    except OSError:
+        return False
+
+
 def folder(settings) -> Optional[Path]:
     """The holding folder (inside the collection), or ``None`` when ``import.unsorted`` is empty."""
     name = (settings.import_.unsorted or "").strip().strip("/")
