@@ -88,7 +88,7 @@ def _quality(args, settings, out) -> int:
         print(f"{counts.get(name, 0):>7}  {name}  ({text})", file=out)
     if counts.get(quality.NOT_MEASURED):
         print(f"{counts[quality.NOT_MEASURED]:>7}  {quality.NOT_MEASURED}  (no pictures to measure: drawn with vectors, or unreadable)", file=out)
-    print(color.hints("`bdnex review`: the Quality filter lists them; `bdnex ls --files dpi:..120` too.", on), file=out)
+    print(color.hints("`bdnex ls --files dpi:..120` lists the soft ones.", on), file=out)
     return 0
 
 

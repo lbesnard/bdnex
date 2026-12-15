@@ -333,6 +333,13 @@ SPECS: dict[str, Spec] = {
     # back to one of those copies: alone (every queue done, nothing beside it). The page asks before it starts the task, so the command does not (--force)
     "restore": Spec("Restore a backup of the library", True, _simple("backup_cmd", lambda o, s: ["--restore", _backup_name(o), "--force"]),
                     preview=False, listed=False, exclusive=True),
+    # every match weighed against its album's page (offline): the preview lists the doubtful ones, a real run flags them for review (and settles
+    # what `check --fix` settles)
+    "matches": Spec("Check the matches against their album pages", True,
+                    _simple("check_cmd", lambda o, s: ["--matches", *([] if o.get("preview", True) else ["--fix"]), *_terms(o)]), fields=("query",)),
+    "quality": Spec("Measure how sharp the files are (dpi)", True,
+                    _simple("check_cmd", lambda o, s: ["--quality", *(["--again"] if o.get("again") else []), *_terms(o)]),
+                    fields=("query", "again"), preview=False),
     "duplicates": Spec("Find duplicates", False, _simple("duplicates_cmd", lambda o, s: [])),
     "duplicates-covers": Spec("Compare the first pages of every file (for the duplicates page)", True,
                               _simple("duplicates_cmd", lambda o, s: ["--covers"]), preview=False, listed=False),

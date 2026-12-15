@@ -130,3 +130,19 @@ def test_bdnex_trash_lists_a_record_whose_file_is_not_there_and_says_so(env, tmp
     out = io.StringIO()
     assert trash_cmd.run([], out=out) == 0
     assert "the trashed file is not there" in out.getvalue()
+
+
+def test_the_match_check_task_previews_what_looks_wrong_and_flags_it_for_real(env):
+    settings, book, album = env
+    web = client(settings, allow_changes=True)
+    preview = wait(web, post(web, command="matches").json()["id"])
+    assert preview["arguments"] == ["--matches"] and any("thing(s) to look at" in line for line in preview["lines"])
+    real = wait(web, post(web, command="matches", preview=False, query=["series:nains"]).json()["id"])
+    assert real["arguments"] == ["--matches", "--fix", "series:nains"]
+
+def test_the_quality_task_measures_the_files_and_stores_it(env):
+    settings, book, album = env
+    web = client(settings, allow_changes=True)
+    started = web.post("/api/jobs", json={"command": "quality", "preview": False, "again": True}, headers=HEADERS)
+    job = wait(web, started.json()["id"])
+    assert job["status"] == "done" and job["arguments"] == ["--quality", "--again"] and "Measuring" in "\n".join(job["lines"])

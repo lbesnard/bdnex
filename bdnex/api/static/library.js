@@ -37,7 +37,7 @@ function komgaButton(fileId) {
 }
 
 // What the toolbar's Actions menu offers for the ticked files (or the whole view): the tasks of the Tasks page that take "only these files" (`fileid:`
-// terms, which the review screen uses as well), like the review screen's Actions panel. A preview first for the ones that change something.
+// terms). A preview first for the ones that change something and have one.
 const ACTIONS = [
   { command: "write", icon: "✎", label: "Write the tags into the files", help: "`bdnex write`: the album's values go into each file's ComicInfo.xml. A CBZ is rewritten; a CBR or PDF becomes a CBZ next to the original, and the original goes to the trash. Nothing moves. A file whose tags are already right is left alone." },
   { command: "move", icon: "➜", label: "Write, convert and move", help: "`bdnex move` does three things, and only the ones a file needs: it writes the tags, converts a CBR or PDF to CBZ (the original goes to the trash), then puts the file where the `paths` template says. A CBZ whose tags are already right is only moved, not rebuilt. The preview says, for each file, what it would do. `bdnex undo` takes a run back.", asIs: true },
@@ -46,6 +46,8 @@ const ACTIONS = [
   { command: "komga-push", icon: "komga", label: "Send the metadata to Komga", help: "`bdnex komga push`: title, summary, credits and the rest, for the books Komga also holds (paired by file name and size). Only what differs is sent, and the fields sent are locked in Komga. No comic file is changed.", komga: true },
   { command: "komga-show", icon: "komga", label: "Compare with Komga", help: "`bdnex komga show`: what Komga holds next to what the library would send. Changes nothing.", komga: true },
   { command: "editions", icon: "◫", label: "Choose the edition by the cover (automatic)", help: "`bdnex check --editions --fix`: for the files whose album has several editions (the original and its reprints), the edition the file's cover looks like. The preview lists what would be chosen; a real run downloads the covers of the editions that are not on disk (a plain request each) and records the ones that clearly stand out. A file that already has an edition, or whose cover looks like none of them clearly, is left alone." },
+  { command: "matches", icon: "≟", label: "Check the matches against their album pages", help: "`bdnex check --matches`: weighs each file's tags, volume, year, authors and folder against its album. The preview lists the ones that look wrong; a real run flags them for the Review page (and settles what `bdnex check --fix` settles). No comic file is changed." },
+  { command: "quality", icon: "◎", label: "Measure how sharp the files are", help: "`bdnex check --quality`: the dpi of the files that have none yet. It reads the files and stores a number; no comic file is changed.", noPreview: true },
   { command: "reparse", icon: "↻", label: "Update the albums from their stored pages", help: "`bdnex reparse`: reads the saved album pages again (no download)." },
   { command: "update", icon: "⟲", label: "Read the changed files again", help: "`bdnex update`: files that another tool changed (size, checksum, pages, damage)." },
   // not a task: the ticked files go to the trash folder at once (after a question), and the Trash page restores them. Only ticked files: never "the whole view".
@@ -86,7 +88,8 @@ function actionDialog(action, ids, what, truncated) {
       formats || only || withReview ? el("div", { class: "row" }, formats, only ? el("label", {}, "Send ", only) : null,
         withReview ? el("label", { class: "tick" }, withReview, " also the files whose match waits for a review") : null) : null,
       el("div", { class: "row d-actions" },
-        el("button", { type: "button", onclick: () => run(true) }, writes ? "Preview" : "Run"), writes ? real : null), out));
+        el("button", { type: "button", disabled: !!action.noPreview && !canChange(), onclick: () => run(!action.noPreview) }, writes && !action.noPreview ? "Preview" : "Run"),
+        writes && !action.noPreview ? real : null), out));
   if (!dialog.open) dialog.showModal();
 }
 

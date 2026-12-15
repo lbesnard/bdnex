@@ -632,13 +632,14 @@ const VIEWS = {
       const kinds = choose(["", "all formats"], ["cbz,cbr", "CBZ and CBR files"], ["cbr", "CBR files only"], ["cbz", "CBZ files only"]);
       const lately = choose(["", "whatever was read before"], ["1d", "skip the files read in the last day"], ["7d", "skip the files read in the last 7 days"], ["12h", "skip the files read in the last 12 hours"]);
       const oldDir = el("input", { type: "text", placeholder: "the folder the files used to be in" }), newDir = el("input", { type: "text", placeholder: "the folder they are in now" });
+      const again = el("label", { class: "tick" }, el("input", { type: "checkbox" }), " measure again the files that have a number already");
       const komga = j.command.startsWith("komga");
       const only = komga ? choose(["", "books and series"], ["books", "books only"], ["series", "series only"]) : null;
       const withReview = j.command === "komga-push" ? el("label", { class: "tick" }, el("input", { type: "checkbox" }), " also the files whose match waits for a review") : null;
       const where = has("paths") ? el("label", {}, "Where ", folder) : null;
       const extras = [where, has("import") ? [steps, files, auto, skipped] : null, has("formats") ? formats : null, has("older_than") ? days : null,
         has("update") ? [everything, el("label", {}, "Formats ", kinds), el("label", {}, "Resume ", lately)] : null,
-        has("relocate") ? [oldDir, newDir] : null, only ? el("label", {}, "Send ", only) : null, withReview];
+        has("relocate") ? [oldDir, newDir] : null, has("again") ? again : null, only ? el("label", {}, "Send ", only) : null, withReview];
       const opts = () => ({ query: onFiles && pick.ids !== null ? ["fileid:" + [...pick.ids].join(",")] : [], paths: has("paths") && folder.value ? [folder.value] : [],
                             copy_files: false, interactive: true,  // a question (a confirmation, a doubtful match) is asked on the page
                             ...(has("import") ? { steps: steps.value ? [steps.value] : [], files: files.value, auto: auto.value, skipped: skipped.querySelector("input").checked } : {}),
@@ -646,6 +647,7 @@ const VIEWS = {
                             ...(has("older_than") && days.value !== "" ? { older_than: Number(days.value) } : {}),
                             ...(has("update") ? { all: everything.querySelector("input").checked, check_formats: kinds.value ? kinds.value.split(",") : [], not_read_for: lately.value } : {}),
                             ...(has("relocate") ? { old: oldDir.value, new: newDir.value } : {}),
+                            ...(has("again") ? { again: again.querySelector("input").checked } : {}),
                             ...(only && only.value ? { only: only.value } : {}), ...(withReview ? { with_review: withReview.querySelector("input").checked } : {}) });
       const scary = j.asks || j.command === "trash-empty";
       const scope = onFiles ? el("p", { class: "hint" }, "On ", el("b", {}, scopeText())) : null;

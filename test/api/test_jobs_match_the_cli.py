@@ -14,14 +14,14 @@ from bdnex.api import jobs
 from bdnex.config import build_settings
 
 COMMAND_OF = {"check-fix": "check", "record": "import", "watch": "import", "park": "import", "clear-sources": "import", "trash-empty": "trash", "trash-restore": "trash",
-              "rematch": "import", "apply-album": "import", "komga-show": "komga", "duplicates-covers": "duplicates", "komga-push": "komga", "wish-fetch": "wish", "wish-covers": "wish", "author-read": "author", "editions": "check", "restore": "backup", "match-again": "import"}
+              "rematch": "import", "apply-album": "import", "komga-show": "komga", "duplicates-covers": "duplicates", "komga-push": "komga", "wish-fetch": "wish", "wish-covers": "wish", "author-read": "author", "editions": "check", "restore": "backup", "match-again": "import", "matches": "check", "quality": "check"}
 
 EVERYTHING = {
     "preview": True, "interactive": False, "query": ["series:nains"], "steps": ["match", "fetch"], "auto": "strong",
     "unattended": True, "sources": True, "skipped": True, "files": "database_only", "force": True,
     "formats": ["pdf", "cbr"], "copy": True, "as_is": True, "older_than": 30, "id": 3, "place": True, "batch": "last",
     "old": "/old", "new": "/new", "all": True, "check_formats": ["cbz", "cbr"], "not_read_for": "2d", "album": "245127", "only": "books", "fields": ["title", "summary"], "with_review": True,
-    "backup": "bdnex-20261207-013005.sqlite.gz", "person": 12, "refresh": True, "series": 9206,
+    "backup": "bdnex-20261207-013005.sqlite.gz", "person": 12, "refresh": True, "series": 9206, "again": True,
 }
 
 
