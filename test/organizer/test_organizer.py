@@ -1886,3 +1886,19 @@ def test_a_failure_that_is_not_damage_does_not_mark_the_file(lib, make_cbz, tmp_
     gone = {**row, "path": str(tmp_path / "gone.cbz")}  # (a file that is not there: not a damaged archive)
     result = Organizer(lib, settings_for(tmp_path)).run([gone], WRITE)[0]
     assert result.damaged is False and lib.get_file(path)["corrupted"] == 0
+
+
+def test_write_workers_follow_what_the_whole_machine_has_free(monkeypatch, tmp_path):
+    """The container may have 5 GB and the host 0.5 GB left (40 minutes of a frozen machine): one file at a time then, however small the files."""
+    from bdnex.importer import pipeline
+    from bdnex.organizer import organizer as org
+
+    monkeypatch.setattr(org.os, "cpu_count", lambda: 8)
+    monkeypatch.setattr(pipeline, "memory_limit_mb", lambda: 5000)
+    monkeypatch.setattr(pipeline, "memory_free_mb", lambda cgroup=None: 4500)
+    rows = [{"size": 100 * 2 ** 20}] * 6
+    assert org.auto_workers(rows) == 4
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemAvailable:   530000 kB\n")
+    monkeypatch.setattr(pipeline, "_MEMINFO", str(meminfo))
+    assert org.auto_workers(rows) == 1

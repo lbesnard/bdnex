@@ -23,6 +23,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 - **API:** the `arguments` of a task list the same options in a different order.
 
 ### Also
+- Every tool that works on several files at once (write, move, convert, repair, import, update, relocate, `check --quality`, the duplicates' cover hashes) asks one method, `parallel.workers_for`, how many processes to start. It counts what the whole machine still has available, not only the container's memory limit, and what a worker holds (a base plus the biggest file): on a host with 0.5 GB left they run one at a time. A 5 GB container on a full host froze it for 40 minutes. `check --quality` never lowered its number for big files before. A number you set (`--workers`, `write.workers`) is still used as it is.
 
 - **Editions that share a badge get their own file names.** The site gives the badge `EO` to an album's original and to its special printings (`Tome 4 TL1`, `Tome 4 TL2`): three different editions were all named `[EO]`, the move was refused and the Library's *Would go to* column was empty. They are now `[EO]`, `[EO TL1]`, `[EO TL2]`, and a file the path template refuses says why in that column and on its card.
 - **The repair says what it knows about each page it keeps.** A page with a wrong checksum is named with a verdict: only the stored checksum is damaged, or extra bytes after the picture's end (both shown to be harmless), or the decoder complains, or nothing explains it (look at it). It never calls a page fine without proof.

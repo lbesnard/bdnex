@@ -37,7 +37,7 @@ writes in your comics folder belong to you, not to root.
 
 CPU and memory limits, and what to check when the page stops answering, are comments in `compose.yaml`. The container may use up to **5 GB** (`mem_limit: 5g`; it only takes what it uses): on a small machine lower `mem_limit` and `memswap_limit` together.
 An import needs about 1.5 GB plus 0.7 GB per matching worker (with the language model, which is on by default; `match.text_model: ""` makes the workers
-much smaller). The default number of workers follows the container's CPU quota (`cpus`) and the memory still free, so leave `import.workers` at 0. Run
+much smaller). The default number of workers follows the container's CPU quota (`cpus`), the memory still free in the container **and the memory still available on the whole host** (other containers and the system count: a `mem_limit` of 5 GB does not help when the host has 0.5 GB left), so leave `import.workers` at 0. Run
 **one import at a time** in a container: a second one (a preview `-n` included) is a second pool of workers inside the same memory limit.
 
 ```{note}

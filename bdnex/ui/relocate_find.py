@@ -36,9 +36,9 @@ def execute(args: argparse.Namespace, out=sys.stdout) -> int:
     folders = args.folders or [str(settings.require_collection())]
 
     with Library.for_settings(settings, readonly=args.pretend) as library:
-        from bdnex.importer.pipeline import resolve_workers
+        from bdnex.parallel import workers_for
 
-        workers = resolve_workers(settings.import_.workers if args.workers is None else args.workers)
+        workers = workers_for(settings.import_.workers if args.workers is None else args.workers)
         result = library.relink(folders, apply=not args.pretend, workers=workers)
     on = color.enabled(out)
     for old, new in result["found"]:

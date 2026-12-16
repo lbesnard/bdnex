@@ -39,10 +39,11 @@ def execute(args: argparse.Namespace, out=sys.stdout) -> int:
 
     on = color.enabled(out)
     with Library.for_settings(settings, readonly=not args.covers) as library:
-        from bdnex.importer.pipeline import resolve_workers
+        from bdnex.parallel import workers_for
 
-        workers = resolve_workers(settings.import_.workers if args.workers is None else args.workers)
-        groups = duplicates(library, compute_covers=args.covers, progress=progress if args.covers else None, workers=workers)
+        configured = settings.import_.workers if args.workers is None else args.workers
+        groups = duplicates(library, compute_covers=args.covers, progress=progress if args.covers else None,
+                            workers=workers_for(configured), fit_memory=configured == 0)
         if not args.editions:
             groups = dupes.separate_editions(library, groups)
         for group in groups:

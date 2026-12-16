@@ -80,7 +80,7 @@ def _quality(args, settings, out) -> int:
         if not rows:
             print(color.paint("Every file has its resolution already" + ("" if args.again else " (`--again` measures them again)") + ".", "green", on), file=out)
             return 0
-        workers = (args.workers if args.workers is not None else settings.write.workers) or auto_workers()
+        workers = (args.workers if args.workers is not None else settings.write.workers) or auto_workers(rows)
         print(f"Measuring {len(rows)} file(s), {workers} at a time (page height {settings.quality.page_height_in} in for a CBZ / CBR)...", file=out, flush=True)
         counts = quality_scan.measure_rows(
             library, rows, workers, settings.quality.page_height_in, progress=_Ticker(out, len(rows)))

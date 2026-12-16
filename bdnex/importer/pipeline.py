@@ -91,6 +91,7 @@ RESERVED_MB = 1500  # what the rest keeps in a container: the page, the library,
 
 
 _CGROUP = "/sys/fs/cgroup"  # (a test points it at a folder of its own)
+_MEMINFO = "/proc/meminfo"  # (idem)
 
 
 def _cgroup_text(name: str, cgroup: Optional[str] = None) -> Optional[str]:
@@ -137,6 +138,20 @@ def memory_limit_mb() -> Optional[int]:
     return None
 
 
+def host_available_mb() -> Optional[int]:
+    """What the whole machine can still give, whoever holds the rest (other containers, the system): ``MemAvailable``. A container limit of 5 GB means
+    nothing when the host has 0.5 GB left: two workers on 500 MB archives swapped a 14 GB machine until it did not answer, even over SSH.
+    A container sees the host's number here. ``None``: unknown."""
+    try:
+        with open(_MEMINFO) as fh:
+            for line in fh:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def memory_free_mb(cgroup: Optional[str] = None) -> Optional[int]:
     """What is still free of the container's memory: its limit less what all its processes hold now (the file cache that can be dropped does not count).
     Another import, the web server or a task already running in the same container is in that number. ``None`` when there is no container limit."""
@@ -161,10 +176,14 @@ def resolve_workers(configured: int, per_worker_mb: int = 0, cgroup: Optional[st
     if per_worker_mb:
         room = memory_limit_mb()
         free = memory_free_mb(cgroup)
+        host = host_available_mb()  # free now on the whole machine, not only inside this container's limit
         if room is not None:
             room -= RESERVED_MB
             if free is not None:
                 room = min(room, free - FREE_MARGIN_MB)
+        if host is not None:
+            room = host - FREE_MARGIN_MB if room is None else min(room, host - FREE_MARGIN_MB)
+        if room is not None:
             workers = min(workers, max(1, room // per_worker_mb))
     return workers
 
@@ -173,11 +192,14 @@ def workers_warning(workers: int, per_worker_mb: int, cgroup: Optional[str] = No
     """A sentence when ``workers`` of ``per_worker_mb`` each (a number you set: it is used as it is) do not fit in what is free in the container, else ``""``.
     Six workers of 700 MB in a container that has 2 GB free were killed one by one for memory, each leaving its file waiting."""
     free = memory_free_mb(cgroup) if per_worker_mb and workers > 1 else None
+    host = host_available_mb() if per_worker_mb and workers > 1 else None
+    if host is not None:
+        free = host if free is None else min(free, host)
     if free is None or workers * per_worker_mb + FREE_MARGIN_MB <= free:
         return ""
     fit = max(1, (free - FREE_MARGIN_MB) // per_worker_mb)
     return (f"{workers} matching workers need about {workers * per_worker_mb / 1024:.1f} GB (the language model is loaded by each), "
-            f"and this container has {free / 1024:.1f} GB free: some will be killed for memory. Use `--workers {fit}`, or set `import.workers: 0` "
+            f"and only {free / 1024:.1f} GB is free (the container, or the whole machine if less): some will be killed for memory. Use `--workers {fit}`, or set `import.workers: 0` "
             "(the number that fits), or `match.text_model: \"\"` (much smaller workers).")
 
 

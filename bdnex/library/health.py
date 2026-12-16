@@ -480,7 +480,7 @@ def fix(library: Library, settings, findings: list[Finding]) -> list[str]:
 
 
 # --------------------------------------------------------------------------- duplicates
-def duplicates(library: Library, compute_covers: bool = False, progress=None, workers: int = 1) -> list[dict[str, Any]]:
+def duplicates(library: Library, compute_covers: bool = False, progress=None, workers: int = 1, fit_memory: bool = False) -> list[dict[str, Any]]:
     """Groups of files that look like the same book: ``{"why": ..., "files": [rows]}``.
 
     * ``identical``: the same bytes (checksum) at several paths;
@@ -493,7 +493,10 @@ def duplicates(library: Library, compute_covers: bool = False, progress=None, wo
         "SELECT id, path, album_id, md5, size, format, page_count, spare, cover_hash, edition FROM files")]
     if compute_covers:
         missing = [row for row in rows if not row.get("cover_hash") and os.path.exists(row["path"])]
-        from bdnex.parallel import map_ordered
+        from bdnex.parallel import map_ordered, workers_for
+
+        if fit_memory and workers > 1:  # (not for a number you set) a first page is decoded and its file may be read whole: the biggest one counts
+            workers = min(workers, workers_for(0, max((row.get("size") or 0 for row in missing), default=0)))
 
         # the first page of each file is read in several processes at once; the library is written here, in order
         hashes = map_ordered(lambda row: covers.path_cover_hash(row["path"], row["format"]), missing, workers)
