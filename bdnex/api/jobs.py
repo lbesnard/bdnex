@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import collections
 import contextlib
-import ctypes
 import importlib
 import io
 import itertools
@@ -34,6 +33,7 @@ class Busy(RuntimeError):
     """Another job is running."""
 
 
+from bdnex import stopping
 from bdnex.api import memtrace  # noqa: E402
 from bdnex.formatting import give_back_memory, malloc_in_big_blocks, mebibytes, object_growth, process_memory  # noqa: E402
 from bdnex.importer import textmodel  # noqa: E402  (light: the model's packages are imported only when it is loaded)
@@ -405,7 +405,8 @@ class Job:
         self.question = {"id": next(self._question_ids), "image": bool(image), **question}
         try:
             while not self._answered.wait(0.5):
-                pass
+                if stopping.asked():  # cancelled while a file waits for an answer: no answer will come
+                    raise KeyboardInterrupt
             return self._answer or {}
         finally:
             self.question = None
@@ -771,7 +772,8 @@ class JobManager:
         with self._lock:  # not once the run is over: the exception would land in its clean-up
             if job.finishing:
                 return False
-            ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(job.thread_id), ctypes.py_object(KeyboardInterrupt))
+            job.lines.append("(cancel asked: a file that is half done is finished first)")
+            stopping.interrupt(job.thread_id)
         return True
 
     def busy(self, lane: Optional[str] = "library") -> bool:
