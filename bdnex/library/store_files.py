@@ -323,6 +323,12 @@ class FilesStore:
         if cur.rowcount == 0:
             raise KeyError(f"{path} is not in the library")
 
+    def mark_corrupted(self, path) -> None:
+        """Say a file is damaged: something read it later than the import and found its archive bad (a page failing its checksum). `bdnex update` or a
+        repair reads it again and sets the flag as it finds it."""
+        with self.conn:
+            self.conn.execute("UPDATE files SET corrupted = 1 WHERE path = ?", (self._store(path),))
+
     def stage_file(self, path, origin: Optional[str] = None) -> None:
         """Remember that a registered file was imported where it is and still has to be moved in."""
         row = self.get_file(path)

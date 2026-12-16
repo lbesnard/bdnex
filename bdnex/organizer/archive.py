@@ -23,6 +23,19 @@ class ArchiveError(Exception):
     """The archive can not be read, converted or verified."""
 
 
+class ArchiveDamaged(ArchiveError):
+    """The archive's own data is bad (a page fails its checksum, an archive cut short): the library should say the file is damaged."""
+
+
+def _damage(err: Exception) -> bool:
+    """Is this what reading a damaged archive raises (and not a missing file, a full disk or a missing tool)?"""
+    import zipfile
+
+    import rarfile
+
+    return isinstance(err, (zipfile.BadZipFile, rarfile.BadRarFile))
+
+
 @dataclass
 class Entry:
     name: str
@@ -106,7 +119,7 @@ def read_entries(path: str, fmt: str, pdf_mode: str = "auto", pdf_dpi: int = 200
     except ArchiveError:
         raise
     except Exception as err:
-        raise ArchiveError(f"{os.path.basename(path)}: {err}") from err
+        raise (ArchiveDamaged if _damage(err) else ArchiveError)(f"{os.path.basename(path)}: {err}") from err
     raise ArchiveError(f"unsupported format {fmt!r}")
 
 

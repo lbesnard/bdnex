@@ -1857,3 +1857,24 @@ def test_a_damaged_cbz_is_never_moved_as_it_is_because_its_tags_look_right(lib, 
     assert result.outcome == MOVED
     with zipfile.ZipFile(result.dest) as zf:
         assert zf.testzip() is None  # repaired on the way
+
+
+def test_a_write_that_fails_on_a_damaged_archive_marks_the_file_damaged_in_the_library(lib, make_damaged_cbz, tmp_path):
+    """A file read before the check that reads every page back was never marked: the failure at write time said so, and the library kept saying nothing."""
+    path, _ = make_damaged_cbz()
+    row = damaged_row(lib, path)
+    with lib.conn:
+        lib.conn.execute("UPDATE files SET corrupted = 0 WHERE path = ?", (lib._store(path),))  # (as the library recorded it)
+    row = lib.get_file(path)
+    assert row["corrupted"] == 0
+    result = Organizer(lib, settings_for(tmp_path)).run([row], WRITE)[0]
+    assert result.outcome == FAILED and "bdnex repair" in result.note
+    assert lib.get_file(path)["corrupted"] == 1
+
+
+def test_a_failure_that_is_not_damage_does_not_mark_the_file(lib, make_cbz, tmp_path):
+    path = make_cbz()
+    row = damaged_row(lib, path)
+    gone = {**row, "path": str(tmp_path / "gone.cbz")}  # (a file that is not there: not a damaged archive)
+    result = Organizer(lib, settings_for(tmp_path)).run([gone], WRITE)[0]
+    assert result.damaged is False and lib.get_file(path)["corrupted"] == 0
