@@ -15,7 +15,7 @@ Not installed yet? [Install](install.md) or [Docker](docker.md). Set `collection
 bdnex serve --allow-changes        # or, in Docker: docker compose up -d (changes are already allowed there)
 ```
 
-Open `http://localhost:8765/` and log in. On an empty library a window opens: **Download the album list**, then **Import and match**, then (optional, it can take hours)
+Open `http://localhost:8765/` and log in. On an empty library a window opens. It shows your comics folder and how many files it sees there, then: **Download the album list**, then **Import and match**, then (optional, it can take hours)
 **Fetch the details**: each step has a progress bar and a **Skip**. Closing it is fine; the **Set up your library…** card on the Overview opens it again.
 
 Then **Library** (look, tick, confirm, edit), **People** (merge the same author written twice), and **Actions ▾** to write the tags and move the files. See [the web page](webapp.md).
