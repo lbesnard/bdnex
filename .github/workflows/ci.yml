@@ -13,6 +13,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false  # one red Python must not cancel the other two: it looks like everything is broken, and hides whether it is
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
 
@@ -43,7 +44,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Build the image
-        run: docker build -t bdnex:ci .
+        run: |
+          # Docker Hub rate-limits the runners' shared addresses now and then ("429 Too Many Requests" on the base image): wait and try again
+          for try in 1 2 3; do
+            docker build -t bdnex:ci . && exit 0
+            [ "$try" = 3 ] || sleep $((try * 60))
+          done
+          exit 1
 
       - name: Start it with empty volumes and look at it
         run: |

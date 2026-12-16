@@ -24,6 +24,9 @@ NAMES = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable"
 STARTS = 3
 START_SECONDS = 20
 
+# A shared CI runner is several times slower than a desk, unevenly. A wait ends as soon as what it waits for is there, so more patience costs a passing test nothing.
+PATIENCE = 3 if os.environ.get("CI") else 1
+
 # (the pipes must be the browser's files 3 and 4: a small launcher puts them there, since `subprocess` can not)
 LAUNCH = ("import fcntl, os, sys\n"
           "read, write = (fcntl.fcntl(int(n), fcntl.F_DUPFD, 10) for n in sys.argv[1:3])\n"
@@ -138,7 +141,7 @@ class Page:
 
     def wait(self, expression: str, seconds: float = 10):
         """Until the JavaScript ``expression`` is true-ish in the page; returns it."""
-        deadline = time.monotonic() + seconds
+        deadline = time.monotonic() + seconds * PATIENCE
         while True:
             found = self.run(f"const v = {expression}; return v instanceof Node ? true : v;")  # (a node comes back as {{}}, which is false here)
             if found:
