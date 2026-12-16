@@ -370,3 +370,9 @@ When a field used by the template is empty, `paths.missing_field` decides:
 | `skip` | leave that file alone |
 
 Without a terminal (or with `--force`, or `--pretend`) `ask` falls back to the placeholder.
+
+## Stopping a run from the web page
+
+Every task has a **Cancel** button. For `write`, `move`, `convert` and `repair` it never leaves a file half done: a file bdnex is in the middle of is finished first
+(with several workers, the files they have already started), its result is recorded and shown, and the files after it are not begun. So each file is either as it
+was or completely done, in the folder and in the library. On a big archive the task can take a few minutes to say *cancelled*. Run it again to do the rest.

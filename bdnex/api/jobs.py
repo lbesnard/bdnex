@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import collections
 import contextlib
-import ctypes
 import importlib
 import io
 import itertools
@@ -34,8 +33,9 @@ class Busy(RuntimeError):
     """Another job is running."""
 
 
+from bdnex import stopping
 from bdnex.api import memtrace  # noqa: E402
-from bdnex.formatting import give_back_memory, malloc_in_big_blocks, mebibytes, object_growth, process_memory  # noqa: E402
+from bdnex.formatting import give_back_memory, malloc_in_big_blocks, mebibytes, process_memory  # noqa: E402
 from bdnex.importer import textmodel  # noqa: E402  (light: the model's packages are imported only when it is loaded)
 from bdnex.library.task_history import ACTIVE, TaskHistory  # noqa: E402
 
@@ -405,7 +405,8 @@ class Job:
         self.question = {"id": next(self._question_ids), "image": bool(image), **question}
         try:
             while not self._answered.wait(0.5):
-                pass
+                if stopping.asked():  # cancelled while a file waits for an answer: no answer will come
+                    raise KeyboardInterrupt
             return self._answer or {}
         finally:
             self.question = None
@@ -721,14 +722,11 @@ class JobManager:
                 job.status = status
                 before = process_memory() or "?"
                 self._release_the_model()  # (before the memory is handed back to the system: it is most of what a task leaves)
-                kept, alive, in_use, blocks = give_back_memory()
+                kept, in_use, blocks = give_back_memory()
                 big, big_blocks = malloc_in_big_blocks()
-                logger.warning("task %s: #%s %s (%.0f s, server memory %s, %s after giving back what is free, %s Python objects alive, %s malloc in use, %s of it in %s big blocks, %s Python blocks)",
+                logger.warning("task %s: #%s %s (%.0f s, server memory %s, %s after giving back what is free, %s malloc in use, %s of it in %s big blocks, %s Python blocks)",
                                status, job.id, job.label, (job.finished or time.time()) - (job.started or job.finished or time.time()), before,
-                               mebibytes(kept) if kept else "?", f"{alive:,}", mebibytes(in_use) if in_use else "?", mebibytes(big) if in_use else "?", f"{big_blocks:,}", f"{blocks:,}")
-                grown = object_growth()
-                if grown:
-                    logger.warning("  Python objects that grew since the task before: %s", ", ".join(f"{name} +{more:,}" for name, more in grown))
+                               mebibytes(kept) if kept else "?", mebibytes(in_use) if in_use else "?", mebibytes(big) if in_use else "?", f"{big_blocks:,}", f"{blocks:,}")
                 memtrace.report(f"task #{job.id}")
                 self._save(job)
                 self._forget_old()
@@ -771,7 +769,8 @@ class JobManager:
         with self._lock:  # not once the run is over: the exception would land in its clean-up
             if job.finishing:
                 return False
-            ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(job.thread_id), ctypes.py_object(KeyboardInterrupt))
+            job.lines.append("(cancel asked: a file that is half done is finished first)")
+            stopping.interrupt(job.thread_id)
         return True
 
     def busy(self, lane: Optional[str] = "library") -> bool:

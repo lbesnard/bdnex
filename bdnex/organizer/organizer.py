@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional, Protocol
 
+from bdnex import stopping
 from bdnex import fileops, trash
 from bdnex.organizer import space
 from bdnex.config import Settings
@@ -211,18 +212,22 @@ class Organizer:
         for number, row in enumerate(rows, start=1):
             if progress:
                 progress(f"[{number}/{len(rows)}] {os.path.basename(row['path'])}")
-            try:
-                result = self.repair(row) if repair else self.process(row, mode)
-            except WriteAborted:
-                self.aborted_at = row["path"]
-                break
-            except Exception as err:  # one file must not stop the batch
-                result = _failure(row, err, repair)
-            results.append(result)
-            self._note_written(row, result)
-            if on_result:
-                on_result(number, len(rows), result)
+            with stopping.finish_first():  # a cancel waits for this file: its archive, the library and the trash change together
+                try:
+                    result = self.repair(row) if repair else self.process(row, mode)
+                except WriteAborted:
+                    self.aborted_at = row["path"]
+                    break
+                except Exception as err:  # one file must not stop the batch
+                    result = _failure(row, err, repair)
+                self._record(number, rows, result, results, on_result)
         return results
+
+    def _record(self, number: int, rows, result: FileResult, results: list[FileResult], on_result) -> None:
+        results.append(result)
+        self._note_written(rows[number - 1], result)
+        if on_result:
+            on_result(number, len(rows), result)
 
     def _settle_spares(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Before files are moved: an album whose files are all marked spare gets its main file back (``Library.settle_spare``), so that one of them
@@ -304,6 +309,7 @@ class Organizer:
                                        initializer=_init_worker, initargs=(self.settings, self.force, self.batch))
         futures = {index: executor.submit(_work, (index, rows[index], mode, repair)) for index in sorted(parallel)}
         pool_broke = False
+        recorded: set[int] = set()
         try:
             for index, row in enumerate(rows):
                 number = index + 1
@@ -332,18 +338,27 @@ class Organizer:
                     if result is None:  # not independent, or a question to ask: here, in order
                         if index in unplanned:  # where it goes is not known yet: no worker may be writing meanwhile
                             wait(futures.values())
-                        result = self.repair(row) if repair else self.process(row, mode)
+                        with stopping.finish_first():
+                            result = self.repair(row) if repair else self.process(row, mode)
+                            recorded.add(index)
+                            self._record(number, rows, result, results, on_result)
+                        continue
                 except WriteAborted:
                     self.aborted_at = row["path"]
                     break
                 except Exception as err:
                     result = _failure(row, err, repair)
-                results.append(result)
-                self._note_written(row, result)
-                if on_result:
-                    on_result(number, len(rows), result)
+                with stopping.finish_first():
+                    recorded.add(index)
+                    self._record(number, rows, result, results, on_result)
         finally:
-            executor.shutdown(wait=True, cancel_futures=True)  # the files already started finish; the rest are not begun
+            with stopping.finish_first():
+                executor.shutdown(wait=True, cancel_futures=True)  # the files already started finish; the rest are not begun
+                # after a cancel (or an abort) the loop above is gone, but the files that were in progress have finished: they are recorded too
+                for index, future in futures.items():
+                    if index in recorded or future.cancelled() or future.exception() is not None or future.result() is None:
+                        continue
+                    self._record(index + 1, rows, future.result(), results, on_result)
         return results
 
     def _stage(self, text: str) -> None:
