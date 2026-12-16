@@ -331,3 +331,44 @@ def test_a_number_of_workers_that_does_not_fit_the_free_memory_is_said_before_th
     assert "6 matching workers" in said and "4.1 GB" in said and "--workers 2" in said and "import.workers: 0" in said
     assert pipeline.workers_warning(2, 700) == ""  # 1400 + 500 margin fits in 2120
     assert pipeline.workers_warning(1, 700) == "" and pipeline.workers_warning(6, 0) == ""  # one worker, or no model: nothing to count
+
+
+def _host_with(monkeypatch, tmp_path, available_mb):
+    from bdnex.importer import pipeline
+
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text(f"MemTotal:       14247936 kB\nMemFree:  100 kB\nMemAvailable:   {available_mb * 1024} kB\n")
+    monkeypatch.setattr(pipeline, "_MEMINFO", str(meminfo))
+
+
+def test_a_host_that_has_little_memory_left_gets_one_worker_whatever_the_container_limit_says(monkeypatch, tmp_path):
+    """A 5 GB container on a host with 0.5 GB available (the other containers hold the rest, swap is full): two workers on 500 MB archives froze the
+    machine for 40 minutes, so the free memory of the whole machine is counted too."""
+    from bdnex.importer import pipeline
+
+    cgroup = tmp_path / "cg"
+    cgroup.mkdir()
+    monkeypatch.setattr(pipeline, "_CGROUP", str(cgroup))
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)
+    (cgroup / "memory.max").write_text(str(5120 << 20))
+    (cgroup / "memory.current").write_text(str(500 << 20))
+    (cgroup / "memory.stat").write_text("anon 1\n")  # the container itself has 4.6 GB free
+    assert resolve_workers(0, 700) == 5  # (the machine is not asked: nothing known of it)
+    _host_with(monkeypatch, tmp_path, 518)
+    assert pipeline.host_available_mb() == 518
+    assert resolve_workers(0, 700) == 1  # never fewer than one, and never five on 0.5 GB
+    _host_with(monkeypatch, tmp_path, 3000)
+    assert resolve_workers(0, 700) == 3  # (3000 - 500) // 700
+    assert resolve_workers(4, 700) == 4  # a number you set is yours
+    _host_with(monkeypatch, tmp_path, 518)
+    assert "only 0.5 GB is free" in pipeline.workers_warning(4, 700)  # a number you set is used, but it is said when it does not fit
+
+
+def test_no_container_limit_still_counts_what_the_machine_has_free(monkeypatch, tmp_path):
+    from bdnex.importer import pipeline
+
+    monkeypatch.setattr(pipeline, "_CGROUP", str(tmp_path / "none"))
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)
+    _host_with(monkeypatch, tmp_path, 1200)
+    assert resolve_workers(0, 700) == 1
+    assert resolve_workers(0) == 7  # no memory per worker given: only the CPUs count

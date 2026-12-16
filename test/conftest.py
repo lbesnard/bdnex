@@ -29,6 +29,12 @@ def isolated_home(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def the_memory_of_the_machine_does_not_decide_the_workers(monkeypatch):
+    """How many workers a test gets does not depend on how much memory the machine running it has free (the tests of that say what the host has)."""
+    monkeypatch.setattr("bdnex.importer.pipeline._MEMINFO", "/nonexistent/meminfo")
+
+
+@pytest.fixture(autouse=True)
 def wal_whatever_sqlite_the_machine_has(monkeypatch):
     """A library of a test is kept in WAL mode even when the SQLite of the machine has the WAL-reset bug (a library made by a test is thrown away, and the bug
     needs a race the tests do not make); the tests of the fallback itself say so."""
