@@ -12,8 +12,8 @@ When changes are allowed, **log in**, and never open the page to a network witho
 
 ## First run
 
-On an empty library a window opens by itself: **1 · Download the album list** (a minute or two), **2 · Import and match** (links the files of your collection to their albums by name; strong matches
-only, no comic file is changed), **3 · Fetch the details** (reads each album's page; it reaches the site and can take hours, and goes on if you close the window). Each step has a progress
+On an empty library a window opens by itself: **1 · Your comics folder** (which folder `collection_path` points at and how many comic files are in it; if it is wrong, change it in the configuration file and press **Check again**), **2 · Download the album list** (a minute or two), **3 · Import and match** (links the files of your collection to their albums by name; strong matches
+only, no comic file is changed), **4 · Fetch the details** (reads each album's page; it reaches the site and can take hours, and goes on if you close the window). Each step has a progress
 bar and a **Skip**, and the **Set up your library…** card on the Overview opens the window again. Without `api.allow_changes` the window says how to turn it on. The [Quick start](quickstart.md) has the same steps for the terminal.
 
 ## The views
@@ -37,6 +37,14 @@ bar and a **Skip**, and the **Set up your library…** card on the Overview open
 
 A link can carry a search (`#/library?q=series:nains`, `#/series?name=nains`), so you can bookmark it. **← →** under the logo are the
 browser's back and forward (Alt+Left and Alt+Right too). The arrow on the edge of the menu hides it.
+
+## See your folders as they will be after a move
+
+Above the Library's list, switch from **Table** to **After the move**: the same selection, drawn as the folders `Write, convert and move` would make. Open a folder to see what is in it,
+how many files would move or be renamed, which folders would be new, and where each file comes from. Files that can not be placed are listed first, with the reason.
+
+It follows what you have selected: the whole library, a folder of the tree, filters, a search, or the files you ticked. A click on a file opens its card, so a destination that looks wrong can be
+fixed there and the tree is drawn again. It is a preview: nothing is moved. The first time takes a few seconds on a big collection; after that the answer is kept until something changes.
 
 ## The Library
 
@@ -210,11 +218,3 @@ The screenshots use the demo library, not a real collection.
 
 `missing` (the shopping list), `stats --by`, `review --auto`, `candidates`, `mark` and `init --mirror` are the command line (see
 [Features by tool](features.md)).
-
-## See your folders as they will be after a move
-
-Above the Library's list, switch from **Table** to **After the move**: the same selection, drawn as the folders `Write, convert and move` would make. Open a folder to see what is in it,
-how many files would move or be renamed, which folders would be new, and where each file comes from. Files that can not be placed are listed first, with the reason.
-
-It follows what you have selected: the whole library, a folder of the tree, filters, a search, or the files you ticked. A click on a file opens its card, so a destination that looks wrong can be
-fixed there and the tree is drawn again. It is a preview: nothing is moved. The first time takes a few seconds on a big collection; after that the answer is kept until something changes.
