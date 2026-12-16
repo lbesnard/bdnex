@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from bdnex.api.context import terms, Context, MAX_LIMIT
@@ -194,5 +194,15 @@ def router(ctx: Context) -> APIRouter:
         if not small:
             raise HTTPException(404, "this page could not be read from the file")
         return Response(small[0], media_type="image/png", headers={"Cache-Control": "private, max-age=3600", "X-Page-Count": str(count)})
+
+    @router.get("/api/files/{file_id}/download", dependencies=guarded, summary="The file itself, as it is on the disk (nothing is converted or written)")
+    def file_download(file_id: int, lib: Library = Depends(library)):
+        row = lib.file_by_id(file_id)
+        if row is None:
+            raise HTTPException(404, f"no file {file_id}")
+        path = Path(row["path"])
+        if not path.is_file():
+            raise HTTPException(404, "the file is not on the disk")
+        return FileResponse(path, filename=path.name, headers={"Cache-Control": "no-store"})
 
     return router
