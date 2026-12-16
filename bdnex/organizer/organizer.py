@@ -91,6 +91,7 @@ class FileResult:
     note: str = ""
     seconds: float = 0.0  # how long the file took
     cost: Optional[space.Cost] = None  # a preview: the disk room it would take (see ``bdnex.organizer.space``)
+    damaged: bool = False  # the file failed because its archive is damaged: the library is told (``files.corrupted``)
 
 
 NUMBERED = re.compile(r"(?: \(\d+\))+$")  # what `trash.unique` adds to a name that is taken
@@ -139,7 +140,7 @@ def _failure(row, err, repair: bool = False) -> "FileResult":
             note += " (`bdnex repair` rebuilds a file from its readable pages)"
     else:
         logger.exception(f"{row['path']} failed")
-    return FileResult(row["path"], FAILED, note=note)
+    return FileResult(row["path"], FAILED, note=note, damaged=isinstance(err, archive.ArchiveDamaged))
 
 
 def _work(task):
@@ -233,7 +234,14 @@ class Organizer:
     def _note_written(self, row: dict[str, Any], result: FileResult) -> None:
         """The file's tags are now what the library says: remembered (``files.written_at``), so the Library can list the files whose album changed since.
         Only a file that really has its tags (written, or found already up to date), never a preview (its outcome is another), a copy or a file
-        moved as it is."""
+        moved as it is. A file that failed because its archive is damaged is marked so (a file read before the check that reads every page back
+        was never marked: the Library, the Duplicates and the health check would not say it)."""
+        if result.damaged and not self.pretend:
+            try:
+                self.library.mark_corrupted(row["path"])
+            except Exception as err:  # (a help: the failure is reported either way)
+                logger.debug("could not mark %s as damaged: %s", result.path, err)
+            return
         tagged = result.outcome == WRITTEN or (result.outcome == MOVED and "no tags written" not in result.note) \
             or (result.outcome == UNCHANGED and "already up to date" in result.note)
         if not tagged:
