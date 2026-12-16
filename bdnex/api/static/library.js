@@ -1098,7 +1098,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         el("figure", { class: "has-read" }, el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover`, "file"), readOver(item)), el("figcaption", {}, "the file")),
         albumFigure),
       el("div", { class: "r-text" },
-        el("h3", {}, dot(item.level), ratingMini(item.rating, item.votes, false, item.weighted), " ", item.album || "(no album)", " ", heart(item, () => { drawDetail(); drawTable(); })),
+        el("h3", {}, dot(item.level), ratingMini(item.rating, item.votes, false, item.weighted), " ", item.album || "(no album)", " ", heart(item, () => { drawDetail(); drawTable(); }), downloadButton(item.file_id, item.name)),
         item.corrupted ? el("p", { class: "broken-note" }, brokenMark(), " This archive is damaged: it did not open cleanly. ", el("code", {}, "bdnex repair"), " rebuilds it (a copy of the original goes to the trash first).") : null,
         // the folder of the file is a link: the Library lists that folder, to see that every file in it is matched
         el("p", { class: "path" }, item.folder != null ? [el("a", { href: "#/library?folder=" + encodeURIComponent(item.folder), title: "Every file of this folder, in the Library" }, item.path.slice(0, item.path.length - item.name.length - 1) || "/"), "/" + item.name] : item.path),

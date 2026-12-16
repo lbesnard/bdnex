@@ -247,10 +247,26 @@ async function copyText(text, said) {  // `said`: what the toast says (a long te
 }
 // The copy icon every site has (GitHub's two sheets); a tick shows for a moment once it is copied. SVG is built by hand: `el` makes HTML elements.
 const COPY_PATH = "M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Zm5-5C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z";
+const DOWNLOAD_PATH = "M2.75 14A1.75 1.75 0 0 1 1 12.25v-2.5a.75.75 0 0 1 1.5 0v2.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25v-2.5a.75.75 0 0 1 1.5 0v2.5A1.75 1.75 0 0 1 13.25 14ZM7.25 7.689V2a.75.75 0 0 1 1.5 0v5.689l1.97-1.969a.749.749 0 1 1 1.06 1.06l-3.25 3.25a.749.749 0 0 1-1.06 0L4.22 6.78a.749.749 0 1 1 1.06-1.06l1.97 1.969Z";
 const TICK_PATH = "M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z";
 const svgIcon = d => { const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
   svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("width", "14"); svg.setAttribute("height", "14"); svg.setAttribute("aria-hidden", "true"); svg.style.fill = "currentColor";
   path.setAttribute("d", d); svg.append(path); return svg; };
+// The file itself, as it is on the disk (`GET /api/files/<id>/download`). With a login cookie a plain link downloads it; with an access token the request must carry it,
+// so the file is fetched and handed to the browser from memory.
+async function downloadFile(id, name) {
+  const path = `/api/files/${id}/download`, link = el("a", { download: name, hidden: true });
+  let address = path, blob = null;
+  if (token) {
+    const got = await fetch(path, { headers: { Authorization: "Bearer " + token, "X-Bdnex-Page": "1" } });
+    if (!got.ok) { toast(`Not downloaded: ${got.statusText || got.status}`); return; }
+    blob = URL.createObjectURL(await got.blob()); address = blob;
+  }
+  link.href = address; document.body.append(link); link.click(); link.remove();
+  if (blob) setTimeout(() => URL.revokeObjectURL(blob), 60000);
+}
+const downloadButton = (id, name) => el("button", { type: "button", class: "copy-title download", title: "Download the file as it is", "aria-label": "download " + name,
+  onclick: e => { e.stopPropagation(); downloadFile(id, name).catch(err => toast(err.message)); } }, svgIcon(DOWNLOAD_PATH));
 // A page torn in two: the mark of an archive that did not open cleanly (`files.corrupted`). One drawing for every view, so a damaged file looks the same
 // in the Library (small icons, large icons, list, card), the Files page and the Duplicates cards.
 const BROKEN_PATH = "M3 1.5h4.9L6.4 5.6 8.9 8l-2.5 2.5 1.5 4H3ZM9.1 1.5H11l2 2v11H9.1l-1.5-4L10.1 8 7.6 5.6Z";
@@ -1176,7 +1192,7 @@ async function albumDialog(id, note) {
           canChange() ? el("button", { type: "button", busy: "Removing…", onclick: async () => { await api(`/api/wishlist/${id}`, { method: "DELETE" }); dialog.close(); await addressBack(); route(); } }, "Take it off the wishlist") : null) : null,
         el("dl", {}, rows.filter(r => r[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, Array.isArray(v) || v instanceof Node ? v : String(v))])),
         a.summary ? el("p", {}, a.summary) : null, el("h3", {}, `Files (${a.files.length})`),
-        a.files.map(f => el("div", { style: "margin:4px 0" }, el("div", { class: "hint" }, formatBadge(f.format), ` ${size(f.size)} — ${f.path}`), editionLine(f, a), f.id != null ? komgaButton(f.id) : null)))));
+        a.files.map(f => el("div", { style: "margin:4px 0" }, el("div", { class: "hint" }, formatBadge(f.format), ` ${size(f.size)} — ${f.path}`, f.id != null ? downloadButton(f.id, f.path.split("/").pop()) : null), editionLine(f, a), f.id != null ? komgaButton(f.id) : null)))));
   if (!dialog.open) dialog.showModal();
   albumAddress(id, dialog);
 }
