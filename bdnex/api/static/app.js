@@ -1628,7 +1628,8 @@ function askYes(text, yes = "Yes", danger = false) {
   });
 }
 // A question with two answers and a way out: `"yes"`, `"no"`, or `null` (Escape: do nothing).
-// The first run: an empty library offers the three steps (the album list, linking the files, reading the album pages), each with a progress bar and a Skip.
+// The first run: an empty library offers its steps (look at the comics folder, the album list, linking the files, reading the album pages), each with a Skip
+// and, for the three tasks, a progress bar.
 // The same dialog opens from the Overview's "Set up your library" card, so it can be run again.
 const FIRST_RUN_KEY = "bdnex.firstrun.skipped";
 function jobProgress(job) {
@@ -1646,9 +1647,9 @@ function firstRun() {
   dialog.append(el("h2", {}, "Set up your library"), body);
   const close = () => { try { localStorage.setItem(FIRST_RUN_KEY, "1"); } catch (e) { /* storage may be blocked */ } dialog.close(); };
   dialog.addEventListener("close", async () => { dialog.remove(); await refreshBadge(); if (!location.hash || location.hash.startsWith("#/overview")) route(); });  // the Overview card follows what was set up
-  const steps = [];
+  const steps = [{ title: "1 · Your comics folder", folder: true }];
   if (!o.album_list) steps.push({
-    title: "1 · The album list",
+    title: `${steps.length + 1} · The album list`,
     text: "bdnex recognises your files from the list of every Bédéthèque album (about 70 MB, a minute or two). It is downloaded once.",
     run: "Download the album list", skip: "Skip", job: { command: "init", queue: true, preview: false },
   });
@@ -1670,11 +1671,34 @@ function firstRun() {
       return;
     }
     const step = steps[at];
+    if (step.folder) { drawFolder(step); return; }
     const go = el("button", { type: "button", class: "primary", disabled: !o.allow_changes, onclick: () => start(step) }, step.run);
     body.replaceChildren(el("h3", {}, step.title), el("p", {}, step.text),
       ...(o.allow_changes ? [] : [el("p", { class: "hint" }, "The page is read-only: turn on api.allow_changes (or start bdnex serve with --allow-changes) to run this from here, or use the command line (bdnex init, bdnex import --match --auto=all).")]),
       el("div", { class: "row ask-actions" }, el("button", { type: "button", onclick: next }, step.skip), go));
     go.focus();
+  };
+  // Nothing to run: it says which folder the next steps will read and whether there is anything in it. The folder itself is set in the
+  // configuration file, on purpose not from the page.
+  const drawFolder = async step => {
+    body.replaceChildren(el("h3", {}, step.title), el("p", { class: "hint" }, "Looking at the folder…"));
+    let c;
+    try { c = await api("/api/collection"); } catch (e) { c = { error: e.message }; }
+    if (!dialog.isConnected || steps[at] !== step) return;
+    const good = !c.error && c.exists && c.comics > 0;
+    const said = c.error ? `The folder could not be looked at: ${c.error}`
+      : !c.path ? "No comics folder is set yet."
+      : !c.exists ? "This folder does not exist (or bdnex can not see it)."
+      : !c.comics ? "The folder is there, but there is no CBZ, CBR or PDF file in it."
+      : `${c.comics.toLocaleString("en")} comic file${c.comics === 1 ? "" : "s"} found.`;
+    const primary = el("button", { type: "button", class: "primary", onclick: good ? next : () => drawFolder(step) }, good ? "Continue" : "Check again");
+    body.replaceChildren(el("h3", {}, step.title),
+      ...(c.path ? [el("p", {}, el("code", {}, c.path))] : []),
+      el("p", { class: good ? "folder-state" : "folder-state hint warn" }, said),
+      ...(good || c.error ? [] : [el("p", { class: "hint" }, "Set ", el("code", {}, "collection_path"), " in ", el("code", {}, c.config),
+        ", then press Check again. In Docker, leave it at /comics and mount your comics folder there in compose.yaml.")]),
+      el("div", { class: "row ask-actions" }, ...(good ? [] : [el("button", { type: "button", onclick: next }, "Skip")]), primary));
+    primary.focus();
   };
   const start = async step => {
     const bar = el("progress", { max: 100 }), said = el("p", { class: "hint" }, "Starting…"), status = el("p", {});

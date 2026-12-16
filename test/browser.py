@@ -20,6 +20,10 @@ import pytest
 
 NAMES = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable")
 
+# Now and then, mostly on a CI runner, Chromium starts and never answers. Waiting longer does not help: it is stopped and started again.
+STARTS = 3
+START_SECONDS = 20
+
 # (the pipes must be the browser's files 3 and 4: a small launcher puts them there, since `subprocess` can not)
 LAUNCH = ("import fcntl, os, sys\n"
           "read, write = (fcntl.fcntl(int(n), fcntl.F_DUPFD, 10) for n in sys.argv[1:3])\n"
@@ -66,6 +70,16 @@ class Page:
     CTRL, SHIFT = 2, 8
 
     def __init__(self, browser: str, profile: str, width: int = 1300, height: int = 900):
+        for attempt in range(1, STARTS + 1):
+            try:
+                self._start(browser, profile if attempt == 1 else f"{profile}-again{attempt}", width, height)
+                return
+            except AssertionError:
+                self.close()
+                if attempt == STARTS:
+                    raise
+
+    def _start(self, browser: str, profile: str, width: int, height: int) -> None:
         to_browser, self._write = os.pipe()
         self._read, from_browser = os.pipe()
         self._process = subprocess.Popen(
@@ -79,7 +93,7 @@ class Page:
         os.close(from_browser)
         self._buffer, self._id, self._session = b"", 0, None
         self.errors: list[str] = []  # what the page's own scripts threw
-        target = self._send("Target.createTarget", url="about:blank")["targetId"]
+        target = self._send("Target.createTarget", seconds=START_SECONDS, url="about:blank")["targetId"]
         self._session = self._send("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
         self._send("Runtime.enable")
         self._send("Page.enable")  # (the script below is only run for a tab whose Page domain is on)
@@ -97,13 +111,13 @@ class Page:
         raw, self._buffer = self._buffer.split(b"\0", 1)
         return json.loads(raw)
 
-    def _send(self, method: str, **params):
+    def _send(self, method: str, seconds: float = 30, **params):
         self._id += 1
         message = {"id": self._id, "method": method, "params": params}
         if self._session:
             message["sessionId"] = self._session
         os.write(self._write, json.dumps(message).encode() + b"\0")
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + seconds
         while True:
             answer = self._message(deadline)
             if answer.get("method") == "Runtime.exceptionThrown":

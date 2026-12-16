@@ -68,13 +68,16 @@ def test_an_empty_library_offers_the_first_run_steps_and_each_can_be_skipped(bar
     dialog = "document.querySelector('dialog.firstrun[open]')"
     page.wait(dialog)
     step = f"return {dialog}.querySelector('h3').textContent;"
-    assert page.run(step) == "1 · The album list"  # (the list is missing)
+    assert page.run(step) == "1 · Your comics folder"
+    page.wait(f"{dialog}.querySelector('.folder-state')")
+    page.click("dialog.firstrun .ask-actions button.primary" if page.run(f"return {dialog}.querySelector('.ask-actions .primary').textContent === 'Continue';") else "dialog.firstrun .ask-actions button")
+    page.wait(f"{dialog}.querySelector('h3').textContent === '2 · The album list'")  # (the list is missing)
     buttons = lambda: page.run(f"return [...{dialog}.querySelectorAll('.ask-actions button')].map(b => b.textContent);")  # noqa: E731
     assert buttons() == ["Skip", "Download the album list"]
     page.click("dialog.firstrun .ask-actions button")
-    page.wait(f"{dialog}.querySelector('h3').textContent === '2 · Link your comics'")
+    page.wait(f"{dialog}.querySelector('h3').textContent === '3 · Link your comics'")
     page.click("dialog.firstrun .ask-actions button")
-    page.wait(f"{dialog}.querySelector('h3').textContent === '3 · Read the album pages'")
+    page.wait(f"{dialog}.querySelector('h3').textContent === '4 · Read the album pages'")
     assert buttons()[0] == "Not now"  # (the last step can wait: it reaches the site and takes hours)
     page.click("dialog.firstrun .ask-actions button")
     page.wait(f"{dialog}.querySelector('.ask-actions a[href=\"#/library\"]')")
