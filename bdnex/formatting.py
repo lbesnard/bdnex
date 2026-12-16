@@ -126,33 +126,19 @@ def malloc_in_big_blocks() -> tuple[int, int]:
         return 0, 0
 
 
-_CENSUS: dict = {}  # type name -> how many objects of it were alive at the end of the last task
-
-
-def object_growth(top: int = 6, least: int = 100) -> list[tuple[str, int]]:
-    """The kinds of Python object (by type name) of which more are alive than at the end of the last task, most first: ``[(name, more)]``. Counting them is
-    cheap (no tracing), and a kind that keeps growing from one task to the next is what a leak is made of. The first call has nothing to compare with."""
-    import gc
-    from collections import Counter
-
-    now = Counter(type(obj).__name__ for obj in gc.get_objects())
-    grown = sorted(((name, count - _CENSUS.get(name, 0)) for name, count in now.items() if count - _CENSUS.get(name, 0) >= least), key=lambda item: -item[1]) if _CENSUS else []
-    _CENSUS.clear()
-    _CENSUS.update(now)
-    return grown[:top]
-
-
-def give_back_memory() -> tuple[int, int, int, int]:
-    """Collect garbage and ask the C library to hand its free memory back to the system. ``(bytes held afterwards, Python objects alive, bytes malloc has handed out, small blocks Python holds)``.
+def give_back_memory() -> tuple[int, int, int]:
+    """Collect garbage and ask the C library to hand its free memory back to the system. ``(bytes held afterwards, bytes malloc has handed out, small blocks Python holds)``.
 
     A server that parsed big pages keeps what it freed (the allocator holds on to it), so its size only ever grows. Said at the end of a task,
-    the two numbers tell a leak (objects alive keep rising from task to task) from memory that was only not given back (they stay level)."""
+    the numbers tell a leak (the blocks Python holds keep rising from task to task) from memory that was only not given back (they stay level).
+
+    Never count the objects with ``gc.get_objects()``: it takes a reference to a tuple another thread is still building, and that thread
+    fails with ``SystemError: bad argument to internal function``. In the server, that is whatever request is being answered when a task ends."""
     import gc
 
     try:
         gc.collect()
-        alive = len(gc.get_objects())
         trim_heap(force=True)
-        return process_bytes(), alive, malloc_in_use(), sys.getallocatedblocks()
+        return process_bytes(), malloc_in_use(), sys.getallocatedblocks()
     except Exception:  # a help for reading the log, never a reason for a task to fail
-        return 0, 0, 0, 0
+        return 0, 0, 0
