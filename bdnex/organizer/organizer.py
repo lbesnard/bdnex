@@ -571,9 +571,11 @@ class Organizer:
         if not same_place and not spare:
             self._make_way(path, dest, mode)
         if not same_place and os.path.exists(dest):
+            planned = dest
             dest, became_spare = self._resolve_collision(dest, path, mode, spare)
             if dest is None:
                 return FileResult(path, SKIPPED, note="destination exists")
+            steps[:] = [step.replace(f" to {planned}", f" to {dest}") if step.startswith(("move to ", "copy to ")) else step for step in steps]  # (say where it really went)
             if became_spare:
                 spare = True
                 steps.append(f"kept as a spare version in {self.settings.duplicates.versions_dir}")
@@ -674,7 +676,8 @@ class Organizer:
             self._mark_download_again(path, recovered.lost)
             return FileResult(path, FAILED, note="can not be repaired: " + "; ".join(recovered.lost))
         dest = path if fmt == "cbz" else os.path.splitext(path)[0] + ".cbz"
-        note = f"{len(recovered.repaired)} page(s) with a wrong checksum rebuilt: {', '.join(recovered.repaired)}"
+        note = (f"every page was read, none left out; {len(recovered.repaired)} with a wrong checksum kept as it came (look at: {', '.join(recovered.repaired)})"
+                if recovered.repaired else "every page was read and none was left out: rebuilt as a clean archive")
         if self.pretend:
             return FileResult(path, PRETEND, dest, "would repair: " + note,
                               cost=self._cost(path, dest, WRITE, rebuilt=True, converted=dest != path, backup=dest == path))
