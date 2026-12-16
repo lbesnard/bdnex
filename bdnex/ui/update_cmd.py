@@ -132,7 +132,7 @@ def execute(args: argparse.Namespace, out=sys.stdout) -> int:
     if settings is None:
         return 1
     on = color.enabled(out)
-    from bdnex.importer.pipeline import resolve_workers
+    from bdnex.parallel import workers_for
 
     with Library.for_settings(settings, readonly=args.pretend) as library:
         try:
@@ -156,7 +156,7 @@ def execute(args: argparse.Namespace, out=sys.stdout) -> int:
         for row, why in todo:
             print(results.head("would read", f"{row['path']}  ({why})", on), file=out)
     else:
-        workers = resolve_workers(args.workers if args.workers is not None else settings.import_.workers)
+        workers = workers_for(args.workers if args.workers is not None else settings.import_.workers)
         by_path = {row["path"]: row for row, _ in todo}
         # a slow disk and a big RAR make this long: say what is being read, how far, and how long is left
         bar = Bar(len(todo), "Reading", stream=sys.stderr)

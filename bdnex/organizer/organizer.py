@@ -168,9 +168,9 @@ def auto_workers(rows: Optional[list[dict[str, Any]]] = None) -> int:
     workers = max(1, min(4, (os.cpu_count() or 2) - 1))
     biggest = max((row.get("size") or 0 for row in rows or ()), default=0)
     if workers > 1 and biggest:
-        from bdnex.importer.pipeline import resolve_workers
+        from bdnex.parallel import workers_for
 
-        workers = max(1, min(workers, resolve_workers(0, max(1, biggest * ARCHIVE_COPIES // 1048576))))
+        workers = max(1, min(workers, workers_for(0, biggest, ARCHIVE_COPIES)))
     return workers
 
 

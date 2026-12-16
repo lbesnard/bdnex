@@ -247,3 +247,21 @@ def test_unrar_t_tells_a_whole_cbr_from_a_damaged_one(tmp_path):
         info = inspect_file(str(path))
         assert info.corrupted is damaged, (name, info.problem)
         assert (info.problem is not None) is damaged
+
+
+def test_check_quality_hands_the_files_it_will_read_to_the_worker_count(library, tmp_path, monkeypatch):
+    """It counted the workers with no file list, so a big file never lowered the number for memory."""
+    import yaml
+
+    from bdnex.ui import check_cmd
+
+    lib, root, made = library
+    conf = tmp_path / "bdnex.yaml"
+    conf.write_text(yaml.safe_dump({"config_version": 2, "library": str(tmp_path / "l.sqlite"), "collection_path": str(root)}))
+    monkeypatch.setenv("BDNEX_CONFIG", str(conf))
+    seen = []
+    from bdnex.organizer import organizer
+
+    monkeypatch.setattr(organizer, "auto_workers", lambda rows=None: seen.append(rows) or 1)
+    assert check_cmd.run(["--quality"], io.StringIO()) == 0
+    assert seen and len(seen[0]) == 4 and all(row["size"] for row in seen[0])

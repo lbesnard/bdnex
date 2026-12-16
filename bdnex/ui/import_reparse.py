@@ -5,10 +5,10 @@ from __future__ import annotations
 import argparse
 import sys
 
-from bdnex.importer import pipeline
 from bdnex.importer.registry import UnknownSource, create_source
 from bdnex.library import Library
 from bdnex.library.query import QueryError
+from bdnex.parallel import workers_for
 from bdnex import describe
 from bdnex.ui import color, context, results
 from bdnex.ui.output import Bar, add_pretend, add_verbosity, add_workers, banner, setup_logging
@@ -121,7 +121,7 @@ def execute(args: argparse.Namespace, out=sys.stdout) -> int:
             return context.bad_query(err)
         rows, groups = group_rows(rows, library)
         todo = [row for row in rows if row.get("url") and library.cache_has(source.name, "album", row["url"])]
-        workers = pipeline.resolve_workers(args.workers if args.workers is not None else settings.import_.workers)
+        workers = workers_for(args.workers if args.workers is not None else settings.import_.workers)
         banner(f"Reading {len(todo):,} stored pages ({workers} at a time; nothing is written yet)", 1, 2)
         bar = Bar(len(todo), "Pages")
         shown = [0]

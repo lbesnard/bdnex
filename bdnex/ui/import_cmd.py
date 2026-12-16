@@ -471,10 +471,10 @@ def _record_as_is(args, settings, out) -> int:
         if args.pretend:
             counts["recorded"] = len(todo)
         else:
-            from bdnex.importer.pipeline import resolve_workers
             from bdnex.library.database import analyse_many
+            from bdnex.parallel import workers_for
 
-            workers = resolve_workers(settings.import_.workers if args.workers is None else args.workers)
+            workers = workers_for(settings.import_.workers if args.workers is None else args.workers)
             for number, (path, analysed) in enumerate(analyse_many(todo, workers), start=1):
                 progress(f"[{number}/{len(todo)}] {os.path.basename(path)}")
                 if isinstance(analysed, Exception):  # one bad file must not stop the batch

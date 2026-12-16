@@ -13,6 +13,21 @@ from typing import Any, Callable, Iterable, Iterator
 MIN_ITEMS = 4  # fewer than this is not worth starting processes for
 
 
+BASE_MB = 300  # what a worker holds besides the file it reads: the interpreter, a page decoded, the library's own connection
+
+
+def workers_for(configured: int = 0, biggest_bytes: int = 0, copies: int = 1, base_mb: int = BASE_MB) -> int:
+    """**How many processes to start, for every tool that reads files in several at once** (write / move / convert / repair, `check --quality`, the
+    duplicates' cover hashes, scan, update, relocate, import's matching): a number you set is used as it is; with ``0`` it is the CPUs less one, and no
+    more than the memory allows when each worker holds ``base_mb`` + ``copies`` times the biggest file it reads. The memory counted is the smaller of what is
+    free in the container (its limit less what it holds) and what the whole machine has available (other containers and the system count: a container limit
+    of 5 GB did not help on a host with 0.5 GB left, two workers swapped it for 40 minutes). Never fewer than one. A new tool that forks workers asks here,
+    it does not count CPUs on its own."""
+    from bdnex.importer.pipeline import resolve_workers
+
+    return resolve_workers(configured, base_mb + biggest_bytes * copies // 1048576)
+
+
 def can_fork() -> bool:
     return "fork" in multiprocessing.get_all_start_methods()
 
