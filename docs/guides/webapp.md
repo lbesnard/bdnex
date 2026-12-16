@@ -210,3 +210,11 @@ The screenshots use the demo library, not a real collection.
 
 `missing` (the shopping list), `stats --by`, `review --auto`, `candidates`, `mark` and `init --mirror` are the command line (see
 [Features by tool](features.md)).
+
+## See your folders as they will be after a move
+
+Above the Library's list, switch from **Table** to **After the move**: the same selection, drawn as the folders `Write, convert and move` would make. Open a folder to see what is in it,
+how many files would move or be renamed, which folders would be new, and where each file comes from. Files that can not be placed are listed first, with the reason.
+
+It follows what you have selected: the whole library, a folder of the tree, filters, a search, or the files you ticked. A click on a file opens its card, so a destination that looks wrong can be
+fixed there and the tree is drawn again. It is a preview: nothing is moved. The first time takes a few seconds on a big collection; after that the answer is kept until something changes.

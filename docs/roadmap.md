@@ -30,7 +30,7 @@ What exists, and what is planned. bdnex is pre-1.0: see the [changelog](changelo
 
 | Area | Status |
 |---|---|
-| A column chooser for the web page's table, and a tree of where the files would go after a move | planned |
+| A column chooser for the web page's table | planned |
 | Keep every replaced `ComicInfo.xml`, with a restore command | planned |
 | A smaller backup (the database without the re-downloadable sitemaps) | planned |
 | A second built-in source (for example BnF) | planned |

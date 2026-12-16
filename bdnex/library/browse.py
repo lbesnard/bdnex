@@ -409,7 +409,7 @@ SORTABLE = ("file", "album", "link", "score", "review", "colour", "rating", "wei
 
 
 def rows_for_many(library, settings, selections: list, planned: Optional[dict[int, str]] = None, limit: int = LIMIT, offset: int = 0,
-                  sort: str = "", desc: bool = False) -> Batch:
+                  sort: str = "", desc: bool = False, ids_only: bool = False):
     """The files of several selections: folders (and organised folders) are alternatives, the values of one filter group are alternatives, and
     different kinds go together (these folders AND this genre AND not reviewed yet). ``sort`` is a column of :data:`SORTABLE` (else the path order)."""
     if sort and sort not in SORTABLE:
@@ -451,6 +451,8 @@ def rows_for_many(library, settings, selections: list, planned: Optional[dict[in
             params += extra
         parts.append("(" + " OR ".join(conditions) + ")")
     where = " AND ".join(parts) or "1"
+    if ids_only:  # every file of the selection, as ids: nothing is weighed or placed
+        return [row[0] for row in conn.execute(f"SELECT f.id {JOINS} WHERE {where}", params)]
     total = conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where}", params).fetchone()[0]
     order = "f.path"
     if sort:  # (what has no value goes last whichever way; the path breaks ties so pages never overlap)
