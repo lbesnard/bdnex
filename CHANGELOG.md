@@ -24,6 +24,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **A page of a huge scan can be shown.** A JPEG page of 12000 x 15935 pixels (a real scan, 191 million pixels) was refused as a "decompression bomb" (limit 100 million), so its card, viewer and thumbnails said "this page could not be read from the file". A JPEG is now decoded at a half, a quarter or an eighth of its size when that is how it is read anyway, and the limit applies to what is held (up to 600 million pixels in the file). Other pictures are unchanged.
 - **Try to repair… on the card of a damaged file.** It opens the repair window for that one file: Preview first (every page read, none left out, and the pages whose checksum was wrong are named), then Run for real. A page that can not be read leaves the file as it is. The repair note says "every page was read, none left out" instead of "0 page(s)…".
 - **A real `move`/`write` run no longer repeats the destination as a long path.** The `to` line already says where the file went; the steps under it listed `move to /comics/…` again, in full. And when the name was taken and the file was numbered or sent to `_versions`, that step still named the place first planned, not where it went.
 - **A download icon next to the heart.** On the Library card (beside the album title) and on each file of the album popup: it downloads the file as it is on the disk, with its own name (`GET /api/files/{id}/download`). Nothing is converted or written.

@@ -40,16 +40,16 @@ def opencv_scaled(image: bytes, width: int):
         from bdnex.importer import covers
 
         cv2, numpy = covers._opencv()
-        covers.refuse_bomb(image)
-        flag = cv2.IMREAD_COLOR
+        flag, taken = cv2.IMREAD_COLOR, 1
         size = covers.image_size(image)
         if size and jpeg_components(image) in (1, 3):
             for divisor, reduced in ((8, cv2.IMREAD_REDUCED_COLOR_8), (4, cv2.IMREAD_REDUCED_COLOR_4), (2, cv2.IMREAD_REDUCED_COLOR_2)):
                 if size[0] // divisor >= width:
-                    flag = reduced
+                    flag, taken = reduced, divisor
                     break
         elif jpeg_components(image) == 4:
             return None  # CMYK: PyMuPDF knows its colours
+        covers.refuse_bomb(image, taken)  # (what is held is the reduced picture: a scan of 12000 x 15935 read at 1/8 is 1500 pixels wide)
         picture = cv2.imdecode(numpy.frombuffer(image, numpy.uint8), flag | cv2.IMREAD_IGNORE_ORIENTATION)
         if picture is None or picture.shape[1] < 1:
             return None

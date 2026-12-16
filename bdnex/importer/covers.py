@@ -446,10 +446,19 @@ def image_size(data: bytes) -> Optional[tuple[int, int]]:
     return None
 
 
-def refuse_bomb(data: bytes) -> None:
-    """Raise :class:`CoverError` for a picture whose header says it has more than :data:`MAX_PIXELS` pixels."""
+MAX_SCAN_PIXELS = 600_000_000  # a JPEG decoded at a fraction of its size (see ``refuse_bomb``) may promise this many: a real scan, not a bomb
+
+
+def refuse_bomb(data: bytes, divisor: int = 1) -> None:
+    """Raise :class:`CoverError` for a picture whose header says it has more than :data:`MAX_PIXELS` pixels.
+
+    ``divisor``: the picture is going to be decoded at 1/``divisor`` of each side (a JPEG can be, without ever holding the full size), so what
+    is held is ``divisor`` squared times smaller and a big scan (12000 x 15935 is a real one) is let through, up to :data:`MAX_SCAN_PIXELS`."""
     size = image_size(data)
-    if size and size[0] * size[1] > MAX_PIXELS:
+    if not size:
+        return
+    pixels = size[0] * size[1]
+    if pixels > (MAX_SCAN_PIXELS if divisor > 1 else MAX_PIXELS) or pixels // (divisor * divisor) > MAX_PIXELS:
         raise CoverError(f"the picture says it is {size[0]}x{size[1]} pixels: not a cover, and not opened")
 
 
