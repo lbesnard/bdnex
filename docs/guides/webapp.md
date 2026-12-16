@@ -210,3 +210,8 @@ The screenshots use the demo library, not a real collection.
 
 `missing` (the shopping list), `stats --by`, `review --auto`, `candidates`, `mark` and `init --mirror` are the command line (see
 [Features by tool](features.md)).
+
+## Choose the columns of the Library's table
+
+The **▾** on a column header opens the list of fields: **+** adds one right after that column, **−** takes one away. Volume, series, title, year, authors, publisher, collection, category, genres,
+language, kind, edition, format, pages, size and the usual ones. A click on a header sorts by it. The choice is kept in your browser; *Put the usual columns back* undoes it.
