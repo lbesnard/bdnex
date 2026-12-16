@@ -82,6 +82,18 @@ def router(ctx: Context) -> APIRouter:
                       "sources": len(settings.import_.sources)},
         }
 
+    @router.get("/api/collection", dependencies=guarded, summary="The collection folder as the first run shows it: is it there, and how many comic files does it hold")
+    def collection():
+        import os
+
+        from bdnex.config import user_config_path
+        from bdnex.library.scan import iter_comic_files
+
+        folder = settings.collection_path
+        exists = bool(folder) and os.path.isdir(os.path.expanduser(folder))
+        comics = sum(1 for _ in iter_comic_files(os.path.expanduser(folder))) if exists else 0
+        return {"path": folder, "exists": exists, "comics": comics, "config": str(user_config_path())}
+
     @router.get("/api/update", dependencies=guarded, summary="A newer release than this bdnex, if GitHub knows one, and the last releases with their notes (api.check_updates)")
     def update_available():
         from bdnex.api import updates
