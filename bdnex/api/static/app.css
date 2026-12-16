@@ -828,6 +828,16 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 .trash-table .trash-path b { display: block; } .trash-table .trash-path .hint { display: block; margin: 0; font-size: 12px; } .trash-table .row { flex-direction: column; align-items: stretch; flex-wrap: nowrap; } .trash-table .row button { white-space: nowrap; }
 .sort-head { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .sort-head:hover, .sort-head.on { text-decoration: underline; }
+.col-pick { background: none; border: 0; box-shadow: none; padding: 0 4px; font: inherit; color: inherit; cursor: pointer; opacity: 0.55; }
+.col-pick:hover { opacity: 1; color: var(--accent); }
+.col-menu { position: fixed; z-index: 60; display: flex; flex-direction: column; min-width: 200px; overflow-y: auto; padding: 8px; background: var(--panel, var(--bg)); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
+.col-menu .hint { padding: 0 6px 4px; }
+.col-choice { display: flex; align-items: center; gap: 10px; text-align: left; background: none; border: 0; border-radius: 6px; box-shadow: none; padding: 5px 6px; color: inherit; font-weight: 400; }
+.col-choice:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.col-sign { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 6px; border: 1px solid var(--line); color: var(--accent); font-weight: 600; }
+.col-choice.on .col-sign { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.col-reset { margin-top: 4px; color: var(--accent); }
+@media (max-width: 900px) { .col-pick { display: none; } }
 
 .rating-mode { font-size: 0.75em; padding: 0; margin: 2px 0 0; }
 .rating-head > div { white-space: nowrap; }
@@ -867,13 +877,3 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 
 .combo .hint.warn { display: block; margin-top: 2px; } .combo .linkish { background: none; border: 0; color: inherit; text-decoration: underline; padding: 0 4px; cursor: pointer; font: inherit; }
 .only-ticked tbody tr:not(.ticked), .only-ticked .lib-grid .tile:not(.ticked), .only-ticked .vs:not(.ticked) { display: none; }
-.col-pick { background: none; border: 0; box-shadow: none; padding: 0 4px; font: inherit; color: inherit; cursor: pointer; opacity: 0.55; }
-.col-pick:hover { opacity: 1; color: var(--accent); }
-.col-menu { position: fixed; z-index: 60; display: flex; flex-direction: column; min-width: 200px; overflow-y: auto; padding: 8px; background: var(--panel, var(--bg)); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
-.col-menu .hint { padding: 0 6px 4px; }
-.col-choice { display: flex; align-items: center; gap: 10px; text-align: left; background: none; border: 0; border-radius: 6px; box-shadow: none; padding: 5px 6px; color: inherit; font-weight: 400; }
-.col-choice:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.col-sign { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 6px; border: 1px solid var(--line); color: var(--accent); font-weight: 600; }
-.col-choice.on .col-sign { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-.col-reset { margin-top: 4px; color: var(--accent); }
-@media (max-width: 900px) { .col-pick { display: none; } }
