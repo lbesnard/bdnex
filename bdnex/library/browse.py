@@ -295,17 +295,29 @@ def _rows(library, rows, planned: Optional[dict[int, str]]) -> Batch:
                   weighted=ratings.weighted(r["rating"], r["votes"] if isinstance(r["votes"], int) else None, mean), stored_folder=folder_of_stored(r["path"]))
         from bdnex.formatting import human_size
 
+        row.fields = {key: r[key] for key in COLUMN_FIELDS if r[key] not in (None, "")}
         row.facts = (f"file: {(r['format'] or '').upper()} · {r['page_count'] or '?'} pages" + (f" · {human_size(r['size'])}" if r["size"] else "")
                      + (" · spare version" if r["spare"] else ""))
         out.append(row)
     return out
 
 
+# What a column of the Library table can show beside the usual ones: the name the page knows it by, and where it is read from.
+COLUMN_FIELDS = {
+    "series": "s.name", "title": "a.title", "year": "a.year",
+    "publisher": "(SELECT name FROM publishers WHERE id = a.publisher_id)",
+    "collection": "a.collection", "language": "a.language", "pages": "f.page_count", "size": "f.size",
+    "authors": "(SELECT group_concat(name, ', ') FROM (SELECT DISTINCT p.name FROM album_credits c JOIN people p ON p.id = c.person_id WHERE c.album_id = a.id ORDER BY p.name))",
+    "genres": "(SELECT group_concat(name, ', ') FROM (SELECT g.name FROM album_genres ag JOIN genres g ON g.id = ag.genre_id WHERE ag.album_id = a.id ORDER BY g.name))",
+}
+
+
 def select_sql(strong: float) -> str:
     return (f"SELECT f.id, f.path, f.album_id, f.review, f.cover_score, f.spare, f.corrupted, f.format, f.page_count, f.size, f.edition, "
             "a.kind, a.volume, a.title, a.alternate_number, a.category, a.url, s.name AS series, a.rating, json_extract(a.extra, '$.rating_votes') AS votes, "
             f"(SELECT value FROM file_attrs x WHERE x.file_id = f.id AND x.key = 'checked') AS checked, {SCORE_SQL} AS score, "
-            f"{link_sql(strong)} AS link {JOINS}")
+            f"{link_sql(strong)} AS link, " + ", ".join(f"{sql} AS {key}" for key, sql in COLUMN_FIELDS.items() if key not in ("series", "title", "pages", "size"))
+            + f", f.page_count AS pages {JOINS}")
 
 
 def prefix_range(folder: str) -> tuple[str, str]:
@@ -402,10 +414,12 @@ def search_file_ids(conn, terms: list[str]) -> list[int]:
 def sort_sql(sort: str, strong: float, mean: float = 0.0) -> dict[str, str]:
     """What each sortable column of the Library table orders by (*Would go to* is not here: it is worked out per page, not stored)."""
     return {"file": "LOWER(REPLACE(f.path, RTRIM(f.path, REPLACE(f.path, '/', '')), ''))", "album": "LOWER(a.title)", "link": link_sql(strong),
-            "score": SCORE_SQL, "review": "f.review", "colour": level_sql(strong), "rating": "NULLIF(a.rating, 0)", "weighted": ratings.weighted_sql(mean), "volume": "a.volume"}
+            "score": SCORE_SQL, "review": "f.review", "colour": level_sql(strong), "rating": "NULLIF(a.rating, 0)", "weighted": ratings.weighted_sql(mean), "volume": "a.volume",
+            "kind": "a.kind", "category": "LOWER(NULLIF(a.category, ''))", "format": "f.format", "edition": "LOWER(NULLIF(f.edition, ''))",
+            **{key: sql if key in ("year", "pages", "size") else f"LOWER(NULLIF({sql}, ''))" for key, sql in COLUMN_FIELDS.items()}}
 
 
-SORTABLE = ("file", "album", "link", "score", "review", "colour", "rating", "weighted")
+SORTABLE = ("file", "album", "link", "score", "review", "colour", "rating", "weighted", "volume", "kind", "category", "format", "edition", *COLUMN_FIELDS)
 
 
 def rows_for_many(library, settings, selections: list, planned: Optional[dict[int, str]] = None, limit: int = LIMIT, offset: int = 0,

@@ -953,27 +953,94 @@ async function drawLibrary(params, page = { id: "library" }) {
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
       el("td", {}, heart(item, drawTable), formatBadge(item.format), " ", item.corrupted ? brokenMark() : null, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
         el("div", { class: "sub" }, item.album || "no album"), item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : refusedNote(item, "sub")),
-      el("td", {}, item.album || el("span", { class: "hint" }, "no album")),
-      el("td", {}, item.link || ""), el("td", {}, item.score != null ? item.score.toFixed(0) : ""), el("td", {}, item.review ? item.review.replace(/^checked=/, "") : ""),
-      el("td", { class: "dest" }, item.dest || refusedNote(item))));
+      shownColumns().map(key => el("td", { class: key === "dest" ? "dest" : null, "data-col": key }, FIELD_COLUMNS[key].cell(item)))));
     const sized = columnWidths();
     table.replaceChildren(el("table", { class: "lib-table" + (sized ? " sized" : ""), style: sized ? `width:${sized.reduce((a, b) => a + b, 0)}px` : null }, sized ? el("colgroup", {}, sized.map(w => el("col", { style: `width:${w}px` }))) : null, el("thead", {}, el("tr", {}, el("th", {}, el("input", { type: "checkbox", "aria-label": "tick the files shown", checked: state.items.length && state.items.every(i => state.ticked.has(i.file_id)),
         onclick: e => { state.items.forEach(i => e.target.checked ? state.ticked.add(i.file_id) : state.ticked.delete(i.file_id)); drawTable(); drawBar(); } })),
       el("th", { class: "rating-head" }, el("div", {}, sortHead("colour", "●", "colour"), " ", sortHead(ratingSortKey(), "★", "rating"), " ", ratingModeToggle(changedRating))),  // (one letter, not a box: the column stays narrow)
-      ...[["file", "File"], ["album", "Album"], ["link", "Link"], ["score", "Score"], ["review", "Review"], ["", "Would go to"]].map(([key, h]) => el("th", {}, key ? sortHead(key, h, h.toLowerCase()) : h)))),
+      el("th", {}, sortHead("file", "File", "file"), columnMenuButton(null)),
+      ...shownColumns().map(key => el("th", { "data-col": key }, FIELD_COLUMNS[key].sort === false ? FIELD_COLUMNS[key].label : sortHead(key, FIELD_COLUMNS[key].label, FIELD_COLUMNS[key].label.toLowerCase()), columnMenuButton(key))))),
       el("tbody", {}, rows)));
     table.querySelectorAll("thead th").forEach((th, index) => th.append(columnGrip(index)));
     drawBar();
     more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
   }
 
+  // The columns after File are the user's: any of these, in the order they were added, kept in the browser. The ▾ of a header opens the list, with + and − per field.
+  const field = key => item => (item.fields || {})[key] ?? "";
+  const FIELD_COLUMNS = {
+    album: { label: "Album", cell: item => item.album || el("span", { class: "hint" }, "no album") },
+    series: { label: "Series", cell: field("series") },
+    volume: { label: "Vol.", name: "Volume", cell: item => item.volume ?? "" },
+    title: { label: "Title", cell: field("title") },
+    year: { label: "Year", cell: field("year") },
+    authors: { label: "Authors", cell: field("authors") },
+    publisher: { label: "Publisher", cell: field("publisher") },
+    collection: { label: "Collection", cell: field("collection") },
+    category: { label: "Category", cell: item => item.category || "" },
+    genres: { label: "Genres", cell: field("genres") },
+    language: { label: "Language", cell: field("language") },
+    kind: { label: "Kind", cell: item => item.kind === "oneshot" ? "one-shot" : item.kind || "" },
+    edition: { label: "Edition", cell: item => item.edition || "" },
+    format: { label: "Format", cell: item => (item.format || "").toUpperCase() },
+    pages: { label: "Pages", cell: field("pages") },
+    size: { label: "Size", cell: item => { const b = field("size")(item); return b === "" ? "" : b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB"; } },
+    link: { label: "Link", cell: item => item.link || "" },
+    score: { label: "Score", cell: item => item.score != null ? item.score.toFixed(0) : "" },
+    review: { label: "Review", cell: item => item.review ? item.review.replace(/^checked=/, "") : "" },
+    dest: { label: "Would go to", sort: false, cell: item => item.dest || refusedNote(item) },
+  };
+  const COLUMNS_KEY = "bdnex.libfields", DEFAULT_COLUMNS = ["album", "volume", "link", "score", "review", "dest"];
+  function shownColumns() {
+    try { const found = JSON.parse(localStorage.getItem(COLUMNS_KEY) || "null"); if (Array.isArray(found)) return [...new Set(found)].filter(key => Object.hasOwn(FIELD_COLUMNS, key)); } catch (e) { /* the usual ones */ }
+    return [...DEFAULT_COLUMNS];
+  }
+  function setColumns(keys) {
+    if (keys) localStorage.setItem(COLUMNS_KEY, JSON.stringify(keys)); else localStorage.removeItem(COLUMNS_KEY);
+    localStorage.removeItem(WIDTHS_KEY);  // the widths were those of the other columns
+    drawTable();
+  }
+  let closeColumnMenu = () => {};
+  function columnMenuButton(at) {
+    const open = e => {
+      e.stopPropagation();
+      closeColumnMenu();
+      const menu = el("div", { class: "col-menu", role: "menu" });
+      const draw = () => {
+        const shown = shownColumns();
+        const row = key => {
+          const on = shown.includes(key), name = FIELD_COLUMNS[key].name || FIELD_COLUMNS[key].label;
+          const change = () => {
+            const next = shownColumns().filter(k => k !== key);
+            if (!on) next.splice(at === null ? 0 : next.indexOf(at) + 1 || next.length, 0, key);  // a new column goes right after the one whose ▾ was pressed
+            setColumns(next); draw();
+          };
+          return el("button", { type: "button", class: "col-choice" + (on ? " on" : ""), "data-field": key, "aria-label": (on ? "remove the column " : "add the column ") + name, onclick: ev => { ev.stopPropagation(); change(); } },
+            el("span", { class: "col-sign", "aria-hidden": "true" }, on ? "−" : "+"), name);
+        };
+        menu.replaceChildren(el("div", { class: "hint" }, "Columns"), ...Object.keys(FIELD_COLUMNS).map(row),
+          el("button", { type: "button", class: "col-choice col-reset", onclick: ev => { ev.stopPropagation(); setColumns(null); draw(); } }, "Put the usual columns back"));
+      };
+      draw();
+      document.body.append(menu);
+      const box = e.currentTarget.getBoundingClientRect();
+      menu.style.left = Math.max(8, Math.min(box.left - 20, window.innerWidth - menu.offsetWidth - 8)) + "px";
+      menu.style.top = (box.bottom + 4) + "px";
+      menu.style.maxHeight = Math.max(160, window.innerHeight - box.bottom - 16) + "px";
+      const away = ev => { if (ev.type === "keydown" ? ev.key === "Escape" : ev.type === "hashchange" || !menu.contains(ev.target)) closeColumnMenu(); };
+      closeColumnMenu = () => { menu.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", away, true); window.removeEventListener("hashchange", away); closeColumnMenu = () => {}; };
+      document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", away, true); window.addEventListener("hashchange", away);
+    };
+    return el("button", { type: "button", class: "col-pick", title: "Choose the columns", "aria-label": "choose the columns", "aria-haspopup": "menu", onclick: open }, "▾");
+  }
+
   // Column widths, as in a spreadsheet: drag the right edge of a header; a double-click on an edge puts them all back. Kept in the browser. Only on a wide screen (a phone
   // shows three columns, sized by the page); a table never sized keeps its automatic widths.
-  const WIDTHS_KEY = "bdnex.libcols", MIN_COLUMN = 36, COLUMNS = 8;
+  const WIDTHS_KEY = "bdnex.libcols", MIN_COLUMN = 36;
   const wide = () => window.matchMedia("(min-width: 901px)").matches;
   function columnWidths() {
     if (!wide()) return null;
-    try { const found = JSON.parse(localStorage.getItem(WIDTHS_KEY) || "null"); return Array.isArray(found) && found.length === COLUMNS && found.every(w => w >= MIN_COLUMN) ? found : null; } catch (e) { return null; }
+    try { const found = JSON.parse(localStorage.getItem(WIDTHS_KEY) || "null"); return Array.isArray(found) && found.length === 3 + shownColumns().length && found.every(w => w >= MIN_COLUMN) ? found : null; } catch (e) { return null; }
   }
   function columnGrip(index) {
     const start = e => {

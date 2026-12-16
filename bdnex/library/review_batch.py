@@ -54,6 +54,7 @@ class Row:
     rating: Optional[float] = None  # the source's score of the album, out of 5 (``None``: none, or 0 = nobody rated it)
     votes: Optional[int] = None  # how many votes it rests on
     weighted: Optional[float] = None  # that rating pulled toward the library's mean by how few votes it has (``ratings.weighted``)
+    fields: dict = field(default_factory=dict)  # what the Library table's optional columns show (set by `browse`)
     stored_folder: str = ""  # the whole folder as the library stores it: what the tree and a folder selection go by (set by `browse`)
 
 
