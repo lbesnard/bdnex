@@ -38,6 +38,14 @@ bar and a **Skip**, and the **Set up your library…** card on the Overview open
 A link can carry a search (`#/library?q=series:nains`, `#/series?name=nains`), so you can bookmark it. **← →** under the logo are the
 browser's back and forward (Alt+Left and Alt+Right too). The arrow on the edge of the menu hides it.
 
+## See your folders as they will be after a move
+
+Above the Library's list, switch from **Table** to **After the move**: the same selection, drawn as the folders `Write, convert and move` would make. Open a folder to see what is in it,
+how many files would move or be renamed, which folders would be new, and where each file comes from. Files that can not be placed are listed first, with the reason.
+
+It follows what you have selected: the whole library, a folder of the tree, filters, a search, or the files you ticked. A click on a file opens its card, so a destination that looks wrong can be
+fixed there and the tree is drawn again. It is a preview: nothing is moved. The first time takes a few seconds on a big collection; after that the answer is kept until something changes.
+
 ## The Library
 
 **Folders and filters** on the left, **files** on the right. A folder is coloured by what it needs: {green}`green` you confirmed it, {cyan}`cyan` matched automatically,

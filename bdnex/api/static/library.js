@@ -510,6 +510,68 @@ const NOT_CONFIRMED = "Review:not confirmed";  // the filter group and value of 
 
 // `page`: the Library, or another page that is the same list with something of its own (the Imports page: its own title, a panel above, and the files added last
 // by default). `page.id` is its address (`#/library`, `#/imports`); `page.top` an element drawn above the list.
+// The Library's second view: the folders as they will be after a move. A folder is asked for when it is opened (a collection is tens of thousands of
+// files), and stays open when the tree is drawn again after an edit. `query()` is the selection, `open(item)` opens a file's card.
+function afterMoveTree(box, query, open) {
+  const opened = new Set();
+  let token = 0;
+  const count = n => `${n.toLocaleString("en")} file${n === 1 ? "" : "s"}`;
+  const ask = (at, offset) => api("/api/browse/after", { method: "POST", body: { ...query(), at, offset } });
+  const parent = path => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) + "/" : "the top folder";
+  const fileRow = f => el("button", { type: "button", class: "after-file" + (f.moving ? " moving" : ""), title: f.moving ? `now: ${f.now}\nafter: ${f.dest}` : f.now, onclick: () => open(f) },
+    dot(f.level), el("span", { class: "after-name" }, f.dest.split("/").pop()),
+    el("span", { class: "hint after-from" }, f.moving ? "← " + (parent(f.now) === parent(f.dest) ? f.name : parent(f.now)) : "stays as it is"));
+  function folderRow(f, mine) {
+    const inside = el("div", { class: "after-inside" });
+    const arrow = el("span", { class: "after-arrow", "aria-hidden": "true" }, "▸");
+    const head = el("button", { type: "button", class: "after-folder", "aria-expanded": "false" }, arrow, el("span", { class: "after-name" }, f.name + "/"),
+      el("span", { class: "hint" }, count(f.files)), el("span", { class: f.moving ? "after-moving" : "hint" }, f.moving ? `${f.moving.toLocaleString("en")} to move` : "unchanged"),
+      f.new ? el("span", { class: "tag ok" }, "new folder") : null);
+    const show = on => {
+      head.setAttribute("aria-expanded", String(on)); arrow.textContent = on ? "▾" : "▸";
+      if (!on) { opened.delete(f.path); inside.replaceChildren(); return; }
+      opened.add(f.path);
+      inside.replaceChildren(el("p", { class: "hint" }, "Loading…"));
+      fillLevel(inside, f.path, mine);
+    };
+    head.onclick = () => show(head.getAttribute("aria-expanded") !== "true");
+    if (opened.has(f.path)) show(true);
+    return el("div", {}, head, inside);
+  }
+  async function fillLevel(target, at, mine, offset = 0, first = null) {
+    let data = first;
+    if (!data) {
+      try { data = await ask(at, offset); } catch (e) { if (mine === token) target.replaceChildren(el("p", { class: "err" }, e.message)); return; }
+    }
+    if (mine !== token) return;
+    const rows = [...data.folders.map(f => folderRow(f, mine)), ...data.files.map(fileRow)];
+    if (data.more) {
+      const more = el("button", { type: "button", class: "after-more" }, `Show more (${data.more.toLocaleString("en")})`);
+      more.onclick = () => { more.remove(); fillLevel(target, at, mine, data.next); };
+      rows.push(more);
+    }
+    if (offset) target.append(...rows); else target.replaceChildren(...rows);
+  }
+  async function draw() {
+    const mine = ++token;
+    if (!box.children.length) box.replaceChildren(el("p", { class: "hint" }, el("span", { class: "spin small", "aria-hidden": "true" }), " Working out where every file goes… (a few seconds the first time on a big collection)"));
+    let data;
+    try { data = await ask("", 0); } catch (e) { if (mine === token) box.replaceChildren(el("p", { class: "err" }, e.message)); return; }
+    if (mine !== token) return;
+    const stay = data.total - data.moving, lost = data.unplaced;
+    const top = el("div", { class: "after-tree" });
+    box.replaceChildren(el("p", { class: "after-summary" }, data.total
+      ? `${count(data.total)}: ${data.moving.toLocaleString("en")} will move or be renamed, ${stay.toLocaleString("en")} stay${stay === 1 ? "s" : ""} as ${stay === 1 ? "it is" : "they are"}. This is a preview: nothing is changed.`
+      : "No file of this selection has a place to go to."),
+      lost.count ? el("details", { class: "after-unplaced" }, el("summary", {}, `▲ ${count(lost.count)} can not be placed`),
+        lost.files.map(f => el("button", { type: "button", class: "after-file", onclick: () => open(f) }, dot(f.level), el("span", { class: "after-name" }, f.name), el("span", { class: "hint" }, f.dest_why))),
+        lost.count > lost.files.length ? el("p", { class: "hint" }, `and ${(lost.count - lost.files.length).toLocaleString("en")} more`) : null) : "",
+      top);
+    fillLevel(top, "", mine, 0, data);
+  }
+  return { draw, clear: () => { token++; box.replaceChildren(); } };
+}
+
 async function drawLibrary(params, page = { id: "library" }) {
   const mine = ++drawToken;
   if (page.defaultFacet && ![...params.keys()].length) params = new URLSearchParams([["facet", page.defaultFacet]]);
@@ -519,7 +581,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
   const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
   const state = { sort: "", desc: false, treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (scoped || (params.getAll("facet").length && !params.getAll("folder").length)) ? "filters" : "folders", scope: scoped ? (scopes.includes(params.get("scope")) || isRun(params.get("scope")) ? params.get("scope") : "to check") : "",
-                  items: [], count: 0, current: null, ticked: new Set(), last: null,
+                  items: [], count: 0, current: null, ticked: new Set(), last: null, loads: 0, after: params.get("show") === "after",
                   view: ["details", "small", "large", "compare"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
   // (a scoped page has no tree: it is not asked for, which on a big library is the slowest part of opening the page)
   const readTree = () => scoped ? Promise.resolve({ path: "", name: "", children: [], check: false, to_check: 0, checking: false }) : api("/api/browse/tree");
@@ -535,6 +597,18 @@ async function drawLibrary(params, page = { id: "library" }) {
   const searchForm = el("form", { class: "row lib-search", onsubmit: e => { e.preventDefault(); state.search = searchInput.value.trim(); changed(true); } }, searchInput, el("button", { type: "submit" }, "Search"));
   const chips = el("div", { class: "row lib-chips" }), table = el("div", { class: "panel scroll" }), more = el("div", { class: "more" });
   autoLoad(more);  // "Show more" presses itself when the end of the list comes near
+  // Table | After the move: the same selection (folders, filters, search; the ticked files when there are some), as rows or as the folders a move would make
+  const afterBox = el("div", { class: "panel lib-after", hidden: true }), modeBar = el("div", { class: "lib-mode", role: "group", "aria-label": "what is shown" });
+  const afterTree = afterMoveTree(afterBox, () => ({ folder: [...state.folders], facet: [...state.facets], q: state.search, scope: scoped && state.scope !== "any time" ? state.scope : "", file_ids: [...state.ticked] }), f => openFile(f));
+  let afterDrawn = "";
+  function syncMode() {
+    table.hidden = more.hidden = state.after; afterBox.hidden = !state.after;
+    modeBar.replaceChildren(...[[false, "Table", "The files, one row each"], [true, "After the move", "Your folders as they will be after Actions → Write, convert and move. A preview: nothing is changed"]].map(([on, text, title]) =>
+      el("button", { type: "button", title, class: state.after === on ? "on" : "", "aria-pressed": String(state.after === on), onclick: () => { state.after = on; remember(); drawTable(); } }, text)));
+    if (!state.after) { if (afterDrawn) { afterDrawn = ""; afterTree.clear(); } return; }
+    const key = JSON.stringify([[...state.folders], [...state.facets], state.search, state.scope, [...state.ticked], state.loads]);
+    if (key !== afterDrawn) { afterDrawn = key; afterTree.draw(); }
+  }
   const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
   // The toolbar sticks under the page's top bar and paints a band above itself so the list does not show there. That band must only exist while it
   // sticks: otherwise (a small screen, a toolbar of several lines) it covers the search and the chips just above it. A mark before the bar tells which.
@@ -552,6 +626,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     if (state.search) q.set("q", state.search);
     if (scoped) q.set("scope", state.scope);
     if (state.current) q.set("file", String(state.current.file_id));
+    if (state.after) q.set("show", "after");
     const url = "#/" + (page.id || "library") + (q.toString() ? "?" + q : "");
     const drawer = !!(shell && shell.classList.contains("panel-open"));
     const sheet = !!state.current && !!(push || (history.state && history.state.sheet));  // this entry opened the file's card
@@ -688,6 +763,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       status.textContent = e.message; status.className = "hint err"; return;
     }
     if (token !== drawToken) return;
+    if (!append) state.loads++;  // (the list was read again, after an edit for one: the after-the-move tree is too)
     state.items = append ? [...state.items, ...data.items] : data.items;
     state.count = data.count;
     // a link to one file (or a find result) that is not on the first page: read on until it is there
@@ -866,6 +942,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
   }
   function drawTable() {
+    syncMode();
     if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); drawBar(); return; }  // (the bar too: it still said "Tick all 25")
     if (state.view === "compare") { drawCompare(); return; }
     if (state.view !== "details") { drawGrid(); return; }
@@ -1342,7 +1419,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         scoped ? null : el("div", { class: "find-wrap" }, findBox, finding, clearFind), findList, tabs),
       pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
-    el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, status, barMark, bar, detail, table, more));
+    el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, modeBar, checkNote, status, barMark, bar, detail, table, afterBox, more));
   render(...header(page.title || "Library", page.subtitle || "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), ...(page.top ? [page.top] : []), shell, ...(page.bottom ? [page.bottom] : []));
   document.addEventListener("keydown", onListKey);  // (the same: it takes itself off when another page replaces this one)
   document.addEventListener("keydown", onCardKey);  // (once the page is there: it takes itself off when another page replaces it)

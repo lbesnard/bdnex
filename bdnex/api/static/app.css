@@ -201,6 +201,26 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .lib-table td, .lib-table th { padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; }
 .lib-table tbody tr { cursor: pointer; } .lib-table tbody tr:hover, .lib-table tr.current { background: var(--tile); }
 .lib-table .dest { color: var(--muted); max-width: 40ch; }
+.lib-main [hidden] { display: none !important; }
+.lib-mode { display: flex; gap: 0; margin: 8px 0; }
+.lib-mode button { border-radius: 0; box-shadow: none; }
+.lib-mode button:first-child { border-radius: 8px 0 0 8px; }
+.lib-mode button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
+.lib-mode button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.lib-after .after-summary { margin: 0 0 10px; }
+.after-folder, .after-file, .after-more { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; box-shadow: none; padding: 5px 6px; color: inherit; font-weight: 400; }
+.after-folder:hover, .after-file:hover, .after-more:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.after-folder .after-name { font-weight: 600; }
+.after-arrow { width: 1em; flex: none; }
+.after-inside { margin-left: 13px; padding-left: 9px; border-left: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.after-inside:empty { display: none; }
+.after-name { min-width: 0; overflow-wrap: anywhere; }
+.after-file .hint { min-width: 0; overflow-wrap: anywhere; }
+.after-file.moving .after-from { color: var(--warn); }
+.after-moving { color: var(--warn); font-size: 12px; }
+.after-more { color: var(--accent); }
+.after-unplaced { margin: 0 0 10px; } .after-unplaced summary { color: var(--bad); cursor: pointer; }
+@media (max-width: 600px) { .after-folder, .after-file { flex-wrap: wrap; gap: 2px 8px; } }
 .lib-detail:not(:empty) { margin-bottom: 14px; } .lib-card { display: flex; gap: 16px; flex-wrap: wrap; }
 .lib-main { min-width: 0; }
 .lib-card .pair { max-width: 300px; flex: none; }
