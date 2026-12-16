@@ -180,6 +180,8 @@ bdnex asks what to do: **leave** the file as it is, or **move it anyway**, as it
 tags (`move` and `--copy` only). `write.corrupted: ask | leave | move` decides in advance; `--force`
 and `--pretend` never ask (`--force` leaves it, `--pretend` says you would be asked).
 
+On the web page, the card of a damaged file in the Library has a **Try to repair…** button: its window is the repair task for that one file, **Preview** first (it reads the pages and says whether every one can be recovered, and names the pages whose checksum was wrong; nothing is changed), then **Run for real**. A file with a page that can not be read is left as it is and marked to be downloaded again.
+
 **A repair never drops a page.** It works only when every page the archive lists can be recovered. The pages are
 read from the archive's own list (a ZIP keeps each page's size and CRC-32 in a directory at its end, a RAR in the
 header of each page; neither keeps an MD5), so a page is *good* when its data matches that CRC, *repairable* when

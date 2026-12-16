@@ -278,6 +278,13 @@ def test_copy_keeps_source_and_database_tracks_the_copy(lib, make_cbz, tmp_path)
     assert lib.get_file(src) is None and lib.get_file(result.dest)["id"] == row["id"]
 
 
+def test_the_steps_name_the_place_the_file_really_went_when_the_name_was_taken(lib, make_cbz, tmp_path):
+    org = Organizer(lib, settings_for(tmp_path), FakePrompter(collision="keep_both"))
+    first = org.process(registered(lib, make_cbz("a.cbz", pages=3), add_series_album(lib)), MOVE)
+    second = org.process(registered(lib, make_cbz("b.cbz", pages=5), add_series_album(lib, source_id="2")), MOVE)
+    assert second.dest != first.dest and f"move to {second.dest}" in second.note and f"move to {first.dest}" not in second.note
+
+
 @pytest.mark.parametrize("answer, expect", [("skip", SKIPPED), ("keep_both", MOVED), ("replace", MOVED)])
 def test_destination_collision(lib, make_cbz, tmp_path, answer, expect):
     settings = settings_for(tmp_path)
@@ -452,6 +459,7 @@ def test_repair_command_rebuilds_without_adding_tags(lib, make_damaged_cbz, tmp_
     row = damaged_row(lib, path)
     result = Organizer(lib, settings_for(tmp_path)).repair(row)
     assert result.outcome == REPAIRED and "p01.jpg" in result.note
+    assert "none left out" in result.note  # (it says so: a repair that dropped a page would not be one)
     with zipfile.ZipFile(path) as zf:
         assert zf.testzip() is None and zf.read("ComicInfo.xml") == b"<ComicInfo><Title>Mine</Title></ComicInfo>"
     assert lib.get_file(path)["corrupted"] == 0

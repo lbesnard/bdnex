@@ -263,6 +263,13 @@ def test_a_move_preview_shows_where_each_file_would_go(env):
     assert os.path.exists(files["a"])  # still where it was
 
 
+def test_a_real_move_says_the_destination_once_not_again_as_a_long_path_in_the_steps(env):
+    tmp, files = env
+    code, text = run("move")
+    assert code == 0 and "to    " in text and "Series/Nains/Nains - T01 - Redwin de la Forge.cbz" in text
+    assert "move to " not in text and "write ComicInfo.xml" in text  # (the path is on the `to` line; the steps keep the rest)
+
+
 def test_a_write_preview_says_the_file_stays_where_it_is(env):
     tmp, files = env
     code, text = run("write", "-n")

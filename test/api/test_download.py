@@ -46,3 +46,4 @@ def test_the_library_card_and_the_album_popup_have_a_download_icon(show):
     page.wait("document.querySelector('#dialog[open] button.download')")
     page.click("#dialog button.download")
     assert len(page.run("return window.__got;")) == 2 and page.errors == []
+

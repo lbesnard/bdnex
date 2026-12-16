@@ -88,7 +88,7 @@ def format_result(r, root: Optional[str], on: bool, number: int = 0, total: int 
         lines.append(f"    to    {color.paint(same, 'dim', on)}{color.paint(new, 'green', on)}")
     elif r.outcome == "pretend" and r.dest:
         lines.append(f"    {color.paint('stays where it is', 'dim', on)}  {color.paint(short_path(r.path, root), 'dim', on)}")
-    steps = _steps(r.note, r.dest) if r.outcome == "pretend" else [r.note] if r.note else []
+    steps = _steps(r.note, r.dest) if r.outcome == "pretend" else [one] if (one := "; ".join(_steps(r.note, r.dest))) else []  # (a real run says it on one line)
     for step in steps:
         lines.append(f"    {color.paint('•', 'dim', on)} {step}")
     if r.seconds >= 0.05 and r.outcome != "pretend":
