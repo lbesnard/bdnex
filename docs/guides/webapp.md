@@ -12,8 +12,8 @@ When changes are allowed, **log in**, and never open the page to a network witho
 
 ## First run
 
-On an empty library a window opens by itself: **1 · Download the album list** (a minute or two), **2 · Import and match** (links the files of your collection to their albums by name; strong matches
-only, no comic file is changed), **3 · Fetch the details** (reads each album's page; it reaches the site and can take hours, and goes on if you close the window). Each step has a progress
+On an empty library a window opens by itself: **1 · Your comics folder** (which folder `collection_path` points at and how many comic files are in it; if it is wrong, change it in the configuration file and press **Check again**), **2 · Download the album list** (a minute or two), **3 · Import and match** (links the files of your collection to their albums by name; strong matches
+only, no comic file is changed), **4 · Fetch the details** (reads each album's page; it reaches the site and can take hours, and goes on if you close the window). Each step has a progress
 bar and a **Skip**, and the **Set up your library…** card on the Overview opens the window again. Without `api.allow_changes` the window says how to turn it on. The [Quick start](quickstart.md) has the same steps for the terminal.
 
 ## The views
