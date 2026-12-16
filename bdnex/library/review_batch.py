@@ -42,6 +42,7 @@ class Row:
     facts: str = ""  # what the album says (year, credits, pages) next to what the file is: to judge a match by eye
     previous: str = ""  # an earlier decision (the ``checked`` mark), shown when files already checked are asked for again
     dest: str = ""  # where `bdnex move` would put the file, relative to the collection (``""``: no album, or not worked out)
+    dest_why: str = ""  # why ``dest`` is empty when the file has an album (the path template refuses it: two editions with one name...)
     album_kind: str = ""  # ``series`` | ``oneshot`` ("" = not read yet: asked of the library when the row is shown)
     volume: Optional[int] = None
     category: str = ""

@@ -127,3 +127,42 @@ def test_clearing_the_edition_or_a_lone_file_never_changes_the_spare_flag(lib, m
     assert lib.get_file(only["path"])["spare"] == 1
     editions.choose(lib, only["path"], None)
     assert lib.get_file(only["path"])["spare"] == 1
+
+
+# The site gives one badge to several editions: EO is the original and its two special printings (labelled "Tome 4 TL1", "Tome 4 TL2").
+SHARED = [{"id": "10", "label": "Tome 4", "badge": "EO", "publisher": "Dargaud"},
+          {"id": "11", "label": "Tome 4 TL1", "badge": "EO", "publisher": "Dargaud - Librairie Bulle"},
+          {"id": "12", "label": "Tome 4 TL2", "badge": "EO", "publisher": "Dargaud - Canal BD"},
+          {"id": "13", "label": "Tome 4 TT", "badge": "Tirage de tête", "publisher": "Black & White"}]
+
+
+def shared_album(lib):
+    return lib.add_album(AlbumInfo("bedetheque", "2", "Solitude", series=SeriesInfo("bedetheque", "c", "Charlotte"), volume=4, language="fr",
+                                   extra={"editions": SHARED}))
+
+
+def test_editions_that_share_a_badge_get_names_that_tell_them_apart_and_the_plain_original_keeps_its_own(lib, make_cbz, tmp_path):
+    settings = settings_for(tmp_path)
+    album_id = shared_album(lib)
+    files = {}
+    for number, edition in enumerate(("10", "11", "12", "13")):
+        files[edition] = registered(lib, make_cbz(f"f{number}.cbz", pages=2 + number), album_id)
+        editions.choose(lib, files[edition]["path"], edition)
+        lib.set_file_fields(files[edition]["path"], spare=0)
+    where = {e: Organizer(lib, settings, pretend=True).process(lib.get_file(f["path"]), MOVE) for e, f in files.items()}
+    assert all(r.outcome != FAILED for r in where.values()), [r.note for r in where.values()]
+    names = {e: os.path.basename(r.dest) for e, r in where.items()}
+    assert names == {"10": "Charlotte - T04 - Solitude [EO].cbz", "11": "Charlotte - T04 - Solitude [EO TL1].cbz",
+                     "12": "Charlotte - T04 - Solitude [EO TL2].cbz", "13": "Charlotte - T04 - Solitude [Tirage de tête].cbz"}
+
+
+def test_a_lone_printing_or_editions_with_different_names_are_named_as_before(lib, make_cbz, tmp_path):
+    settings = settings_for(tmp_path)
+    album_id = shared_album(lib)
+    lone = registered(lib, make_cbz("lone.cbz"), album_id)
+    editions.choose(lib, lone["path"], "11")  # (nothing else of the album is here: no clash, so no new name)
+    assert os.path.basename(Organizer(lib, settings, pretend=True).process(lib.get_file(lone["path"]), MOVE).dest) == "Charlotte - T04 - Solitude [EO].cbz"
+    other = registered(lib, make_cbz("other.cbz", pages=5), album_id)
+    editions.choose(lib, other["path"], "13")
+    lib.set_file_fields(other["path"], spare=0)
+    assert os.path.basename(Organizer(lib, settings, pretend=True).process(lib.get_file(lone["path"]), MOVE).dest) == "Charlotte - T04 - Solitude [EO].cbz"

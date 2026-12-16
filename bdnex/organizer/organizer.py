@@ -676,8 +676,8 @@ class Organizer:
             self._mark_download_again(path, recovered.lost)
             return FileResult(path, FAILED, note="can not be repaired: " + "; ".join(recovered.lost))
         dest = path if fmt == "cbz" else os.path.splitext(path)[0] + ".cbz"
-        note = (f"every page was read, none left out; {len(recovered.repaired)} with a wrong checksum kept as it came (look at: {', '.join(recovered.repaired)})"
-                if recovered.repaired else "every page was read and none was left out: rebuilt as a clean archive")
+        note = "; ".join(["every page was read, none left out" if recovered.repaired else "every page was read and none was left out: rebuilt as a clean archive"]
+                         + [f"{name}: {recovered.verdicts[name][1]}" if name in recovered.verdicts else f"{name}: wrong checksum, kept as it came" for name in recovered.repaired])
         if self.pretend:
             return FileResult(path, PRETEND, dest, "would repair: " + note,
                               cost=self._cost(path, dest, WRITE, rebuilt=True, converted=dest != path, backup=dest == path))
@@ -909,7 +909,7 @@ class Organizer:
                 break
         fields = template.fields_for(album)
         chosen = editions.find(editions.editions_of(self.library, album), edition_id) if edition_id else None
-        fields["edition"] = editions.name(chosen) if chosen else ""
+        fields["edition"] = self._edition_name(album, album_id, edition_id, chosen) if chosen else ""
         if self.settings.paths.series_year == "strip":
             fields["series"] = template.strip_year(fields["series"])  # (two series of one name told apart by their year share a folder then)
         paths = self.settings.paths
@@ -925,6 +925,17 @@ class Organizer:
         if not rendered.parts:
             return FileResult(path, SKIPPED, note="the path template is empty")
         return self._fitted(rendered.parts)
+
+    def _edition_name(self, album: dict, album_id: int, edition_id: str, chosen: dict) -> str:
+        """``editions.name(chosen)``, told apart when another main file of the album is an edition with the same name. The site gives one badge to
+        several editions (``EO`` is the original and its two special printings, labelled ``Tome 4 TL1`` and ``Tome 4 TL2``): three books with one
+        name would be refused. The printing's own label is added then (``EO TL1``); the plain original stays ``EO``, and an album whose editions
+        already have different names is never touched."""
+        name = editions.name(chosen)
+        taken = {editions.name(other) for other in (editions.find(editions.editions_of(self.library, album), f["edition"]) for f in self.library.files_for_album(album_id)
+                                                     if f.get("edition") and f["edition"] != edition_id and not f["spare"]) if other}
+        extra = re.sub(r"^(?:tome|t|vol\.?|volume)\s*\d+\s*", "", str(chosen.get("label") or ""), flags=re.IGNORECASE).strip()
+        return f"{name} {extra}" if name in taken and extra and extra != name else name
 
     def _fitted(self, parts: list[str]) -> list[str]:
         """The folders and the name cut to what the disk takes as a file name (a long title with accents is over 255 bytes): the name keeps room for

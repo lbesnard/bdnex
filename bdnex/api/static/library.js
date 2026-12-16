@@ -55,6 +55,12 @@ const ACTIONS = [
 ];
 const actionIcon = action => el("span", { class: "act-icon", "aria-hidden": "true" }, action.icon === "komga" ? bookIcon() : action.icon);
 
+// Why a file has no "would go to" (its path template refuses it): the first sentence in the cell, all of it on hover and in the file's card.
+function refusedNote(item, extra = "") {
+  if (!item.dest_why || !item.album_id) return "";
+  return el("span", { class: ("hint warn " + extra).trim(), title: item.dest_why }, "can not be placed: " + item.dest_why.split(/: |\. /)[0]);
+}
+
 function actionDialog(action, ids, what, truncated) {
   const dialog = $("#dialog"), out = el("div", {});
   const formats = action.formats ? el("select", {}, [["pdf", "PDF files"], ["cbr", "CBR files"], ["pdf,cbr", "PDF and CBR files"]].map(([v, t]) => el("option", { value: v }, t))) : null;
@@ -869,10 +875,10 @@ async function drawLibrary(params, page = { id: "library" }) {
       el("td", {}, dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted)),
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
       el("td", {}, heart(item, drawTable), formatBadge(item.format), " ", item.corrupted ? brokenMark() : null, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
-        el("div", { class: "sub" }, item.album || "no album"), item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : null),
+        el("div", { class: "sub" }, item.album || "no album"), item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : refusedNote(item, "sub")),
       el("td", {}, item.album || el("span", { class: "hint" }, "no album")),
       el("td", {}, item.link || ""), el("td", {}, item.score != null ? item.score.toFixed(0) : ""), el("td", {}, item.review ? item.review.replace(/^checked=/, "") : ""),
-      el("td", { class: "dest" }, item.dest || "")));
+      el("td", { class: "dest" }, item.dest || refusedNote(item))));
     const sized = columnWidths();
     table.replaceChildren(el("table", { class: "lib-table" + (sized ? " sized" : ""), style: sized ? `width:${sized.reduce((a, b) => a + b, 0)}px` : null }, sized ? el("colgroup", {}, sized.map(w => el("col", { style: `width:${w}px` }))) : null, el("thead", {}, el("tr", {}, el("th", {}, el("input", { type: "checkbox", "aria-label": "tick the files shown", checked: state.items.length && state.items.every(i => state.ticked.has(i.file_id)),
         onclick: e => { state.items.forEach(i => e.target.checked ? state.ticked.add(i.file_id) : state.ticked.delete(i.file_id)); drawTable(); drawBar(); } })),
@@ -1111,7 +1117,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         item.why.length ? el("p", { class: "warn" }, item.why.join(" · ")) : null,
         el("p", { class: "hint" }, [item.link ? `link: ${item.link}` : null, item.score != null ? `import score ${item.score.toFixed(0)}` : null,
           item.cover != null ? `cover ${item.cover.toFixed(0)}` : null].filter(Boolean).join(" · ")),
-        item.dest ? el("p", { class: "hint" }, "a move would put it at ", el("code", {}, item.dest)) : null,
+        item.dest ? el("p", { class: "hint" }, "a move would put it at ", el("code", {}, item.dest)) : (item.dest_why ? el("p", { class: "hint warn" }, "A move can not place it: ", item.dest_why) : null),
         item.album_id ? el("p", {}, el("a", { href: "#/albums?q=" + encodeURIComponent(`id:${item.album_id}`) }, "the album"),
           safeUrl(item.album_url) ? [" · ", el("a", { href: safeUrl(item.album_url), target: "_blank", rel: "noopener" }, "its page ↗")] : null) : null,
         el("div", { class: "row" },
