@@ -229,3 +229,21 @@ def test_the_duplicates_of_one_album_can_be_asked_for_alone(twins, make_cbz):
     assert mine["total"] == 1 and {f["file_id"] for f in mine["items"][0]["files"]} == set(ids)
     assert web.get("/api/dupes", params={"album": other}).json()["total"] == 1
     assert web.get("/api/dupes", params={"album": 99999}).json()["total"] == 0
+
+
+def test_the_staged_filter_also_lists_a_spare_version_matched_by_hand_in_the_holding_folder(twins):
+    """A file the watch could not match is parked in the holding folder with no album and never staged; matching it by hand to an album that has a file makes it a
+    spare version. The pair is open on the page, and the button for the imported files must show it too."""
+    settings, album, paths, ids = twins
+    web = client(settings)
+    held = f"{settings.collection_path}/{settings.import_.unsorted}"
+    os.makedirs(held, exist_ok=True)
+    with Library.for_settings(settings) as lib:
+        moved = f"{held}/T05 bis.cbz"
+        shutil.move(paths[1], moved)
+        lib.repoint_file(paths[1], moved)  # (in the holding folder; no row in staged_files)
+        lib.set_file_fields(moved, spare=1)
+    assert len(web.get("/api/dupes").json()["items"]) == 1  # the pair is open
+    got = web.get("/api/dupes", params={"staged": "true"}).json()
+    assert [sorted(f["file_id"] for f in i["files"]) for i in got["items"]] == [sorted(ids)]
+    assert got["items"][0]["why"] == "spare version"

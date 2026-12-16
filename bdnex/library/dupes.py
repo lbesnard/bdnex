@@ -288,6 +288,10 @@ def listing(library, settings, state: str = "open", why: str = "", offset: int =
         everything = [(g, k) for g, k in everything if any(row.get("album_id") == album_id for row in g["files"])]
     if staged_only:
         staged = {row[0] for row in library.conn.execute("SELECT file_id FROM staged_files")}
+        held = (settings.import_.unsorted or "").strip().strip("/")
+        if held:  # what the Imports page counts: everything in the holding folder. A file the watch parked with no album and you matched by hand is in it, but
+            # was never staged (and is a spare version of the album's main file): the pair would be hidden from the very button that is meant to show it
+            staged |= {row[0] for row in library.conn.execute("SELECT id FROM files WHERE substr(path, 1, ?) = ?", (len(held) + 1, held + "/"))}
         everything = [(g, k) for g, k in everything if any(row["id"] in staged for row in g["files"])]
     # the safest first: identical bytes, then the same album, then the covers that only look alike
     everything.sort(key=lambda pair: (WHY.index(pair[0]["why"]) if pair[0]["why"] in WHY else len(WHY), pair[1]))
