@@ -210,3 +210,9 @@ The screenshots use the demo library, not a real collection.
 
 `missing` (the shopping list), `stats --by`, `review --auto`, `candidates`, `mark` and `init --mirror` are the command line (see
 [Features by tool](features.md)).
+
+## When the disk fills up
+
+A converted or replaced file waits in the trash, so the disk holds both until the trash is emptied. When the disk of the trash has less than 20 GB free (on a small disk:
+less than 5%) and the trash holds something, a red triangle appears next to **Trash** and the Trash page says how much is free and how much the trash takes. Nothing is
+deleted by itself.

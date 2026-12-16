@@ -73,6 +73,7 @@ def test_c_confirms_the_ticked_files_and_f_puts_the_heart_on_them(browse, six):
     (call,) = [c for c in posts(page) if c[0] == "/api/browse/decide"]
     body = json.loads(call[1])
     assert body["action"] == "keep" and len(body["file_ids"]) == 2
+    page.wait(f"![...document.querySelectorAll({BOXES!r})].some(b => b.checked)")  # (they are unticked when the server has answered)
     page.click(BOXES, 1)
     press(page, "f")
     page.wait("window.__calls.some(c => c[0].includes('/api/favorites'))")

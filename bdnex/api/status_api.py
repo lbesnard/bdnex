@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
+from typing import Optional
+
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -9,6 +13,26 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from bdnex.api.context import Context, MAX_LIMIT
 from bdnex.api.jobs import progress_of
 from bdnex.library import browse, journal, Library
+
+
+LOW_DISK_BYTES = 20 * 1024 ** 3
+
+
+def low_disk(free: int, total: int) -> bool:
+    """Is the disk nearly full? Under 20 GB free; on a small disk, under 5% of it. (5% alone would be 600 GB on a 12 TB disk.)"""
+    return free < min(LOW_DISK_BYTES, total // 20)
+
+
+def trash_warning(settings, files: int, size: int) -> Optional[dict[str, int]]:
+    """``{"free": bytes, "size": bytes}`` when the disk of the trash is nearly full and emptying the trash would help, else ``None``."""
+    folder = Path(settings.trash_path)
+    if not files or not folder.exists():  # (no folder: a disk that is not mounted; another disk's room would be wrong)
+        return None
+    try:
+        usage = shutil.disk_usage(folder)
+    except OSError:
+        return None
+    return {"free": usage.free, "size": size} if low_disk(usage.free, usage.total) else None
 
 
 def router(ctx: Context) -> APIRouter:
@@ -66,6 +90,7 @@ def router(ctx: Context) -> APIRouter:
                     f"SELECT (year / 10) * 10 AS decade, COUNT(*) FROM albums WHERE year IS NOT NULL AND id NOT IN ({lib.WISHED}) GROUP BY decade ORDER BY decade")},
                 "review": count(f"SELECT COUNT(*) FROM files f WHERE f.review IS NOT NULL AND NOT {browse.CONFIRMED_SQL}"),
                 "trash": count("SELECT COUNT(*) FROM trash"),
+                "trash_size": count("SELECT COALESCE(SUM(size), 0) FROM trash"),
                 "partial": count(f"SELECT COUNT(*) FROM albums WHERE COALESCE(json_extract(extra, '$.partial'), 0) = 1 AND id NOT IN ({lib.WISHED})"),
                 "with_cover": count(f"SELECT COUNT(*) FROM albums WHERE cover_file IS NOT NULL AND id NOT IN ({lib.WISHED})"),
                 **journal.status(lib),
@@ -75,6 +100,7 @@ def router(ctx: Context) -> APIRouter:
         return {
             **kept,
             "collection": settings.collection_path,
+            "trash_warning": trash_warning(settings, kept["trash"], kept["trash_size"]),  # asked every time: the room left changes without the library changing
             "album_list": int(lib.get_meta("sitemap_albums") or 0),  # albums in the downloaded list (`init`): 0 = not downloaded yet; read every time, a download does not change the library
             "sources": [{"name": src.alias, "path": src.folder, "mode": src.mode} for src in settings.import_.sources],
             "allow_changes": allow_changes, "busy": jobs.busy(None), "queued": jobs.queued(None), "running": [{"id": j.id, "label": j.label, "started": j.started, "last": next((ln.strip() for ln in reversed(j.lines) if ln.strip()), ""), "progress": progress_of(j), "asking": bool(j.question)} for j in jobs.jobs.values() if j.status == "running"][:3], "waiting": jobs.waiting(), "login_required": bool(password), "build": build,

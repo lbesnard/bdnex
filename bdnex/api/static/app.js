@@ -827,6 +827,7 @@ const VIEWS = {
     render(...header("Trash", "Files that were replaced or removed wait here, in " + data.folder + ". Restore one, or delete them for good."),
       el("div", { class: "tiles" }, figure(data.count, data.count === 1 ? "file in the trash" : "files in the trash"),
         figure(data.size ? size(data.size) : "0", "taken by the trash"), figure(data.free == null ? "?" : size(data.free), "free on its disk")),
+      app.overview && app.overview.trash_warning ? el("div", { class: "panel disk-low-note", role: "alert" }, "\u25B2 " + trashWarning(app.overview.trash_warning)) : null,
       canChange() && data.items.length ? el("div", { class: "row" }, el("button", { class: "danger", type: "button", onclick: () => empty(0) }, "Empty the trash…"),
         el("span", { class: "hint" }, "or only what was trashed more than"), days, el("span", { class: "hint" }, "days ago"),
         el("button", { type: "button", onclick: () => empty(Math.max(1, Number(days.value) || 30)) }, "Delete those…")) : null,
@@ -1568,12 +1569,13 @@ async function refreshBadge() {
   badgeBusy = true;
   let overview;
   try { overview = await api("/api/overview"); } catch (e) { return; } finally { badgeBusy = false; }
-  const key = o => o && JSON.stringify([o.review, o.trash, o.busy, (o.running || []).map(j => j.progress), o.allow_changes, o.watch && o.watch.enabled, o.undo && o.undo.id, o.redo && o.redo.id]);
+  const key = o => o && JSON.stringify([o.review, o.trash, !!o.trash_warning, o.busy, (o.running || []).map(j => j.progress), o.allow_changes, o.watch && o.watch.enabled, o.undo && o.undo.id, o.redo && o.redo.id]);
   const before = key(app.overview);
   app.overview = overview;
   if (before !== key(overview)) { drawNav(); drawMode(); }
   drawWaiting();
 }
+const trashWarning = w => `The disk is nearly full: ${size(w.free)} free. The trash holds ${size(w.size)}.`;
 function drawNav() {
   const here = ((location.hash.slice(2).split("?")[0] || "overview").split("/")[0]).replace("albums", "library");
   $("#nav").replaceChildren(el("div", { class: "nav-extras" },
@@ -1583,7 +1585,8 @@ function drawNav() {
       "◐ Theme: " + ({ light: "day", dark: "night" }[(() => { try { return localStorage.getItem("bdnex.theme"); } catch (e) { return null; } })()] || "system")),
     ...(app.overview && app.overview.login_required ? [el("button", { type: "button", class: "nav-extra", onclick: logout }, "⎋ Log out")] : [])),
     ...Object.entries(VIEWS).filter(([id]) => !MENU_VIEWS.includes(id)).map(([id, v]) => el("a", { href: "#/" + id, "aria-current": id === here ? "page" : null },
-    el("span", {}, v.icon), v.name, app.overview && (id === "review" || id === "trash") && app.overview[id] ? el("span", { class: "count" }, app.overview[id]) : null)),
+    el("span", {}, v.icon), v.name, id === "trash" && app.overview && app.overview.trash_warning ? el("span", { class: "disk-low", role: "img", "aria-label": "the disk is nearly full", title: trashWarning(app.overview.trash_warning) }, "\u25B2") : null,
+      app.overview && (id === "review" || id === "trash") && app.overview[id] ? el("span", { class: "count" }, app.overview[id]) : null)),
   );  // (on a phone the theme switch and Log out are the first line of this menu: the bar keeps undo and redo)
 }
 // A question can wait for hours: say so in the tab title, in a banner on every page, and (if allowed) as a notification.
