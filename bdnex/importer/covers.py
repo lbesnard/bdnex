@@ -219,13 +219,14 @@ _NATIVE_STDERR = threading.Lock()
 def quiet_native_stderr():
     """The JPEG library inside OpenCV writes ``Corrupt JPEG data: 1 extraneous bytes before marker 0xdb`` straight to the process's
     stderr, in the middle of a progress bar, once per picture that has a harmless flaw. Catch what is written while a picture is
-    decoded and keep it for ``-vv`` (the picture is decoded anyway)."""
+    decoded and keep it for ``-vv`` (the picture is decoded anyway). What was said is also in the list the block gives (``as said``), once it ends."""
+    said: list[str] = []
     with _NATIVE_STDERR:
         fd = 2  # the C library's stderr, whatever sys.stderr is
         try:
             saved = os.dup(fd)
         except OSError:  # no stderr at all (a daemon): nothing to catch
-            yield
+            yield said
             return
         with tempfile.TemporaryFile() as sink:
             try:
@@ -234,13 +235,14 @@ def quiet_native_stderr():
                 pass
             os.dup2(sink.fileno(), fd)
             try:
-                yield
+                yield said
             finally:
                 os.dup2(saved, fd)
                 os.close(saved)
                 sink.seek(0)
                 text = sink.read().decode("utf-8", errors="replace").strip()
                 if text:
+                    said.extend(sorted(set(text.splitlines())))
                     logger.debug("the image library said: " + " | ".join(sorted(set(text.splitlines()))))
 
 

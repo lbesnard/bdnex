@@ -227,12 +227,13 @@ class Stopped(Exception):
     """The caller asked a long calculation to stop (nobody waits for it any more): nothing more is worked out."""
 
 
-def plan(library, settings, only: Optional[set[int]] = None, files: Optional[list[int]] = None, stop=None) -> dict[int, str]:
+def plan(library, settings, only: Optional[set[int]] = None, files: Optional[list[int]] = None, stop=None, refused: Optional[dict[int, str]] = None) -> dict[int, str]:
     """``{file id: where `bdnex move` would put it}``, relative to the collection and with the extension it would have. Offline and read-only;
     a file the template refuses or that needs a question (a missing field) is left out. ``only``: the album ids to work out (after an edit);
     ``files``: just these file ids (the rows of a page: a few milliseconds, so a page never waits for the plan of the whole library).
-    ``stop``: called now and then; when it says yes, :class:`Stopped` is raised (stopping must not wait for the whole plan)."""
-    from bdnex.organizer.organizer import FileResult, Organizer, _Deferring
+    ``stop``: called now and then; when it says yes, :class:`Stopped` is raised (stopping must not wait for the whole plan).
+    ``refused``: filled with ``{file id: why}`` for each file left out, so that an empty *Would go to* can say why."""
+    from bdnex.organizer.organizer import Deferred, FileResult, Organizer, _Deferring
 
     organizer = Organizer(library, settings, prompter=_Deferring(), pretend=True)
     root = str(settings.require_collection())
@@ -252,9 +253,15 @@ def plan(library, settings, only: Optional[set[int]] = None, files: Optional[lis
             continue
         try:
             dest = organizer._destination(library._resolve(row["path"]), row["format"] or "cbz", row["album_id"], "move", bool(row["spare"]))
+        except Deferred:
+            if refused is not None:
+                refused[row["id"]] = "bdnex would have to ask you something to place it (a value its path needs is missing)"
+            continue
         except Exception:
             continue
         if isinstance(dest, FileResult) or not isinstance(dest, str):
+            if refused is not None and isinstance(dest, FileResult) and dest.note:
+                refused[row["id"]] = dest.note
             continue
         found[row["id"]] = os.path.relpath(dest, root) if dest.startswith(root) else dest
     return found
@@ -313,12 +320,14 @@ def fill_destinations(library, settings, rows) -> None:
     missing = [row for row in rows if row.album_id is not None and not row.dest and row.file_id is not None]
     if not missing:
         return
+    why: dict[int, str] = {}
     try:
-        found = plan(library, settings, files=[row.file_id for row in missing])
+        found = plan(library, settings, files=[row.file_id for row in missing], refused=why)
     except Exception:  # (a help: no collection_path, a template that asks something)
         return
     for row in missing:
         row.dest = found.get(row.file_id, "")
+        row.dest_why = "" if row.dest else why.get(row.file_id, "")
 
 
 def _planned_rows(library, ids: list[int], planned: dict[int, str], limit: int, offset: int = 0, strong: float = 90.0) -> Batch:

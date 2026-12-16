@@ -193,3 +193,20 @@ def test_a_run_also_lists_what_it_put_in_the_holding_folder(env):
     mid = calendar.timegm(_t.strptime("2026-12-05 18:35:30", "%Y-%m-%d %H:%M:%S"))
     assert sum(n for _, n in browse.facets(lib, scope=f"run:{mid - 20}:{mid + 20}|_unsorted")["Format"]) == 1
     assert sum(n for _, n in browse.facets(lib, scope=f"run:{mid + 600}:{mid + 700}|_unsorted")["Format"]) == 0
+
+
+def test_a_file_the_template_refuses_says_why_instead_of_an_empty_would_go_to(env):
+    from bdnex.library import editions
+
+    settings, lib, files = env
+    first = lib.get_file(settings.require_collection() / "Series/Nains/1.cbz")
+    other = lib.get_file(settings.require_collection() / "Series/Nains/2 bis.cbz")
+    lib.conn.execute("UPDATE albums SET extra = ? WHERE id = ?", ('{"editions": [{"id": "1", "label": "Tome 1", "badge": "EO"}, {"id": "2", "label": "Tome 1 b", "badge": "X"}]}', first["album_id"]))
+    lib.conn.execute("UPDATE files SET album_id = ?, spare = 0, edition = '2' WHERE id = ?", (first["album_id"], other["id"]))
+    lib.conn.execute("UPDATE files SET edition = '1' WHERE id = ?", (first["id"],))
+    lib.conn.commit()
+    settings.paths.series = "BD/$series/$series - T$volume:02"  # (no $edition: two editions get one name)
+    rows = browse.rows_for_many(lib, settings, [("folder", "Series/Nains")])
+    browse.fill_destinations(lib, settings, list(rows))
+    refused = [r for r in rows if r.dest_why]
+    assert refused and all(not r.dest and "same name" in r.dest_why for r in refused)

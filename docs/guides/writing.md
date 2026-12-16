@@ -182,6 +182,8 @@ and `--pretend` never ask (`--force` leaves it, `--pretend` says you would be as
 
 On the web page, the card of a damaged file in the Library has a **Try to repair…** button: its window is the repair task for that one file, **Preview** first (it reads the pages and says whether every one can be recovered, and names the pages whose checksum was wrong; nothing is changed), then **Run for real**. A file with a page that can not be read is left as it is and marked to be downloaded again.
 
+**What the repair says about a page it keeps.** A page whose checksum was wrong but whose data is complete is kept as it came, and the preview and the result say what is known about it. *Only its stored checksum is damaged* (it differs from the page's by a bit or two: the checksum field is damaged, the page is intact) and *N extra bytes after the end of the picture; without them the checksum matches* (the picture is intact) are shown facts. *The picture decoder reports…* and *nothing explains it, look at this page* mean you should look at it: a decoder does not notice most flipped bits (9 out of 10 in a test), so a page is never called fine unless it was shown to be.
+
 **A repair never drops a page.** It works only when every page the archive lists can be recovered. The pages are
 read from the archive's own list (a ZIP keeps each page's size and CRC-32 in a directory at its end, a RAR in the
 header of each page; neither keeps an MD5), so a page is *good* when its data matches that CRC, *repairable* when

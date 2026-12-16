@@ -7,11 +7,12 @@ import os
 import posixpath
 import zipfile
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 
 from bdnex import rartool
+from bdnex.organizer import pagecheck
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp")
 STORED_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".gif")  # already compressed: do not deflate again
@@ -463,6 +464,7 @@ class LenientRead:
     comicinfo: Optional[bytes]
     repaired: list[str]  # members whose checksum was wrong but whose data is complete and decodable
     lost: list[str]  # members that could not be recovered (with the reason)
+    verdicts: dict = field(default_factory=dict)  # repaired member -> (kind, what to say): see ``pagecheck.verdict``
 
     @property
     def ok(self) -> bool:
@@ -533,6 +535,7 @@ def _lenient_zip(path: str) -> LenientRead:
                     result.lost.append(f"{info.filename}: data damaged beyond the checksum")
                     continue
                 repaired = True
+                result.verdicts[info.filename] = pagecheck.verdict(info.filename, data, info.CRC)
             except (zlib.error, EOFError, NotImplementedError, RuntimeError) as err:
                 result.lost.append(f"{info.filename}: data damaged ({err})")
                 continue
