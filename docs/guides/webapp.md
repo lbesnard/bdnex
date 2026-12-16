@@ -38,13 +38,15 @@ bar and a **Skip**, and the **Set up your library…** card on the Overview open
 A link can carry a search (`#/library?q=series:nains`, `#/series?name=nains`), so you can bookmark it. **← →** under the logo are the
 browser's back and forward (Alt+Left and Alt+Right too). The arrow on the edge of the menu hides it.
 
-## See your folders as they will be after a move
+## The physical library and the virtual library
 
-Above the Library's list, switch from **Table** to **After the move**: the same selection, drawn as the folders `Write, convert and move` would make. Open a folder to see what is in it,
-how many files would move or be renamed, which folders would be new, and where each file comes from. Files that can not be placed are listed first, with the reason.
+The first buttons above the Library's list switch between the **Physical library** (your files as they are on the disk) and the **Virtual library** (the same files as they will be
+after `Write, convert and move`). It is the same table, with the same columns, ticks and actions; in the virtual library the **File** column is the new name over its new folder, the list is in the
+order of the new paths, and hovering a file says where it is now. Files that can not be placed are at the end, with the reason.
 
-It follows what you have selected: the whole library, a folder of the tree, filters, a search, or the files you ticked. A click on a file opens its card, so a destination that looks wrong can be
-fixed there and the tree is drawn again. It is a preview: nothing is moved. The first time takes a few seconds on a big collection; after that the answer is kept until something changes.
+Folders, filters and the search narrow both. It is a preview: nothing is moved. The first time takes a few seconds on a big collection; after that the answer is kept until something changes.
+
+In any table of the page the header stays in view as you scroll down, and **Shift + mouse wheel** scrolls a wide table sideways.
 
 ## The Library
 

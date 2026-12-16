@@ -2067,3 +2067,48 @@ $("#go-forward").addEventListener("click", () => history.forward());
   if (document.readyState !== "complete") await new Promise(done => window.addEventListener("load", done, { once: true }));
   drawNav(); drawMode(); route();
 })();
+
+// ---------------------------------------------------------------- every table of a page
+// Its header stays in view while the rows scroll under it (below whatever already sticks at the top of the window), and Shift + the mouse wheel
+// scrolls a wide table sideways, as two fingers on a trackpad do.
+(() => {
+  const view = document.querySelector("#view");
+  if (!view) return;
+  const covered = () => {  // how far down the window the sticky bars reach
+    let top = 0;
+    for (const bar of document.querySelectorAll(".lib-bar, .dup-bar, .side, .work-slot")) {
+      const box = bar.getBoundingClientRect();
+      if (!box.height || box.width < window.innerWidth / 3 || getComputedStyle(bar).position !== "sticky") continue;
+      if (box.top <= 60 && box.bottom > top && box.height < window.innerHeight / 2) top = box.bottom;
+    }
+    return top;
+  };
+  let asked = false;
+  const place = () => {
+    asked = false;
+    let top = null;
+    for (const table of view.querySelectorAll("table")) {
+      const head = table.tHead;
+      if (!head || table.closest("dialog")) continue;
+      const box = table.getBoundingClientRect();
+      if (top === null) top = covered();
+      const y = Math.round(Math.min(top - box.top, box.height - head.offsetHeight * 2));
+      if (box.height && y > 0) { head.style.setProperty("--head-y", y + "px"); head.classList.add("head-follows"); }
+      else if (head.classList.contains("head-follows")) { head.classList.remove("head-follows"); head.style.removeProperty("--head-y"); }
+    }
+  };
+  const later = () => { if (!asked) { asked = true; requestAnimationFrame(place); } };
+  window.addEventListener("scroll", later, { passive: true });
+  window.addEventListener("resize", later);
+  new MutationObserver(later).observe(view, { childList: true, subtree: true });
+  document.addEventListener("wheel", e => {
+    if (!e.shiftKey || e.ctrlKey || e.defaultPrevented) return;
+    for (let box = e.target instanceof Element ? e.target : null; box; box = box.parentElement) {
+      if (box.scrollWidth <= box.clientWidth + 1 || !/auto|scroll/.test(getComputedStyle(box).overflowX)) continue;
+      if (!box.querySelector("table") && !box.closest("table")) return;
+      const step = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? box.clientWidth : 1);
+      box.scrollLeft += step; e.preventDefault();
+      return;
+    }
+  }, { passive: false });
+})();

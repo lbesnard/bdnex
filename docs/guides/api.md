@@ -136,7 +136,7 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | `/api/fields` | the fields a query can use, each with its kind and a line of help (`bdnex ls --fields`) |
 | `/api/health` | version, schema, whether a token or a login is required |
 | `/api/overview` | the counts and state the front page shows, the running tasks (`running`: id, label, last line, and `progress` such as `12/38` when the task counts its files), whether changes are allowed, and `album_list` (the albums of the downloaded list: 0 until `init` ran; the first-run window reads it) |
-| `POST /api/browse/after` | one folder of the collection as it would be after `bdnex move`, for a selection (`folder`, `facet`, `q`, `scope`, or `file_ids`): the folders below `at` with how many files and how many of them would move, its files, and the files that can not be placed, with why. Changes nothing; `offset` continues a long folder |
+| `GET /api/browse/files?virtual=true` | the same files as they will be after `bdnex move`: in the order of their new paths, each with `dest` (the new path, or `dest_why`), `now` and `moving`, plus how many are `moving` and how many are `unplaced`. Changes nothing |
 ||||||| 2ff0f63
 | `/api/collection` | the collection folder, for the first run: `path`, `exists`, `comics` (how many CBZ, CBR and PDF files are under it) and `config` (the file that sets it) |
 | `/api/series/{id}` | one series, volume by volume: owned or missing, with each album's `rating` and `votes` |

@@ -345,6 +345,17 @@ def fill_destinations(library, settings, rows) -> None:
 def _planned_rows(library, ids: list[int], planned: dict[int, str], limit: int, offset: int = 0, strong: float = 90.0) -> Batch:
     """The files at ``ids``, in the order of where a move would put them (``limit`` of them from ``offset``)."""
     ids = sorted(ids, key=lambda i: planned[i].casefold())
+    return _page_of(library, ids, planned, limit, offset, strong)
+
+
+def virtual_rows(library, ids: list[int], planned: dict[int, str], paths: dict[int, str], limit: int, offset: int = 0, desc: bool = False, strong: float = 90.0) -> Batch:
+    """The files at ``ids`` as the virtual library lists them: by where a move would put them, then those it can not place, by where they are."""
+    placed = sorted((i for i in ids if i in planned), key=lambda i: (planned[i].casefold(), i), reverse=desc)
+    rest = sorted((i for i in ids if i not in planned), key=lambda i: (paths.get(i, "").casefold(), i))
+    return _page_of(library, placed + rest, planned, limit, offset, strong)
+
+
+def _page_of(library, ids: list[int], planned: dict[int, str], limit: int, offset: int, strong: float) -> Batch:
     page = ids[offset:offset + limit]
     rows = []
     for start in range(0, len(page), 500):
