@@ -14,12 +14,19 @@ from __future__ import annotations
 import collections
 import faulthandler
 import hashlib
+import logging
 import multiprocessing
 import os
+import signal
 import tempfile
+import threading
 from typing import Callable, Iterable, Iterator, Optional, Union
 
 from bdnex.importer.matching import Match, find_matches
+
+logger = logging.getLogger(__name__)
+
+CLOSE_SECONDS = 10.0  # what stopping the workers may take before it is taken for stuck (it takes milliseconds)
 
 MIN_PARALLEL = 8  # fewer files than this: a pool costs more than it saves
 WORKER_TIMEOUT = 900  # seconds a worker may take for one file (reading and hashing a PDF of hundreds of MB, on a slow disk, is minutes)
@@ -294,6 +301,35 @@ def _one_by_one(source, paths, side, side_results) -> Iterator[tuple[str, Union[
             yield path, found
 
 
+def _close(pool) -> None:
+    """Stop the workers, and never wait for them forever.
+
+    ``Pool.terminate()`` first takes the lock of the task queue. An idle worker holds that lock while it waits for work, so a worker that was
+    killed (out of memory, most often) took it with it, and ``terminate`` waits for good: an import that had matched all its files then "ran" for
+    ten hours, and a wait for a lock is not something Cancel can interrupt. So it is stopped from a thread, and a lock that does not come free is freed."""
+    workers = list(getattr(pool, "_pool", None) or [])
+    stopping = threading.Thread(target=pool.terminate, name="bdnex-pool-close", daemon=True)
+    stopping.start()
+    stopping.join(CLOSE_SECONDS)
+    if not stopping.is_alive():
+        return
+    logger.warning("the matching workers did not stop (one of them was killed, out of memory?): freeing what it held")
+    for worker in workers:
+        if worker.exitcode is None and worker.pid:
+            try:
+                os.kill(worker.pid, signal.SIGKILL)
+            except OSError:
+                pass
+    for queue, lock in (("_inqueue", "_rlock"), ("_outqueue", "_wlock")):
+        try:
+            getattr(getattr(pool, queue), lock).release()
+        except (AttributeError, ValueError):  # it was not held
+            pass
+    stopping.join(CLOSE_SECONDS)
+    if stopping.is_alive():  # whatever else it waits for, the import does not wait with it
+        logger.warning("the matching workers still did not stop; going on without them")
+
+
 def _served_by(pool, paths, lookahead, side, side_results) -> Iterator[tuple[str, Union[list[Match], Exception]]]:
     global _SOURCE, _SIDE
     try:
@@ -335,5 +371,5 @@ def _served_by(pool, paths, lookahead, side, side_results) -> Iterator[tuple[str
             except Exception as err:
                 yield path, err
     finally:
-        pool.terminate()
+        _close(pool)
         _SOURCE = _SIDE = None
