@@ -324,7 +324,7 @@ def test_a_slow_request_and_a_task_are_logged_as_warnings_so_docker_logs_shows_t
             time.sleep(0.05)
     messages = [r.getMessage() for r in caplog.records]
     assert any(m.startswith("task started:") and "Say hello" in m for m in messages)
-    assert any(m.startswith(("task done:", "task failed:")) and "Say hello" in m and "after giving back what is free" in m and "Python objects alive" in m and "malloc in use" in m and "Python blocks" in m for m in messages)
+    assert any(m.startswith(("task done:", "task failed:")) and "Say hello" in m and "after giving back what is free" in m and "malloc in use" in m and "Python blocks" in m for m in messages)
 
 
 def test_requests_and_the_output_of_tasks_are_logged_and_a_task_keeps_the_servers_log_setup(env, caplog, monkeypatch):
@@ -427,8 +427,8 @@ def test_giving_memory_back_hands_a_freed_heap_to_the_system():
     junk = [bytearray(1000) for _ in range(150_000)]  # ~150 MB in many small pieces: what a parsed page leaves behind
     grown = process_bytes()
     del junk
-    kept, alive, in_use, blocks = give_back_memory()
-    assert kept and alive > 0 and in_use > 0 and blocks > 0
+    kept, in_use, blocks = give_back_memory()
+    assert kept and in_use > 0 and blocks > 0
     assert kept < grown - (50 << 20)
 
 
@@ -516,36 +516,20 @@ def test_malloc_in_use_follows_what_is_held_not_the_size_of_the_process():
     assert rose > 30 << 20 and fell > 30 << 20  # (the 40 MB: up when held, down when given back)
 
 
-def test_the_task_end_line_splits_malloc_into_big_blocks_and_says_which_kinds_of_object_grew(env, caplog):
+def test_the_task_end_line_splits_malloc_into_big_blocks(env, caplog):
     import time
 
     from bdnex.api.jobs import JobManager
-    from bdnex.formatting import malloc_in_big_blocks, object_growth
 
-    settings, book, album = env
-    kept = []
-
-    def work(out):
-        kept.extend([n] for n in range(5000))  # a task that leaves 5,000 lists behind (a dict of numbers is not tracked by the collector)
-        out.write("hi\n")
-
-    manager = JobManager(settings)
+    manager = JobManager(env[0])
     with caplog.at_level("WARNING", logger="bdnex.api"):
-        for label, task in (("First", lambda out: out.write("hi\n")), ("Second", work)):
-            manager.submit(label, task)
-            for _ in range(3000):
-                if any(r.getMessage().startswith(("task done", "task failed")) and label in r.getMessage() for r in caplog.records):
-                    break
-                time.sleep(0.02)
-        for _ in range(3000):  # (the line about the kinds that grew comes just after "task done")
-            if any("Python objects that grew" in r.getMessage() for r in caplog.records):
+        manager.submit("First", lambda out: out.write("hi\n"))
+        for _ in range(3000):
+            if any(r.getMessage().startswith(("task done", "task failed")) for r in caplog.records):
                 break
             time.sleep(0.02)
     messages = [r.getMessage() for r in caplog.records]
     assert any("big blocks" in m and "Python blocks" in m for m in messages if m.startswith("task done"))
-    # (the first task had nothing to compare with; which kind grows most depends on what the process held before, so any kind named will do)
-    assert any(m.startswith("  Python objects that grew since the task before:") and re.search(r"\w \+[\d,]+", m) for m in messages)
-    assert malloc_in_big_blocks()[1] >= 0 and object_growth() is not None and kept
 
 
 def test_an_unattended_move_sends_the_converted_original_to_the_trash():
