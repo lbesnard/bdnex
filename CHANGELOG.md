@@ -24,6 +24,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- `bdnex export FILE.tar.gz`: the album list, the downloaded album pages and covers in one file, with nothing about your collection, for someone to start from without fetching them.
+- `bdnex reset` also forgets the Undo history, the duplicates you decided and the folders you marked as fine.
 - More than 100 albums can be added to the wishlist in one go, such as a whole year of BDGest Tops (it failed with `[object Object]`).
 - Adding albums to the wishlist while a task runs waits in the queue and says so (the button could do nothing, or fail after 30 seconds), and their pages and covers are read once they are added.
 - The Imports page has the Library's *Folders and filters*, in the physical and the virtual library, with the folders and counts of the files it lists.

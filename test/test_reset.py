@@ -61,6 +61,21 @@ def test_reset_forgets_every_record_of_the_collection_the_trash_the_undo_journal
     assert lib.cache_get("b", "sitemap", "https://x/albums_1.xml") == b"<urlset/>"  # the downloads stay
 
 
+def test_reset_forgets_the_undo_history_and_what_was_decided_about_its_files(make_cbz):
+    lib = Library(":memory:")
+    filled(lib, make_cbz)
+    with lib.conn:
+        lib.conn.execute("INSERT INTO undo_log(label, ops) VALUES ('Link 3 files to their albums', x'00')")
+    for key in ("dupes.resolved", "folders.fine", "import_aborted"):
+        lib.set_meta(key, "{}")
+    lib.set_meta("sitemap_albums", "12")
+    assert lib.reset(apply=False)["undo_log"] == 1
+    lib.reset()
+    assert lib.conn.execute("SELECT COUNT(*) FROM undo_log").fetchone()[0] == 0
+    assert [lib.get_meta(k) for k in ("dupes.resolved", "folders.fine", "import_aborted")] == [None, None, None]
+    assert lib.get_meta("sitemap_albums") == "12"
+
+
 def test_the_library_is_usable_after_a_reset(make_cbz):
     lib = Library(":memory:")
     filled(lib, make_cbz)

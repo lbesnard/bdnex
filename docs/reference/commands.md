@@ -703,6 +703,38 @@ Examples:
   bdnex backup --restore bdnex-20261207-013005.sqlite.gz  put the library back as that copy has it (it asks first)
 ```
 
+### `bdnex export`
+
+A .tar.gz to give to someone else: the downloaded album pages and covers, nothing about your collection.
+
+```text
+usage: bdnex export [-h] [--no-covers] [-n] FILE.tar.gz
+
+``bdnex export``: a .tar.gz to give to someone else, with the albums' information
+bdnex downloaded and nothing about your collection.
+
+positional arguments:
+  FILE.tar.gz    the file to make (a file that exists is not written over)
+
+options:
+  -h, --help     show this help message and exit
+  --no-covers    leave the covers out: a smaller file, but whoever uses it downloads
+                 them as they import
+  -n, --pretend  show what would be in it; change nothing
+
+In the file: the album list, the album and series pages and the covers that were
+downloaded from Bédéthèque, so that someone else can import their comics without
+fetching them. Not in it: your files and their paths, your albums, edits, marks,
+wishlist, history, settings, keys, or the pictures of your files' pages. Your library
+is only read. The pages you downloaded are mostly those of albums you own, so the file
+does hint at what you have.
+
+Examples:
+  bdnex export bootstrap.tar.gz              the album list, the downloaded pages and covers, in one file to give to someone
+  bdnex export bootstrap.tar.gz --no-covers  the same without the covers: much smaller
+  bdnex export bootstrap.tar.gz -n           say how many pages and covers would be in it, and write nothing
+```
+
 ### `bdnex update`
 
 Read the files again after another tool changed them (the opposite of write).
