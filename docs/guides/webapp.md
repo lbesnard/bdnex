@@ -48,6 +48,9 @@ Folders, filters and the search narrow both. It is a preview: nothing is moved. 
 
 In any table of the page the header stays in view as you scroll down, and **Shift + mouse wheel** scrolls a wide table sideways.
 
+Where every file goes is worked out when `bdnex serve` starts and again every half hour if the library changed, so the virtual library opens at once. Right after a change it shows
+the last answer, says *Updating after a change…* and refreshes by itself.
+
 ## The Library
 
 **Folders and filters** on the left, **files** on the right. A folder is coloured by what it needs: {green}`green` you confirmed it, {cyan}`cyan` matched automatically,
