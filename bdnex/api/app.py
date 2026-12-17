@@ -25,6 +25,7 @@ from bdnex.api.backup_keeper import BackupKeeper
 from bdnex.api.context import MAX_BODY, STATIC, Context, bare_name
 from bdnex.api.history import History
 from bdnex.api.jobs import JobManager
+from bdnex.api.plan_keeper import PlanKeeper
 from bdnex.api.watch import Watcher
 from bdnex.config import Settings
 from bdnex.formatting import mebibytes, process_bytes, process_memory
@@ -65,6 +66,9 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     keeper = BackupKeeper(settings)
     app.router.on_startup.append(keeper.start)  # copies of the library file now and then (`backup.*`; not for a test client)
     app.router.on_shutdown.append(keeper.stop)
+    planner = PlanKeeper(settings, jobs)
+    app.router.on_startup.append(planner.start)  # the virtual library is ready before it is opened (not for a test client)
+    app.router.on_shutdown.append(planner.stop)
 
     ctx = Context(settings=settings, jobs=jobs, watcher=watcher, history=history, token=token, password=password, username=username,
                   allow_changes=allow_changes, version=__version__, build=build)

@@ -74,7 +74,7 @@ class CheckCache:
         began = self.clock()
         try:
             with Library.for_settings(settings, readonly=True) as lib:
-                found = folders.to_check(lib, browse.plan(lib, settings))
+                found = folders.to_check(lib, PLAN.fresh(lib, settings)[0])  # (the same plan as the virtual library's)
             with self.lock:
                 self.checks, self.stamp, self.known = found, stamp, True
                 self.version += 1
@@ -145,21 +145,78 @@ class StampCache:
 
 ANSWERS = StampCache()
 
-_PLANNING = threading.Lock()  # one plan of the whole library at a time: two folders opened at once wait for the same one
+class PlanCache:
+    """Where a move puts every file of the library: ``(planned, why not)``, seconds of CPU on a big collection, so it is kept.
+
+    It is out of date as soon as the library file changes. Who can live with the last answer for a moment (the virtual library: ``stale_ok``)
+    gets it at once and a new one is worked out in a thread; who can not waits for the new one. It is never patched for one album: where a
+    file goes can depend on the others (two editions that share a name)."""
+
+    MIN_GAP = CheckCache.MIN_GAP          # as for the folders to check: an import commits all the time, and the server has other things to do
+    WAIT_FACTOR = CheckCache.WAIT_FACTOR
+
+    def __init__(self, clock=time.monotonic) -> None:
+        self.lock = threading.Lock()
+        self.working = threading.Lock()  # one plan of the whole library at a time: a second asker waits for the same one
+        self.clock = clock
+        self.key: Any = None
+        self.stamp: Optional[tuple] = None  # None: what is kept is already out of date
+        self.value: Optional[tuple] = None
+        self.running = False
+        self.finished = -self.MIN_GAP
+        self.took = 0.0
+
+    @staticmethod
+    def key_of(settings) -> str:
+        return json.dumps([str(settings.library_path), settings.collection_path, settings.paths.model_dump(), settings.write.model_dump(),
+                           settings.duplicates.model_dump()], sort_keys=True, default=str)
+
+    def fresh(self, lib: Library, settings) -> tuple:
+        key = self.key_of(settings)
+        with self.working:
+            stamp = CheckCache.stamp_of(settings)  # read before the work: a write during it leaves a stamp that is already old
+            with self.lock:
+                if self.value is not None and self.key == key and stamp is not None and self.stamp == stamp:
+                    return self.value
+            began = self.clock()
+            refused: dict[int, str] = {}
+            value = (browse.plan(lib, settings, refused=refused), refused)
+            newest = max((part[0] for part in (stamp or ())[1:] if part), default=0)
+            settled = stamp is not None and time.time_ns() - newest > StampCache.SETTLED
+            with self.lock:
+                self.key, self.value, self.stamp = key, value, stamp if settled else None
+                self.finished = self.clock()
+                self.took = self.finished - began
+            return value
+
+    def work(self, settings) -> None:
+        try:
+            with Library.for_settings(settings, readonly=True) as lib:
+                self.fresh(lib, settings)
+        except Exception as err:  # (the last answer stays; the next request tries again)
+            logging.getLogger(__name__).info("the virtual library could not be worked out: %s", err)
+        finally:
+            with self.lock:
+                self.running = False
+                self.finished = self.clock()
+
+    def get(self, lib: Library, settings) -> tuple[tuple, bool]:
+        """``((planned, why not), whether that is up to date)``, without waiting when there is anything to show."""
+        stamp = CheckCache.stamp_of(settings)
+        start = False
+        with self.lock:
+            kept = self.value if self.key == self.key_of(settings) else None
+            current = kept is not None and stamp is not None and self.stamp == stamp
+            if kept is not None and not current and not self.running and self.clock() - self.finished >= max(self.MIN_GAP, self.WAIT_FACTOR * self.took):
+                self.running = start = True
+        if kept is None:
+            return self.fresh(lib, settings), True
+        if start:
+            threading.Thread(target=self.work, args=(settings,), name="bdnex-virtual", daemon=True).start()
+        return kept, current
 
 
-def whole_plan(lib: Library, settings) -> tuple[dict[int, str], dict[int, str], dict[int, str]]:
-    """The virtual library: ``(where a move puts every file, why for those it can not place, where every file is now)``. Kept until the library or the settings that
-    name files change. It is never patched for one album: where a file goes can depend on the others (two editions that share a name)."""
-    named = json.dumps([settings.collection_path, settings.paths.model_dump(), settings.write.model_dump(), settings.duplicates.model_dump()], sort_keys=True, default=str)
-
-    def compute():
-        refused: dict[int, str] = {}
-        planned = browse.plan(lib, settings, refused=refused)
-        return planned, refused, {row[0]: row[1] for row in lib.conn.execute("SELECT id, path FROM files")}
-
-    with _PLANNING:
-        return ANSWERS.get(settings, ("after-the-move", named), compute)
+PLAN = PlanCache()
 
 
 def tree(library: Library, strong: float, checks: Optional[dict[str, dict]] = None, ready: bool = True) -> dict[str, Any]:
@@ -377,13 +434,15 @@ def router(ctx: Context) -> APIRouter:
                      virtual: bool = Query(False, description="the files as they will be after `bdnex move`: in the order of their new paths, each with `dest`, `now` and `moving`"),
                      limit: int = Query(100, ge=1, le=max_limit), offset: int = Query(0, ge=0), lib: Library = Depends(library)):
         selections = [("folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
-        planned, refused, paths = whole_plan(lib, settings) if virtual else (None, {}, {})
-        counts = {}
+        planned, refused, paths, counts = None, {}, {}, {}
+        if virtual:
+            (planned, refused), current = PLAN.get(lib, settings)
+            paths = {row[0]: row[1] for row in lib.conn.execute("SELECT id, path FROM files")}  # where they are is never out of date
         try:
             if virtual:
                 ids = browse.rows_for_many(lib, settings, selections, ids_only=True)
                 placed = [i for i in ids if i in planned]
-                counts = {"moving": sum(planned[i] != paths.get(i) for i in placed), "unplaced": len(ids) - len(placed)}
+                counts = {"moving": sum(planned[i] != paths.get(i) for i in placed), "unplaced": len(ids) - len(placed), "updating": not current}
             if virtual and sort in ("", "file"):  # by the new path, which is not stored: ordered here
                 rows = browse.virtual_rows(lib, ids, planned, paths, limit, offset, desc, strong)
             else:

@@ -689,14 +689,17 @@ async function drawLibrary(params, page = { id: "library" }) {
   async function loadFiles(append) {
     const token = ++drawToken;
     const offset = append ? state.items.length : 0;
-    fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), state.virtual ? " Working out where every file goes… (a few seconds the first time on a big collection)" : " Loading the files…"); status.className = "hint";
+    const say = text => { fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), text); status.className = "hint"; };
+    say(" Loading the files…");
+    // (the server usually has the virtual library ready: only a wait is explained)
+    const slow = state.virtual ? setTimeout(() => { if (token === drawToken) say(" Working out where every file goes… (a few seconds the first time on a big collection)"); }, 1500) : null;
     let data;
-    try { data = await api("/api/browse/files?" + queryString(offset)); } catch (e) {
+    try { data = await api("/api/browse/files?" + queryString(offset)).finally(() => clearTimeout(slow)); } catch (e) {
       if (token === drawToken && !append) { state.items = []; state.count = 0; state.current = null; drawTable(); drawChips(); drawDetail(); }  // (not the files of the selection before, under the new one's name)
       status.textContent = e.message; status.className = "hint err"; return;
     }
     if (token !== drawToken) return;
-    state.counts = state.virtual ? { moving: data.moving, unplaced: data.unplaced } : null;
+    takeCounts(data);
     state.items = append ? [...state.items, ...data.items] : data.items;
     state.count = data.count;
     // a link to one file (or a find result) that is not on the first page: read on until it is there
@@ -706,6 +709,21 @@ async function drawLibrary(params, page = { id: "library" }) {
     if (!append) state.current = state.items.find(i => i.file_id === wanted) || null;
     if (!append) wanted = null;
     drawTable(); drawChips(); drawDetail();
+  }
+  // The virtual library is shown as it was last worked out while the server works it out again (`updating`): asked again until it is new.
+  let planTimer = null;
+  function takeCounts(data) {
+    state.counts = state.virtual ? { moving: data.moving, unplaced: data.unplaced, updating: data.updating } : null;
+    clearTimeout(planTimer);
+    if (state.virtual && data.updating) planTimer = setTimeout(askPlan, 4000);
+  }
+  async function askPlan() {
+    if (!shell || !shell.isConnected || !state.virtual) return;
+    let data;
+    try { data = await api("/api/browse/files?virtual=true&limit=1"); } catch (e) { data = { updating: true }; }
+    if (!shell || !shell.isConnected || !state.virtual) return;
+    if (data.updating) { planTimer = setTimeout(askPlan, 4000); return; }
+    try { await reloadAll(); } catch (e) { planTimer = setTimeout(askPlan, 4000); }
   }
   // The album pages of a new link are read by a task. When it ends, the page asks again, so the card shows the metadata that came in
   // without a click back on the file (it gives up when you leave the page, or after ten minutes).
@@ -773,11 +791,13 @@ async function drawLibrary(params, page = { id: "library" }) {
     tree = await readTree();  // kept: the next redraw (opening a folder, choosing another) must not bring the old colours back
     drawTree(tree);
     const keep = state.current && state.current.file_id, shown = Math.max(100, state.items.length);
-    const data = await api("/api/browse/files?" + (() => { const q = new URLSearchParams({ limit: String(Math.min(shown, 1000)), offset: "0" });
-      state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope); if (state.sort) { q.set("sort", state.sort); if (state.desc) q.set("desc", "true"); } return q.toString(); })());
+    const q = new URLSearchParams(queryString(0));
+    q.set("limit", String(Math.min(shown, 1000)));
+    const data = await api("/api/browse/files?" + q);
+    takeCounts(data);
     state.items = data.items; state.count = data.count;
     state.current = state.items.find(i => i.file_id === keep) || null;
-    drawTable(); drawDetail();
+    drawTable(); drawChips(); drawDetail();
   };
 
   const GROUP_SEP = "\u001f", selectionOf = n => n.group ? n.path + GROUP_SEP + n.group : n.path;  // a letter group is chosen as `parent<sep>letter`
@@ -875,8 +895,8 @@ async function drawLibrary(params, page = { id: "library" }) {
     more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
   }
   function virtualSummary() {
-    const n = x => x.toLocaleString("en"), { moving, unplaced } = state.counts, stay = state.count - moving - unplaced;
-    return [`${n(moving)} will move or be renamed`, `${n(stay)} unchanged`, unplaced ? `${n(unplaced)} can not be placed (at the end of the list)` : ""].filter(Boolean).join(" · ") + ". A preview: nothing is changed.";
+    const n = x => x.toLocaleString("en"), { moving, unplaced, updating } = state.counts, stay = state.count - moving - unplaced;
+    return [updating ? "Updating after a change…" : "", `${n(moving)} will move or be renamed`, `${n(stay)} unchanged`, unplaced ? `${n(unplaced)} can not be placed (at the end of the list)` : ""].filter(Boolean).join(" · ") + ". A preview: nothing is changed.";
   }
   const shownName = item => state.virtual && item.dest ? item.dest.split("/").pop() : item.name;
   // the File cell of the virtual library: the new folder over the new name; where it is now on hover

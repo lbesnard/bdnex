@@ -94,10 +94,82 @@ def test_the_plan_is_worked_out_once_and_again_only_when_something_changed(waiti
     calls = []
     real = planning.plan
     monkeypatch.setattr(planning, "plan", lambda *a, **k: calls.append(1) or real(*a, **k))
-    monkeypatch.setattr(browse_api.StampCache, "SETTLED", -1)
-    browse_api.ANSWERS.items.clear()
+    monkeypatch.setattr(browse_api.StampCache, "SETTLED", -(10 ** 18))
+    cache = browse_api.PlanCache()
     with Library.for_settings(waiting, readonly=True) as lib:
-        first = browse_api.whole_plan(lib, waiting)
-        assert browse_api.whole_plan(lib, waiting) is first and calls == [1]
+        first = cache.fresh(lib, waiting)
+        assert cache.fresh(lib, waiting) is first and calls == [1]
         waiting.paths.series = "Elsewhere/$series/$series $volume"  # another template: every destination may change
-        assert browse_api.whole_plan(lib, waiting) is not first and calls == [1, 1]
+        assert cache.fresh(lib, waiting) is not first and calls == [1, 1]
+
+
+def test_after_a_change_the_last_plan_is_given_at_once_and_a_new_one_is_worked_out_behind(waiting, monkeypatch):
+    calls, threads = [], []
+    real = planning.plan
+    monkeypatch.setattr(planning, "plan", lambda *a, **k: calls.append(1) or real(*a, **k))
+    monkeypatch.setattr(browse_api.StampCache, "SETTLED", -(10 ** 18))
+
+    class Later:
+        def __init__(self, target, args, **_):
+            threads.append(lambda: target(*args))
+
+        def start(self):
+            pass
+
+    now = [1000.0]
+    cache = browse_api.PlanCache(clock=lambda: now[0])
+    with Library.for_settings(waiting, readonly=True) as lib:
+        first, current = cache.get(lib, waiting)
+        assert current and calls == [1]
+        stamp = browse_api.CheckCache.stamp_of(waiting)
+        monkeypatch.setattr(browse_api.CheckCache, "stamp_of", staticmethod(lambda settings: (*stamp, (1, 1))))
+        monkeypatch.setattr(browse_api.threading, "Thread", Later)
+        assert cache.get(lib, waiting) == (first, False) and threads == []  # too soon after the last one
+        now[0] += 60
+        assert cache.get(lib, waiting) == (first, False) and calls == [1] and len(threads) == 1
+        assert cache.get(lib, waiting) == (first, False) and len(threads) == 1  # one at a time
+        threads.pop()()
+        new, current = cache.get(lib, waiting)
+        assert current and new is not first and calls == [1, 1]
+
+
+def test_the_page_asks_again_until_the_new_plan_is_in(show, waiting, monkeypatch):  # noqa: F811
+    real, asked = browse_api.PLAN.get, []
+
+    def stale_once(lib, settings):
+        value, _ = real(lib, settings)
+        asked.append(1)
+        return value, len(asked) > 1
+
+    monkeypatch.setattr(browse_api.PLAN, "get", stale_once)
+    page = show("#/library?show=virtual")
+    page.wait("document.body.textContent.includes('Updating after a change')", 30)
+    page.wait("!document.body.textContent.includes('Updating after a change') && document.body.textContent.includes('A preview: nothing is changed')", 30)
+    assert len(asked) >= 3  # the first list, the question, and the list again, still with the new paths
+    assert page.run("return !!document.querySelector('.lib-table td.vpath');")
+
+
+def test_the_keeper_prepares_the_plan_and_leaves_a_busy_library_alone(waiting, monkeypatch):
+    from bdnex.api.plan_keeper import BUSY, EVERY, FIRST_LOOK, PlanKeeper
+
+    calls = []
+    real = planning.plan
+    monkeypatch.setattr(planning, "plan", lambda *a, **k: calls.append(1) or real(*a, **k))
+    monkeypatch.setattr(browse_api.StampCache, "SETTLED", -(10 ** 18))
+    monkeypatch.setattr(browse_api, "PLAN", browse_api.PlanCache())
+    monkeypatch.setattr(browse_api, "CHECKS", browse_api.CheckCache())
+    busy, waits = [True, False, False], []
+
+    class Jobs:
+        def busy(self):
+            return busy.pop(0)
+
+    def wait(delay):
+        waits.append((delay, len(calls)))
+        return not busy
+
+    PlanKeeper(waiting, Jobs(), wait=wait).run()
+    assert [delay for delay, _ in waits] == [FIRST_LOOK, BUSY, EVERY, EVERY]
+    assert waits[1][1] == 0 and waits[2][1] >= 1  # nothing while the task ran, the plan after it
+    assert waits[3][1] == waits[2][1]  # nothing changed since: not worked out again
+    assert browse_api.CHECKS.known
