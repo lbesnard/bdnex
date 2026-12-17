@@ -1,6 +1,7 @@
 """The virtual library of ``bdnex serve``, ready before it is asked for: worked out when the server starts and again every half hour.
 
-A look costs nothing when the library file has not changed since the last one, and is put off while a task works on the library. The same
+A look costs nothing when the library file has not changed since the last one, and is put off while a task works on the library (except the
+first: a server that starts with a task running would have nothing to show). The same
 plan gives the folders to check by hand, which are refreshed with it. Started by the app's startup event, never by a test client.
 """
 
@@ -47,11 +48,14 @@ class PlanKeeper:
 
     def look(self) -> bool:
         """False when a task holds the library: look again sooner."""
-        if self.jobs.busy():
+        busy = self.jobs.busy()
+        if busy and browse_api.PLAN.value is not None:
             return False
         if not self.settings.collection_path or not self.settings.library_path.exists():
-            return True
+            return not busy
         with Library.for_settings(self.settings, readonly=True) as lib:
             browse_api.PLAN.fresh(lib, self.settings)
+        if busy:
+            return False
         browse_api.CHECKS.get(self.settings, wait=True)
         return True

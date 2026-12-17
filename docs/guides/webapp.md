@@ -48,6 +48,9 @@ Folders, filters and the search narrow both. It is a preview: nothing is moved. 
 
 In any table of the page the header stays in view as you scroll down, and **Shift + mouse wheel** scrolls a wide table sideways.
 
+The folders of **Folders and filters** are the virtual ones too: choose `Series/Gunnm` to see what will land there, wherever those files are today. *Tick all* and the actions take the same files.
+A file that can not be placed is in none of the folders.
+
 Where every file goes is worked out when `bdnex serve` starts and again every half hour if the library changed, so the virtual library opens at once. Right after a change it shows
 the last answer, says *Updating after a change…* and refreshes by itself.
 

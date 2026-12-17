@@ -227,6 +227,13 @@ def tree(library: Library, strong: float, checks: Optional[dict[str, dict]] = No
     return {**node_json(root, marked), "to_check": count, "checking": not ready}
 
 
+def virtual_tree(library: Library, strong: float, planned: dict[int, str], current: bool) -> dict[str, Any]:
+    """:func:`tree` with every file in the folder a move would put it in; a file it can not place is in no folder. The folders to check are about the disk: none here."""
+    levels = [(i, planned[i], level) for i, _, level in browse.file_levels(library, strong) if i in planned]
+    root = folders.build(folders.progress(library, strong, levels))
+    return {**node_json(root), "to_check": 0, "checking": False, "updating": not current}
+
+
 def facet_groups(library: Library, strong: float, group: Optional[str] = None, q: str = "", scope: Optional[str] = None) -> list[dict[str, Any]]:
     found = browse.facets(library, strong, scope)
     needle = q.strip().casefold()
@@ -368,7 +375,10 @@ def router(ctx: Context) -> APIRouter:
 
     @router.get("/api/browse/tree", dependencies=guarded,
              summary="The folders of the collection, with what each needs (confirmed / doubtful / medium counts, green cyan orange red)")
-    def browse_tree(lib: Library = Depends(library)):
+    def browse_tree(virtual: bool = Query(False, description="the folders as they will be after `bdnex move`"), lib: Library = Depends(library)):
+        if virtual:
+            (planned, _), current = PLAN.get(lib, settings)
+            return virtual_tree(lib, strong, planned, current)
         # (this also starts the background look at the folders when the library has changed, except while a task runs: it is pure Python, takes the
         # interpreter from the page and from the task, and the library changes all the time then: the first tree after the task asks for it)
         checks, ready = CHECKS.get(settings, refresh=not (jobs is not None and (jobs.busy() or jobs.queued())))
@@ -433,14 +443,14 @@ def router(ctx: Context) -> APIRouter:
                      desc: bool = Query(False, description="the other way round"),
                      virtual: bool = Query(False, description="the files as they will be after `bdnex move`: in the order of their new paths, each with `dest`, `now` and `moving`"),
                      limit: int = Query(100, ge=1, le=max_limit), offset: int = Query(0, ge=0), lib: Library = Depends(library)):
-        selections = [("folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
+        selections = [("planned" if virtual else "folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
         planned, refused, paths, counts = None, {}, {}, {}
         if virtual:
             (planned, refused), current = PLAN.get(lib, settings)
             paths = {row[0]: row[1] for row in lib.conn.execute("SELECT id, path FROM files")}  # where they are is never out of date
         try:
             if virtual:
-                ids = browse.rows_for_many(lib, settings, selections, ids_only=True)
+                ids = browse.rows_for_many(lib, settings, selections, planned, ids_only=True)
                 placed = [i for i in ids if i in planned]
                 counts = {"moving": sum(planned[i] != paths.get(i) for i in placed), "unplaced": len(ids) - len(placed), "updating": not current}
             if virtual and sort in ("", "file"):  # by the new path, which is not stored: ordered here
@@ -486,9 +496,14 @@ def router(ctx: Context) -> APIRouter:
 
     @router.get("/api/browse/ids", dependencies=guarded,
              summary="The ids of every file of a selection (to tick them all), at most 2000")
-    def browse_ids(folder: list[str] = Query([]), facet: list[str] = Query([]), q: str = Query(""), scope: str = Query(""), lib: Library = Depends(library)):
-        selections = [("folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
+    def browse_ids(folder: list[str] = Query([]), facet: list[str] = Query([]), q: str = Query(""), scope: str = Query(""),
+                   virtual: bool = Query(False, description="the folders are those of the virtual library"), lib: Library = Depends(library)):
+        selections = [("planned" if virtual else "folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
         try:
+            if virtual:  # what will land in these folders: the same files as the list shows
+                planned = PLAN.get(lib, settings)[0][0]
+                ids = browse.rows_for_many(lib, settings, selections, planned, ids_only=True)
+                return {"count": len(ids), "ids": ids[:MAX_TICKED], "truncated": len(ids) > MAX_TICKED}
             rows = browse.rows_for_many(lib, settings, selections, None, MAX_TICKED, 0)
         except ValueError as err:
             raise HTTPException(400, str(err)) from err

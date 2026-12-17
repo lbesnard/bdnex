@@ -523,7 +523,20 @@ async function drawLibrary(params, page = { id: "library" }) {
                   items: [], count: 0, current: null, ticked: new Set(), last: null, virtual: ["virtual", "after"].includes(params.get("show")), counts: null,
                   view: ["details", "small", "large", "compare"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
   // (a scoped page has no tree: it is not asked for, which on a big library is the slowest part of opening the page)
-  const readTree = () => scoped ? Promise.resolve({ path: "", name: "", children: [], check: false, to_check: 0, checking: false }) : api("/api/browse/tree");
+  const readTree = () => scoped ? Promise.resolve({ path: "", name: "", children: [], check: false, to_check: 0, checking: false }) : api("/api/browse/tree" + (state.virtual ? "?virtual=true" : ""));
+  // Each library has its own folders: the ones chosen in the other are kept for when you switch back. The ticks are of files and stay.
+  let otherFolders = new Set();
+  async function treeOfMode() {
+    const mode = state.virtual;
+    try { const read = await readTree(); if (mode !== state.virtual) return; tree = read; } catch (e) { return; }
+    drawTree(tree); drawCheckNote();
+  }
+  function setMode(on) {
+    if (state.virtual === on) return;
+    state.virtual = on;
+    [state.folders, otherFolders] = [otherFolders, state.folders];
+    state.treeFilter = null; treeToggled.clear();
+  }
   let [tree, found] = await Promise.all([readTree(), api("/api/browse/facets", { params: { scope: scoped && state.scope !== "any time" ? state.scope : "" } })]);  // (`tree` is replaced when the counts are read again)
   if (mine !== drawToken) return;
 
@@ -540,7 +553,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   const modeSwitch = () => el("span", { class: "lib-mode keep", role: "group", "aria-label": "which library is shown" },
     [[false, "Physical library", "Your files as they are on the disk now"], [true, "Virtual library", "Your files as they will be after Actions → Write, convert and move. A preview: nothing is changed"]].map(([on, text, title]) =>
       el("button", { type: "button", title, class: state.virtual === on ? "on" : "", "aria-pressed": String(state.virtual === on),
-        onclick: () => { if (state.virtual === on) return; state.virtual = on; remember(); load(false); } }, text)));
+        onclick: () => { if (state.virtual === on) return; setMode(on); remember(); drawTree(tree); treeOfMode(); load(false); } }, text)));
   const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
   // The toolbar sticks under the page's top bar and paints a band above itself so the list does not show there. That band must only exist while it
   // sticks: otherwise (a small screen, a toolbar of several lines) it covers the search and the chips just above it. A mark before the bar tells which.
@@ -650,7 +663,8 @@ async function drawLibrary(params, page = { id: "library" }) {
     const same = (a, b) => a.size === b.size && [...a].every(x => b.has(x));
     const search = (p.get("q") || "").trim(), file = Number(p.get("file")) || null;
     const scope = !scoped ? state.scope : scopes.includes(p.get("scope")) || isRun(p.get("scope")) ? p.get("scope") : "to check";
-    if (state.items.length && same(new Set(p.getAll("folder")), state.folders) && same(new Set(p.getAll("facet")), state.facets) && search === state.search && scope === state.scope) {
+    const virtual = ["virtual", "after"].includes(p.get("show"));
+    if (state.items.length && virtual === state.virtual && same(new Set(p.getAll("folder")), state.folders) && same(new Set(p.getAll("facet")), state.facets) && search === state.search && scope === state.scope) {
       const current = file ? state.items.find(i => i.file_id === file) || null : null;
       if (!file || current) {
         state.current = current;
@@ -659,7 +673,8 @@ async function drawLibrary(params, page = { id: "library" }) {
         return true;
       }
     }
-    state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.search = (p.get("q") || "").trim(); state.ticked.clear();
+    if (virtual !== state.virtual) { setMode(virtual); treeOfMode(); } else state.ticked.clear();
+    state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.search = (p.get("q") || "").trim();
     if (scoped) state.scope = scopes.includes(p.get("scope")) || isRun(p.get("scope")) ? p.get("scope") : "to check";
     for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }
     wanted = Number(p.get("file")) || null; searchInput.value = state.search;
@@ -1063,6 +1078,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   }
   async function tickAll() {
     const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope);
+    if (state.virtual) q.set("virtual", "true");
     const data = await api("/api/browse/ids?" + q);
     data.ids.forEach(id => state.ticked.add(id));
     if (data.truncated) alert(`Only the first ${data.ids.length} of ${data.count} files are ticked: narrow the selection to edit the rest.`);
@@ -1084,6 +1100,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     if (action.trash) return trashTicked();
     if (state.ticked.size) { actionDialog(action, [...state.ticked], `the ${state.ticked.size} ticked file(s)`, false); return; }
     const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope);
+    if (state.virtual) q.set("virtual", "true");
     try { const data = await api("/api/browse/ids?" + q); actionDialog(action, data.ids, `the ${data.count} file(s) of this view`, data.truncated); } catch (e) { alert(e.message); }
   }
   async function decideTicked(action, ids) {  // (no ids: the ticked files, which are unticked after; a key may name the one file you are looking at)
@@ -1282,7 +1299,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     // the folders to check by hand (their files do not say one series, or would not land in one folder): the toggle at the top shows only those
     const flagged = new Set();
     (function walk(n) { if (n.check && !n.fine && !n.group) flagged.add(n.path); n.children.forEach(walk); })(root);
-    const only = state.treeFilter || (state.onlyCheck ? flagged : null);
+    const only = state.treeFilter || (state.onlyCheck && !state.virtual ? flagged : null);
     const kept = n => !only || (!n.group && only.has(n.path)) || n.children.some(kept);
     const node = (n, depth) => {
       const level = STATUS_LEVEL[n.status] || "cyan";
@@ -1303,13 +1320,13 @@ async function drawLibrary(params, page = { id: "library" }) {
       return [line, isOpen ? kids.map(c => node(c, depth + 1)) : null];
     };
     const top = only ? root.children.filter(kept) : root.children;
-    const toggle = root.to_check || root.checking || state.onlyCheck
+    const toggle = !state.virtual && (root.to_check || root.checking || state.onlyCheck)
       ? el("label", { class: "lib-check-toggle", title: "A folder that holds books should hold one series, and all of them should land in the same folder when you move" },
           el("input", { type: "checkbox", checked: state.onlyCheck, onchange: e => { state.onlyCheck = e.target.checked; drawTree(tree); } }),
           el("span", { class: "chk" }, " \u2260"), ` Only the folders to check (${root.to_check || 0})`, root.checking ? el("span", { class: "hint" }, " · working out…") : null)
       : null;
     fill(treeBox, toggle, ...(top.length ? top.map(c => node(c, 0)).flat(Infinity).filter(Boolean)
-      : [el("p", { class: "hint" }, state.treeFilter ? "No folder has a file like that." : state.onlyCheck ? "No folder to check." : "The library has no file yet.")]));
+      : [el("p", { class: "hint" }, state.treeFilter ? "No folder has a file like that." : state.virtual ? "No file can be placed yet." : state.onlyCheck ? "No folder to check." : "The library has no file yet.")]));
     watchChecks(root);
   }
   // The folders to check are worked out in the background (about two seconds for a big library, after each change): ask again until they are
@@ -1382,6 +1399,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       return;
     }
     // the file you pick is shown whatever was set before: the folders, the filters and the search above the list (an author, a year...) would hide it
+    if (state.virtual) { setMode(false); treeOfMode(); }  // (it is found by where it is on the disk)
     state.folders = new Set([item.folder]); state.facets.clear(); state.ticked.clear(); state.search = ""; searchInput.value = "";
     state.tab = "folders"; pickHint.hidden = false; treeBox.hidden = false; filterBox.hidden = true; tabs.replaceChildren(...tabButtons());
     const parts = item.folder.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|");
@@ -1406,7 +1424,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       : el("p", { class: "hint" }, "No file looks like that."),
       data.count > data.items.length ? el("p", { class: "hint" }, `${data.count - data.items.length} more: type more letters`) : null);
     findList.hidden = false;
-    state.treeFilter = new Set(data.folders || []); treeToggled.clear();  // the folders hide the ones with no match
+    state.treeFilter = state.virtual ? null : new Set(data.folders || []); treeToggled.clear();  // the folders hide the ones with no match (they are folders of the disk)
     if (state.tab !== "folders") { state.tab = "folders"; pickHint.hidden = false; treeBox.hidden = false; filterBox.hidden = true; tabs.replaceChildren(...tabButtons()); }
     drawTree(tree);
   };

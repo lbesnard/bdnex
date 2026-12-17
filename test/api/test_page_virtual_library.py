@@ -134,14 +134,16 @@ def test_after_a_change_the_last_plan_is_given_at_once_and_a_new_one_is_worked_o
 
 
 def test_the_page_asks_again_until_the_new_plan_is_in(show, waiting, monkeypatch):  # noqa: F811
+    import time
+
     real, asked = browse_api.PLAN.get, []
 
-    def stale_once(lib, settings):
+    def stale_at_first(lib, settings):
         value, _ = real(lib, settings)
-        asked.append(1)
-        return value, len(asked) > 1
+        asked.append(time.monotonic())
+        return value, asked[-1] - asked[0] > 3
 
-    monkeypatch.setattr(browse_api.PLAN, "get", stale_once)
+    monkeypatch.setattr(browse_api.PLAN, "get", stale_at_first)
     page = show("#/library?show=virtual")
     page.wait("document.body.textContent.includes('Updating after a change')", 30)
     page.wait("!document.body.textContent.includes('Updating after a change') && document.body.textContent.includes('A preview: nothing is changed')", 30)
@@ -159,6 +161,7 @@ def test_the_keeper_prepares_the_plan_and_leaves_a_busy_library_alone(waiting, m
     monkeypatch.setattr(browse_api, "PLAN", browse_api.PlanCache())
     monkeypatch.setattr(browse_api, "CHECKS", browse_api.CheckCache())
     busy, waits = [True, False, False], []
+    browse_api.PLAN.value = ({}, {})  # not the server's first moments: there is a plan already, out of date
 
     class Jobs:
         def busy(self):
@@ -173,3 +176,55 @@ def test_the_keeper_prepares_the_plan_and_leaves_a_busy_library_alone(waiting, m
     assert waits[1][1] == 0 and waits[2][1] >= 1  # nothing while the task ran, the plan after it
     assert waits[3][1] == waits[2][1]  # nothing changed since: not worked out again
     assert browse_api.CHECKS.known
+
+
+def test_the_folders_are_those_of_the_virtual_library(show, waiting):  # noqa: F811
+    folders = "[...document.querySelectorAll('.lib-tree .node button.name')].map(b => b.textContent)"
+    page = show("#/library")
+    page.wait(f"{folders}.includes('inbox') && document.querySelector('.lib-mode button')")
+    switch(page, "Virtual")
+    page.wait(f"!{folders}.includes('inbox') && {folders}.includes('Series')")  # where they will be, and not where they are
+    page.run("[...document.querySelectorAll('.lib-tree .node')].find(n => n.querySelector('button.name').textContent === 'Series').querySelector('button.twist').click();")
+    page.wait(f"{folders}.includes('Charlotte')")
+    page.run("[...document.querySelectorAll('.lib-tree .node button.name')].find(b => b.textContent === 'Charlotte').click();")
+    page.wait("document.querySelectorAll('.lib-table tbody tr').length === 1 && document.querySelector('.lib-table td.vpath')?.title.includes('charlotte 03 scan')", 30)
+    page.run("[...document.querySelectorAll('.lib-bar button')].find(b => b.textContent === 'Tick all 1').click();")
+    page.wait("document.querySelectorAll('.lib-table tbody input[type=checkbox]:checked').length === 1")
+    switch(page, "Physical")  # its own folders again, none of them chosen
+    page.wait(f"{folders}.includes('inbox') && !location.hash.includes('folder=') && document.querySelectorAll('.lib-table tbody tr').length > 1")
+    assert page.errors == []
+
+
+def test_a_virtual_folder_is_what_will_land_in_it(waiting):
+    from fastapi.testclient import TestClient
+
+    from bdnex.api.app import create_app
+    from bdnex.library.folders import GROUP_SEP
+
+    web = TestClient(create_app(waiting), base_url="http://127.0.0.1")
+    there = web.get("/api/browse/files", params={"virtual": True, "folder": "Series/Charlotte"}).json()
+    assert [item["now"] for item in there["items"]] == ["inbox/charlotte 03 scan.cbz"]
+    ids = web.get("/api/browse/ids", params={"virtual": True, "folder": "Series/Charlotte"}).json()
+    assert ids == {"count": 1, "ids": [there["items"][0]["file_id"]], "truncated": False}
+    assert web.get("/api/browse/ids", params={"folder": "Series/Charlotte"}).json()["count"] == 0  # nothing is there on the disk
+    letter = web.get("/api/browse/ids", params={"virtual": True, "folder": f"Series{GROUP_SEP}C"}).json()
+    assert there["items"][0]["file_id"] in letter["ids"]
+    assert web.get("/api/browse/ids", params={"virtual": True, "folder": f"Series{GROUP_SEP}Q"}).json()["count"] == 0
+
+
+def test_a_server_that_starts_during_a_task_still_prepares_the_plan_once(waiting, monkeypatch):
+    from bdnex.api.plan_keeper import PlanKeeper
+
+    calls = []
+    real = planning.plan
+    monkeypatch.setattr(planning, "plan", lambda *a, **k: calls.append(1) or real(*a, **k))
+    monkeypatch.setattr(browse_api, "PLAN", browse_api.PlanCache())
+    monkeypatch.setattr(browse_api, "CHECKS", browse_api.CheckCache())
+
+    class Jobs:
+        def busy(self):
+            return True
+
+    keeper = PlanKeeper(waiting, Jobs())
+    assert keeper.look() is False and calls == [1]
+    assert keeper.look() is False and calls == [1]

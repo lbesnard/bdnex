@@ -368,6 +368,22 @@ def _page_of(library, ids: list[int], planned: dict[int, str], limit: int, offse
     return batch
 
 
+def expand_planned_groups(planned: dict[int, str], folders: list[str]) -> list[str]:
+    """:func:`expand_groups` for the folders of the virtual library, which are those of the planned paths and not stored anywhere."""
+    from bdnex.library.folders import GROUP_SEP, group_letter
+
+    out: list[str] = []
+    for value in folders:
+        if GROUP_SEP not in value:
+            out.append(value)
+            continue
+        parent, _, letter = value.partition(GROUP_SEP)
+        low = parent + "/" if parent else ""
+        names = {dest[len(low):].split("/", 1)[0] for dest in planned.values() if dest.startswith(low) and "/" in dest[len(low):]}
+        out.extend(low + name for name in sorted(names) if group_letter(name) == letter)
+    return out
+
+
 def expand_groups(conn, folders: list[str]) -> list[str]:
     """Each ``PARENT<GROUP_SEP>A`` (a letter group of the tree) becomes the folders of PARENT whose name falls in that group; other values stay."""
     from bdnex.library.folders import GROUP_SEP, group_letter
@@ -457,14 +473,12 @@ def rows_for_many(library, settings, selections: list, planned: Optional[dict[in
     if folders and "" not in folders:
         parts.append(_in_folders(conn, folders, params))
     if moves:
-        prefixes = [move.rstrip("/") + "/" if move else "" for move in moves]
+        prefixes = [move.rstrip("/") + "/" if move else "" for move in expand_planned_groups(planned or {}, moves)]
         ids = [i for i, dest in (planned or {}).items() if any(not prefix or dest.startswith(prefix) for prefix in prefixes)]
-        if not parts and not groups and not sort:
+        if not parts and not groups and not sort and not ids_only:
             return _planned_rows(library, ids, planned or {}, limit, offset, strong)  # only organised folders: in the order a move would give
-        conn.execute("CREATE TEMP TABLE IF NOT EXISTS plansel(id INTEGER PRIMARY KEY)")
-        conn.execute("DELETE FROM plansel")
-        conn.executemany("INSERT INTO plansel(id) VALUES (?)", [(i,) for i in ids])
-        parts.append("f.id IN (SELECT id FROM plansel)")
+        parts.append("f.id IN (SELECT value FROM json_each(?))")  # (not a temporary table: the web page reads with a library opened read-only)
+        params.append(json.dumps(ids))
     for terms in [value for kind, value in selections if kind == "search"]:  # (a search of the albums page: the files of the albums it finds)
         parts.append("f.id IN (SELECT value FROM json_each(?))")
         params.append(json.dumps(search_file_ids(conn, terms)))
