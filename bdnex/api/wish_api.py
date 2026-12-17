@@ -17,7 +17,7 @@ from fastapi import APIRouter
 from bdnex.api.context import Context
 from bdnex.api import link_api
 
-MAX_ALBUMS = 100
+MAX_ALBUMS = 3000  # in one request: far more than every month of a year of Tops, and still under the size a request may have (`context.MAX_BODY`)
 
 
 class Remove(BaseModel):

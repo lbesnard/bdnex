@@ -94,8 +94,8 @@ def test_the_add_button_of_a_top_5_says_that_it_waits(listed, show, read_after, 
     page.wait("api('/api/wishlist').then(w => w.total > 0)", 30)
 
 
-def test_more_albums_than_one_request_takes_are_sent_in_requests_the_server_accepts(show):  # noqa: F811
-    """170 albums of a year, each with its origin: the albums went a hundred at a time, but every request carried the 170 origins and was refused."""
+def test_a_whole_year_of_albums_is_added_in_one_request(show):  # noqa: F811
+    """170 albums of a year, each with its origin: more than 100 were refused by the server."""
     from bdnex.api.wish_api import Wish
 
     page = show("#/wishlist")
@@ -115,8 +115,8 @@ def test_more_albums_than_one_request_takes_are_sent_in_requests_the_server_acce
     page.run(f"{button % 'Add 170 to the wishlist'}.click();")
     page.wait("!document.querySelector('#dialog').open")
     sent = page.run("return window.sent;")
-    assert [len(Wish.model_validate(body).albums) for body in sent] == [100, 70]
-    assert all(set(body["origins"]) == set(body["albums"]) for body in sent)
+    assert [len(Wish.model_validate(body).albums) for body in sent] == [170]  # one request the server takes: one step for Undo
+    assert len(Wish.model_validate(sent[0]).origins) == 170
 
 
 def test_a_request_the_server_refuses_is_said_in_words(show):  # noqa: F811

@@ -154,22 +154,17 @@
           el("div", { class: "tops-grid" }, one.items.map(card)))));
       const add = async () => {
         problem.textContent = "";
-        const waiting = [];
         const urls = [...on].filter(([id, v]) => v && known.get(id).state === "new").map(([id]) => known.get(id).url);
         let messages = [];
         const origins = {};  // what the page said of each album (the site's origin), kept so that the wishlist can be filtered by it
         [...on].filter(([id, v]) => v && known.get(id).state === "new").forEach(([id]) => { const i = known.get(id), o = ORIGINS.map(x => x[1]).slice(1).find(n => [i.origin, i.listOrigin].some(t => String(t || "").trim().toLowerCase() === n.toLowerCase())); if (o) origins[i.url] = o; });
-        for (let i = 0; i < urls.length; i += 100) {  // the server takes a hundred at a time
-          let got;
-          const albums = urls.slice(i, i + 100), theirs = Object.fromEntries(albums.filter(u => origins[u]).map(u => [u, origins[u]]));  // (the limit is on the origins too)
-          try { got = await api("/api/wishlist", { method: "POST", body: { albums, fetch: true, origins: theirs } }); }
-          catch (e) { problem.textContent = `Not added: ${e.message}`; problem.scrollIntoView({ block: "nearest" }); return false; }
-          if (got.queued) { waiting.push(got.queued); continue; }
-          added += got.added.length; if (got.job) job = got.job; messages = messages.concat(got.messages);
-        }
+        let got;
+        try { got = await api("/api/wishlist", { method: "POST", body: { albums: urls, fetch: true, origins } }); }
+        catch (e) { problem.textContent = `Not added: ${e.message}`; problem.scrollIntoView({ block: "nearest" }); return false; }
+        if (!got.queued) { added += got.added.length; if (got.job) job = got.job; messages = got.messages; }
         dialog.close();
         if (messages.length) alert(messages.join("\n"));
-        if (waiting.length) followQueued(waiting[waiting.length - 1], `adding ${urls.length} album(s) to the wishlist`, async () => { if (location.hash.startsWith("#/wishlist")) await redraw(); });
+        if (got.queued) followQueued(got.queued, `adding ${urls.length} album(s) to the wishlist`, async () => { if (location.hash.startsWith("#/wishlist")) await redraw(); });
       };
       go.addEventListener("click", () => spinWhile(go, add(), "Adding…"));
       dialog.addEventListener("close", () => { if (added) redraw(job); }, { once: true });
