@@ -210,6 +210,7 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .lib-mode button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
 .lib-mode button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .lib-table td.vpath { max-width: 52ch; white-space: normal; overflow-wrap: anywhere; min-width: 24ch; }
+.move-mark { white-space: nowrap; margin-left: 4px; }
 .vpath-folder { font-size: 12px; color: var(--muted); }
 .vpath-why { font-size: 12px; color: var(--bad); }
 .lib-detail:not(:empty) { margin-bottom: 14px; } .lib-card { display: flex; gap: 16px; flex-wrap: wrap; }

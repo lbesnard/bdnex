@@ -288,3 +288,26 @@ def test_an_edit_shows_in_the_listed_paths_before_the_plan_is_worked_out_again(w
             lib.edit_album(album, {"collection": "Apres"})
     assert paths() == (True, ["Series/Apres/Deux/Deux 1.cbz", "Series/Apres/Deux/Deux 2.cbz"])
     assert {dest.split("/")[1] for dest in cache.value[0].values() if "/Deux/" in dest} == {"Avant"}  # ... and it was not the whole plan again
+
+
+def test_a_file_that_is_not_where_the_virtual_library_shows_it_is_marked(show, waiting, make_cbz):  # noqa: F811
+    two_in_a_collection(waiting, make_cbz)
+    with Library.for_settings(waiting, readonly=True) as lib:
+        planned = planning.plan(lib, waiting)
+        ids = {Path(path).name: i for i, path in lib.conn.execute("SELECT id, path FROM files")}
+    there = Path(waiting.collection_path) / planned[ids["deux 1.cbz"]]  # one is put where it belongs, the other in its folder under another name
+    there.parent.mkdir(parents=True)
+    with Library.for_settings(waiting) as lib:
+        for name, to in (("deux 1.cbz", there), ("deux 2.cbz", there.parent / "scan 2.cbz")):
+            old = str(Path(waiting.collection_path) / "inbox" / name)
+            album = lib.get_file(old)["album_id"]
+            os.rename(old, to)
+            lib.remove_file(old)
+            lib.add_file(str(to), album)
+    page = show("#/library?show=virtual&q=series:deux")
+    page.wait("document.querySelectorAll('.lib-table td.vpath').length === 2", 30)
+    said = page.run("return [...document.querySelectorAll('.lib-table td.vpath')].map(td => td.querySelector('.move-mark')?.textContent || 'no mark');")
+    assert said == ["no mark", "\u21e2 rename"]
+    page.run("location.hash = '#/library?show=virtual&q=series:charlotte';")
+    page.wait("document.querySelectorAll('.lib-table td.vpath').length === 1 && document.querySelector('.lib-table .move-mark')?.textContent === '\u21e2 move'", 30)
+    assert page.errors == []
