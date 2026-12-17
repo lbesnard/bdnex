@@ -9,6 +9,7 @@ from __future__ import annotations
 EXAMPLES: dict[str, list[tuple[str, str]]] = {
     "init": [
         ("bdnex init", "download the album list that file names are matched against (once; run it again to refresh)"),
+        ("bdnex init --from bootstrap.tar.gz", "start from a file someone made with `bdnex export`, or merge a newer one into your library"),
         ("bdnex init --mirror -n", "how many albums and covers are missing from the library, and about how much room they take; fetches nothing"),
         ("bdnex init --mirror --skip-list --limit 500", "fetch the next 500 albums (page, series page and cover), then stop; run it again to go on"),
         ("bdnex init --mirror", "the list, then everything it has and the library lacks (asks first; Ctrl-C stops, the next run goes on)"),

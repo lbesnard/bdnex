@@ -54,6 +54,9 @@ def build_parser() -> argparse.ArgumentParser:
                "once before your first import, and again whenever you want to pick up new albums. `--mirror` goes further: it also "
                "downloads every album page, series page and cover the list has and the library lacks (a long run: tens of GB; "
                "Ctrl-C stops it, the next run goes on).")
+    parser.add_argument("--from", dest="from_file", metavar="FILE.tar.gz",
+                        help="instead of downloading: take the album list, pages and covers from a file made by `bdnex export`. "
+                             "In a library you already use they are merged in; your files, matches and edits are not touched")
     parser.add_argument("--skip-list", action="store_true",
                         help="do not download the album list again: use the one already here (with --mirror)")
     parser.add_argument("--skip-series", action="store_true",
@@ -71,9 +74,42 @@ def run(argv: list[str], out=sys.stdout, bar_stream=None) -> int:
     return execute(build_parser().parse_args(argv), out=out, bar_stream=bar_stream)
 
 
+def _from_file(args, out) -> int:
+    from bdnex.library import bootstrap
+    from bdnex.ui import color
+
+    settings = context.settings(library=False)
+    if settings is None:
+        return 1
+    try:
+        found = bootstrap.load(settings, args.from_file, pretend=args.pretend, say=lambda text: print(text, file=out, flush=True))
+    except bootstrap.BootstrapError as err:
+        print(f"{args.from_file}: {err}", file=sys.stderr)
+        return 1
+    on = color.enabled(out)
+    if found.nothing:
+        print(f"{color.role('Nothing to add', 'good', on)}: you have everything that is in this file already.", file=out)
+        return 0
+    what = [f"{found.albums:,} album pages", f"{found.series:,} series pages", f"{found.covers:,} covers"]
+    if found.newer:
+        what.append(f"{found.newer:,} newer copies of pages you have")
+    said = "Would add" if args.pretend else "Added"
+    print(f"{color.role(said, 'good', on)}: {', '.join(what)}.", file=out)
+    if found.refused:
+        print(f"{found.refused:,} covers in the file are not pictures and were left out.", file=out)
+    if not args.pretend:
+        print(color.hints("Next: `bdnex import <folder>`.", on), file=out)
+    return 0
+
+
 def execute(args: argparse.Namespace, out=sys.stdout, bar_stream=None) -> int:
     """``init`` with its options already read (the web page's tasks call this)."""
     parser = build_parser()
+    if args.from_file:
+        if args.mirror or args.series_only or args.skip_list or args.skip_series or args.limit or args.no_covers or args.covers_only:
+            parser.error("--from takes everything from the file: it goes with no other option than -n")
+        setup_logging(args.verbose)
+        return _from_file(args, out)
     init_mirror.check_options(args, parser)
     if args.series_only and args.skip_series:
         parser.error("--series-only and --skip-series cancel each other")
