@@ -220,21 +220,18 @@ class PlanCache:
 PLAN = PlanCache()
 
 
-def tree(library: Library, strong: float, checks: Optional[dict[str, dict]] = None, ready: bool = True) -> dict[str, Any]:
-    root = folders.build(folders.progress(library, strong, browse.file_levels(library, strong)))
+def tree(library: Library, strong: float, checks: Optional[dict[str, dict]] = None, ready: bool = True,
+         planned: Optional[dict[int, str]] = None, ids: Optional[set[int]] = None) -> dict[str, Any]:
+    """The folder tree, one function for every list that has one: the Library, the Imports page (``ids``: only the files of its window of time) and the
+    virtual library (``planned``: every file in the folder a move would put it in; a file it can not place is in no folder, and there are no ``checks``,
+    which are about the folders on the disk)."""
+    levels = [(i, path if planned is None else planned[i], level) for i, path, level in browse.file_levels(library, strong)
+              if (ids is None or i in ids) and (planned is None or i in planned)]
+    root = folders.build(folders.progress(library, strong, levels))
     fine = folders.fine_folders(library)
     marked = {folder: {**entry, "fine": folder in fine} for folder, entry in (checks or {}).items()}
     count = folders.annotate(root, marked)
     return {**node_json(root, marked), "to_check": count, "checking": not ready}
-
-
-def tree_of(library: Library, strong: float, planned: Optional[dict[int, str]] = None, ids: Optional[set[int]] = None) -> dict[str, Any]:
-    """:func:`tree` of part of the library (``ids``: the files of a window of time, the Imports page) and / or with every file in the folder a move would
-    put it in (``planned``: the virtual library; a file it can not place is in no folder). The folders to check are about the whole disk: none here."""
-    levels = [(i, path if planned is None else planned[i], level) for i, path, level in browse.file_levels(library, strong)
-              if (ids is None or i in ids) and (planned is None or i in planned)]
-    root = folders.build(folders.progress(library, strong, levels))
-    return {**node_json(root), "to_check": 0, "checking": False}
 
 
 def facet_groups(library: Library, strong: float, group: Optional[str] = None, q: str = "", scope: Optional[str] = None) -> list[dict[str, Any]]:
@@ -385,13 +382,13 @@ def router(ctx: Context) -> APIRouter:
         ids = set(browse.rows_for_many(lib, settings, parse_facets([], window), ids_only=True)) if window else None
         if virtual:
             (planned, _), current = PLAN.get(lib, settings)
-            return {**tree_of(lib, strong, planned, ids), "updating": not current}
-        if ids is not None:
-            return tree_of(lib, strong, ids=ids)
+            return {**tree(lib, strong, planned=planned, ids=ids), "updating": not current}
         # (this also starts the background look at the folders when the library has changed, except while a task runs: it is pure Python, takes the
         # interpreter from the page and from the task, and the library changes all the time then: the first tree after the task asks for it)
         checks, ready = CHECKS.get(settings, refresh=not (jobs is not None and (jobs.busy() or jobs.queued())))
         # What is kept is the finished JSON: turning a tree of thousands of folders into text is most of what a repeated question costs.
+        if ids is not None:  # (a window of time moves with the clock: not kept)
+            return tree(lib, strong, checks, ready, ids=ids)
         body = ANSWERS.get(settings, ("tree", strong, ready, CHECKS.version), lambda: json.dumps(tree(lib, strong, checks, ready), ensure_ascii=False).encode())
         return Response(content=body, media_type="application/json")
 

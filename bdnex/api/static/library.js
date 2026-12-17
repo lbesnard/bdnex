@@ -842,7 +842,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     const node = one !== null && !one.includes(GROUP_SEP) ? find(tree, one) : null;
     if (!node || !node.check) { checkNote.hidden = true; return; }
     const say = async fine => {
-      try { await api("/api/browse/folder-fine", { method: "POST", body: { folder: node.path, fine } }); tree = await api("/api/browse/tree"); drawTree(tree); drawCheckNote(); }
+      try { await api("/api/browse/folder-fine", { method: "POST", body: { folder: node.path, fine } }); tree = await readTree(); drawTree(tree); drawCheckNote(); }
       catch (e) { alert(e.message); return false; }
     };
     checkNote.hidden = false;
@@ -1313,7 +1313,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     // the folders to check by hand (their files do not say one series, or would not land in one folder): the toggle at the top shows only those
     const flagged = new Set();
     (function walk(n) { if (n.check && !n.fine && !n.group) flagged.add(n.path); n.children.forEach(walk); })(root);
-    const only = state.treeFilter || (state.onlyCheck && !state.virtual && !scoped ? flagged : null);
+    const only = state.treeFilter || (state.onlyCheck && !state.virtual ? flagged : null);
     const kept = n => !only || (!n.group && only.has(n.path)) || n.children.some(kept);
     const node = (n, depth) => {
       const level = STATUS_LEVEL[n.status] || "cyan";
@@ -1334,7 +1334,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       return [line, isOpen ? kids.map(c => node(c, depth + 1)) : null];
     };
     const top = only ? root.children.filter(kept) : root.children;
-    const toggle = !state.virtual && !scoped && (root.to_check || root.checking || state.onlyCheck)
+    const toggle = !state.virtual && (root.to_check || root.checking || state.onlyCheck)
       ? el("label", { class: "lib-check-toggle", title: "A folder that holds books should hold one series, and all of them should land in the same folder when you move" },
           el("input", { type: "checkbox", checked: state.onlyCheck, onchange: e => { state.onlyCheck = e.target.checked; drawTree(tree); } }),
           el("span", { class: "chk" }, " \u2260"), ` Only the folders to check (${root.to_check || 0})`, root.checking ? el("span", { class: "hint" }, " · working out…") : null)
@@ -1342,7 +1342,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     const stale = state.virtual && root.updating;
     treeBox.classList.toggle("stale", !!stale);
     fill(treeBox, toggle, stale ? el("p", { class: "hint lib-tree-updating", role: "status" }, el("span", { class: "spin small", "aria-hidden": "true" }), " Updating folders… these are from before your last change.") : null, ...(top.length ? top.map(c => node(c, 0)).flat(Infinity).filter(Boolean)
-      : [el("p", { class: "hint" }, state.treeFilter ? "No folder has a file like that." : state.virtual ? "No file can be placed yet." : state.onlyCheck && !scoped ? "No folder to check." : scoped ? "No file in this window." : "The library has no file yet.")]));
+      : [el("p", { class: "hint" }, state.treeFilter ? "No folder has a file like that." : state.virtual ? "No file can be placed yet." : state.onlyCheck && !state.virtual ? "No folder to check." : scoped ? "No file in this window." : "The library has no file yet.")]));
     watchChecks(root);
     watchPlan(root);
   }

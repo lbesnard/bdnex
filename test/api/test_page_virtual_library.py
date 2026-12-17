@@ -354,3 +354,16 @@ def test_the_folders_of_a_window_of_time_are_those_of_its_files(waiting):
     assert there["total"] == 2 < everything["total"] and [child["name"] for child in there["children"]] == ["inbox"]
     after = web.get("/api/browse/tree", params={"scope": "to check", "virtual": True}).json()
     assert after["total"] == 1 and [child["name"] for child in after["children"]] == ["Series"]  # (the other has no album: it can not be placed)
+
+
+def test_a_folder_to_check_is_marked_on_the_imports_page_too(waiting, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from bdnex.api.app import create_app
+
+    waiting.import_.unsorted = "inbox"
+    found = {"inbox": {"reason": "2 series names", "series": ["A", "B"], "dests": []}}
+    monkeypatch.setattr(browse_api.CHECKS, "get", lambda settings, wait=False, refresh=True: (found, True))
+    web = TestClient(create_app(waiting), base_url="http://127.0.0.1")
+    there = web.get("/api/browse/tree", params={"scope": "to check"}).json()
+    assert there["to_check"] == 1 and [(c["name"], c["check"]) for c in there["children"]] == [("inbox", "2 series names")]
