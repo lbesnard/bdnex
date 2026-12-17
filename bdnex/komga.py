@@ -399,10 +399,66 @@ def _related(root: str, collection: str) -> bool:
     return a == b or a[:len(b)] == b or b[:len(a)] == a or a[-1] == b[-1]
 
 
+def libraries_of_files(libraries: list[dict[str, Any]], books: Iterable[dict[str, Any]], paths: Iterable[str]) -> list[dict[str, Any]]:
+    """The Komga libraries the collection is in, told by the files themselves. ``paths``: the library's files, relative to the collection. A file
+    that is `Series/Nains/T01.cbz` here and `/books/french/Series/Nains/T01.cbz` in Komga says that the collection is `/books/french` over there:
+    every library inside that folder (one with no book yet too: the first manga) or around one of those books is of the collection.
+    Empty when no file is found in Komga."""
+    known: dict[str, list[list[str]]] = {}
+    for path in paths:
+        parts = _parts(path)
+        if len(parts) >= 2 and not path.startswith(("@", "/")):  # in a folder of the collection: a bare name says nothing about where
+            known.setdefault(parts[0], []).append(parts)
+    votes: Counter = Counter()
+    holding: dict[tuple, set[str]] = {}
+    for book in books:
+        parts = _parts(str(book.get("url") or ""))
+        for rel in known.get(parts[0], ()):
+            if parts[:len(rel)] == rel:
+                there = tuple(parts[len(rel):][::-1])
+                votes[there] += 1
+                holding.setdefault(there, set()).add(str(book.get("libraryId")))
+                break
+    if not votes:
+        return []
+    top = max(votes.values())
+    places = [place for place, count in votes.items() if count * 20 >= top]  # (a handful of files that happen to exist elsewhere too is not the collection)
+    ids = set().union(*(holding[place] for place in places))
+
+    def inside(library) -> bool:
+        root = tuple(_parts(str(library.get("root") or "").rstrip("/\\"))[::-1])
+        return any(root[:len(place)] == place for place in places)
+
+    return [lib for lib in libraries if str(lib.get("id")) in ids or inside(lib)]
+
+
+def libraries_for(client: "Client", settings, wanted=()) -> tuple[list[dict[str, Any]], str]:
+    """:func:`libraries_to_scan` with what it needs: the server's libraries and, only when there is a choice to make, its books and our files."""
+    libraries = client.libraries()
+    if not wanted and len(libraries) > 1:
+        paths = []
+        try:
+            from bdnex.library import Library
+
+            with Library.for_settings(settings, readonly=True) as library:
+                paths = library.stored_paths()
+        except Exception as err:  # no library file yet, or it can not be read: the folder names are left
+            logger.debug("the Komga libraries are picked by name: %s", err)
+        if paths:
+            try:
+                found = libraries_of_files(libraries, client.books(), paths)
+            except KomgaError as err:
+                logger.debug("the Komga libraries are picked by name: %s", err)
+                found = []
+            if found:
+                return found, ""
+    return libraries_to_scan(libraries, str(settings.collection_path), wanted)
+
+
 def libraries_to_scan(libraries: list[dict[str, Any]], collection: str, wanted=()) -> tuple[list[dict[str, Any]], str]:
     """``(the libraries to scan, why none)``. ``wanted`` (`komga.scan_libraries`, `--library`): names or ids, exactly those. Else the only
-    library; else the ones whose folder looks like the collection. Nothing is guessed beyond that: no match scans nothing and says so. A name
-    that matches nothing is said too, even when the others are found."""
+    library; else the ones whose folder looks like the collection (only used when :func:`libraries_of_files` found nothing: names mislead, two
+    folders called `Comics` are not one place). No match scans nothing and says so. A name that matches nothing is said too, even when the others are found."""
     if wanted:
         names = {w.strip().lower() for w in wanted if w.strip()}
         picked = [lib for lib in libraries if str(lib.get("id", "")).lower() in names or str(lib.get("name", "")).lower() in names]
@@ -431,7 +487,7 @@ def scan_after(settings, changed: int, command: str, stream=None, session=None) 
     stream = stream or sys.stderr
     try:
         client = Client(config, session=session)
-        picked, why = libraries_to_scan(client.libraries(), str(settings.collection_path), config.scan_libraries)
+        picked, why = libraries_for(client, settings, config.scan_libraries)
         if why:
             print(f"Komga: {why}", file=stream)
         if not picked:

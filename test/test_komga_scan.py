@@ -43,7 +43,7 @@ class Server:
         return Answer({}, 404)
 
     def scans(self):
-        return [(p, params) for m, p, params in self.calls if m == "POST"]
+        return [(p, params) for m, p, params in self.calls if m == "POST" and p.endswith("/scan")]
 
 
 def config(**kwargs):
@@ -88,6 +88,93 @@ def test_a_library_with_no_folder_never_looks_like_the_collection():
 def test_no_library_that_looks_right_scans_nothing_and_says_what_to_set():
     picked, why = komga.libraries_to_scan(LIBRARIES, "/media/disk/manga")
     assert picked == [] and "komga.scan_libraries" in why and "Comics" in why and "Books" in why
+
+
+# -------------------------------------------------------------------------------------------- found from the files
+def book(library, path):
+    return {"id": path, "libraryId": library, "url": path}
+
+
+# a real setup: two libraries called Comics, and the albums in a third called Series
+SEVERAL = [{"id": "EC", "name": "English Comics", "root": "/books/english/Comics/"}, {"id": "FC", "name": "French Comics", "root": "/books/french/Comics/"},
+           {"id": "FS", "name": "French Series", "root": "/books/french/Series/"}, {"id": "FM", "name": "French Manga", "root": "/books/french/Manga"},
+           {"id": "T", "name": "Tabs", "root": "/music/tabs"}]
+MINE = ["Series/Wild West/T05.cbz", "Series/Nains/T01.cbz", "Comics/Invincible/20.cbz"]
+BOOKS = [book("FS", "/books/french/Series/Wild West/T05.cbz"), book("FS", "/books/french/Series/Nains/T01.cbz"),
+         book("FC", "/books/french/Comics/Invincible/20.cbz"), book("EC", "/books/english/Comics/Batman/01.cbz"), book("T", "/music/tabs/a/b.pdf")]
+
+
+def found(books=BOOKS, paths=MINE, libraries=SEVERAL):
+    return [lib["id"] for lib in komga.libraries_of_files(libraries, books, paths)]
+
+
+def test_the_libraries_are_the_ones_around_the_files_whatever_they_are_called():
+    assert found() == ["FC", "FS", "FM"]  # Series too, the still empty Manga too, and not the English Comics
+
+
+def test_a_library_above_the_collection_folder_counts_when_it_holds_the_files():
+    all_books = [{"id": "ALL", "name": "All", "root": "/books"}, SEVERAL[-1]]
+    assert found([book("ALL", b["url"]) for b in BOOKS[:3]], libraries=all_books) == ["ALL"]
+
+
+def test_one_stray_copy_in_another_library_does_not_make_it_the_collection():
+    paths = [f"Series/Nains/T{n:02}.cbz" for n in range(40)]
+    books = [book("FS", "/books/french/" + p) for p in paths] + [book("EC", "/books/english/" + paths[0])]
+    assert found(books, paths) == ["FC", "FS", "FM"]
+
+
+def test_names_are_compared_as_everywhere_else():
+    assert found([book("FS", "/books/french/series/wild west/t05.CBZ")]) == ["FC", "FS", "FM"]
+
+
+@pytest.mark.parametrize("paths", [[], ["T05.cbz"], ["@inbox/Series/Wild West/T05.cbz"], ["Series/Other/T05.cbz"]])
+def test_nothing_is_found_without_a_file_of_the_collection_in_komga(paths):
+    assert found(paths=paths) == []
+
+
+class WithBooks(Server):
+    def __init__(self, books=BOOKS, status=200):
+        super().__init__(SEVERAL)
+        self._books, self._status = books, status
+
+    def request(self, method, url, **kwargs):
+        if url.endswith("/api/v1/books/list"):
+            return Answer({"content": self._books, "last": True}, self._status)
+        return super().request(method, url, **kwargs)
+
+
+@pytest.fixture
+def with_files(tmp_path, monkeypatch, make_cbz):
+    """Settings whose library holds the files of ``MINE``, in the collection folder."""
+    collection = tmp_path / "comics"  # (a name that two of the Komga libraries end with)
+    db = tmp_path / "files.sqlite"
+    with Library(db, collection) as lib:
+        for name in MINE:
+            (collection / name).parent.mkdir(parents=True, exist_ok=True)
+            lib.add_file(make_cbz(name.rsplit("/", 1)[-1], pages=2, directory=str((collection / name).parent)))
+    monkeypatch.setattr(Library, "for_settings", classmethod(lambda cls, s, **k: cls(db, collection, **k)))
+    return settings(str(collection))
+
+
+def test_after_a_move_the_libraries_of_the_files_are_scanned(with_files):
+    server, stream = WithBooks(), io.StringIO()
+    assert komga.scan_after(with_files, 5, "move", stream, session=server) == 3
+    assert [p.split("/")[4] for p, _ in server.scans() if p.endswith("/scan")] == ["FC", "FS", "FM"]
+    assert "French Series" in stream.getvalue() and "English" not in stream.getvalue()
+
+
+def test_when_komga_has_none_of_the_files_or_will_not_list_them_the_names_are_used(with_files):
+    for server in (WithBooks(books=[]), WithBooks(status=500)):
+        stream = io.StringIO()
+        assert komga.scan_after(with_files, 5, "move", stream, session=server) == 2
+        assert "English Comics, French Comics" in stream.getvalue()
+
+
+def test_libraries_you_named_are_not_second_guessed(with_files):
+    with_files.komga = config(scan_libraries=["Tabs"])
+    server = WithBooks()
+    assert komga.scan_after(with_files, 5, "move", io.StringIO(), session=server) == 1
+    assert server.calls == [("GET", "/api/v1/libraries", None), ("POST", "/api/v1/libraries/T/scan", {"deep": "false"})]
 
 
 # -------------------------------------------------------------------------------------------- after a task
