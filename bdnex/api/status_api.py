@@ -102,6 +102,7 @@ def router(ctx: Context) -> APIRouter:
             "collection": settings.collection_path,
             "trash_warning": trash_warning(settings, kept["trash"], kept["trash_size"]),  # asked every time: the room left changes without the library changing
             "album_list": int(lib.get_meta("sitemap_albums") or 0),  # albums in the downloaded list (`init`): 0 = not downloaded yet; read every time, a download does not change the library
+            "bootstrap": (settings.library_path.parent / "bootstrap.tar.gz").is_file(),  # a file from `bdnex export`, waiting to be used: the setup offers it
             "sources": [{"name": src.alias, "path": src.folder, "mode": src.mode} for src in settings.import_.sources],
             "allow_changes": allow_changes, "busy": jobs.busy(None), "queued": jobs.queued(None), "running": [{"id": j.id, "label": j.label, "started": j.started, "last": next((ln.strip() for ln in reversed(j.lines) if ln.strip()), ""), "progress": progress_of(j), "asking": bool(j.question)} for j in jobs.jobs.values() if j.status == "running"][:3], "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
             "watch": {"enabled": settings.watch.enabled, "every": settings.watch.interval, "last": watcher.last_job,

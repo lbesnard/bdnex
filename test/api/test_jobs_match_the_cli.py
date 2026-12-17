@@ -13,7 +13,7 @@ import pytest
 from bdnex.api import jobs
 from bdnex.config import build_settings
 
-COMMAND_OF = {"check-fix": "check", "record": "import", "watch": "import", "park": "import", "clear-sources": "import", "trash-empty": "trash", "trash-restore": "trash",
+COMMAND_OF = {"bootstrap": "init", "check-fix": "check", "record": "import", "watch": "import", "park": "import", "clear-sources": "import", "trash-empty": "trash", "trash-restore": "trash",
               "rematch": "import", "apply-album": "import", "komga-show": "komga", "duplicates-covers": "duplicates", "komga-push": "komga", "wish-fetch": "wish", "wish-covers": "wish", "author-read": "author", "editions": "check", "editions-recheck": "check", "restore": "backup", "match-again": "import", "matches": "check", "quality": "check"}
 
 EVERYTHING = {

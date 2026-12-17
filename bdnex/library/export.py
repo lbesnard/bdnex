@@ -37,12 +37,10 @@ README = """\
 A bootstrap for bdnex (https://github.com/lbesnard/bdnex): the album list, album and series pages{covers} already downloaded, so that
 importing comics does not need to fetch them. There is nobody's collection in it.
 
-To start from it, on a bdnex that has no library yet:
-  1. put bdnex.sqlite where your library file goes (`library` in the configuration; in Docker: the /data volume)
-  2. put what is in covers/ into your covers folder (`cover.dir`; in Docker: the /covers volume)
-  3. import your comics as usual
-
-Never put it in place of a library you already use: it would replace it.
+To use it, do not unpack it:
+  bdnex init --from bootstrap.tar.gz
+then import your comics as usual. On the web page: put it next to your library file as bootstrap.tar.gz (in Docker: in the /data volume)
+and open "Set up your library". It also works on a library you already use: what you are missing is merged in.
 """
 
 

@@ -315,6 +315,9 @@ SPECS: dict[str, Spec] = {
     "duplicates-covers": Spec("Compare the first pages of every file (for the duplicates page)", True,
                               _simple("duplicates_cmd", lambda o, s: {"covers": True}), preview=False, listed=False),
     "init": Spec("Download the album list (init)", True, _simple("init_cmd", lambda o, s: {}), preview=False, lane="site"),
+    # a file made by `bdnex export`, put next to the library under this one name (the page never names a path of the server)
+    "bootstrap": Spec("Start from bootstrap.tar.gz (init --from)", True,
+                      _simple("init_cmd", lambda o, s: {"from_file": str(s.library_path.parent / "bootstrap.tar.gz")}), preview=False, listed=False, exclusive=True),
     "record": Spec("Record files as they are", True,
                    _simple("import_cmd", lambda o, s: {"as_is": True, "pretend": _preview(o), "paths": _paths(o, s)}), fields=("paths",)),
     "park": Spec("Put files in the holding folder (no matching)", True,

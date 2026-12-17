@@ -1652,6 +1652,11 @@ function firstRun() {
   const close = () => { try { localStorage.setItem(FIRST_RUN_KEY, "1"); } catch (e) { /* storage may be blocked */ } dialog.close(); };
   dialog.addEventListener("close", async () => { dialog.remove(); await refreshBadge(); if (!location.hash || location.hash.startsWith("#/overview")) route(); });  // the Overview card follows what was set up
   const steps = [{ title: "1 · Your comics folder", folder: true }];
+  if (o.bootstrap) steps.push({
+    title: `${steps.length + 1} · Start from bootstrap.tar.gz`,
+    text: "There is a bootstrap.tar.gz next to your library: album pages and covers that somebody already downloaded. They are added to what you have, so bdnex does not fetch them again. Your files, matches and edits are not touched.",
+    run: "Use it", skip: "Skip", job: { command: "bootstrap", queue: true, preview: false },
+  });
   if (!o.album_list) steps.push({
     title: `${steps.length + 1} · The album list`,
     text: "bdnex recognises your files from the list of every Bédéthèque album (about 70 MB, a minute or two). It is downloaded once.",
