@@ -6,7 +6,7 @@ SQL function ``read_state(file id)`` over it, so a filter is a condition like an
 from __future__ import annotations
 
 import os
-from typing import Any, Optional
+from typing import Any
 
 _known: dict[str, dict[int, dict[str, Any]]] = {}
 
