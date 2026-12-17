@@ -1247,6 +1247,23 @@ function heart(item, redraw) {
     } }, on ? "♥" : "♡");
 }
 
+// Read or half read, as Komga says it: a quiet eye beside the heart. A file not opened yet, or one Komga does not have, shows nothing.
+function readEye(item) {
+  const r = item.read;
+  if (!r || r.state === "unread") return null;
+  const title = r.state === "read" ? "Read (Komga)" : r.pages ? `Reading: page ${r.page} of ${r.pages} (Komga)` : "Reading (Komga)";
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+  for (const [tag, attrs] of [["path", { d: "M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" }], ["circle", { cx: 12, cy: 12, r: 3 }]]) {
+    const shape = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) shape.setAttribute(k, v);
+    svg.append(shape);
+  }
+  const eye = el("span", { class: "read-eye " + r.state, role: "img", "aria-label": title, title });
+  eye.append(svg);
+  return eye;
+}
+
 async function seriesVolumes(id, redraw, without = []) {  // `without`: the specials you excluded are not shown as missing
   const s = await api("/api/series/" + id);
   const shown = s.volumes.filter(v => v.owned || !(v.special || []).some(k => without.includes(k))), hidden = s.volumes.length - shown.length;

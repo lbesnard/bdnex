@@ -19,7 +19,7 @@ from typing import Optional
 
 from bdnex import ratings
 from bdnex import quality as _quality
-from bdnex.library import inherit
+from bdnex.library import inherit, reading
 from bdnex.library.review_batch import CHECKED, Batch, Row, folder_of
 
 LIMIT = 50  # rows to a page by default (a caller says how many it wants)
@@ -41,6 +41,7 @@ OTHERS = (("duplicates", "several files for one album"), ("versions", "a version
           ("Komga to update", "the album changed since the book was sent to Komga (`komga push`): send it again"))
 FAVORITE = (("yes", "the files you marked with the heart (the mark `favorite`)"), ("no", "the others"))
 FAVORITE_SQL = {"yes": "f.id IN (SELECT file_id FROM file_attrs WHERE key = 'favorite')", "no": "f.id NOT IN (SELECT file_id FROM file_attrs WHERE key = 'favorite')"}
+READ = (("read", "Komga says you read it to the end"), ("reading", "Komga says you started it"), ("unread", "Komga has it and you did not open it"))
 RATING = (("4.5 and up", "the site's rating of the album, out of 5"), ("4 to 4.5", "at least 4, under 4.5"), ("3 to 4", "at least 3, under 4"),
           ("below 3", "rated, under 3"), ("not rated", "no album, or nobody rated it"))
 RATING_SQL = {"4.5 and up": "a.rating >= 4.5", "4 to 4.5": "(a.rating >= 4 AND a.rating < 4.5)", "3 to 4": "(a.rating >= 3 AND a.rating < 4)",
@@ -79,8 +80,8 @@ def imported_where(scoped: str) -> str:
     return "(" + " OR ".join(parts) + ")"
 
 
-DESCRIBED = {name: text for group in (LINKS, COLOURS, REVIEWS, OTHERS, FAVORITE, ADDED, RATING, QUALITY) for name, text in group}
-NO_LETTERS = ("Colour", "Link", "Review", "Favorite", "Other", "Added", "Rating", "Quality")  # short groups: always a plain list, with what each value means
+DESCRIBED = {name: text for group in (LINKS, COLOURS, REVIEWS, OTHERS, FAVORITE, READ, ADDED, RATING, QUALITY) for name, text in group}
+NO_LETTERS = ("Colour", "Link", "Review", "Favorite", "Read", "Other", "Added", "Rating", "Quality")  # short groups: always a plain list, with what each value means
 LATEST_CHANGE = ("(CASE WHEN a.changed_at IS NULL THEN f.changed_at WHEN f.changed_at IS NULL THEN a.changed_at "
                  "WHEN a.changed_at > f.changed_at THEN a.changed_at ELSE f.changed_at END)")  # when the album or the file last changed (NULL: not since schema v23)
 OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM files WHERE album_id IS NOT NULL GROUP BY album_id HAVING COUNT(*) > 1))",
@@ -90,7 +91,7 @@ OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM 
              "tags to write": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.written_at IS NULL OR {LATEST_CHANGE} > f.written_at))",
              "Komga to update": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.komga_at IS NULL OR {LATEST_CHANGE} > f.komga_at))"}
 JOINS = "FROM files f LEFT JOIN albums a ON a.id = f.album_id LEFT JOIN series s ON s.id = a.series_id"
-GROUPS = ("Colour", "Link", "Review", "Favorite", "Other", "Added", "Rating", "Quality", "Kind", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
+GROUPS = ("Colour", "Link", "Review", "Favorite", "Read", "Other", "Added", "Rating", "Quality", "Kind", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
 COLOUR_OF = {"auto matched": "cyan", "manual": "cyan", "medium match": "orange", "doubtful": "red", "no album": "red"}  # for a file not confirmed
 
 
@@ -159,6 +160,10 @@ def _text_condition(group: str, value: str, strong: float = 90.0) -> tuple[str, 
         return OTHER_SQL[value], []
     if group == "Favorite":
         return FAVORITE_SQL[value], []
+    if group == "Read":
+        if value not in dict(READ):
+            raise ValueError(f"no read state {value!r}")
+        return f"read_state(f.id) = '{value}'", []
     if group == "Added":
         return ADDED_SQL[value], []
     if group == "Rating":
@@ -201,6 +206,9 @@ def facets(library, strong: float = 90.0, scope: Optional[str] = None) -> dict[s
                        ("no album online", total(lambda link, ok, none: ok and none))]
     found["Other"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {OTHER_SQL[name]}").fetchone()[0]) for name, _ in OTHERS]
     found["Favorite"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {FAVORITE_SQL[name]}").fetchone()[0]) for name, _ in FAVORITE]
+    if reading.of(library.path):  # (only with Komga: without it there is no such group)
+        states = dict(conn.execute(f"SELECT read_state(f.id), COUNT(*) {JOINS} WHERE {where} GROUP BY 1").fetchall())
+        found["Read"] = [(name, states.get(name, 0)) for name, _ in READ]
     found["Added"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {ADDED_SQL[name]}").fetchone()[0]) for name, _ in ADDED]
     found["Rating"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {RATING_SQL[name]}").fetchone()[0]) for name, _ in RATING]
     found["Quality"] = [(name, conn.execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {_text_condition('Quality', name)[0]}", _text_condition("Quality", name)[1]).fetchone()[0])

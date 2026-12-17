@@ -197,3 +197,11 @@ rules hold: **Preview** first, then **Run for real**; only what differs is sent;
 Komga refuses a whole update for one invalid value, so an ISBN is sent only when it is a valid one (an ISBN-10 is sent as its ISBN-13); if Komga
 still refuses a field, that field is left out and every other valid field is still sent (when Komga does not say which field is bad, each is tried
 on its own to find it). What was left out is listed, and the log (`-v`, `--log-file`) records the field and Komga's answer.
+
+## What you have read
+
+With Komga set up (`komga.url` and a login), the Library of the web page shows a small eye on the files you read in Komga, a lighter
+one on those you are in the middle of (hover it for the page), and the Filters have a group **Read**: read, reading, unread.
+
+There is nothing to run and nothing is stored: it comes with the list of books bdnex already reads from Komga, so it can be a few
+minutes behind. It is the reading of the account bdnex logs in with, and only for files bdnex can pair with a book (same file name and size).

@@ -888,7 +888,7 @@ async function drawLibrary(params, page = { id: "library" }) {
           el("figure", {}, el("div", { class: "thumb" }, coverChain([`/api/files/${item.file_id}/cover?width=260`]),
             el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: on,
               onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }),
-            dot(item.level), readOver(item), heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format)), item.corrupted ? brokenMark() : null), el("figcaption", {}, "your file")),
+            dot(item.level), readOver(item), heart(item, drawTable), readEye(item), el("span", { class: "fmt-corner" }, formatBadge(item.format)), item.corrupted ? brokenMark() : null), el("figcaption", {}, "your file")),
           el("figure", {}, siteBox, said)),
         el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
         el("div", { class: "cap2" }, item.album || "no album"),
@@ -908,7 +908,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
-          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted), readOver(item), item.corrupted ? brokenMark() : null, heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
+          onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted), readOver(item), item.corrupted ? brokenMark() : null, heart(item, drawTable), readEye(item), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
       el("div", { class: "cap" }, shownName(item), item.spare ? el("span", { class: "tag" }, "spare") : null, moveMark(item)),
       state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
     table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
@@ -945,7 +945,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } })),  // (or the row takes it as a second click)
       el("td", {}, dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted)),
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
-      el("td", { class: state.virtual ? "vpath" : null, title: state.virtual ? "Now: " + item.now : null }, heart(item, drawTable), formatBadge(item.format), " ", item.corrupted ? brokenMark() : null, fileCell(item),
+      el("td", { class: state.virtual ? "vpath" : null, title: state.virtual ? "Now: " + item.now : null }, heart(item, drawTable), readEye(item), formatBadge(item.format), " ", item.corrupted ? brokenMark() : null, fileCell(item),
         el("div", { class: "sub" }, item.album || "no album"), state.virtual ? null : item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : refusedNote(item, "sub")),
       drawnColumns().map(key => el("td", { class: key === "dest" ? "dest" : null, "data-col": key }, FIELD_COLUMNS[key].cell(item)))));
     const sized = columnWidths();
@@ -1247,7 +1247,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         el("figure", { class: "has-read" }, el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover`, "file"), readOver(item)), el("figcaption", {}, "the file")),
         albumFigure),
       el("div", { class: "r-text" },
-        el("h3", {}, dot(item.level), ratingMini(item.rating, item.votes, false, item.weighted), " ", item.album || "(no album)", " ", heart(item, () => { drawDetail(); drawTable(); }), downloadButton(item.file_id, item.name)),
+        el("h3", {}, dot(item.level), ratingMini(item.rating, item.votes, false, item.weighted), " ", item.album || "(no album)", " ", heart(item, () => { drawDetail(); drawTable(); }), readEye(item), downloadButton(item.file_id, item.name)),
         item.corrupted ? el("p", { class: "broken-note" }, brokenMark(), " This archive is damaged: it did not open cleanly. ", el("code", {}, "bdnex repair"), " rebuilds it (a copy of the original goes to the trash first). It never leaves a page out: the preview says if every page can be read, and if one can not, the file stays as it is and the page is named. ",
           el("button", { type: "button", disabled: !canChange(), title: canChange() ? "Preview what a repair would do, then repair it" : "Read-only server: `api.allow_changes` lets you repair",
             onclick: () => actionDialog(ACTIONS.find(a => a.command === "repair"), [item.file_id], "this file", false) }, "Try to repair…")) : null,

@@ -15,6 +15,7 @@ from typing import Any, Optional
 from urllib.parse import quote
 
 from bdnex.library.common import LibraryRootError, analyse_file  # noqa: F401  (both are asked of this module by others)
+from bdnex.library import reading
 from bdnex.library.query import FROM_JOINS, build_sql, compile_query, fold, register_functions, run_query, split_query
 from bdnex.library.store_paths import PathsStore
 from bdnex.library.store_people import PeopleStore
@@ -182,6 +183,7 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         register_functions(self.conn)
+        reading.register(self.conn, path)
         sql = logging.getLogger("bdnex.sql")
         if sql.isEnabledFor(logging.DEBUG):  # `-vvv`: every statement, with the thread that runs it
             self.conn.set_trace_callback(lambda statement: sql.debug("%s", statement))

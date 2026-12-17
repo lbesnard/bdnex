@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import Depends, HTTPException
 
 from bdnex import komga
-from bdnex.library import Library
+from bdnex.library import Library, reading
 from fastapi import APIRouter
 from bdnex.api.context import Context
 
@@ -84,6 +84,31 @@ def warm(settings) -> dict[str, Any]:
         if _cache["error"] and not _cache["loading"]:
             return {"state": "error", "message": _cache["error"]}
         return {"state": "loading"}
+
+
+_read: dict[str, Any] = {}  # the last (list of books, library) the read states were worked out for
+_read_lock = threading.Lock()
+
+
+def read_states(settings, lib) -> dict[int, dict[str, Any]]:
+    """What has been read, by file id, from the kept list of Komga's books (``{}`` without Komga, or until the list is read). It never waits
+    for Komga, and pairs the files again only when the list or the library changed."""
+    if not configured(settings):
+        return {}
+    warm(settings)  # (starts a refresh in the background when the list is old)
+    with _lock:
+        if _cache["key"] != _key(settings) or not _cache["at"]:
+            return reading.of(lib.path)
+        books, at = _cache["books"], _cache["at"]
+    files = lib.conn.execute("SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(size), 0), COALESCE(SUM(LENGTH(path)), 0) FROM files").fetchone()
+    stamp = (at, _key(settings), str(lib.path), *files)
+    with _read_lock:
+        if _read.get("stamp") != stamp:
+            rows = [{"id": r[0], "path": r[1], "size": r[2]} for r in lib.conn.execute("SELECT id, path, size FROM files")]
+            pairs = komga.match(rows, books)["pairs"]
+            reading.publish(lib.path, {file["id"]: reading.of_book(book) for file, book, _ in pairs})
+            _read["stamp"] = stamp
+    return reading.of(lib.path)
 
 
 def link_for(settings, file: dict[str, Any], session=None) -> dict[str, Any]:
