@@ -20,6 +20,7 @@ from bdnex import ratings
 from bdnex.library import Library, browse, bulk, folders, journal, labels, manual
 from bdnex.organizer import template as tpl
 from fastapi import APIRouter
+from bdnex.api import komga_api
 from bdnex.api.context import MAX_LIMIT, Context
 
 MAX_TICKED = 2000  # files one form may change (a bulk edit is checked first, then written in one go)
@@ -239,7 +240,7 @@ def facet_groups(library: Library, strong: float, group: Optional[str] = None, q
     needle = q.strip().casefold()
     out = []
     for name in browse.GROUPS:
-        if (group and name != group) or (scope and name == "Added"):
+        if (group and name != group) or (scope and name == "Added") or (name == "Read" and name not in found):
             continue
         values = found.get(name, [])
         if needle:
@@ -437,6 +438,7 @@ def router(ctx: Context) -> APIRouter:
                       lib: Library = Depends(library)):
         if group and group not in browse.GROUPS:
             raise HTTPException(400, f"no filter group {group!r}")
+        komga_api.read_states(settings, lib)
         return {"groups": facet_groups(lib, strong, group or None, q, parse_scope(scope, settings.import_.unsorted or ""))}
 
     @router.get("/api/browse/files", dependencies=guarded,
@@ -449,6 +451,7 @@ def router(ctx: Context) -> APIRouter:
                      desc: bool = Query(False, description="the other way round"),
                      virtual: bool = Query(False, description="the files as they will be after `bdnex move`: in the order of their new paths, each with `dest`, `now` and `moving`"),
                      limit: int = Query(100, ge=1, le=max_limit), offset: int = Query(0, ge=0), lib: Library = Depends(library)):
+        komga_api.read_states(settings, lib)  # (a `Read:` filter is answered from it)
         selections = [("planned" if virtual else "folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
         planned, refused, paths, counts = None, {}, {}, {}
         if virtual:
@@ -468,7 +471,8 @@ def router(ctx: Context) -> APIRouter:
         if not virtual:
             browse.fill_destinations(lib, settings, rows)
         hearts = browse.favorite_ids(lib, [row.file_id for row in rows])
-        items = [{**row_json(row), "favorite": row.file_id in hearts} for row in rows]
+        read = komga_api.read_states(settings, lib)
+        items = [{**row_json(row), "favorite": row.file_id in hearts, "read": read.get(row.file_id)} for row in rows]
         if virtual:
             if not current:  # the plan is from before a change: the rows on screen are worked out now (milliseconds), so an edit shows at once
                 shown = [item["file_id"] for item in items]
@@ -502,7 +506,7 @@ def router(ctx: Context) -> APIRouter:
         shown = details_of(file, album)
         if shown["album"]:
             shown["album"]["weighted"] = ratings.weighted(album.get("rating"), ratings.votes_of(album), ratings.library_mean(lib.conn))
-        return {**shown, "favorite": file_id in browse.favorite_ids(lib, [file_id]), "same_album": twins.same_album(lib, file),  # (its album's other files and version links, to go there)
+        return {**shown, "favorite": file_id in browse.favorite_ids(lib, [file_id]), "read": komga_api.read_states(settings, lib).get(file_id), "same_album": twins.same_album(lib, file),  # (its album's other files and version links, to go there)
                 "editions": {"count": len(options), "chosen": editions.name(chosen) if chosen else None, "chosen_id": str(chosen["id"]) if chosen else None,
                              "chosen_cover": bool(chosen and album and editions.cover_file(settings, album, chosen))}}  # (the card shows that edition's cover once it is on disk)
 
@@ -510,6 +514,7 @@ def router(ctx: Context) -> APIRouter:
              summary="The ids of every file of a selection (to tick them all), at most 2000")
     def browse_ids(folder: list[str] = Query([]), facet: list[str] = Query([]), q: str = Query(""), scope: str = Query(""),
                    virtual: bool = Query(False, description="the folders are those of the virtual library"), lib: Library = Depends(library)):
+        komga_api.read_states(settings, lib)  # (a `Read:` filter is answered from it)
         selections = [("planned" if virtual else "folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
         try:
             if virtual:  # what will land in these folders: the same files as the list shows
