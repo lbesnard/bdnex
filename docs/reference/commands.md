@@ -10,37 +10,42 @@ see the guides for how to use them). `bdnex --help` lists the commands by task.
 Download or refresh the album list that file names are matched against (--mirror: the whole catalogue).
 
 ```text
-usage: bdnex init [-h] [--skip-list] [--skip-series] [--series-only] [--mirror]
-                  [--limit N] [--no-covers] [--covers-only] [--workers N] [-n] [--yes]
-                  [-v] [--log-file PATH]
+usage: bdnex init [-h] [--from FILE.tar.gz] [--skip-list] [--skip-series]
+                  [--series-only] [--mirror] [--limit N] [--no-covers] [--covers-only]
+                  [--workers N] [-n] [--yes] [-v] [--log-file PATH]
 
 ``bdnex init``: download (or refresh) the album list and the series index the matching
 and the searches work from.
 
 options:
-  -h, --help       show this help message and exit
-  --skip-list      do not download the album list again: use the one already here
-                   (with --mirror)
-  --skip-series    do not read the series index (the 27 letter pages, every series by
-                   name)
-  --series-only    only read the series index, not the album list
-  --mirror         after the list, download every album page, series page and cover
-                   the library lacks (long: asks first)
-  --limit N        with --mirror: fetch at most N albums this time (0: all that are
-                   left)
-  --no-covers      with --mirror: the pages only, do not download the covers
-  --covers-only    with --mirror: only the covers of the albums the library already
-                   holds without one (no page is fetched)
-  --workers N      album pages fetched with --mirror at once (0: the cores less one;
-                   1: one by one); default: `fetch.parallel`
-  -n, --pretend    show what would be fetched by --mirror: how many albums and covers
-                   are missing, and about how much room they take; change nothing
-  --yes            with --mirror: do not ask before fetching (for a script)
-  -v, --verbose    more detail: -v what is decided and why (every file), -vv how
-                   (reads, cache, requests, threads), -vvv everything, libraries and
-                   SQL included
-  --log-file PATH  also write everything, at the debug level and with the time, to
-                   this file (for a long run)
+  -h, --help          show this help message and exit
+  --from FILE.tar.gz  instead of downloading: take the album list, pages and covers
+                      from a file made by `bdnex export`. In a library you already use
+                      they are merged in; your files, matches and edits are not
+                      touched
+  --skip-list         do not download the album list again: use the one already here
+                      (with --mirror)
+  --skip-series       do not read the series index (the 27 letter pages, every series
+                      by name)
+  --series-only       only read the series index, not the album list
+  --mirror            after the list, download every album page, series page and cover
+                      the library lacks (long: asks first)
+  --limit N           with --mirror: fetch at most N albums this time (0: all that are
+                      left)
+  --no-covers         with --mirror: the pages only, do not download the covers
+  --covers-only       with --mirror: only the covers of the albums the library already
+                      holds without one (no page is fetched)
+  --workers N         album pages fetched with --mirror at once (0: the cores less
+                      one; 1: one by one); default: `fetch.parallel`
+  -n, --pretend       show what would be fetched by --mirror: how many albums and
+                      covers are missing, and about how much room they take; change
+                      nothing
+  --yes               with --mirror: do not ask before fetching (for a script)
+  -v, --verbose       more detail: -v what is decided and why (every file), -vv how
+                      (reads, cache, requests, threads), -vvv everything, libraries
+                      and SQL included
+  --log-file PATH     also write everything, at the debug level and with the time, to
+                      this file (for a long run)
 
 The matching of file names works offline from this list (about 55 files, 70 MB). Run
 it once before your first import, and again whenever you want to pick up new albums.
@@ -50,6 +55,7 @@ goes on).
 
 Examples:
   bdnex init                                               download the album list that file names are matched against (once; run it again to refresh)
+  bdnex init --from bootstrap.tar.gz                       start from a file someone made with `bdnex export`, or merge a newer one into your library
   bdnex init --mirror -n                                   how many albums and covers are missing from the library, and about how much room they take; fetches nothing
   bdnex init --mirror --skip-list --limit 500              fetch the next 500 albums (page, series page and cover), then stop; run it again to go on
   bdnex init --mirror                                      the list, then everything it has and the library lacks (asks first; Ctrl-C stops, the next run goes on)

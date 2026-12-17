@@ -24,6 +24,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- `bdnex init --from FILE.tar.gz`: start from a file made by `bdnex export`, or merge a newer one into a library you already use. On the web page, the setup offers it when a `bootstrap.tar.gz` is next to the library file.
 - `bdnex export FILE.tar.gz`: the album list, the downloaded album pages and covers in one file, with nothing about your collection, for someone to start from without fetching them.
 - `bdnex reset` also forgets the Undo history, the duplicates you decided and the folders you marked as fine.
 - With Komga set up, the Library shows a small eye on the albums you read (lighter on the ones you are in the middle of), and the Filters have Read: read / reading / unread.
