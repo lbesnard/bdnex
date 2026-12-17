@@ -88,10 +88,11 @@ def test_the_plan_says_where_a_move_would_put_each_file_and_its_files_can_be_lis
     settings, lib, files = env
     planned = browse.plan(lib, settings)
     assert planned[files["Series/Nains/1.cbz"]] == "BD/Nains/Nains - T01 - Redwin.cbz"
-    assert planned[files["Series/Nains/2 bis.cbz"]].startswith("_versions/BD/Nains/")  # a spare version
+    assert planned[files["Series/Nains/2 bis.cbz"]].startswith("BD/Nains/_versions/")  # a spare version
     assert files["OneShot/loose.cbz"] not in planned  # no album: nowhere to go
     got = browse.rows_for_many(lib, settings, [("planned", "BD")], planned)
-    assert [r.dest for r in got] == ["BD/Nains/Nains - T01 - Redwin.cbz", "BD/Nains/Nains - T02 - Forge.cbz"] and got.total == 2
+    spare = planned[files["Series/Nains/2 bis.cbz"]]  # in the same folder's tree as its album
+    assert sorted(r.dest for r in got) == sorted(["BD/Nains/Nains - T01 - Redwin.cbz", "BD/Nains/Nains - T02 - Forge.cbz", spare]) and got.total == 3
     assert browse.plan(lib, settings, only={lib.get_file(settings.require_collection() / "Manga/Naruto/1.cbz")["album_id"]}).keys() == {files["Manga/Naruto/1.cbz"]}
 
 
@@ -105,7 +106,7 @@ def test_several_selections_are_alternatives_inside_a_kind_and_go_together_acros
     assert narrowed.total == 2  # the folder AND the state: Nains 2 and its bis (1.cbz is reviewed)
     planned = browse.plan(lib, settings)
     mixed = browse.rows_for_many(lib, settings, [("planned", "BD"), ("facet", ("Review", "not confirmed"))], planned)
-    assert [r.dest for r in mixed] == ["BD/Nains/Nains - T02 - Forge.cbz"] and mixed.total == 1
+    assert sorted(r.dest for r in mixed) == sorted(["BD/Nains/Nains - T02 - Forge.cbz", planned[files["Series/Nains/2 bis.cbz"]]]) and mixed.total == 2
 
 
 def test_a_plan_stops_when_asked_so_that_quitting_the_screen_does_not_wait_for_all_of_it(env):

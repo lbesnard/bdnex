@@ -313,6 +313,20 @@ def test_force_keeps_both_as_spare_versions_instead_of_asking(lib, make_cbz, tmp
     assert os.sep + "_versions" + os.sep in result.dest and org.prompter.asked == []
 
 
+def test_spare_versions_from_the_top_folder_move_under_their_series(lib, make_cbz, tmp_path):
+    """A library filled when the default was `versions_place: top`: the next move takes the spares to their series, and leaves no empty folders."""
+    before = Organizer(lib, settings_for(tmp_path, duplicates={"versions_place": "top"}), FakePrompter(collision="keep_both"))
+    main = before.process(registered(lib, make_cbz("a.cbz", pages=3), add_series_album(lib)), MOVE).dest
+    old = before.process(registered(lib, make_cbz("b.cbz", pages=5), add_series_album(lib, source_id="2")), MOVE).dest
+    top = tmp_path / "library" / "_versions"
+    assert old.startswith(str(top) + os.sep)
+    result = Organizer(lib, settings_for(tmp_path), FakePrompter()).process(lib.get_file(old), MOVE)
+    assert result.outcome == MOVED
+    assert result.dest == os.path.join(os.path.dirname(main), "_versions", os.path.basename(main))
+    assert os.path.exists(result.dest) and os.path.exists(main) and not top.exists()
+    assert lib.get_file(result.dest)["spare"] == 1
+
+
 def test_more_spare_versions_get_a_number(lib, make_cbz, tmp_path):
     org = Organizer(lib, settings_for(tmp_path), FakePrompter(collision="keep_both"))
     dests = []
@@ -1480,8 +1494,7 @@ def test_category_is_a_path_field_and_a_version_album_goes_to_the_versions_folde
     organizer = Organizer(lib, settings_for(tmp_path, paths=paths), force=True)
     assert organizer._destination(path, "cbz", main, MOVE).endswith("Manga/Naruto/Naruto - T01 - Naruto 1.cbz")
     spare = organizer._destination(path, "cbz", version, MOVE)
-    assert "_versions" in spare or organizer.settings.duplicates.versions_dir in spare
-    assert spare.endswith("Manga/Naruto/Naruto - T01 - Naruto 1 N&B.cbz"), spare
+    assert spare.endswith("Manga/Naruto/_versions/Naruto - T01 - Naruto 1 N&B.cbz"), spare
 
 
 # ------------------------------------------------------------------ found by mutation testing: when a lone spare is promoted

@@ -59,19 +59,21 @@ You can decide in advance with `duplicates.action: skip | keep_both | replace` (
 ```
 
 Each album has one **main** file, in your library tree where the path templates put it. Every other
-file for the same album is a **spare version**, kept in `duplicates.versions_dir` (`_versions` by
-default) inside your library folder, under the same sub-folders and name. A second spare version gets a
+file for the same album is a **spare version**, kept in a folder called `_versions`
+(`duplicates.versions_dir`) inside the album's own folder. A second spare version gets a
 number, then a third:
 
 ```text
 Series/Nains/Nains - T01 - Redwin de la Forge.cbz
-_versions/Series/Nains/Nains - T01 - Redwin de la Forge.cbr
-_versions/Series/Nains/Nains - T01 - Redwin de la Forge (2).cbz
+Series/Nains/_versions/Nains - T01 - Redwin de la Forge.cbr
+Series/Nains/_versions/Nains - T01 - Redwin de la Forge (2).cbz
 ```
 
-With `duplicates.versions_place: beside` the spare versions sit inside the album's own folder instead
-(`Series/Nains/_versions/Nains - T01 - Redwin de la Forge.cbr`): the `_versions` folder is under the series, not at the top. Your
-reader then has to skip a `_versions` folder at every level (Komga has a setting for the folder names it ignores).
+Komga lists every folder as a series: add `_versions` to the directories your Komga library excludes.
+
+With `duplicates.versions_place: top` there is one `_versions` folder for the whole collection instead, with the same sub-folders
+inside (`_versions/Series/Nains/Nains - T01 - Redwin de la Forge.cbr`). That was the default before; after changing this, the next
+`bdnex move` takes the spare versions to their new place.
 
 A file that is another *edition* of the album (a dossier, a cahier, a black and white scan, sketches) is made a version on
 the web page: **Library**, tick the files, **Edit the N ticked…**, and choose the name in **Version of the album**
@@ -137,7 +139,7 @@ duplicates:
   action: ask                  # ask | skip | keep_both | replace
   prefer: [cbz, cbr, pdf]      # the format suggested first when the files are the same book
   versions_dir: _versions      # spare versions, inside `collection_path`
-  versions_place: top          # top: `_versions/<the album's path>`; beside: `_versions` inside the album's own folder
+  versions_place: beside       # beside: `_versions` inside the album's own folder; top: `_versions/<the album's path>`
   version_labels: [Noir et blanc, Autres couleurs, Nouvelle édition, Édition originale, Édition spéciale, Tirage de tête, Version numérique, Dossier, Cahier, Croquis]  # the names offered for "another version of this album"
 
 trash:

@@ -135,13 +135,13 @@ def test_a_move_never_sends_the_only_file_of_an_album_to_the_spare_versions_fold
     row = library.get_file(spare)
     assert row["spare"] == 1  # still marked
     planned = browse.plan(library, settings, files=[row["id"]])[row["id"]]
-    assert not planned.startswith("_versions/") and planned.startswith("Series/Klezmer/")  # it goes with its album: it is the only copy
+    assert "_versions/" not in planned and planned.startswith("Series/Klezmer/")  # it goes with its album: it is the only copy
     again = os.path.join(str(settings.collection_path), "Klezmer", "again.cbz")
     shutil.copy(spare, again)
     library.add_file(again, album)
     library.set_file_fields(again, spare=1)  # now another file holds the album as its main one: this one really is an extra version
     library.set_file_fields(spare, spare=0)
-    assert browse.plan(library, settings, files=[library.get_file(again)["id"]])[library.get_file(again)["id"]].startswith("_versions/")
+    assert browse.plan(library, settings, files=[library.get_file(again)["id"]])[library.get_file(again)["id"]].startswith("Series/Klezmer/_versions/")
 
 
 def test_same_album_says_what_a_file_is_linked_to_from_both_sides(env):

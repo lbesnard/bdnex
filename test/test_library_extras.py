@@ -124,7 +124,7 @@ def test_a_new_config_file_starts_with_the_collection_and_cycle_templates():
     settings, _, _ = config.build_settings(yaml.safe_load(text))
     assert settings.paths.series.startswith("Series/%ifdef{collection,$collection}/$series%ifdef{cycle, - Cycle $cycle:02}/")
     assert settings.paths.oneshot == "OneShot/$title ($authors) [$year]/$title ($authors) [$year]"
-    assert settings.duplicates.versions_place == "top" and settings.duplicates.version_labels[:2] == ["Noir et blanc", "Autres couleurs"]
+    assert settings.duplicates.versions_place == "beside" and settings.duplicates.version_labels[:2] == ["Noir et blanc", "Autres couleurs"]
 
 
 def saved_place_of(db, root):

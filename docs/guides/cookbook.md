@@ -529,7 +529,7 @@ numbers and suggests the sharper one. See [Quality](checking-matches.md#quality-
 
 When an album already has a file, bdnex shows the two side by side (format, pages, size, whether the
 cover matches) and suggests one: **keep the existing**, **keep the new** (the existing goes to the trash) or
-**keep both**. A second file kept this way is a *spare version*, placed in `_versions/` in your library
+**keep both**. A second file kept this way is a *spare version*, placed in a `_versions/` folder next to the first,
 with a number if there are several, so readers like Komga see one book.
 
 ```bash

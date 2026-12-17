@@ -48,7 +48,7 @@ duplicates:
   unasked: spare                         # with `ask`, when nobody can be asked (--auto=all, the watch) and the album already has another file: spare (linked as a spare version, for the Duplicates page) | skip (left unimported)
   prefer: [cbz, cbr, pdf]                # the format suggested first when two files are the same book
   versions_dir: _versions                # spare versions of an album, inside `collection_path`
-  versions_place: top          # top: `_versions/<the album's path>`; beside: `_versions` inside the album's own folder
+  versions_place: beside       # beside: `_versions` inside the album's own folder; top: `_versions/<the album's path>`
   version_labels: [Noir et blanc, Autres couleurs, Nouvelle édition, Édition originale, Édition spéciale, Tirage de tête, Version numérique, Dossier, Cahier, Croquis]  # the names offered for "another version of this album" (on the web page); you can type another and bdnex offers to remember it
 
 quality:
