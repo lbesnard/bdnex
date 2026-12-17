@@ -234,6 +234,22 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
             self.conn.rollback()
             raise
 
+    def writable_within(self, seconds: float) -> bool:
+        """Whether a write could start within ``seconds``: ``False`` while someone else holds the file for longer (nothing is written).
+        For a caller that would rather queue its change than keep a person waiting for the lock."""
+        usual = self.conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        self.conn.execute(f"PRAGMA busy_timeout = {int(seconds * 1000)}")
+        try:
+            self.conn.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as err:
+            if "locked" not in str(err) and "busy" not in str(err):
+                raise
+            return False
+        finally:
+            self.conn.execute(f"PRAGMA busy_timeout = {usual}")
+        self.conn.rollback()
+        return True
+
     @contextlib.contextmanager
     def snapshot(self):
         """Several reads that belong together: all of them see the library as it was at the first one, whatever is saved meanwhile.

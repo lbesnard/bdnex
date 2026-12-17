@@ -17,7 +17,7 @@ from fastapi import APIRouter
 from bdnex.api.context import Context
 from bdnex.api import link_api
 
-MAX_ALBUMS = 100
+MAX_ALBUMS = 3000  # in one request: far more than every month of a year of Tops, and still under the size a request may have (`context.MAX_BODY`)
 
 
 class Remove(BaseModel):
@@ -67,21 +67,34 @@ def router(ctx: Context) -> APIRouter:
                         messages.append(str(err))
             return {"added": added, "messages": messages}
 
-        if jobs.busy() or jobs.queued():  # a task runs: the wishes wait their turn behind it
-            job = jobs.submit(f"Wish for {len(body.albums)} album(s)", lambda log: do())
+        def read_them(done):
+            """The pages and the covers of what was added, each a task in its own queue (whether the wishes were made at once or after waiting)."""
+            done["job"] = None
+            if body.fetch and done["added"]:
+                from bdnex.api.jobs import Busy, JobError
+
+                try:
+                    done["job"] = jobs.start("wish-fetch", {"preview": False}, allow_changes=allow_changes, queue=True).id  # the pages: the site's queue
+                    jobs.start("wish-covers", {"preview": False}, allow_changes=allow_changes, queue=True)  # the covers: a queue of their own, beside it
+                except (JobError, Busy) as err:
+                    done["messages"].append(f"their pages were not requested ({err}): `bdnex wish fetch` does it")
+            return done
+
+        def later(log):
+            for _ in range(360):  # half an hour
+                with Library.for_settings(settings) as lib:
+                    if lib.writable_within(5):
+                        break
+            return read_them(do())
+
+        with Library.for_settings(settings) as lib:
+            free = lib.writable_within(1.5)  # (a task of another queue can hold the file: waiting for it here kept the button dead for 30 seconds, then failed)
+        if not free or jobs.busy() or jobs.queued():  # the wishes wait their turn
+            job = jobs.submit(f"Wish for {len(body.albums)} album(s)", later)
             request.state.detail = {"queued": True, "job": job.id}
             return {"added": [], "messages": [], "job": None, "queued": job.id}
-        done = do()
+        done = read_them(do())
         request.state.detail = {"added": len(done["added"])}
-        done["job"] = None
-        if body.fetch and done["added"]:
-            from bdnex.api.jobs import Busy, JobError
-
-            try:
-                done["job"] = jobs.start("wish-fetch", {"preview": False}, allow_changes=allow_changes, queue=True).id  # the pages: the site's queue
-                jobs.start("wish-covers", {"preview": False}, allow_changes=allow_changes, queue=True)  # the covers: a queue of their own, beside it
-            except (JobError, Busy) as err:
-                done["messages"].append(f"their pages were not requested ({err}): `bdnex wish fetch` does it")
         return done
 
     @router.post("/api/wishlist/remove", dependencies=guarded, summary="**Change:** take several wishes back, as one step for Undo")
