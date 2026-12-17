@@ -937,7 +937,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       el("div", { class: "vpath-folder" }, cut < 0 ? "the top folder" : item.dest.slice(0, cut + 1))];
   }
   function drawTable() {
-    if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); drawBar(); return; }  // (the bar too: it still said "Tick all 25")
+    if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); drawBar(); return; }  // (the bar too: it still counted the files of the selection before)
     if (state.view === "compare") { drawCompare(); return; }
     if (state.view !== "details") { drawGrid(); return; }
     const rows = state.items.map((item, index) => el("tr", { class: [state.current === item ? "current" : "", state.ticked.has(item.file_id) ? "ticked" : ""].join(" ").trim(), onmousedown: noTextSelect, onclick: e => pick(e, index, item) },
@@ -949,8 +949,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         el("div", { class: "sub" }, item.album || "no album"), state.virtual ? null : item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : refusedNote(item, "sub")),
       drawnColumns().map(key => el("td", { class: key === "dest" ? "dest" : null, "data-col": key }, FIELD_COLUMNS[key].cell(item)))));
     const sized = columnWidths();
-    table.replaceChildren(el("table", { class: "lib-table" + (sized ? " sized" : ""), style: sized ? `width:${sized.reduce((a, b) => a + b, 0)}px` : null }, sized ? el("colgroup", {}, sized.map(w => el("col", { style: `width:${w}px` }))) : null, el("thead", {}, el("tr", {}, el("th", {}, el("input", { type: "checkbox", "aria-label": "tick the files shown", checked: state.items.length && state.items.every(i => state.ticked.has(i.file_id)),
-        onclick: e => { state.items.forEach(i => e.target.checked ? state.ticked.add(i.file_id) : state.ticked.delete(i.file_id)); drawTable(); drawBar(); } })),
+    table.replaceChildren(el("table", { class: "lib-table" + (sized ? " sized" : ""), style: sized ? `width:${sized.reduce((a, b) => a + b, 0)}px` : null }, sized ? el("colgroup", {}, sized.map(w => el("col", { style: `width:${w}px` }))) : null, el("thead", {}, el("tr", {}, el("th", {}, allBox()),
       el("th", { class: "rating-head" }, el("div", {}, sortHead("colour", "●", "colour"), " ", sortHead(ratingSortKey(), "★", "rating"), " ", ratingModeToggle(changedRating))),  // (one letter, not a box: the column stays narrow)
       el("th", {}, sortHead("file", "File", "file"), columnMenuButton(null)),
       ...drawnColumns().map(key => el("th", { "data-col": key }, FIELD_COLUMNS[key].sort === false ? FIELD_COLUMNS[key].label : sortHead(key, FIELD_COLUMNS[key].label, FIELD_COLUMNS[key].label.toLowerCase()), columnMenuButton(key))))),
@@ -1090,11 +1089,25 @@ async function drawLibrary(params, page = { id: "library" }) {
     state.last = index;
     drawTable();
   }
+  // The box that ticks every file of the selection, also the ones not loaded yet, and unticks them: top left of the table, in the toolbar in the views with covers.
+  function allBox() {
+    const n = state.ticked.size, all = n > 0 && n >= Math.min(state.count, state.tickCap || state.count);
+    const box = el("input", { type: "checkbox", class: "tick-all", "aria-label": "tick all", checked: all, disabled: !state.count,
+      title: all ? "Untick every file" : `Tick all ${state.count} files of this selection, also the ones not loaded yet`,
+      onclick: async e => {
+        if (!e.target.checked) { state.ticked.clear(); drawTable(); return; }
+        e.target.disabled = true;
+        try { await tickAll(); } catch (err) { alert(err.message); drawTable(); }
+      } });
+    box.indeterminate = n > 0 && !all;
+    return box;
+  }
   async function tickAll() {
     const q = new URLSearchParams(); state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f)); if (state.search) q.set("q", state.search); if (scoped && state.scope !== "any time") q.set("scope", state.scope);
     if (state.virtual) q.set("virtual", "true");
     const data = await api("/api/browse/ids?" + q);
     data.ids.forEach(id => state.ticked.add(id));
+    state.tickCap = data.truncated ? data.ids.length : 0;  // as many as can be ticked: the box counts that as all
     if (data.truncated) alert(`Only the first ${data.ids.length} of ${data.count} files are ticked: narrow the selection to edit the rest.`);
     drawTable();
   }
@@ -1141,21 +1154,13 @@ async function drawLibrary(params, page = { id: "library" }) {
   }
   function drawBar() {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
-    // "show only the ticked" hides the other rows (the list itself is unchanged); with nothing ticked there is nothing to show, so it ends
-    if (!n) state.onlyTicked = false;
-    table.classList.toggle("only-ticked", !!state.onlyTicked);
-    const unloaded = state.onlyTicked ? n - state.items.filter(i => state.ticked.has(i.file_id)).length : 0;
     setRow(bar, [panelButton, modeSwitch(),
-      el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, also the ones not loaded yet" }, `Tick all ${state.count}`),
-      el("button", { disabled: !n, onclick: () => { state.ticked.clear(); drawTable(); }, title: "Untick every file" }, "Clear ticks"),
-      el("button", { disabled: !n, "aria-pressed": state.onlyTicked ? "true" : "false", title: "Hide the rows that are not ticked, to look over your choice before acting on it",
-        onclick: () => { state.onlyTicked = !state.onlyTicked; drawBar(); } }, state.onlyTicked ? "Show all again" : "Show only the ticked"),
-      unloaded > 0 ? el("span", { class: "hint" }, `${unloaded} more ticked further down: "Show more" loads them`) : null,
+      state.view !== "details" && state.count ? el("label", { class: "tick keep" }, allBox(), ` all ${state.count}`) : null,  // (the table has it in its header)
       state.search ? el("button", { disabled: !state.count || !canChange(), title: "Open the form for every file of this search at once: set the series, the collection, the publisher… on all of them",
         onclick: async () => { state.ticked.clear(); await tickAll(); if (state.ticked.size) bulkDialog([...state.ticked]); } }, `Edit all ${state.count} of this search…`) : null,
       // the two are exclusive (both would list everything): ticking one unticks the other
-      // (one on top of the other: they take the width of one)
-      el("span", { class: "tick-stack" }, [[NOT_CONFIRMED, CONFIRMED, " only not confirmed", "List only the files you have not confirmed yet (the filter Review: not confirmed): the ones you confirm leave the list"],
+      // (one on top of the other: they take the width of one, and they stay on the row)
+      el("span", { class: "tick-stack keep" }, [[NOT_CONFIRMED, CONFIRMED, " only not confirmed", "List only the files you have not confirmed yet (the filter Review: not confirmed): the ones you confirm leave the list"],
           [CONFIRMED, NOT_CONFIRMED, " only confirmed", "List only the files you have confirmed (the filter Review: confirmed): the ones to tick and push to Komga, for example"]].map(([mine, other, label, title]) =>
         el("label", { class: "tick", title },
           el("input", { type: "checkbox", checked: state.facets.has(mine), onchange: e => { state.facets.delete(other); e.target.checked ? state.facets.add(mine) : state.facets.delete(mine); changed(); } }), label))),
@@ -1188,7 +1193,7 @@ async function drawLibrary(params, page = { id: "library" }) {
           onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),
       el("details", { class: "acts actions" }, el("summary", { class: "btn" }, "Actions ▾"), el("div", { class: "menu" },
         ACTIONS.map(action => el("button", { type: "button", class: action.trash ? "danger-item" : "", disabled: action.trash ? !state.ticked.size || !canChange() : !state.count, title: action.trash && !state.ticked.size ? "Tick the files to move to the trash first" : action.help.replace(/`/g, ""),
-          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, actionIcon(action), el("span", {}, action.label), KEY_OF[action.command] ? el("kbd", { class: "menu-key" }, KEY_OF[action.command]) : null))))], i => i === panelButton || i.classList.contains("keep"));  // (what is used all the time stays: the ticked files' Confirm, the four views)
+          onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, actionIcon(action), el("span", {}, action.label), KEY_OF[action.command] ? el("kbd", { class: "menu-key" }, KEY_OF[action.command]) : null))))], i => i === panelButton || i.classList.contains("keep"));  // (what is used all the time stays: the ticked files' Confirm, the two 'only' filters, the four views)
   }
 
   // the dialogs (one form for the ticked files, another version, choose the album) are a factory of their own: the Duplicates page opens them too

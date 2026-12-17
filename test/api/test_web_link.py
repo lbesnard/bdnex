@@ -69,6 +69,28 @@ def test_a_wrong_address_or_several_files_for_one_album_is_said(env):
     assert two.status_code in (404, 409)
 
 
+def test_an_album_for_several_files_gives_the_albums_of_its_series(env, monkeypatch, make_cbz):
+    settings, path, album = env
+    web = client(settings, allow_changes=True)
+    second = make_cbz("Nains - T02 - Ulrog.cbz", pages=2, directory=str(settings.collection_path))
+    with Library.for_settings(settings) as lib:
+        lib.add_file(second)
+    one = types.SimpleNamespace(volume=1, url=NAINS, source_id="245127", name="Redwin")
+    two = types.SimpleNamespace(volume=2, url="https://www.bedetheque.com/BD-Nains-Tome-2-Ulrog-245128.html", source_id="245128", name="Ulrog")
+    found = types.SimpleNamespace(name="Nains", warning="", albums=[one, two], mapping={path: one, second: two})
+    monkeypatch.setattr(batch, "propose_for_series", lambda source, candidate, paths: found)
+    ids = [file_id(settings, path), file_id(settings, second)]
+    plan = web.post("/api/browse/link/plan", json={"file_ids": ids, "text": NAINS}, headers=HEADERS)
+    assert plan.status_code == 200, plan.text
+    assert {r["file_id"]: r["target"]["id"] for r in plan.json()["rows"]} == {ids[0]: NAINS, ids[1]: two.url}
+    assert "one album and you ticked 2 files" in plan.json()["note"]
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_file(path)["album_id"] == album  # a plan: nothing linked yet
+    monkeypatch.setattr(batch, "propose_for_series", lambda source, candidate, paths: None)
+    none = web.post("/api/browse/link/plan", json={"file_ids": ids, "text": NAINS}, headers=HEADERS)
+    assert none.status_code == 409 and "could not be paired" in none.json()["detail"]
+
+
 def test_applying_links_the_file_at_once_and_a_task_reads_the_page(env):
     settings, path, album = env
     web = client(settings, allow_changes=True)

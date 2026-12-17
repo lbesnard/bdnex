@@ -188,7 +188,7 @@ def test_the_folders_are_those_of_the_virtual_library(show, waiting):  # noqa: F
     page.wait(f"{folders}.includes('Charlotte')")
     page.run("[...document.querySelectorAll('.lib-tree .node button.name')].find(b => b.textContent === 'Charlotte').click();")
     page.wait("document.querySelectorAll('.lib-table tbody tr').length === 1 && document.querySelector('.lib-table td.vpath')?.title.includes('charlotte 03 scan')", 30)
-    page.run("[...document.querySelectorAll('.lib-bar button')].find(b => b.textContent === 'Tick all 1').click();")
+    page.run("document.querySelector('.lib-table thead input.tick-all').click();")
     page.wait("document.querySelectorAll('.lib-table tbody input[type=checkbox]:checked').length === 1")
     switch(page, "Physical")  # its own folders again, none of them chosen
     page.wait(f"{folders}.includes('inbox') && !location.hash.includes('folder=') && document.querySelectorAll('.lib-table tbody tr').length > 1")

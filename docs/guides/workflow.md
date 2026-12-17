@@ -105,7 +105,7 @@ What you do there:
 Most collections have a folder per series with many albums in it, so you rarely fix files one by one. The routine:
 
 1. Click a folder in the left panel ({red}`red` means something there is doubtful). Its files, subfolders included, are listed.
-2. Tick the files (**Tick all N** ticks every one of the selection).
+2. Tick the files (the box at the top left of the list ticks every one of the selection).
 3. Use the button for what you know:
 
 | You know | Use | Result |
@@ -121,7 +121,7 @@ Most collections have a folder per series with many albums in it, so you rarely 
 5. **Confirm the N ticked** ({green}`green`). Next {red}`red` folder.
 
 ```{important}
-**Tip: check a series' metadata before you write or move.** Tick all of its albums, open **Edit the N ticked…** and look at each row:
+**Tip: check a series' metadata before you write or move.** Tick all its albums, open **Edit the N ticked…** and look at each row:
 
 - **Collection** (and cycle): Bédéthèque is not always consistent, so the same series can carry a collection that varies from album to
   album, or one that does not fit your tree. If it is wrong, **Clear** it on that row, or set one value for the whole series.
@@ -173,7 +173,7 @@ the site's own value, which may be the inconsistent one you corrected. bdnex hel
   album changed since the file's tags were written: `bdnex write` it again) and **Komga to update** (it changed since `bdnex komga push`).
 
 ```{important}
-Without any of this, the **Added** filter (last 7 days), **Tick all** and **Edit** always set a value on all the new albums at once. For a
+Without any of this, the **Added** filter (last 7 days), ticking all and **Edit** always set a value on all the new albums at once. For a
 series that really spans several collections, answer no, and set each by hand.
 ```
 

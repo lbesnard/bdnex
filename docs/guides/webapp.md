@@ -48,7 +48,7 @@ Folders, filters and the search narrow both. It is a preview: nothing is moved. 
 
 In any table of the page the header stays in view as you scroll down, and **Shift + mouse wheel** scrolls a wide table sideways.
 
-The folders of **Folders and filters** are the virtual ones too: choose `Series/Gunnm` to see what will land there, wherever those files are today. *Tick all* and the actions take the same files.
+The folders of **Folders and filters** are the virtual ones too: choose `Series/Gunnm` to see what will land there, wherever those files are today. Ticking all and the actions take the same files.
 A file that can not be placed is in none of the folders.
 
 A file that is not yet as the virtual library shows it has a mark: **move** (another folder), **rename** (same folder), and **convert** when its format changes too. Hover it for where it is now.
@@ -103,7 +103,7 @@ differ, then **Confirm the N ticked**. With "only not confirmed" ticked (in ever
 
 ### Edit many albums quickly
 
-Tick files (a box on each row or cover; Ctrl-click an item to tick it, Shift-click for a run; **Tick all N** ticks every file of the selection, also the ones not loaded yet; **Clear ticks** is next to it; with Ctrl or Shift held, a click anywhere on a file (its cover, its Read or heart button too) ticks it instead of opening it), or search and press **Edit all N of this search…**, then **Edit the N ticked…**: one form for all of them.
+Tick files (a box on each row or cover; Ctrl-click an item to tick it, Shift-click for a run; the box at the top left of the table (**all N** in the views with covers) ticks every file of the selection, also the ones not loaded yet, and unticks them; with Ctrl or Shift held, a click anywhere on a file (its cover, its Read or heart button too) ticks it instead of opening it), or search and press **Edit all N of this search…**, then **Edit the N ticked…**: one form for all of them.
 What they share is shown grey, where they differ orange. Type a value to set it on all (`-` or **Clear** empties it, **Restore** puts back what the site says).
 Say who made them: the writer, penciller, inker, colorist, letterer and cover artist fields suggest the people already in your library as you type
 (`;` between people, a name is `Last, First`); a name that is not in the list becomes a new person. Give each file its volume (or `HS 1`, `INT`).

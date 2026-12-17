@@ -78,3 +78,45 @@ def test_the_ticks_stay_after_the_ticked_files_are_edited(browse, six):
     assert ticked(page, "details") == "011100"  # the same three files, still ticked: an edit does not untick them
     assert "3 ticked" in page.run("return document.body.textContent;")
     assert page.errors == []
+
+
+@pytest.mark.parametrize("view", list(BOXES))
+def test_one_box_ticks_every_file_and_unticks_them(browse, six, view):
+    page = library(browse, six, view)
+    box = "input.tick-all"
+    assert page.run(f"return document.querySelectorAll({box!r}).length;") == 1
+    page.click(box, 0)
+    page.wait(f"[...document.querySelectorAll({BOXES[view]!r})].every(b => b.checked)")
+    assert page.run(f"return document.querySelector({box!r}).checked;")
+    page.click(box, 0)
+    page.wait(f"![...document.querySelectorAll({BOXES[view]!r})].some(b => b.checked)")
+    page.click(BOXES[view], 2)  # some but not all: the box says so, and a click ticks the rest
+    assert page.run(f"return document.querySelector({box!r}).indeterminate;")
+    page.click(box, 0)
+    page.wait(f"[...document.querySelectorAll({BOXES[view]!r})].every(b => b.checked)")
+    assert page.errors == []
+
+
+@pytest.mark.parametrize("page_id", ["library", "imports?scope=any+time"])
+def test_only_confirmed_is_on_the_row_and_not_in_more(browse, six, page_id):
+    page = browse(create_app(six, allow_changes=True))
+    page.open(page.url + "/")
+    page.wait("document.readyState === 'complete'")
+    page.run(f"location.hash = '#/{page_id}';")
+    page.wait("document.querySelector('.lib-bar .tick-stack')")
+    assert page.run("const s = document.querySelector('.lib-bar .tick-stack'); return s.textContent.includes('only confirmed') && !s.closest('.more-menu');")
+
+
+def test_the_box_ticks_the_files_that_are_not_loaded_yet_too(browse, env, make_cbz):
+    settings, book, album = env
+    with Library.for_settings(settings) as lib:
+        for n in range(2, 121):
+            lib.add_file(make_cbz(f"many{n}.cbz", pages=1, directory=os.path.dirname(book)), album)
+    page = browse(create_app(settings, allow_changes=True))
+    page.open(page.url + "/")
+    page.wait("document.readyState === 'complete'")
+    page.run("localStorage.setItem('bdnex.libview', 'details'); location.hash = '#/library';")
+    page.wait("document.querySelectorAll('.lib-table tbody tr').length === 100")
+    page.click(".lib-table thead input.tick-all", 0)
+    page.wait("[...document.querySelectorAll('.lib-bar button')].some(b => b.textContent === 'Confirm the 120 ticked')")
+    assert page.errors == []
