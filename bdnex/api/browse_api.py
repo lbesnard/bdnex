@@ -180,7 +180,8 @@ class PlanCache:
                     return self.value
             began = self.clock()
             refused: dict[int, str] = {}
-            value = (browse.plan(lib, settings, refused=refused), refused)
+            with lib.snapshot():  # a save during the seconds this takes is in the plan for all of its files or for none
+                value = (browse.plan(lib, settings, refused=refused), refused)
             newest = max((part[0] for part in (stamp or ())[1:] if part), default=0)
             settled = stamp is not None and time.time_ns() - newest > StampCache.SETTLED
             with self.lock:
@@ -464,6 +465,12 @@ def router(ctx: Context) -> APIRouter:
         hearts = browse.favorite_ids(lib, [row.file_id for row in rows])
         items = [{**row_json(row), "favorite": row.file_id in hearts} for row in rows]
         if virtual:
+            if not current:  # the plan is from before a change: the rows on screen are worked out now (milliseconds), so an edit shows at once
+                shown = [item["file_id"] for item in items]
+                why: dict[int, str] = {}
+                live = browse.plan(lib, settings, files=shown, refused=why)
+                planned = {**{i: d for i, d in planned.items() if i not in shown}, **live}
+                refused = {**{i: w for i, w in refused.items() if i not in shown}, **why}
             for item in items:
                 dest = planned.get(item["file_id"], "")
                 now = paths.get(item["file_id"], "")

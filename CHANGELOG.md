@@ -24,6 +24,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- The virtual library marks the files a move would touch: *move*, *rename*, *convert*.
+- An edit shows at once in the paths of the virtual library, and an edit saved while bdnex works out the virtual library no longer shows for some albums and not others.
 - In the virtual library, *Folders and filters* shows the folders as they will be after a move; choosing one lists, ticks and acts on the files that will land in it.
 - The virtual library is ready when you open it: the web page works it out when it starts and every half hour (only if the library changed), and after a change it shows the last one while the new one is made.- *Actions → Recheck the editions by the cover* (`bdnex check --editions --recheck`) changes a file's edition when another edition's cover is clearly closer. An edition you pick yourself is remembered and left alone.
 - The Library switches between the *physical library* and the *virtual library*: the same table, with the files where a move would put them (it replaces the *After the move* tree). Table headers stay in view as you scroll, and Shift + mouse wheel scrolls a wide table sideways.

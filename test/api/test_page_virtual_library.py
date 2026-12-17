@@ -228,3 +228,86 @@ def test_a_server_that_starts_during_a_task_still_prepares_the_plan_once(waiting
     keeper = PlanKeeper(waiting, Jobs())
     assert keeper.look() is False and calls == [1]
     assert keeper.look() is False and calls == [1]
+
+
+def two_in_a_collection(settings, make_cbz):
+    settings.paths.series = "Series/$collection/$series/$series $volume"
+    albums = []
+    with Library.for_settings(settings) as lib:
+        for number in (1, 2):
+            album = lib.add_album(AlbumInfo("bedetheque", f"7770{number}", f"Tome {number}", series=SeriesInfo("bedetheque", "77700", "Deux"), volume=number, language="fr"))
+            lib.edit_album(album, {"collection": "Avant"})
+            path = str(Path(settings.collection_path) / "inbox" / f"deux {number}.cbz")
+            os.rename(make_cbz(f"d{number}.cbz", pages=4 + number), path)
+            lib.add_file(path, album)
+            albums.append(album)
+    return albums
+
+
+def test_a_save_in_the_middle_of_working_out_the_plan_is_in_it_for_all_files_or_none(waiting, make_cbz, monkeypatch):
+    from bdnex.organizer.organizer import Organizer
+
+    albums = two_in_a_collection(waiting, make_cbz)
+    real, saved = Organizer._destination, []
+
+    def destination(self, path, fmt, album_id, *args, **kwargs):
+        found = real(self, path, fmt, album_id, *args, **kwargs)
+        if album_id == albums[0] and not saved:  # the first of the two is done: you press Save now
+            saved.append(1)
+            with Library.for_settings(waiting) as other, other.change():
+                for album in albums:
+                    other.edit_album(album, {"collection": "Apres"})
+        return found
+
+    monkeypatch.setattr(Organizer, "_destination", destination)
+    with Library.for_settings(waiting, readonly=True) as lib:
+        planned = browse_api.PlanCache().fresh(lib, waiting)[0]
+    collections = {dest.split("/")[1] for dest in planned.values() if "/Deux/" in dest}
+    assert saved and len(collections) == 1, collections
+
+
+def test_an_edit_shows_in_the_listed_paths_before_the_plan_is_worked_out_again(waiting, make_cbz, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from bdnex.api.app import create_app
+
+    albums = two_in_a_collection(waiting, make_cbz)
+    cache = browse_api.PlanCache()
+    cache.MIN_GAP = 10 ** 9  # no new plan of the whole library during this test
+    monkeypatch.setattr(browse_api, "PLAN", cache)
+    web = TestClient(create_app(waiting), base_url="http://127.0.0.1")
+
+    def paths():
+        data = web.get("/api/browse/files", params={"virtual": True, "q": "series:deux"}).json()
+        return data["updating"], sorted(item["dest"] for item in data["items"])
+
+    assert paths()[1] == ["Series/Avant/Deux/Deux 1.cbz", "Series/Avant/Deux/Deux 2.cbz"]
+    cache.finished = cache.clock()
+    with Library.for_settings(waiting) as lib, lib.change():
+        for album in albums:
+            lib.edit_album(album, {"collection": "Apres"})
+    assert paths() == (True, ["Series/Apres/Deux/Deux 1.cbz", "Series/Apres/Deux/Deux 2.cbz"])
+    assert {dest.split("/")[1] for dest in cache.value[0].values() if "/Deux/" in dest} == {"Avant"}  # ... and it was not the whole plan again
+
+
+def test_a_file_that_is_not_where_the_virtual_library_shows_it_is_marked(show, waiting, make_cbz):  # noqa: F811
+    two_in_a_collection(waiting, make_cbz)
+    with Library.for_settings(waiting, readonly=True) as lib:
+        planned = planning.plan(lib, waiting)
+        ids = {Path(path).name: i for i, path in lib.conn.execute("SELECT id, path FROM files")}
+    there = Path(waiting.collection_path) / planned[ids["deux 1.cbz"]]  # one is put where it belongs, the other in its folder under another name
+    there.parent.mkdir(parents=True)
+    with Library.for_settings(waiting) as lib:
+        for name, to in (("deux 1.cbz", there), ("deux 2.cbz", there.parent / "scan 2.cbz")):
+            old = str(Path(waiting.collection_path) / "inbox" / name)
+            album = lib.get_file(old)["album_id"]
+            os.rename(old, to)
+            lib.remove_file(old)
+            lib.add_file(str(to), album)
+    page = show("#/library?show=virtual&q=series:deux")
+    page.wait("document.querySelectorAll('.lib-table td.vpath').length === 2", 30)
+    said = page.run("return [...document.querySelectorAll('.lib-table td.vpath')].map(td => td.querySelector('.move-mark')?.textContent || 'no mark');")
+    assert said == ["no mark", "\u21e2 rename"]
+    page.run("location.hash = '#/library?show=virtual&q=series:charlotte';")
+    page.wait("document.querySelectorAll('.lib-table td.vpath').length === 1 && document.querySelector('.lib-table .move-mark')?.textContent === '\u21e2 move'", 30)
+    assert page.errors == []

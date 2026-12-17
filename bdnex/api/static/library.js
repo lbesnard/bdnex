@@ -903,7 +903,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
           onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted), readOver(item), item.corrupted ? brokenMark() : null, heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
-      el("div", { class: "cap" }, shownName(item), item.spare ? el("span", { class: "tag" }, "spare") : null),
+      el("div", { class: "cap" }, shownName(item), item.spare ? el("span", { class: "tag" }, "spare") : null, moveMark(item)),
       state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
     table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
     drawBar();
@@ -915,11 +915,19 @@ async function drawLibrary(params, page = { id: "library" }) {
   }
   const shownName = item => state.virtual && item.dest ? item.dest.split("/").pop() : item.name;
   // the File cell of the virtual library: the new folder over the new name; where it is now on hover
+  // what `Write, convert and move` will do to a file that is not where, or not named as, the virtual library shows it
+  function moveMark(item) {
+    if (!state.virtual || !item.dest || !item.moving) return null;
+    const split = path => { const cut = path.lastIndexOf("/"), name = path.slice(cut + 1), dot = name.lastIndexOf("."); return [path.slice(0, Math.max(cut, 0)), dot < 0 ? name : name.slice(0, dot), dot < 0 ? "" : name.slice(dot + 1).toLowerCase()]; };
+    const [folder, name, format] = split(item.now || ""), [toFolder, toName, toFormat] = split(item.dest);
+    const what = [folder !== toFolder ? "move" : name !== toName ? "rename" : "", format !== toFormat ? "convert" : ""].filter(Boolean).join(" + ") || "rename";
+    return el("span", { class: "tag warn move-mark", title: `Now: ${item.now}\nAfter Write, convert and move: ${item.dest}` }, el("span", { "aria-hidden": "true" }, "\u21E2 "), what);
+  }
   function fileCell(item) {
     if (!state.virtual) return [item.name, item.spare ? el("span", { class: "tag" }, "spare") : null];
     if (!item.dest) return [item.name, el("span", { class: "tag bad" }, "can not be placed"), el("div", { class: "vpath-why" }, item.dest_why)];
     const cut = item.dest.lastIndexOf("/");
-    return [shownName(item), item.spare ? el("span", { class: "tag" }, "spare") : null, item.moving ? null : el("span", { class: "tag" }, "unchanged"),
+    return [shownName(item), item.spare ? el("span", { class: "tag" }, "spare") : null, moveMark(item) || el("span", { class: "tag" }, "unchanged"),
       el("div", { class: "vpath-folder" }, cut < 0 ? "the top folder" : item.dest.slice(0, cut + 1))];
   }
   function drawTable() {
