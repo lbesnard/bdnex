@@ -645,5 +645,14 @@ It holds the album list, the album and series pages and the Bédéthèque covers
 no files, paths, edits, marks, wishlist, history, settings, keys or pictures of your own comics. Your library is only read.
 The pages are mostly those of albums you own, so the file does hint at what you have.
 
-Whoever gets it puts `bdnex.sqlite` in place of their (not yet existing) library file and the contents of `covers/` in their
-covers folder; a `README.txt` in the file says so. Albums that are not in it still need a page fetcher.
+Whoever gets it runs:
+
+```bash
+bdnex init --from bootstrap.tar.gz -n   # what it would add
+bdnex init --from bootstrap.tar.gz
+```
+
+or, on the web page, puts it next to their library file as `bootstrap.tar.gz` (in Docker: in the `/data` volume) and opens
+**Set up your library**. It works on a library that is already in use too, so a newer file can be merged in later: pages and covers
+that are missing are added, a page both have keeps the copy downloaded last, and nothing about the collection changes (a copy of the
+library is made first all the same). Albums that are not in the file still need a page fetcher.
