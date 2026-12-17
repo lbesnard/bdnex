@@ -78,7 +78,7 @@ def router(ctx: Context) -> APIRouter:
     def pick(file_id: int, body: Pick, request: Request):
         def act(lib, row):
             try:
-                editions.choose(lib, row["path"], body.edition or None)
+                editions.choose(lib, row["path"], body.edition or None, by_hand=True)
             except ValueError as err:
                 raise HTTPException(409, str(err)) from err
             return {"edition": body.edition or None}

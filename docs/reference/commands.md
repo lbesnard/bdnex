@@ -66,8 +66,8 @@ usage: bdnex import [-h] [-m] [-f] [--skipped] [--sources] [-s TERM] [--as-is]
                     [--unattended] [--force] [--auto [=all]] [--no-auto] [--reparse]
                     [-n] [-W] [--move | --copy | --no-move] [--album ADDRESS|NUMBER]
                     [--keep-both] [--database-only] [--park] [--clear-sources]
-                    [--settled SECONDS] [--cover-check | --no-cover-check]
-                    [--series | --no-series] [--workers N] [-v] [--log-file PATH]
+                    [--settled SECONDS] [--cover-check | --no-cover-check] [--series |
+                    --no-series] [--workers N] [-v] [--log-file PATH]
                     [paths ...]
 
 ``bdnex import``: match files to Bédéthèque albums and record them in the library.
@@ -85,8 +85,7 @@ options:
   --sources             the folders of `import.sources` in the configuration: what is
                         new in them is copied or moved into the collection, each
                         source in its own mode. Added to the paths, if any
-  -s TERM, --select TERM
-                        work on the files already in the library that match this
+  -s, --select TERM     work on the files already in the library that match this
                         `bdnex ls --files` term (repeatable, all must match):
                         `--select tagged:false`, `--select 'author:uderzo'`. Added to
                         the paths, if any
@@ -744,7 +743,7 @@ Is the library consistent with itself and the disk? (--matches: do the matches l
 
 ```text
 usage: bdnex check [-h] [--matches] [--fix] [--only GROUP] [--quality] [--inherit]
-                   [--editions] [--fetch] [--again] [--workers N]
+                   [--editions] [--fetch] [--recheck] [--again] [--workers N]
                    [query ...]
 
 ``bdnex check``: is the library consistent with itself and with the disk?
@@ -784,6 +783,9 @@ options:
                 has to stand out from the other editions'); a query limits the files
   --fetch       with --editions: first download the covers of those editions that are
                 not on disk (a plain request each; this reaches the site)
+  --recheck     with --editions: also look again at the files that already have an
+                edition, and change it when another edition's cover is clearly closer;
+                an edition you picked yourself is left alone
   --again       with --quality: measure the files that already have a number too
                 (after changing `quality.page_height_in`)
   --workers N   files measured at once (0: the cores less one, at most 4; 1: one by

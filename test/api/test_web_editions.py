@@ -85,6 +85,8 @@ def test_choosing_needs_changes_to_be_on_and_is_one_step_to_undo(env):
     web = client(settings, allow_changes=True)
     done = web.post(f"/api/files/{file_id}/edition", json={"edition": "41070"}, headers=HEADERS)
     assert done.status_code == 200 and done.json() == {"edition": "41070"}
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert "edition_by_hand" in lib.attrs_of("file", file_id)  # picked on the page: a recheck of the editions leaves it alone
     shown = web.get(f"/api/files/{file_id}/editions").json()
     assert shown["file"]["edition"] == "41070" and [e["id"] for e in shown["editions"] if e["chosen"]] == ["41070"]
     assert web.post("/api/undo", headers=HEADERS).status_code == 200

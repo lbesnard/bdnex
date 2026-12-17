@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 MIN_SCORE = 12.0  # cover similarity (0-100) an edition must reach to be suggested: the right edition scores about 50, another picture about 0-5
 LEAD = 8.0  # ... and it must lead the next edition by this much, else the cover does not tell them apart and you choose
+SWITCH_LEAD = 20.0  # a recheck changes an edition that is already chosen only for one whose cover is this much more alike than the chosen one's
+BY_HAND = "edition_by_hand"  # the file's mark that you picked its edition yourself: a recheck never changes it
 TRY_LIMIT = 12  # editions whose cover is weighed at most (a long-running series has dozens: the ones with a picture on disk, in the site's order)
 
 
@@ -225,6 +227,16 @@ def suggest(ranked: list[Ranked]) -> Optional[Ranked]:
     return scored[0]
 
 
+def closer(found: "Found") -> Optional[Ranked]:
+    """For a file that already has an edition: the other edition its cover is clearly closer to, else ``None``. Both covers must have been compared
+    (a chosen edition with no picture on disk is never second-guessed)."""
+    chosen = next((r for r in found.ranked if str(r.edition["id"]) == str(found.row.get("edition"))), None)
+    best = found.best
+    if chosen is None or chosen.score is None or best is None or best is chosen:
+        return None
+    return best if best.score - chosen.score >= SWITCH_LEAD else None
+
+
 def local_cover(row: dict) -> Optional[bytes]:
     try:
         return covers.front_cover(row["path"], row["format"])
@@ -272,8 +284,8 @@ def scan(library, settings, terms=(), progress=lambda found: None):
         yield found
 
 
-def choose(library, path, edition_id: Optional[str]) -> None:
-    """Say which edition a file is (``None`` = not chosen). The edition must be one the album has."""
+def choose(library, path, edition_id: Optional[str], by_hand: bool = False) -> None:
+    """Say which edition a file is (``None`` = not chosen). The edition must be one the album has. ``by_hand``: you picked it, which is remembered."""
     row = library.get_file(path)
     if row is None:
         raise KeyError(f"{path} is not in the library")
@@ -282,7 +294,12 @@ def choose(library, path, edition_id: Optional[str]) -> None:
         if find(editions_of(library, album), edition_id) is None:
             raise ValueError(f"the album of this file has no edition {edition_id}")
         edition_id = str(edition_id)
-    library.set_file_fields(path, edition=edition_id)
+    with library.change():
+        library.set_file_fields(path, edition=edition_id)
+        if by_hand and edition_id is not None:
+            library.set_attr("file", row["id"], BY_HAND)
+        else:
+            library.remove_attr("file", row["id"], BY_HAND)
     if is_another_book(library, library.get_file(path)):
         library.set_file_fields(path, spare=0)  # a different edition is not a spare copy of the main file: it is another book
 

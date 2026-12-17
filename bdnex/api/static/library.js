@@ -46,6 +46,7 @@ const ACTIONS = [
   { command: "komga-push", icon: "komga", label: "Send the metadata to Komga", help: "`bdnex komga push`: title, summary, credits and the rest, for the books Komga also holds (paired by file name and size). Only what differs is sent, and the fields sent are locked in Komga. No comic file is changed.", komga: true },
   { command: "komga-show", icon: "komga", label: "Compare with Komga", help: "`bdnex komga show`: what Komga holds next to what the library would send. Changes nothing.", komga: true },
   { command: "editions", icon: "◫", label: "Choose the edition by the cover (automatic)", help: "`bdnex check --editions --fix`: for the files whose album has several editions (the original and its reprints), the edition the file's cover looks like. The preview lists what would be chosen; a real run downloads the covers of the editions that are not on disk (a plain request each) and records the ones that clearly stand out. A file that already has an edition, or whose cover looks like none of them clearly, is left alone." },
+  { command: "editions-recheck", icon: "◫", label: "Recheck the editions by the cover", help: "`bdnex check --editions --recheck --fix`: as above, and also the files that already have an edition: it is changed when another edition's cover is clearly closer to the file's. An edition you picked yourself is left alone (bdnex remembers your picks from this version on, so read the preview the first time). No comic file is changed, and Undo takes it back." },
   { command: "matches", icon: "≟", label: "Check the matches against their album pages", help: "`bdnex check --matches`: weighs each file's tags, volume, year, authors and folder against its album. The preview lists the ones that look wrong; a real run flags them for the Review page (and settles what `bdnex check --fix` settles). No comic file is changed." },
   { command: "quality", icon: "◎", label: "Measure how sharp the files are", help: "`bdnex check --quality`: the dpi of the files that have none yet. It reads the files and stores a number; no comic file is changed.", noPreview: true },
   { command: "reparse", icon: "↻", label: "Update the albums from their stored pages", help: "`bdnex import --reparse`: reads the saved album pages again (no download)." },
@@ -510,68 +511,6 @@ const NOT_CONFIRMED = "Review:not confirmed";  // the filter group and value of 
 
 // `page`: the Library, or another page that is the same list with something of its own (the Imports page: its own title, a panel above, and the files added last
 // by default). `page.id` is its address (`#/library`, `#/imports`); `page.top` an element drawn above the list.
-// The Library's second view: the folders as they will be after a move. A folder is asked for when it is opened (a collection is tens of thousands of
-// files), and stays open when the tree is drawn again after an edit. `query()` is the selection, `open(item)` opens a file's card.
-function afterMoveTree(box, query, open) {
-  const opened = new Set();
-  let token = 0;
-  const count = n => `${n.toLocaleString("en")} file${n === 1 ? "" : "s"}`;
-  const ask = (at, offset) => api("/api/browse/after", { method: "POST", body: { ...query(), at, offset } });
-  const parent = path => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) + "/" : "the top folder";
-  const fileRow = f => el("button", { type: "button", class: "after-file" + (f.moving ? " moving" : ""), title: f.moving ? `now: ${f.now}\nafter: ${f.dest}` : f.now, onclick: () => open(f) },
-    dot(f.level), el("span", { class: "after-name" }, f.dest.split("/").pop()),
-    el("span", { class: "hint after-from" }, f.moving ? "← " + (parent(f.now) === parent(f.dest) ? f.name : parent(f.now)) : "stays as it is"));
-  function folderRow(f, mine) {
-    const inside = el("div", { class: "after-inside" });
-    const arrow = el("span", { class: "after-arrow", "aria-hidden": "true" }, "▸");
-    const head = el("button", { type: "button", class: "after-folder", "aria-expanded": "false" }, arrow, el("span", { class: "after-name" }, f.name + "/"),
-      el("span", { class: "hint" }, count(f.files)), el("span", { class: f.moving ? "after-moving" : "hint" }, f.moving ? `${f.moving.toLocaleString("en")} to move` : "unchanged"),
-      f.new ? el("span", { class: "tag ok" }, "new folder") : null);
-    const show = on => {
-      head.setAttribute("aria-expanded", String(on)); arrow.textContent = on ? "▾" : "▸";
-      if (!on) { opened.delete(f.path); inside.replaceChildren(); return; }
-      opened.add(f.path);
-      inside.replaceChildren(el("p", { class: "hint" }, "Loading…"));
-      fillLevel(inside, f.path, mine);
-    };
-    head.onclick = () => show(head.getAttribute("aria-expanded") !== "true");
-    if (opened.has(f.path)) show(true);
-    return el("div", {}, head, inside);
-  }
-  async function fillLevel(target, at, mine, offset = 0, first = null) {
-    let data = first;
-    if (!data) {
-      try { data = await ask(at, offset); } catch (e) { if (mine === token) target.replaceChildren(el("p", { class: "err" }, e.message)); return; }
-    }
-    if (mine !== token) return;
-    const rows = [...data.folders.map(f => folderRow(f, mine)), ...data.files.map(fileRow)];
-    if (data.more) {
-      const more = el("button", { type: "button", class: "after-more" }, `Show more (${data.more.toLocaleString("en")})`);
-      more.onclick = () => { more.remove(); fillLevel(target, at, mine, data.next); };
-      rows.push(more);
-    }
-    if (offset) target.append(...rows); else target.replaceChildren(...rows);
-  }
-  async function draw() {
-    const mine = ++token;
-    if (!box.children.length) box.replaceChildren(el("p", { class: "hint" }, el("span", { class: "spin small", "aria-hidden": "true" }), " Working out where every file goes… (a few seconds the first time on a big collection)"));
-    let data;
-    try { data = await ask("", 0); } catch (e) { if (mine === token) box.replaceChildren(el("p", { class: "err" }, e.message)); return; }
-    if (mine !== token) return;
-    const stay = data.total - data.moving, lost = data.unplaced;
-    const top = el("div", { class: "after-tree" });
-    box.replaceChildren(el("p", { class: "after-summary" }, data.total
-      ? `${count(data.total)}: ${data.moving.toLocaleString("en")} will move or be renamed, ${stay.toLocaleString("en")} stay${stay === 1 ? "s" : ""} as ${stay === 1 ? "it is" : "they are"}. This is a preview: nothing is changed.`
-      : "No file of this selection has a place to go to."),
-      lost.count ? el("details", { class: "after-unplaced" }, el("summary", {}, `▲ ${count(lost.count)} can not be placed`),
-        lost.files.map(f => el("button", { type: "button", class: "after-file", onclick: () => open(f) }, dot(f.level), el("span", { class: "after-name" }, f.name), el("span", { class: "hint" }, f.dest_why))),
-        lost.count > lost.files.length ? el("p", { class: "hint" }, `and ${(lost.count - lost.files.length).toLocaleString("en")} more`) : null) : "",
-      top);
-    fillLevel(top, "", mine, 0, data);
-  }
-  return { draw, clear: () => { token++; box.replaceChildren(); } };
-}
-
 async function drawLibrary(params, page = { id: "library" }) {
   const mine = ++drawToken;
   if (page.defaultFacet && ![...params.keys()].length) params = new URLSearchParams([["facet", page.defaultFacet]]);
@@ -581,7 +520,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
   const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
   const state = { sort: "", desc: false, treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (scoped || (params.getAll("facet").length && !params.getAll("folder").length)) ? "filters" : "folders", scope: scoped ? (scopes.includes(params.get("scope")) || isRun(params.get("scope")) ? params.get("scope") : "to check") : "",
-                  items: [], count: 0, current: null, ticked: new Set(), last: null, loads: 0, after: params.get("show") === "after",
+                  items: [], count: 0, current: null, ticked: new Set(), last: null, virtual: ["virtual", "after"].includes(params.get("show")), counts: null,
                   view: ["details", "small", "large", "compare"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
   // (a scoped page has no tree: it is not asked for, which on a big library is the slowest part of opening the page)
   const readTree = () => scoped ? Promise.resolve({ path: "", name: "", children: [], check: false, to_check: 0, checking: false }) : api("/api/browse/tree");
@@ -597,18 +536,11 @@ async function drawLibrary(params, page = { id: "library" }) {
   const searchForm = el("form", { class: "row lib-search", onsubmit: e => { e.preventDefault(); state.search = searchInput.value.trim(); changed(true); } }, searchInput, el("button", { type: "submit" }, "Search"));
   const chips = el("div", { class: "row lib-chips" }), table = el("div", { class: "panel scroll" }), more = el("div", { class: "more" });
   autoLoad(more);  // "Show more" presses itself when the end of the list comes near
-  // Table | After the move: the same selection (folders, filters, search; the ticked files when there are some), as rows or as the folders a move would make
-  const afterBox = el("div", { class: "panel lib-after", hidden: true }), modeBar = el("div", { class: "lib-mode", role: "group", "aria-label": "what is shown" });
-  const afterTree = afterMoveTree(afterBox, () => ({ folder: [...state.folders], facet: [...state.facets], q: state.search, scope: scoped && state.scope !== "any time" ? state.scope : "", file_ids: [...state.ticked] }), f => openFile(f));
-  let afterDrawn = "";
-  function syncMode() {
-    table.hidden = more.hidden = state.after; afterBox.hidden = !state.after;
-    modeBar.replaceChildren(...[[false, "Table", "The files, one row each"], [true, "After the move", "Your folders as they will be after Actions → Write, convert and move. A preview: nothing is changed"]].map(([on, text, title]) =>
-      el("button", { type: "button", title, class: state.after === on ? "on" : "", "aria-pressed": String(state.after === on), onclick: () => { state.after = on; remember(); drawTable(); } }, text)));
-    if (!state.after) { if (afterDrawn) { afterDrawn = ""; afterTree.clear(); } return; }
-    const key = JSON.stringify([[...state.folders], [...state.facets], state.search, state.scope, [...state.ticked], state.loads]);
-    if (key !== afterDrawn) { afterDrawn = key; afterTree.draw(); }
-  }
+  // Physical library | Virtual library: the same list, with the files where they are or where `Write, convert and move` would put them
+  const modeSwitch = () => el("span", { class: "lib-mode keep", role: "group", "aria-label": "which library is shown" },
+    [[false, "Physical library", "Your files as they are on the disk now"], [true, "Virtual library", "Your files as they will be after Actions → Write, convert and move. A preview: nothing is changed"]].map(([on, text, title]) =>
+      el("button", { type: "button", title, class: state.virtual === on ? "on" : "", "aria-pressed": String(state.virtual === on),
+        onclick: () => { if (state.virtual === on) return; state.virtual = on; remember(); load(false); } }, text)));
   const detail = el("div", { class: "lib-detail" }), status = el("p", { class: "hint" }), bar = el("div", { class: "row lib-bar" });
   // The toolbar sticks under the page's top bar and paints a band above itself so the list does not show there. That band must only exist while it
   // sticks: otherwise (a small screen, a toolbar of several lines) it covers the search and the chips just above it. A mark before the bar tells which.
@@ -626,7 +558,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     if (state.search) q.set("q", state.search);
     if (scoped) q.set("scope", state.scope);
     if (state.current) q.set("file", String(state.current.file_id));
-    if (state.after) q.set("show", "after");
+    if (state.virtual) q.set("show", "virtual");
     const url = "#/" + (page.id || "library") + (q.toString() ? "?" + q : "");
     const drawer = !!(shell && shell.classList.contains("panel-open"));
     const sheet = !!state.current && !!(push || (history.state && history.state.sheet));  // this entry opened the file's card
@@ -742,6 +674,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
     if (state.search) q.set("q", state.search);
     if (scoped && state.scope !== "any time") q.set("scope", state.scope);
+    if (state.virtual) q.set("virtual", "true");
     if (state.sort) { q.set("sort", state.sort); if (state.desc) q.set("desc", "true"); }
     return q.toString();
   };
@@ -756,14 +689,14 @@ async function drawLibrary(params, page = { id: "library" }) {
   async function loadFiles(append) {
     const token = ++drawToken;
     const offset = append ? state.items.length : 0;
-    fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), " Loading the files…"); status.className = "hint";
+    fill(status, el("span", { class: "spin small", "aria-hidden": "true" }), state.virtual ? " Working out where every file goes… (a few seconds the first time on a big collection)" : " Loading the files…"); status.className = "hint";
     let data;
     try { data = await api("/api/browse/files?" + queryString(offset)); } catch (e) {
       if (token === drawToken && !append) { state.items = []; state.count = 0; state.current = null; drawTable(); drawChips(); drawDetail(); }  // (not the files of the selection before, under the new one's name)
       status.textContent = e.message; status.className = "hint err"; return;
     }
     if (token !== drawToken) return;
-    if (!append) state.loads++;  // (the list was read again, after an edit for one: the after-the-move tree is too)
+    state.counts = state.virtual ? { moving: data.moving, unplaced: data.unplaced } : null;
     state.items = append ? [...state.items, ...data.items] : data.items;
     state.count = data.count;
     // a link to one file (or a find result) that is not on the first page: read on until it is there
@@ -857,7 +790,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       ...(parts.length ? [el("button", { title: "Only unselects the folders and filters: no file is touched or deleted", onclick: () => { state.folders.clear(); state.facets.clear(); state.search = ""; searchInput.value = ""; changed(); } }, "Unselect all")] : []));
     drawCheckNote();
     status.className = "hint";
-    status.textContent = `${state.count} file(s)` + (parts.length ? "" : " in the whole library") + (state.count > state.items.length ? `, ${state.items.length} shown` : "");
+    status.textContent = `${state.count} file(s)` + (parts.length ? "" : " in the whole library") + (state.count > state.items.length ? `, ${state.items.length} shown` : "") + (state.counts ? " · " + virtualSummary() : "");
   }
 
   // Why the folder you opened is to check, and what to do about it: the Library's own form for its files, or "it is fine as it is" (a folder that really holds several series)
@@ -935,14 +868,26 @@ async function drawLibrary(params, page = { id: "library" }) {
       el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover?width=${width}`, item.name),
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
           onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted), readOver(item), item.corrupted ? brokenMark() : null, heart(item, drawTable), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
-      el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
+      el("div", { class: "cap" }, shownName(item), item.spare ? el("span", { class: "tag" }, "spare") : null),
       state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
     table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
     drawBar();
     more.replaceChildren(...(state.count > state.items.length ? [el("button", { onclick: () => load(true) }, `Show more (${state.count - state.items.length})`)] : []));
   }
+  function virtualSummary() {
+    const n = x => x.toLocaleString("en"), { moving, unplaced } = state.counts, stay = state.count - moving - unplaced;
+    return [`${n(moving)} will move or be renamed`, `${n(stay)} unchanged`, unplaced ? `${n(unplaced)} can not be placed (at the end of the list)` : ""].filter(Boolean).join(" · ") + ". A preview: nothing is changed.";
+  }
+  const shownName = item => state.virtual && item.dest ? item.dest.split("/").pop() : item.name;
+  // the File cell of the virtual library: the new folder over the new name; where it is now on hover
+  function fileCell(item) {
+    if (!state.virtual) return [item.name, item.spare ? el("span", { class: "tag" }, "spare") : null];
+    if (!item.dest) return [item.name, el("span", { class: "tag bad" }, "can not be placed"), el("div", { class: "vpath-why" }, item.dest_why)];
+    const cut = item.dest.lastIndexOf("/");
+    return [shownName(item), item.spare ? el("span", { class: "tag" }, "spare") : null, item.moving ? null : el("span", { class: "tag" }, "unchanged"),
+      el("div", { class: "vpath-folder" }, cut < 0 ? "the top folder" : item.dest.slice(0, cut + 1))];
+  }
   function drawTable() {
-    syncMode();
     if (!state.items.length) { table.replaceChildren(el("p", { class: "hint" }, "No file for this selection.")); more.replaceChildren(); drawBar(); return; }  // (the bar too: it still said "Tick all 25")
     if (state.view === "compare") { drawCompare(); return; }
     if (state.view !== "details") { drawGrid(); return; }
@@ -951,15 +896,15 @@ async function drawLibrary(params, page = { id: "library" }) {
         onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } })),  // (or the row takes it as a second click)
       el("td", {}, dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted)),
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
-      el("td", {}, heart(item, drawTable), formatBadge(item.format), " ", item.corrupted ? brokenMark() : null, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null,
-        el("div", { class: "sub" }, item.album || "no album"), item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : refusedNote(item, "sub")),
-      shownColumns().map(key => el("td", { class: key === "dest" ? "dest" : null, "data-col": key }, FIELD_COLUMNS[key].cell(item)))));
+      el("td", { class: state.virtual ? "vpath" : null, title: state.virtual ? "Now: " + item.now : null }, heart(item, drawTable), formatBadge(item.format), " ", item.corrupted ? brokenMark() : null, fileCell(item),
+        el("div", { class: "sub" }, item.album || "no album"), state.virtual ? null : item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : refusedNote(item, "sub")),
+      drawnColumns().map(key => el("td", { class: key === "dest" ? "dest" : null, "data-col": key }, FIELD_COLUMNS[key].cell(item)))));
     const sized = columnWidths();
     table.replaceChildren(el("table", { class: "lib-table" + (sized ? " sized" : ""), style: sized ? `width:${sized.reduce((a, b) => a + b, 0)}px` : null }, sized ? el("colgroup", {}, sized.map(w => el("col", { style: `width:${w}px` }))) : null, el("thead", {}, el("tr", {}, el("th", {}, el("input", { type: "checkbox", "aria-label": "tick the files shown", checked: state.items.length && state.items.every(i => state.ticked.has(i.file_id)),
         onclick: e => { state.items.forEach(i => e.target.checked ? state.ticked.add(i.file_id) : state.ticked.delete(i.file_id)); drawTable(); drawBar(); } })),
       el("th", { class: "rating-head" }, el("div", {}, sortHead("colour", "●", "colour"), " ", sortHead(ratingSortKey(), "★", "rating"), " ", ratingModeToggle(changedRating))),  // (one letter, not a box: the column stays narrow)
       el("th", {}, sortHead("file", "File", "file"), columnMenuButton(null)),
-      ...shownColumns().map(key => el("th", { "data-col": key }, FIELD_COLUMNS[key].sort === false ? FIELD_COLUMNS[key].label : sortHead(key, FIELD_COLUMNS[key].label, FIELD_COLUMNS[key].label.toLowerCase()), columnMenuButton(key))))),
+      ...drawnColumns().map(key => el("th", { "data-col": key }, FIELD_COLUMNS[key].sort === false ? FIELD_COLUMNS[key].label : sortHead(key, FIELD_COLUMNS[key].label, FIELD_COLUMNS[key].label.toLowerCase()), columnMenuButton(key))))),
       el("tbody", {}, rows)));
     table.querySelectorAll("thead th").forEach((th, index) => th.append(columnGrip(index)));
     drawBar();
@@ -995,9 +940,11 @@ async function drawLibrary(params, page = { id: "library" }) {
     try { const found = JSON.parse(localStorage.getItem(COLUMNS_KEY) || "null"); if (Array.isArray(found)) return [...new Set(found)].filter(key => Object.hasOwn(FIELD_COLUMNS, key)); } catch (e) { /* the usual ones */ }
     return [...DEFAULT_COLUMNS];
   }
+  // (the virtual library has no *Would go to*: its File column is that)
+  const drawnColumns = () => shownColumns().filter(key => !(state.virtual && key === "dest"));
   function setColumns(keys) {
     if (keys) localStorage.setItem(COLUMNS_KEY, JSON.stringify(keys)); else localStorage.removeItem(COLUMNS_KEY);
-    localStorage.removeItem(WIDTHS_KEY);  // the widths were those of the other columns
+    localStorage.removeItem(WIDTHS_KEY); localStorage.removeItem(WIDTHS_KEY + ".virtual");  // the widths were those of the other columns
     drawTable();
   }
   let closeColumnMenu = () => {};
@@ -1018,7 +965,7 @@ async function drawLibrary(params, page = { id: "library" }) {
           return el("button", { type: "button", class: "col-choice" + (on ? " on" : ""), "data-field": key, "aria-label": (on ? "remove the column " : "add the column ") + name, onclick: ev => { ev.stopPropagation(); change(); } },
             el("span", { class: "col-sign", "aria-hidden": "true" }, on ? "−" : "+"), name);
         };
-        menu.replaceChildren(el("div", { class: "hint" }, "Columns"), ...Object.keys(FIELD_COLUMNS).map(row),
+        menu.replaceChildren(el("div", { class: "hint" }, "Columns"), ...Object.keys(FIELD_COLUMNS).filter(key => !(state.virtual && key === "dest")).map(row),
           el("button", { type: "button", class: "col-choice col-reset", onclick: ev => { ev.stopPropagation(); setColumns(null); draw(); } }, "Put the usual columns back"));
       };
       draw();
@@ -1037,10 +984,11 @@ async function drawLibrary(params, page = { id: "library" }) {
   // Column widths, as in a spreadsheet: drag the right edge of a header; a double-click on an edge puts them all back. Kept in the browser. Only on a wide screen (a phone
   // shows three columns, sized by the page); a table never sized keeps its automatic widths.
   const WIDTHS_KEY = "bdnex.libcols", MIN_COLUMN = 36;
+  const widthsKey = () => WIDTHS_KEY + (state.virtual ? ".virtual" : "");
   const wide = () => window.matchMedia("(min-width: 901px)").matches;
   function columnWidths() {
     if (!wide()) return null;
-    try { const found = JSON.parse(localStorage.getItem(WIDTHS_KEY) || "null"); return Array.isArray(found) && found.length === 3 + shownColumns().length && found.every(w => w >= MIN_COLUMN) ? found : null; } catch (e) { return null; }
+    try { const found = JSON.parse(localStorage.getItem(widthsKey()) || "null"); return Array.isArray(found) && found.length === 3 + drawnColumns().length && found.every(w => w >= MIN_COLUMN) ? found : null; } catch (e) { return null; }
   }
   function columnGrip(index) {
     const start = e => {
@@ -1055,12 +1003,12 @@ async function drawLibrary(params, page = { id: "library" }) {
       const cols = [...tbl.querySelectorAll("col")], from = e.clientX, was = widths[index];
       const move = ev => { widths[index] = Math.max(MIN_COLUMN, Math.round(was + ev.clientX - from)); cols[index].style.width = widths[index] + "px"; tbl.style.width = widths.reduce((a, b) => a + b, 0) + "px"; };
       const stop = () => { document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", stop); document.body.classList.remove("col-resizing");
-        localStorage.setItem(WIDTHS_KEY, JSON.stringify(widths)); };
+        localStorage.setItem(widthsKey(), JSON.stringify(widths)); };
       document.body.classList.add("col-resizing");
       document.addEventListener("pointermove", move); document.addEventListener("pointerup", stop);
     };
     return el("span", { class: "col-grip", title: "Drag to resize the column; double-click to put every column back", "aria-hidden": "true", onpointerdown: start, onclick: e => e.stopPropagation(),
-      ondblclick: e => { e.stopPropagation(); localStorage.removeItem(WIDTHS_KEY); drawTable(); } });
+      ondblclick: e => { e.stopPropagation(); localStorage.removeItem(widthsKey()); drawTable(); } });
   }
 
   // A header you can click: sorts the whole selection by it (on the server, the page only holds 100 rows), again to turn it round, a third time to go back to the path order.
@@ -1146,7 +1094,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     if (!n) state.onlyTicked = false;
     table.classList.toggle("only-ticked", !!state.onlyTicked);
     const unloaded = state.onlyTicked ? n - state.items.filter(i => state.ticked.has(i.file_id)).length : 0;
-    setRow(bar, [panelButton,
+    setRow(bar, [panelButton, modeSwitch(),
       el("button", { disabled: !state.count, onclick: tickAll, title: "Tick every file of this selection, also the ones not loaded yet" }, `Tick all ${state.count}`),
       el("button", { disabled: !n, onclick: () => { state.ticked.clear(); drawTable(); }, title: "Untick every file" }, "Clear ticks"),
       el("button", { disabled: !n, "aria-pressed": state.onlyTicked ? "true" : "false", title: "Hide the rows that are not ticked, to look over your choice before acting on it",
@@ -1486,7 +1434,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         scoped ? null : el("div", { class: "find-wrap" }, findBox, finding, clearFind), findList, tabs),
       pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
-    el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, modeBar, checkNote, status, barMark, bar, detail, table, afterBox, more));
+    el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, status, barMark, bar, detail, table, more));
   render(...header(page.title || "Library", page.subtitle || "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), ...(page.top ? [page.top] : []), shell, ...(page.bottom ? [page.bottom] : []));
   document.addEventListener("keydown", onListKey);  // (the same: it takes itself off when another page replaces this one)
   document.addEventListener("keydown", onCardKey);  // (once the page is there: it takes itself off when another page replaces it)

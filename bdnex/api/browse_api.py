@@ -17,7 +17,7 @@ from fastapi import Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from bdnex import ratings
-from bdnex.library import Library, after, browse, bulk, folders, journal, labels, manual
+from bdnex.library import Library, browse, bulk, folders, journal, labels, manual
 from bdnex.organizer import template as tpl
 from fastapi import APIRouter
 from bdnex.api.context import MAX_LIMIT, Context
@@ -146,11 +146,10 @@ class StampCache:
 ANSWERS = StampCache()
 
 _PLANNING = threading.Lock()  # one plan of the whole library at a time: two folders opened at once wait for the same one
-AFTER_PAGE = 300  # folders and files of one answer of the after-the-move tree
 
 
 def whole_plan(lib: Library, settings) -> tuple[dict[int, str], dict[int, str], dict[int, str]]:
-    """``(where a move puts every file, why for those it can not place, where every file is now)``. Kept until the library or the settings that
+    """The virtual library: ``(where a move puts every file, why for those it can not place, where every file is now)``. Kept until the library or the settings that
     name files change. It is never patched for one album: where a file goes can depend on the others (two editions that share a name)."""
     named = json.dumps([settings.collection_path, settings.paths.model_dump(), settings.write.model_dump(), settings.duplicates.model_dump()], sort_keys=True, default=str)
 
@@ -258,16 +257,6 @@ class Files(BaseModel):
 
 class BulkDecision(Files):
     action: str = "keep"                    # keep (confirm the match) | unlink
-
-
-class AfterTheMove(BaseModel):
-    at: str = ""                  # the folder of the tree to open, relative to the collection ("" = the top)
-    folder: list[str] = []        # the selection, as for /api/browse/files
-    facet: list[str] = []
-    q: str = ""
-    scope: str = ""
-    file_ids: list[int] = Field([], max_length=MAX_TICKED)  # ticked files: they are the selection when there are some
-    offset: int = Field(0, ge=0)
 
 
 class VersionLabel(BaseModel):
@@ -385,45 +374,35 @@ def router(ctx: Context) -> APIRouter:
                      scope: str = Query("", description="only the files added in this window (`last day`, `last 7 days`, `last 30 days`)"),
                      sort: str = Query("", description="a column to order by: " + ", ".join(browse.SORTABLE) + " (default: the path)"),
                      desc: bool = Query(False, description="the other way round"),
+                     virtual: bool = Query(False, description="the files as they will be after `bdnex move`: in the order of their new paths, each with `dest`, `now` and `moving`"),
                      limit: int = Query(100, ge=1, le=max_limit), offset: int = Query(0, ge=0), lib: Library = Depends(library)):
         selections = [("folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
+        planned, refused, paths = whole_plan(lib, settings) if virtual else (None, {}, {})
+        counts = {}
         try:
-            rows = browse.rows_for_many(lib, settings, selections, None, limit, offset, sort, desc)
+            if virtual:
+                ids = browse.rows_for_many(lib, settings, selections, ids_only=True)
+                placed = [i for i in ids if i in planned]
+                counts = {"moving": sum(planned[i] != paths.get(i) for i in placed), "unplaced": len(ids) - len(placed)}
+            if virtual and sort in ("", "file"):  # by the new path, which is not stored: ordered here
+                rows = browse.virtual_rows(lib, ids, planned, paths, limit, offset, desc, strong)
+            else:
+                rows = browse.rows_for_many(lib, settings, selections, planned, limit, offset, sort, desc)
         except ValueError as err:
             raise HTTPException(400, str(err)) from err
-        browse.fill_destinations(lib, settings, rows)
+        if not virtual:
+            browse.fill_destinations(lib, settings, rows)
         hearts = browse.favorite_ids(lib, [row.file_id for row in rows])
-        return {"count": rows.total, "offset": offset, "limit": limit, "items": [{**row_json(row), "favorite": row.file_id in hearts} for row in rows]}
+        items = [{**row_json(row), "favorite": row.file_id in hearts} for row in rows]
+        if virtual:
+            for item in items:
+                dest = planned.get(item["file_id"], "")
+                now = paths.get(item["file_id"], "")
+                item.update(dest=dest, now=now, moving=bool(dest) and dest != now)
+                if not dest:
+                    item["dest_why"] = refused.get(item["file_id"]) or ("it has no album yet: match it first" if item["album_id"] is None else "bdnex can not tell where it would go")
+        return {"count": rows.total, "offset": offset, "limit": limit, "items": items, **counts}
 
-
-    @router.post("/api/browse/after", dependencies=guarded,
-              summary="One folder of the collection as it would be after `bdnex move`, for the files of a selection (changes nothing)")
-    def browse_after(body: AfterTheMove, lib: Library = Depends(library)):
-        if body.file_ids:
-            ids = body.file_ids
-        else:
-            selections = [("folder", value) for value in body.folder] + parse_facets(body.facet, parse_scope(body.scope, settings.import_.unsorted or "")) + search_of(body.q)
-            ids = browse.rows_for_many(lib, settings, selections, ids_only=True)
-        planned, refused, paths = whole_plan(lib, settings)
-        found = after.level(planned, paths, ids, body.at)
-        root = str(settings.collection_path or "")
-        entries = [{**f, "new": not os.path.isdir(os.path.join(root, f["path"]))} for f in found["folders"][body.offset:body.offset + AFTER_PAGE]]
-        skip = max(0, body.offset - len(found["folders"]))
-        wanted = found["files"][skip:skip + AFTER_PAGE - len(entries)]
-        strong = browse.strong_of(settings)
-
-        def rows_of(some: list[int], where: dict[int, str]) -> list[dict[str, Any]]:
-            return [row_json(row) for row in browse._planned_rows(lib, some, where, len(some), 0, strong)] if some else []
-
-        files = [{**row, "dest": planned[row["file_id"]], "now": paths.get(row["file_id"]), "moving": planned[row["file_id"]] != paths.get(row["file_id"])} for row in rows_of(wanted, planned)]
-        unplaced = []
-        if not body.at.strip("/") and not body.offset:
-            unplaced = [{**row, "dest_why": refused.get(row["file_id"]) or ("it has no album yet: match it first" if row["album_id"] is None else "bdnex can not tell where it would go")}
-                        for row in rows_of(found["unplaced"][:100], paths)]
-        entries_total = len(found["folders"]) + len(found["files"])
-        shown = body.offset + len(entries) + len(files)
-        return {"at": body.at.strip("/"), "total": found["total"], "moving": found["moving"], "folders": entries, "files": files,
-                "unplaced": {"count": len(found["unplaced"]), "files": unplaced}, "more": max(0, entries_total - shown), "next": shown}
 
     @router.get("/api/browse/file/{file_id}", dependencies=guarded,
              summary="What one file says (its tags, pages) next to what its album says: the details of the Library view's card")

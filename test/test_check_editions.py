@@ -167,3 +167,70 @@ def test_the_plain_check_leaves_a_spare_of_the_same_edition_alone(env):
         lib.set_file_fields(paths["odd"], spare=0, edition="41070")
         lib.conn.commit()
         assert "spare-editions" not in {f.key for f in check(lib, settings)}
+
+
+def wrongly(env, by_hand=False):
+    """The file whose cover is a2005's, recorded as the original."""
+    from bdnex.library import editions
+
+    db, settings, paths = env
+    with_covers(settings)
+    with Library(db) as lib:
+        editions.choose(lib, paths["known"], str(EDITIONS[0]["id"]), by_hand=by_hand)
+
+
+def edition_of(env):
+    with Library(env[0]) as lib:
+        return lib.get_file(env[2]["known"])["edition"]
+
+
+def test_without_recheck_a_chosen_edition_is_never_changed(env):
+    wrongly(env)
+    run("--editions", "--fix")
+    assert edition_of(env) == str(EDITIONS[0]["id"])
+
+
+def test_recheck_previews_the_closer_edition_and_fix_changes_it(env):
+    wrongly(env)
+    code, text = run("--editions", "--recheck")
+    assert code == 0 and "-> a2005 (cover" in text and "1 to change" in text
+    assert edition_of(env) == str(EDITIONS[0]["id"])
+    code, text = run("--editions", "--recheck", "--fix")
+    assert code == 0 and "1 changed" in text
+    assert edition_of(env) == "41070"
+    assert "0 changed" in run("--editions", "--recheck", "--fix")[1]
+
+
+def test_an_edition_picked_by_hand_is_left_alone(env):
+    wrongly(env, by_hand=True)
+    code, text = run("--editions", "--recheck", "--fix")
+    assert "1 you chose yourself" in text and edition_of(env) == str(EDITIONS[0]["id"])
+
+
+def test_a_choice_that_is_not_by_hand_takes_the_mark_off(env):
+    from bdnex.library import editions
+
+    wrongly(env, by_hand=True)
+    with Library(env[0]) as lib:
+        editions.choose(lib, env[2]["known"], str(EDITIONS[0]["id"]))
+    run("--editions", "--recheck", "--fix")
+    assert edition_of(env) == "41070"
+
+
+def test_the_change_is_one_step_of_undo(env):
+    from bdnex.library import journal
+
+    wrongly(env)
+    run("--editions", "--recheck", "--fix")
+    with Library(env[0]) as lib:
+        journal.undo(lib)
+    assert edition_of(env) == str(EDITIONS[0]["id"])
+
+
+@pytest.mark.parametrize("chosen, best, changes", [(10.0, 29.9, False), (10.0, 30.0, True), (45.0, 60.0, False), (None, 90.0, False)])
+def test_only_a_clearly_closer_cover_changes_it(chosen, best, changes):
+    from bdnex.library.editions import Found, Ranked, closer
+
+    mine, other = Ranked({"id": 1}, chosen, None), Ranked({"id": 2}, best, None)
+    found = Found({"edition": "1"}, {}, [], [other, mine], other)
+    assert (closer(found) is other) is changes
