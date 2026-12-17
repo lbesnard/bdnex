@@ -258,7 +258,7 @@ linked files, never for a preview, and its failure never fails the import.
 ```{how} web
 ```
 
-In the Library: click the folder, **Tick all**, **Match the N ticked with an album…** and pick the series (or **Edit the N ticked…** to write it by hand), check the
+In the Library: click the folder, tick all its files (the box at the top left of the list), **Match the N ticked with an album…** and pick the series (or **Edit the N ticked…** to write it by hand), check the
 table, **Link N files**, then **Confirm the N ticked**. The steps are in [Fixing a whole folder at once](workflow.md#fixing-a-whole-folder-at-once).
 
 ## …say which album a file is, when the match is wrong?
@@ -339,7 +339,7 @@ handled by `paths.missing_field`. See [Path templates](writing.md#path-templates
 The site does not say whether an album is a manga, a comic or a BD, and it is not a *genre* (that is polar, humour…). bdnex has a field for it that
 is **yours**: the **category**. You set it on the albums you choose, and the path templates can use it (`$category`).
 
-1. **Set the category.** In the web page: **Library**, choose the folder or the filter (a Series folder, a *Genre*, a publisher), **Tick all**, then
+1. **Set the category.** In the web page: **Library**, choose the folder or the filter (a Series folder, a *Genre*, a publisher), tick all of them (the box at the top left of the list), then
    **Edit the N ticked…**, choose `Manga` in *Category* (the box lists the categories you already have, with their number of albums; typing a new name adds it, and a spelling that differs only by its capitals warns you) and **Save**. From the command line: `bdnex edit --set category=Manga 'series:/^(naruto|bleach)$/' -y`. Only the fields you type change: the series, titles,
    volumes and authors of the albums stay as they are, files that have no album are left alone (and named), and a category never confirms a match.
    Nothing is written into the comic files and nothing moves yet.

@@ -24,6 +24,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- Web page: the box at the top left of the list ticks and unticks every file of the selection, so the *Tick all*, *Clear ticks* and *Show only the ticked* buttons are gone, and *only confirmed* stays in view.
+- Web page: an album's address given for several ticked files shows the albums of its series, by volume, instead of refusing.
 - Read your comics on a tablet: `bdnex serve` has an OPDS catalogue at `/opds` for KOReader, Panels and other reading apps (series, authors, categories, folders, search, downloads).
 - `bdnex init --from FILE.tar.gz`: start from a file made by `bdnex export`, or merge a newer one into a library you already use. On the web page, the setup offers it when a `bootstrap.tar.gz` is next to the library file.
 - `bdnex export FILE.tar.gz`: the album list, the downloaded album pages and covers in one file, with nothing about your collection, for someone to start from without fetching them.

@@ -278,4 +278,4 @@ def test_ticks_are_cleared_when_the_selection_changes_so_nothing_acts_on_a_file_
     page.click(".lib-tree .node .name", node(page, "OneShot"))  # another folder
     page.wait(f"{ROWS}.length === 3")
     assert page.run("return [...document.querySelectorAll('.lib-table tbody tr input[type=checkbox]')].filter(c => c.checked).length;") == 0
-    assert page.run("return [...document.querySelectorAll('.lib-bar button')].find(b => /^Clear ticks/.test(b.textContent)).disabled;")
+    assert page.run("const b = document.querySelector('.lib-table thead input.tick-all'); return !b.checked && !b.indeterminate;")

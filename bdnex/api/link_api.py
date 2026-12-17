@@ -313,14 +313,18 @@ def plan_bedetheque(settings, lib, files, paths, text: str, as_series: bool) -> 
     if candidate is None:
         raise ValueError(f"{text!r} is not an album of Bédéthèque: give the address of its page (…-123456.html), its number, "
                          "or the address of a series page (…/serie-N-BD-….html)")
-    if as_series:
+    if as_series or len(files) != 1:  # one album for several files can only mean its series
         found = batch.propose_for_series(source, candidate, paths)
         if found is None:
-            raise ValueError("That album is not in a series, or no file name has a volume number (T03, Tome 3...): "
-                             "link one file to one album instead.")
-        return series_plan(files, found, lib)
-    if len(files) != 1:
-        raise ValueError("An album is one file's: tick one file, or use the series of the album (to link several by volume).")
+            if as_series:
+                raise ValueError("That album is not in a series, or no file name has a volume number (T03, Tome 3...): "
+                                 "link one file to one album instead.")
+            raise ValueError(f"That is one album, and you ticked {len(files)} files. They could not be paired with the albums of its series "
+                             "(it has none, or no file name has a volume number like T03). Search for the series instead, or tick one file to give it this album.")
+        plan = series_plan(files, found, lib)
+        if not as_series:
+            plan["note"] = f"That is one album and you ticked {len(files)} files, so these are the albums of its series. {plan['note']}"
+        return plan
     note = held_note(lib, candidate, paths)
     return {"source": "bedetheque", "title": label_of(candidate), "choices": [],
             "rows": [{"file_id": files[0]["file_id"], "name": files[0]["name"], "target": target(candidate.url, label_of(candidate), note, bool(note))}]}
