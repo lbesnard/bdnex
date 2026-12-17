@@ -105,3 +105,11 @@ def test_the_eye_is_on_the_read_and_the_half_read_only(show, komga):  # noqa: F8
     page.wait("document.querySelector('.read-eye')", 30)
     said = page.run("""const out = {}; for (const i of (await api('/api/browse/files', { params: { limit: 500 } })).items) { const e = readEye(i); out[i.file_id] = e ? e.title : null; } return out;""")
     assert said[str(ids[0])] == "Read (Komga)" and said[str(ids[1])] == "Reading: page 23 of 48 (Komga)" and said[str(ids[2])] is None
+
+
+def test_the_names_line_up_with_and_without_an_eye(show, komga):  # noqa: F811
+    page = show("#/library")
+    page.wait("document.querySelector('.read-eye:not(.none)')", 30)
+    lefts = page.run("""return [...document.querySelectorAll('td .heart')].map(h => h.closest('td')).map(td => {
+        const badge = td.querySelector('.heart').nextElementSibling.nextElementSibling; return Math.round(badge.getBoundingClientRect().left - td.getBoundingClientRect().left); });""")
+    assert len(lefts) > 3 and len(set(lefts)) == 1, lefts

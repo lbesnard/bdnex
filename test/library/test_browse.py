@@ -81,7 +81,7 @@ def test_the_facets_list_their_values_with_the_number_of_files(env):
     assert dict(found["Review"]) == {"confirmed": 1, "not confirmed": 5, "no album online": 0} and dict(found["Genre"]) == {"Fantasy": 3, "Humour": 2}
     assert dict(found["Colour"]) == {"green": 1, "cyan": 3, "orange": 0, "red": 2} and dict(found["Link"])["auto matched"] == 1
     assert dict(found["Category"]) == {"BD": 3, "Manga": 1, browse.NONE: 1} and dict(found["Series"]) == {"Nains": 3, "Naruto": 1}
-    assert set(found) == set(browse.GROUPS)
+    assert set(found) == set(browse.GROUPS) - {"Read"}  # (Read is only there when Komga has said what was read)
 
 
 def test_the_plan_says_where_a_move_would_put_each_file_and_its_files_can_be_listed(env):

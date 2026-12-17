@@ -712,7 +712,7 @@ dialog.firstrun progress { width: 100%; height: 14px; margin: 8px 0; }
 .heart:hover:not(:disabled) { color: #d6336c; } .heart.on { color: #d6336c; } .heart:disabled { cursor: default; opacity: .6; }
 .thumb > .heart { position: absolute; z-index: 3; top: 4px; right: 4px; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 1px 3px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; opacity: 1; }
 .lib-grid .thumb > .lv-dot { right: 38px; top: 11px; }  /* the colour dot makes room for the heart in the corner */
-.read-eye { display: inline-flex; align-items: center; vertical-align: middle; padding: 0 3px; color: var(--muted); }
+.read-eye { display: inline-flex; align-items: center; vertical-align: middle; justify-content: center; box-sizing: border-box; width: 23px; flex: none; color: var(--muted); }  /* a fixed width: a row without an eye keeps its place empty, so the names line up */
 .read-eye svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .read-eye.reading { opacity: .55; }
 .thumb > .read-eye { position: absolute; z-index: 3; top: 36px; right: 4px; width: 28px; height: 28px; padding: 0; justify-content: center; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); box-sizing: border-box; }

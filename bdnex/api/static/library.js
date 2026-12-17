@@ -945,7 +945,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } })),  // (or the row takes it as a second click)
       el("td", {}, dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted)),
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
-      el("td", { class: state.virtual ? "vpath" : null, title: state.virtual ? "Now: " + item.now : null }, heart(item, drawTable), readEye(item), formatBadge(item.format), " ", item.corrupted ? brokenMark() : null, fileCell(item),
+      el("td", { class: state.virtual ? "vpath" : null, title: state.virtual ? "Now: " + item.now : null }, heart(item, drawTable), readEye(item) || (state.items.some(i => i.read) ? el("span", { class: "read-eye none", "aria-hidden": "true" }) : null), formatBadge(item.format), " ", item.corrupted ? brokenMark() : null, fileCell(item),
         el("div", { class: "sub" }, item.album || "no album"), state.virtual ? null : item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : refusedNote(item, "sub")),
       drawnColumns().map(key => el("td", { class: key === "dest" ? "dest" : null, "data-col": key }, FIELD_COLUMNS[key].cell(item)))));
     const sized = columnWidths();
