@@ -234,6 +234,20 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
             self.conn.rollback()
             raise
 
+    @contextlib.contextmanager
+    def snapshot(self):
+        """Several reads that belong together: all of them see the library as it was at the first one, whatever is saved meanwhile.
+
+        Only with a write-ahead log: without one an open read would hold up everyone who wants to save, so the reads are left as they are."""
+        if self.conn.in_transaction or str(self.conn.execute("PRAGMA journal_mode").fetchone()[0]).lower() != "wal":
+            yield
+            return
+        self.conn.execute("BEGIN")
+        try:
+            yield
+        finally:
+            self.conn.rollback()
+
     # ------------------------------------------------------------------ setup
     @contextlib.contextmanager
     def _migration_lock(self):
