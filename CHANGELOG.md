@@ -24,6 +24,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- In the virtual library, *Folders and filters* shows the folders as they will be after a move; choosing one lists, ticks and acts on the files that will land in it.
 - The virtual library is ready when you open it: the web page works it out when it starts and every half hour (only if the library changed), and after a change it shows the last one while the new one is made.- *Actions → Recheck the editions by the cover* (`bdnex check --editions --recheck`) changes a file's edition when another edition's cover is clearly closer. An edition you pick yourself is remembered and left alone.
 - The Library switches between the *physical library* and the *virtual library*: the same table, with the files where a move would put them (it replaces the *After the move* tree). Table headers stay in view as you scroll, and Shift + mouse wheel scrolls a wide table sideways.
 - The first run starts by showing your comics folder: whether it is there, how many comic files it holds, and where to change it if it is the wrong one. A test now presses every button of the first run (album list, import and match, fetch the details).
