@@ -23,10 +23,10 @@ After a `write` or `move` task (once, when the whole task is done, and only if i
 so the new and moved files show up there. It needs `komga.url` and a login (the account must be an administrator, which is what Komga asks for a
 scan); without them nothing happens. `komga.scan: false` turns it off. The web page's Write and Move do the same.
 
-Which library is scanned: the ones named in `komga.scan_libraries` (names or ids) when you set them; else the only library Komga has; else the
-libraries whose folder looks like your `collection_path`. Komga often sees the folder under another path (a container mount), so what is compared is
-the names: the same path, one inside the other, or the same last folder name. If none looks right, nothing is scanned and one line says so: name the
-library in `komga.scan_libraries`.
+Which libraries are scanned: bdnex finds them by itself, from your files. A file that is `Series/Nains/T01.cbz` in your collection and
+`/books/french/Series/Nains/T01.cbz` in Komga tells it that your collection is `/books/french` for Komga (a container often mounts it elsewhere), so
+every Komga library in there is scanned: Series, Comics, Manga... and no other. When Komga has none of your files yet, it goes by the folder names, and if
+none looks right, nothing is scanned and one line says so. `komga.scan_libraries` (names or ids) overrides all of this.
 
 ```text
 bdnex komga scan                          # the same by hand

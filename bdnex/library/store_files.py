@@ -141,6 +141,10 @@ class FilesStore:
             if before is not None and before["album_id"] is not None:
                 self.settle_spare(before["album_id"])
 
+    def stored_paths(self) -> list[str]:
+        """The path of every file as it is stored: relative to the collection for the files in it."""
+        return [row[0] for row in self.conn.execute("SELECT path FROM files")]
+
     def settle_spare(self, album_id: Optional[int]) -> Optional[str]:
         """An album that has files has one main file: the others are spare versions (``bdnex move`` puts a spare file in the spare versions folder).
         When the main file leaves the album (it is linked to another album, unlinked, trashed, gone) the files left are all spare, and the only copy of

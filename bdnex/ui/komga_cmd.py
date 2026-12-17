@@ -363,7 +363,7 @@ def _scan(settings, args, out, session=None) -> int:
     """``bdnex komga scan``: which Komga libraries hold the collection, and one request to scan each (``-n`` only says which)."""
     try:
         client = komga.Client(settings.komga, session=session)
-        picked, why = komga.libraries_to_scan(client.libraries(), str(settings.collection_path), args.library or settings.komga.scan_libraries)
+        picked, why = komga.libraries_for(client, settings, args.library or settings.komga.scan_libraries)
         if why and picked:
             print(f"Note: {why}", file=out)
         if not picked:

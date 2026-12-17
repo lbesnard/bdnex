@@ -24,6 +24,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- The Komga scan after a write or move finds the right Komga libraries by itself, from where your files are in Komga. It went by folder names, so it could scan `English Comics` and `French Comics` and never the library the files had moved into.
 - **Spare versions go in a `_versions` folder under their series** (`Series/X/_versions/`) instead of one `_versions` at the top of the collection. If you have spares already, your next `move` takes them there (preview it with `bdnex move -n`); `duplicates.versions_place: top` keeps the old layout. In Komga, have `_versions` among the excluded directories.
 - Web page: after a change, the virtual library updates within seconds. It could sit on *Updating folders…* for minutes before it even started.
 - Web page: the box at the top left of the list ticks and unticks every file of the selection, so the *Tick all*, *Clear ticks* and *Show only the ticked* buttons are gone, and *only confirmed* stays in view.
