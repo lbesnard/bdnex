@@ -579,14 +579,15 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
         A table added later that holds records of your files must be listed here: records of a
         collection that is gone (a test copy, say) would otherwise be shown as if they were this one's.
         """
-        tables = ("operations", "trash", "staged_files", "origins", "import_log", "file_attrs", "album_attrs", "files", "album_genres",
+        tables = ("undo_log", "operations", "trash", "staged_files", "origins", "import_log", "file_attrs", "album_attrs", "files", "album_genres",
                   "album_credits", "albums", "series", "genres", "people", "publishers", "roots")  # children first
         counts = {t: self.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
         if apply:
             with self.conn:
                 for table in tables:
                     self.conn.execute(f"DELETE FROM {table}")
-                self.conn.execute("DELETE FROM meta WHERE key LIKE 'review.%'")  # the saved view names this collection's folders
+                # the saved view and the folders marked fine name this collection's folders; the rest points at its files
+                self.conn.execute("DELETE FROM meta WHERE key LIKE 'review.%' OR key IN ('dupes.resolved', 'folders.fine', 'import_aborted')")
             self.roots.clear()
             self.conn.execute("VACUUM")
         return counts

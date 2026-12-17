@@ -632,3 +632,18 @@ downloaded again.
 | in Docker, `No such file or directory` for a folder you know exists | a path you give is a path **inside the container**: `/comics/...`, not your host path ([Docker](docker.md#host-folders-volumes-and-the-configuration-file)) |
 | the web page says *read-only* and changes are refused | set `api.allow_changes: true` (see [The web page](webapp.md)) |
 | a wrong match was linked | `bdnex import --match --force path/to/file` asks again and relinks it; `bdnex edit` corrects an album's metadata |
+
+## Give someone a head start (no fetching)
+
+Everything bdnex downloaded from Bédéthèque can be put in one file for someone who has no FlareSolverr:
+
+```bash
+bdnex export bootstrap.tar.gz
+```
+
+It holds the album list, the album and series pages and the Bédéthèque covers. It holds nothing about your collection:
+no files, paths, edits, marks, wishlist, history, settings, keys or pictures of your own comics. Your library is only read.
+The pages are mostly those of albums you own, so the file does hint at what you have.
+
+Whoever gets it puts `bdnex.sqlite` in place of their (not yet existing) library file and the contents of `covers/` in their
+covers folder; a `README.txt` in the file says so. Albums that are not in it still need a page fetcher.

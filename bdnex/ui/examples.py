@@ -105,6 +105,11 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex backup --list", "the copies kept, and when the next one is due"),
         ("bdnex backup --restore bdnex-20261207-013005.sqlite.gz", "put the library back as that copy has it (it asks first)"),
     ],
+    "export": [
+        ("bdnex export bootstrap.tar.gz", "the album list, the downloaded pages and covers, in one file to give to someone"),
+        ("bdnex export bootstrap.tar.gz --no-covers", "the same without the covers: much smaller"),
+        ("bdnex export bootstrap.tar.gz -n", "say how many pages and covers would be in it, and write nothing"),
+    ],
     "update": [
         ("bdnex update -n", "which files changed since they were read (after another tool changed them)"),
         ("bdnex update --all series:nains", "read every file of a series again, changed or not"),

@@ -13,7 +13,7 @@ from bdnex.ui.output import add_pretend
 
 LABELS = (("files", "files"), ("albums", "albums"), ("series", "series"), ("people", "people"),
           ("genres", "genres"), ("publishers", "publishers"), ("import_log", "import log entries"),
-          ("trash", "trash records"), ("operations", "undo journal entries (moves, writes, conversions)"), ("roots", "import source folders"))
+          ("trash", "trash records"), ("undo_log", "changes that Undo could take back"), ("operations", "undo journal entries (moves, writes, conversions)"), ("roots", "import source folders"))
 
 
 def build_parser() -> argparse.ArgumentParser:
