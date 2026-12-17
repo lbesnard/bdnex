@@ -41,6 +41,25 @@ def _hang_file(path: str) -> str:
 WORKER_POLL = 2.0  # seconds between two looks at whether the worker of the file being waited for is still alive
 
 
+STALL_SECONDS = 10.0  # once a worker has died: how long no file may be taken up by anyone before the pool is taken for dead (a healthy one takes a file in milliseconds)
+
+
+class _Stalled(Exception):
+    """A worker died and the others take no file: it held the lock of the task queue when it was killed."""
+
+
+def _anyone_on(paths: Iterable[str]) -> bool:
+    """Is a living worker on one of these files now? (a worker notes its process number for the file it is on)"""
+    for path in paths:
+        try:
+            with open(_pid_file(path)) as fh:
+                os.kill(int(fh.read().strip()), 0)
+        except (OSError, ValueError):
+            continue
+        return True
+    return False
+
+
 def _pid_file(path: str) -> str:
     return _hang_file(path).replace("-stack-", "-pid-")
 
@@ -283,7 +302,7 @@ def match_ahead(source, paths: Iterable[str], workers: int = 1, lookahead: int =
     # a Pool forks all its workers right here, when this function is CALLED (a generator would wait for its first `next`, by which
     # time the caller may have started threads: forking from a multi-threaded process can deadlock)
     pool = multiprocessing.get_context("fork").Pool(processes=workers)
-    return _served_by(pool, paths, lookahead, side, side_results)
+    return _served_by(pool, paths, lookahead, side, side_results, source)
 
 
 def _one_by_one(source, paths, side, side_results) -> Iterator[tuple[str, Union[list[Match], Exception]]]:
@@ -330,8 +349,13 @@ def _close(pool) -> None:
         logger.warning("the matching workers still did not stop; going on without them")
 
 
-def _served_by(pool, paths, lookahead, side, side_results) -> Iterator[tuple[str, Union[list[Match], Exception]]]:
+def _served_by(pool, paths, lookahead, side, side_results, source=None) -> Iterator[tuple[str, Union[list[Match], Exception]]]:
     global _SOURCE, _SIDE
+    born = {worker.pid for worker in getattr(pool, "_pool", None) or []}
+
+    def lost_a_worker() -> bool:
+        return bool(born - {worker.pid for worker in getattr(pool, "_pool", None) or [] if worker.exitcode is None})
+
     try:
         remaining = iter(paths)
         window: collections.deque = collections.deque()
@@ -348,13 +372,16 @@ def _served_by(pool, paths, lookahead, side, side_results) -> Iterator[tuple[str
             path, pending = window.popleft()
             top_up()  # refill before handing over: the workers go on while the caller reviews
             try:
-                waited = 0.0
+                waited = idle = 0.0
                 while True:
                     try:
                         found = pending.get(timeout=WORKER_POLL)
                         break
                     except multiprocessing.TimeoutError:
                         waited += WORKER_POLL
+                        idle = idle + WORKER_POLL if lost_a_worker() and not _anyone_on([path, *(p for p, _ in window)]) else 0.0
+                        if idle >= STALL_SECONDS:
+                            raise _Stalled() from None
                         if _worker_gone(path):  # killed (out of memory, most often): it will never answer, so do not wait for it
                             where = hang_report(path)
                             _forget_worker(path)
@@ -368,6 +395,12 @@ def _served_by(pool, paths, lookahead, side, side_results) -> Iterator[tuple[str
                 if side is not None:
                     found, side_results[path] = found
                 yield path, found
+            except _Stalled:
+                rest = [path, *(p for p, _ in window), *remaining]
+                logger.warning("a matching worker was killed (out of memory?) and the others can not take new files: the %d files left are matched one by one", len(rest))
+                _close(pool)
+                yield from _one_by_one(source, rest, side, side_results)
+                return
             except Exception as err:
                 yield path, err
     finally:

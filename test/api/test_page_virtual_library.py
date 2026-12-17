@@ -311,3 +311,21 @@ def test_a_file_that_is_not_where_the_virtual_library_shows_it_is_marked(show, w
     page.run("location.hash = '#/library?show=virtual&q=series:charlotte';")
     page.wait("document.querySelectorAll('.lib-table td.vpath').length === 1 && document.querySelector('.lib-table .move-mark')?.textContent === '\u21e2 move'", 30)
     assert page.errors == []
+
+
+def test_the_folders_say_so_while_they_are_out_of_date_and_refresh_by_themselves(show, waiting, monkeypatch):  # noqa: F811
+    import time
+
+    real, asked = browse_api.PLAN.get, []
+
+    def stale_at_first(lib, settings):
+        value, _ = real(lib, settings)
+        asked.append(time.monotonic())
+        return value, asked[-1] - asked[0] > 5
+
+    monkeypatch.setattr(browse_api.PLAN, "get", stale_at_first)
+    page = show("#/library?show=virtual")
+    page.wait("document.querySelector('.lib-tree.stale .lib-tree-updating')", 30)
+    page.wait("document.querySelector('.lib-tree .node') && !document.querySelector('.lib-tree.stale') && !document.querySelector('.lib-tree-updating')", 40)
+    assert page.run("return /^\\d+\\/\\d+ confirmed$/.test(document.querySelector('.lib-tree .node .count').textContent);")
+    assert page.errors == []

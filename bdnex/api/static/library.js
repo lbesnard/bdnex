@@ -1323,7 +1323,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         folderButton(n),
         (n.below_check - (n.check && !n.fine ? 1 : 0)) > 0 ? el("span", { class: "chk sub", title: `${n.below_check - (n.check && !n.fine ? 1 : 0)} folder(s) below this one to check by hand: their files are of more than one series, or would not land in the same folder when you move them. Open it to see which.`, "aria-label": "folders to check below" }, "\u2260" + (n.below_check - (n.check && !n.fine ? 1 : 0))) : null,
         n.check ? el("span", { class: "chk" + (n.fine ? " fine" : ""), title: n.check + (n.fine ? " (you said it is fine)" : " — to check by hand"), "aria-label": "to check: " + n.check }, "\u2260") : null,
-        el("span", { class: "count", title: `${n.confirmed} of the ${n.total} file(s) in this folder and below are confirmed (you kept their match, or linked them)` }, `${n.confirmed}/${n.total}`),
+        el("span", { class: "count", title: `${n.confirmed} of the ${n.total} file(s) in this folder and below are confirmed (you kept their match, or linked them)` }, `${n.confirmed}/${n.total} confirmed`),
         n.issues ? el("span", { class: "count bad", title: `${n.issues} file(s) in this folder and below need a look: no album, or a doubtful match` }, `!${n.issues}`) : null);
       return [line, isOpen ? kids.map(c => node(c, depth + 1)) : null];
     };
@@ -1333,9 +1333,27 @@ async function drawLibrary(params, page = { id: "library" }) {
           el("input", { type: "checkbox", checked: state.onlyCheck, onchange: e => { state.onlyCheck = e.target.checked; drawTree(tree); } }),
           el("span", { class: "chk" }, " \u2260"), ` Only the folders to check (${root.to_check || 0})`, root.checking ? el("span", { class: "hint" }, " · working out…") : null)
       : null;
-    fill(treeBox, toggle, ...(top.length ? top.map(c => node(c, 0)).flat(Infinity).filter(Boolean)
+    const stale = state.virtual && root.updating;
+    treeBox.classList.toggle("stale", !!stale);
+    fill(treeBox, toggle, stale ? el("p", { class: "hint lib-tree-updating", role: "status" }, el("span", { class: "spin small", "aria-hidden": "true" }), " Updating folders… these are from before your last change.") : null, ...(top.length ? top.map(c => node(c, 0)).flat(Infinity).filter(Boolean)
       : [el("p", { class: "hint" }, state.treeFilter ? "No folder has a file like that." : state.virtual ? "No file can be placed yet." : state.onlyCheck ? "No folder to check." : "The library has no file yet.")]));
     watchChecks(root);
+    watchPlan(root);
+  }
+  // The folders of the virtual library are those of the last plan while a new one is worked out: asked again until they are the new ones.
+  let watchingPlan = false;
+  async function watchPlan(root) {
+    if (!state.virtual || !root.updating || watchingPlan) return;
+    watchingPlan = true;
+    try {
+      while (shell && shell.isConnected && state.virtual && tree.updating) {
+        await new Promise(r => setTimeout(r, 3000));
+        let read;
+        try { read = await readTree(); } catch (e) { continue; }
+        if (!state.virtual || read.updating) continue;
+        try { await reloadAll(); } catch (e) { /* the next look tries again */ }
+      }
+    } finally { watchingPlan = false; }
   }
   // The folders to check are worked out in the background (about two seconds for a big library, after each change): ask again until they are
   let watching = false;

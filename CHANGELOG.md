@@ -24,6 +24,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- The folders of the virtual library say *Updating folders…* while they are from before your last change, and refresh by themselves. The counts beside a folder say *confirmed*.
+- An import no longer waits 15 minutes on each remaining file when a matching worker is killed (out of memory) while it was idle: the rest is matched one by one.
 - The virtual library marks the files a move would touch: *move*, *rename*, *convert*.
 - An edit shows at once in the paths of the virtual library, and an edit saved while bdnex works out the virtual library no longer shows for some albums and not others.
 - In the virtual library, *Folders and filters* shows the folders as they will be after a move; choosing one lists, ticks and acts on the files that will land in it.
