@@ -95,7 +95,7 @@ paths:
 ```
 
 A word starting with `$` is a **field**, filled from the album; `/` separates the folders; `$volume:02` pads a number to two digits
-(`T01`). An album that is a spare *version* of another goes to `_versions/` with the same path ([Versions](versions.md)).
+(`T01`). An album that is a spare *version* of another goes to a `_versions/` folder inside its album's folder ([Versions](versions.md)).
 
 ### The fields
 
