@@ -514,21 +514,25 @@ const NOT_CONFIRMED = "Review:not confirmed";  // the filter group and value of 
 async function drawLibrary(params, page = { id: "library" }) {
   const mine = ++drawToken;
   if (page.defaultFacet && ![...params.keys()].length) params = new URLSearchParams([["facet", page.defaultFacet]]);
-  // A scoped page (Imports) is about the files that came in a window of time: no folder tree, and every count and list is of those files, not of the library.
+  // A scoped page (Imports) is about the files that came in a window of time: every folder, count and list is of those files, not of the library.
   const scoped = !!page.scoped, scopes = ["to check", "last day", "last 7 days", "last 30 days", "any time"];
   const isRun = v => /^run:[\d.]+:[\d.]+$/.test(v || "");
   komgaStatus();  // starts the background reading of Komga's books (nothing when Komga is not set up), so the button of a file is at once
   const treeToggled = new Set();  // folders opened or closed by hand while a find is in use
-  const state = { sort: "", desc: false, treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: (scoped || (params.getAll("facet").length && !params.getAll("folder").length)) ? "filters" : "folders", scope: scoped ? (scopes.includes(params.get("scope")) || isRun(params.get("scope")) ? params.get("scope") : "to check") : "",
+  const state = { sort: "", desc: false, treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: ((params.getAll("facet").length && !params.getAll("folder").length)) ? "filters" : "folders", scope: scoped ? (scopes.includes(params.get("scope")) || isRun(params.get("scope")) ? params.get("scope") : "to check") : "",
                   items: [], count: 0, current: null, ticked: new Set(), last: null, virtual: ["virtual", "after"].includes(params.get("show")), counts: null,
                   view: ["details", "small", "large", "compare"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
-  // (a scoped page has no tree: it is not asked for, which on a big library is the slowest part of opening the page)
-  const readTree = () => scoped ? Promise.resolve({ path: "", name: "", children: [], check: false, to_check: 0, checking: false }) : api("/api/browse/tree" + (state.virtual ? "?virtual=true" : ""));
+  const readTree = () => {
+    const q = new URLSearchParams();
+    if (state.virtual) q.set("virtual", "true");
+    if (scoped && state.scope !== "any time") q.set("scope", state.scope);
+    return api("/api/browse/tree" + (q.toString() ? "?" + q : ""));
+  };
   // Each library has its own folders: the ones chosen in the other are kept for when you switch back. The ticks are of files and stay.
   let otherFolders = new Set();
   async function treeOfMode() {
-    const mode = state.virtual;
-    try { const read = await readTree(); if (mode !== state.virtual) return; tree = read; } catch (e) { return; }
+    const mode = state.virtual, scope = state.scope;
+    try { const read = await readTree(); if (mode !== state.virtual || scope !== state.scope) return; tree = read; } catch (e) { return; }
     drawTree(tree); drawCheckNote();
   }
   function setMode(on) {
@@ -560,7 +564,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   const barMark = el("div", { class: "lib-bar-mark", "aria-hidden": "true" });
   if (typeof IntersectionObserver !== "undefined") new IntersectionObserver(([e]) => bar.classList.toggle("stuck", !e.isIntersecting && e.boundingClientRect.width > 0 && e.boundingClientRect.top < (e.rootBounds ? e.rootBounds.top : 48)), { rootMargin: "-48px 0px 0px 0px" }).observe(barMark);  // (it fires once, when the mark crosses the edge 48 px down: compared with that edge, not with 0, which a gradual scroll never reaches at that moment)
   // (a phone only: the button that opens the folders drawer; it lives in the toolbar, which stays in view while the list scrolls)
-  const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, scoped ? "\u2630 Filters" : "\u2630 Folders and filters");
+  const panelButton = el("button", { type: "button", class: "lib-panel-btn", onclick: () => setPanel(true) }, "\u2630 Folders and filters");
 
   // The selection is in the address, so a view can be bookmarked; no redraw. A step that changes what you look at (a folder, a filter, a
   // file) is a step of the browser's history too (`push`), so the Back button goes to the step before it, not to the page before the Library.
@@ -673,9 +677,11 @@ async function drawLibrary(params, page = { id: "library" }) {
         return true;
       }
     }
-    if (virtual !== state.virtual) { setMode(virtual); treeOfMode(); } else state.ticked.clear();
+    const rescoped = scope !== state.scope, modeChanged = virtual !== state.virtual;
+    if (modeChanged) setMode(virtual); else state.ticked.clear();
     state.folders = new Set(p.getAll("folder")); state.facets = new Set(p.getAll("facet")); state.search = (p.get("q") || "").trim();
     if (scoped) state.scope = scopes.includes(p.get("scope")) || isRun(p.get("scope")) ? p.get("scope") : "to check";
+    if (rescoped || modeChanged) treeOfMode();
     for (const f of state.folders) { const parts = f.split("/"); for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join("/") + "|"); }
     wanted = Number(p.get("file")) || null; searchInput.value = state.search;
     shell.classList.toggle("panel-open", !!(history.state && history.state.drawer));
@@ -1307,7 +1313,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     // the folders to check by hand (their files do not say one series, or would not land in one folder): the toggle at the top shows only those
     const flagged = new Set();
     (function walk(n) { if (n.check && !n.fine && !n.group) flagged.add(n.path); n.children.forEach(walk); })(root);
-    const only = state.treeFilter || (state.onlyCheck && !state.virtual ? flagged : null);
+    const only = state.treeFilter || (state.onlyCheck && !state.virtual && !scoped ? flagged : null);
     const kept = n => !only || (!n.group && only.has(n.path)) || n.children.some(kept);
     const node = (n, depth) => {
       const level = STATUS_LEVEL[n.status] || "cyan";
@@ -1328,7 +1334,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       return [line, isOpen ? kids.map(c => node(c, depth + 1)) : null];
     };
     const top = only ? root.children.filter(kept) : root.children;
-    const toggle = !state.virtual && (root.to_check || root.checking || state.onlyCheck)
+    const toggle = !state.virtual && !scoped && (root.to_check || root.checking || state.onlyCheck)
       ? el("label", { class: "lib-check-toggle", title: "A folder that holds books should hold one series, and all of them should land in the same folder when you move" },
           el("input", { type: "checkbox", checked: state.onlyCheck, onchange: e => { state.onlyCheck = e.target.checked; drawTree(tree); } }),
           el("span", { class: "chk" }, " \u2260"), ` Only the folders to check (${root.to_check || 0})`, root.checking ? el("span", { class: "hint" }, " · working out…") : null)
@@ -1336,7 +1342,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     const stale = state.virtual && root.updating;
     treeBox.classList.toggle("stale", !!stale);
     fill(treeBox, toggle, stale ? el("p", { class: "hint lib-tree-updating", role: "status" }, el("span", { class: "spin small", "aria-hidden": "true" }), " Updating folders… these are from before your last change.") : null, ...(top.length ? top.map(c => node(c, 0)).flat(Infinity).filter(Boolean)
-      : [el("p", { class: "hint" }, state.treeFilter ? "No folder has a file like that." : state.virtual ? "No file can be placed yet." : state.onlyCheck ? "No folder to check." : "The library has no file yet.")]));
+      : [el("p", { class: "hint" }, state.treeFilter ? "No folder has a file like that." : state.virtual ? "No file can be placed yet." : state.onlyCheck && !scoped ? "No folder to check." : scoped ? "No file in this window." : "The library has no file yet.")]));
     watchChecks(root);
     watchPlan(root);
   }
@@ -1400,7 +1406,7 @@ async function drawLibrary(params, page = { id: "library" }) {
 
   const tab = (id, text) => el("button", { class: "tab" + (state.tab === id ? " on" : ""), onclick: () => {
     state.tab = id; pickHint.hidden = id !== "folders"; treeBox.hidden = id !== "folders"; filterBox.hidden = id !== "filters"; tabs.replaceChildren(...tabButtons()); } }, text);
-  const tabButtons = () => scoped ? [] : [tab("folders", "Folders"), tab("filters", "Filters")];
+  const tabButtons = () => [tab("folders", "Folders"), tab("filters", "Filters")];
   const tabs = el("div", { class: "row lib-tabs" }, tabButtons());
   const pickHint = el("p", { class: "hint lib-pick-hint", hidden: state.tab !== "folders" }, "Tap a folder to see only it. To add more, press and hold (Ctrl-click on a computer). ",
     el("button", { type: "button", class: "linkish legend-btn", title: "What the dots, the numbers and the ≠ of the tree mean", onclick: legendDialog }, "What do these mean?"));
@@ -1483,7 +1489,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   // (the Imports page) the window of time the files came in: the list and every count are of those files
   function windowBox() {
     const pick = el("select", { "aria-label": "files added", onchange: async () => {
-      state.scope = pick.value; state.ticked.clear(); remember(true);
+      state.scope = pick.value; state.ticked.clear(); state.folders.clear(); otherFolders.clear(); remember(true); treeOfMode();  // (other files, other folders)
       found = await api("/api/browse/facets", { params: { scope: state.scope !== "any time" ? state.scope : "" } });
       drawFilters(found.groups); load(false);
     } }, ...(state.scope.startsWith("run:") ? [el("option", { value: state.scope, selected: true }, "the run you picked")] : []),
@@ -1493,7 +1499,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   libraryShellNode = shell = el("div", { class: "lib", onclick: e => { if (e.target === shell) setPanel(false); } },
     el("div", { class: "panel lib-side" },
       el("div", { class: "lib-side-top" },  // stays at the top of the panel while the folders scroll under it
-        el("div", { class: "lib-side-head" }, el("strong", {}, scoped ? "Filters" : "Folders and filters"),
+        el("div", { class: "lib-side-head" }, el("strong", {}, "Folders and filters"),
           el("button", { type: "button", class: "sheet-close", "aria-label": "close", onclick: () => setPanel(false) }, "\u00d7")),
         scoped ? null : el("div", { class: "find-wrap" }, findBox, finding, clearFind), findList, tabs),
       pickHint, treeBox, filterBox,

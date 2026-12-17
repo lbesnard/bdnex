@@ -329,3 +329,28 @@ def test_the_folders_say_so_while_they_are_out_of_date_and_refresh_by_themselves
     page.wait("document.querySelector('.lib-tree .node') && !document.querySelector('.lib-tree.stale') && !document.querySelector('.lib-tree-updating')", 40)
     assert page.run("return /^\\d+\\/\\d+ confirmed$/.test(document.querySelector('.lib-tree .node .count').textContent);")
     assert page.errors == []
+
+
+def test_the_imports_page_has_the_folders_of_the_library(show, waiting):  # noqa: F811
+    folders = "[...document.querySelectorAll('.lib-tree .node button.name')].map(b => b.textContent)"
+    page = show("#/imports?scope=any+time")
+    page.wait(f"{folders}.includes('inbox') && document.querySelector('.lib-mode button')", 30)
+    switch(page, "Virtual")
+    page.wait(f"!{folders}.includes('inbox') && {folders}.includes('Series')")
+    page.run("[...document.querySelectorAll('.lib-tree .node button.name')].find(b => b.textContent === 'Series').click();")
+    page.wait("location.hash.startsWith('#/imports') && location.hash.includes('folder=Series') && document.querySelector('.lib-table td.vpath')", 30)
+    assert page.errors == []
+
+
+def test_the_folders_of_a_window_of_time_are_those_of_its_files(waiting):
+    from fastapi.testclient import TestClient
+
+    from bdnex.api.app import create_app
+
+    waiting.import_.unsorted = "inbox"  # the window "to check" is then the two files waiting in it
+    web = TestClient(create_app(waiting), base_url="http://127.0.0.1")
+    everything = web.get("/api/browse/tree").json()
+    there = web.get("/api/browse/tree", params={"scope": "to check"}).json()
+    assert there["total"] == 2 < everything["total"] and [child["name"] for child in there["children"]] == ["inbox"]
+    after = web.get("/api/browse/tree", params={"scope": "to check", "virtual": True}).json()
+    assert after["total"] == 1 and [child["name"] for child in after["children"]] == ["Series"]  # (the other has no album: it can not be placed)

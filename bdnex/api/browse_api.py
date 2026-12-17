@@ -228,11 +228,13 @@ def tree(library: Library, strong: float, checks: Optional[dict[str, dict]] = No
     return {**node_json(root, marked), "to_check": count, "checking": not ready}
 
 
-def virtual_tree(library: Library, strong: float, planned: dict[int, str], current: bool) -> dict[str, Any]:
-    """:func:`tree` with every file in the folder a move would put it in; a file it can not place is in no folder. The folders to check are about the disk: none here."""
-    levels = [(i, planned[i], level) for i, _, level in browse.file_levels(library, strong) if i in planned]
+def tree_of(library: Library, strong: float, planned: Optional[dict[int, str]] = None, ids: Optional[set[int]] = None) -> dict[str, Any]:
+    """:func:`tree` of part of the library (``ids``: the files of a window of time, the Imports page) and / or with every file in the folder a move would
+    put it in (``planned``: the virtual library; a file it can not place is in no folder). The folders to check are about the whole disk: none here."""
+    levels = [(i, path if planned is None else planned[i], level) for i, path, level in browse.file_levels(library, strong)
+              if (ids is None or i in ids) and (planned is None or i in planned)]
     root = folders.build(folders.progress(library, strong, levels))
-    return {**node_json(root), "to_check": 0, "checking": False, "updating": not current}
+    return {**node_json(root), "to_check": 0, "checking": False}
 
 
 def facet_groups(library: Library, strong: float, group: Optional[str] = None, q: str = "", scope: Optional[str] = None) -> list[dict[str, Any]]:
@@ -376,10 +378,16 @@ def router(ctx: Context) -> APIRouter:
 
     @router.get("/api/browse/tree", dependencies=guarded,
              summary="The folders of the collection, with what each needs (confirmed / doubtful / medium counts, green cyan orange red)")
-    def browse_tree(virtual: bool = Query(False, description="the folders as they will be after `bdnex move`"), lib: Library = Depends(library)):
+    def browse_tree(virtual: bool = Query(False, description="the folders as they will be after `bdnex move`"),
+                    scope: str = Query("", description="only the folders and counts of the files added in this window, as for `/api/browse/files`"),
+                    lib: Library = Depends(library)):
+        window = parse_scope(scope, settings.import_.unsorted or "")
+        ids = set(browse.rows_for_many(lib, settings, parse_facets([], window), ids_only=True)) if window else None
         if virtual:
             (planned, _), current = PLAN.get(lib, settings)
-            return virtual_tree(lib, strong, planned, current)
+            return {**tree_of(lib, strong, planned, ids), "updating": not current}
+        if ids is not None:
+            return tree_of(lib, strong, ids=ids)
         # (this also starts the background look at the folders when the library has changed, except while a task runs: it is pure Python, takes the
         # interpreter from the page and from the task, and the library changes all the time then: the first tree after the task asks for it)
         checks, ready = CHECKS.get(settings, refresh=not (jobs is not None and (jobs.busy() or jobs.queued())))
