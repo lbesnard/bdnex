@@ -96,6 +96,7 @@ async function apiCall(path, { params = {}, method = "GET", body } = {}) {
   if (!res.ok) {
     let message = res.statusText;
     try { message = (await res.json()).detail || message; } catch (e) { /* not JSON */ }
+    if (Array.isArray(message)) message = message.map(p => [(p.loc || []).filter(x => x !== "body").join("."), p.msg].filter(Boolean).join(": ")).join("; ");  // (a request the server could not read: a list of what is wrong with it)
     throw new Error(message);
   }
   return res.json();

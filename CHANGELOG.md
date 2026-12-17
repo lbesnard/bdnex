@@ -24,6 +24,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- More than 100 albums of a BDGest Top can be added to the wishlist in one go (it failed with `[object Object]`).
+- Adding albums to the wishlist while a task runs waits in the queue and says so (the button could do nothing, or fail after 30 seconds), and their pages and covers are read once they are added.
 - The Imports page has the Library's *Folders and filters*, in the physical and the virtual library, with the folders and counts of the files it lists.
 - The folders of the virtual library say *Updating folders…* while they are from before your last change, and refresh by themselves. The counts beside a folder say *confirmed*.
 - An import no longer waits 15 minutes on each remaining file when a matching worker is killed (out of memory) while it was idle: the rest is matched one by one.
