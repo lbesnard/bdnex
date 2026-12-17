@@ -57,6 +57,7 @@ guides/queries
 guides/writing
 guides/maintaining
 guides/komga
+guides/opds
 guides/comicvine
 guides/api
 ```
