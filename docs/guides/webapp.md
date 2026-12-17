@@ -53,6 +53,8 @@ A file that can not be placed is in none of the folders.
 
 A file that is not yet as the virtual library shows it has a mark: **move** (another folder), **rename** (same folder), and **convert** when its format changes too. Hover it for where it is now.
 
+While that is being worked out again, the folders are greyed and say *Updating folders…*: they are the ones from before your change.
+
 Where every file goes is worked out when `bdnex serve` starts and again every half hour if the library changed, so the virtual library opens at once. Right after a change it shows
 the last answer, says *Updating after a change…* and refreshes by itself.
 
