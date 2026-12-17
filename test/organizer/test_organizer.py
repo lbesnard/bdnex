@@ -1087,17 +1087,13 @@ def test_the_busy_callback_names_the_files_being_worked_on(shared, monkeypatch):
     assert names and max(len(n) for n in names) == 3 and all(x.endswith(".cbz") for n in names for x in n)
 
 
-def test_the_count_callback_tells_how_many_the_workers_finished(shared, monkeypatch):
+def test_the_count_callback_tells_how_many_the_workers_finished(shared):
     """The results come in file order, so a progress bar fed by them would sit still behind a slow first file: the real count is told as it goes."""
-    import time
-    from bdnex.organizer import archive as arch
     settings, lib, rows = shared
-    real = arch.write_cbz
-    monkeypatch.setattr(arch, "write_cbz", lambda *a, **k: (time.sleep(0.7), real(*a, **k))[1])
     counts = []
     Organizer(lib, settings, force=True).run(rows, MOVE, workers=3, on_count=lambda done, total: counts.append((done, total)))
     assert counts and {total for _, total in counts} == {len(rows)}
-    assert [d for d, _ in counts] == sorted(d for d, _ in counts) and max(d for d, _ in counts) >= 3  # it only goes up, and reached the first batch
+    assert [d for d, _ in counts] == sorted(d for d, _ in counts) and counts[-1][0] == len(rows)  # it only goes up, and ends at all of them, however fast or slow the files were
 
 
 def test_one_worker_or_a_preview_is_the_plain_serial_run(shared):

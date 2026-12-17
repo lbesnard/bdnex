@@ -24,6 +24,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- The Imports page has the Library's *Folders and filters*, in the physical and the virtual library, with the folders and counts of the files it lists.
 - The folders of the virtual library say *Updating folders…* while they are from before your last change, and refresh by themselves. The counts beside a folder say *confirmed*.
 - An import no longer waits 15 minutes on each remaining file when a matching worker is killed (out of memory) while it was idle: the rest is matched one by one.
 - The virtual library marks the files a move would touch: *move*, *rename*, *convert*.

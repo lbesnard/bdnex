@@ -321,6 +321,8 @@ class Organizer:
                         while True:
                             try:
                                 result = futures[index].result(timeout=0.5)
+                                if on_count:  # (also when nobody had to wait: files that come back quickly are counted too)
+                                    on_count(sum(1 for i in futures if _STATE[i] == 2), len(rows))
                                 break
                             except Waiting:
                                 if on_busy:
