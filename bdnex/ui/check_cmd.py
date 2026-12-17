@@ -142,7 +142,7 @@ def _editions(args, settings, out) -> int:
                 saved = editions.download_covers(settings, source, found.album, found.options)
                 if saved:
                     print(f"  [{number}/{len(albums)}] {found.album['title']}: {saved} cover(s)", file=out, flush=True)
-        chosen = unclear = nocover = already = total = freed = 0
+        chosen = unclear = nocover = already = total = freed = switched = yours = 0
         with journal.record(library, "Editions by cover") if args.fix else contextlib.nullcontext():
             for found in editions.scan(library, settings, args.query):
                 total += 1
@@ -155,6 +155,18 @@ def _editions(args, settings, out) -> int:
                             library.set_file_fields(found.row["path"], spare=0)
                         print(results.head("fixed" if args.fix else "to inherit", f"{name}: edition {editions.name(editions.find(found.options, found.row['edition']) or {})} "
                                            f"is another book, {'no longer' if args.fix else 'would stop being'} a spare version", on), file=out)
+                    better = editions.closer(found) if args.recheck else None
+                    if better is None:
+                        continue
+                    if editions.BY_HAND in library.attrs_of("file", found.row["id"]):
+                        yours += 1
+                        continue
+                    switched += 1
+                    had = next(r for r in found.ranked if str(r.edition["id"]) == str(found.row["edition"]))
+                    what = f"{name}: edition {editions.name(had.edition)} (cover {had.score:.0f}%) -> {editions.name(better.edition)} (cover {better.score:.0f}%)"
+                    if args.fix:
+                        editions.choose(library, found.row["path"], str(better.edition["id"]))
+                    print(results.head("fixed" if args.fix else "to inherit", what, on), file=out)
                     continue
                 if not any(r.score is not None for r in found.ranked):
                     nocover += 1
@@ -177,12 +189,16 @@ def _editions(args, settings, out) -> int:
     parts = [(f"{total} file(s) on albums with several editions", "note"), (f"{already} already chosen", "already"),
              (f"{chosen} {'chosen' if args.fix else 'could be chosen by cover'}", "fixed" if args.fix else "to inherit"),
              (f"{unclear} where the cover does not tell them apart", "problem"), (f"{nocover} with no edition cover downloaded", "note")]
+    if args.recheck:
+        parts.insert(2, (f"{switched} {'changed' if args.fix else 'to change'} to an edition whose cover is clearly closer", "fixed" if args.fix else "to inherit"))
+        if yours:
+            parts.insert(3, (f"{yours} you chose yourself, left as they are", "note"))
     if freed:
         parts.insert(2, (f"{freed} spare version(s) that are another edition {'freed' if args.fix else 'to free'}", "fixed" if args.fix else "to inherit"))
     print(results.footer(parts, on), file=out)
     if nocover and not args.fetch:
         print(color.hints("`bdnex check --editions --fetch` downloads the covers (it reaches the site); the web page does it for one album.", on), file=out)
-    if (chosen or freed) and not args.fix:
+    if (chosen or freed or switched) and not args.fix:
         print(color.hints("`bdnex check --editions --fix` records them (one step for `bdnex review`'s `z` and the page's Undo).", on), file=out)
     return 0
 
@@ -218,6 +234,9 @@ def build_parser() -> argparse.ArgumentParser:
                              "changed otherwise: the cover has to stand out from the other editions'); a query limits the files")
     parser.add_argument("--fetch", action="store_true",
                         help="with --editions: first download the covers of those editions that are not on disk (a plain request each; this reaches the site)")
+    parser.add_argument("--recheck", action="store_true",
+                        help="with --editions: also look again at the files that already have an edition, and change it when another edition's cover is clearly "
+                             "closer; an edition you picked yourself is left alone")
     parser.add_argument("--again", action="store_true", help="with --quality: measure the files that already have a number too (after changing `quality.page_height_in`)")
     add_workers(parser, "files measured", "write.workers", ", at most 4")
     parser.add_argument("query", nargs="*", help="with --quality, --editions or --matches: only these files, same terms as `bdnex ls --files` (e.g. series:nains)")
@@ -239,8 +258,8 @@ def execute(args: argparse.Namespace, out=sys.stdout) -> int:
         return _inherit(args, settings, out)
     if args.editions:
         return _editions(args, settings, out)
-    if args.fetch:
-        print("--fetch is for --editions.", file=sys.stderr)
+    if args.fetch or args.recheck:
+        print(f"--{'fetch' if args.fetch else 'recheck'} is for --editions.", file=sys.stderr)
         return 2
     if args.again or (args.query and not args.matches):
         print("--again is for --quality, and a query narrows --quality or --matches.", file=sys.stderr)
