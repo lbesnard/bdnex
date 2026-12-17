@@ -367,3 +367,18 @@ def test_a_folder_to_check_is_marked_on_the_imports_page_too(waiting, monkeypatc
     web = TestClient(create_app(waiting), base_url="http://127.0.0.1")
     there = web.get("/api/browse/tree", params={"scope": "to check"}).json()
     assert there["to_check"] == 1 and [(c["name"], c["check"]) for c in there["children"]] == [("inbox", "2 series names")]
+
+
+@pytest.mark.parametrize(("since", "still_for", "due"), [
+    (6, 6, True),      # one change, then quiet: at once, however long the last plan took
+    (6, 1, False),     # still being written: the long wait holds
+    (2, 6, False),     # never closer together than MIN_GAP
+    (130, 1, True),    # written all the time: a new one anyway, once the long wait is over
+])
+def test_a_slow_plan_is_only_waited_for_while_the_library_is_being_written(since, still_for, due):
+    import time
+
+    cache = browse_api.PlanCache(clock=lambda: 1000.0)
+    cache.took, cache.finished = 30.0, 1000.0 - since
+    written = time.time_ns() - int(still_for * 1e9)
+    assert cache.due(("library", (written - 10 ** 12, 1), (written, 1))) is due  # the newest of the file and its write-ahead log counts

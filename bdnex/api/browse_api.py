@@ -202,6 +202,15 @@ class PlanCache:
                 self.running = False
                 self.finished = self.clock()
 
+    def due(self, stamp: Optional[tuple]) -> bool:
+        """May a new plan start? The long wait (``WAIT_FACTOR``) is for a library that is being written all the time. One that has stood still for
+        ``MIN_GAP`` was changed once (an edit, a task that ended) and somebody is looking at the old folders: it would be minutes of waiting for nothing."""
+        since = self.clock() - self.finished
+        if since >= max(self.MIN_GAP, self.WAIT_FACTOR * self.took):
+            return True
+        written = max((part[0] for part in (stamp or ())[1:] if part), default=0)
+        return since >= self.MIN_GAP and stamp is not None and time.time_ns() - written > self.MIN_GAP * 1e9
+
     def get(self, lib: Library, settings) -> tuple[tuple, bool]:
         """``((planned, why not), whether that is up to date)``, without waiting when there is anything to show."""
         stamp = CheckCache.stamp_of(settings)
@@ -209,7 +218,7 @@ class PlanCache:
         with self.lock:
             kept = self.value if self.key == self.key_of(settings) else None
             current = kept is not None and stamp is not None and self.stamp == stamp
-            if kept is not None and not current and not self.running and self.clock() - self.finished >= max(self.MIN_GAP, self.WAIT_FACTOR * self.took):
+            if kept is not None and not current and not self.running and self.due(stamp):
                 self.running = start = True
         if kept is None:
             return self.fresh(lib, settings), True
