@@ -286,10 +286,10 @@ def parse_facets(raw: list[str], scope: Optional[str] = None) -> list[tuple[str,
 
 def search_of(q: str) -> list[tuple[str, list[str]]]:
     """The selection a search text makes (nothing for an empty one); a quote left open is a 400."""
-    import shlex
+    from bdnex.library.query import split_terms  # (not the shell's split: `bout d'homme` has an apostrophe that is only a letter)
 
     try:
-        terms = shlex.split(q)
+        terms = split_terms(q)
     except ValueError as err:
         raise HTTPException(400, f"bad query: {err}") from err
     return [("search", terms)] if terms else []

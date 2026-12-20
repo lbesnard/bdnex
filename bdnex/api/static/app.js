@@ -83,13 +83,13 @@ $("#activity-pill") && $("#activity-pill").addEventListener("click", () => {
   clearInterval(listTimer); if (!list.hidden) listTimer = setInterval(drawCalls, 500);
   $("#activity-pill").setAttribute("aria-expanded", String(!list.hidden));
 });
-async function apiCall(path, { params = {}, method = "GET", body } = {}) {
+async function apiCall(path, { params = {}, method = "GET", body, signal } = {}) {
   const url = new URL(path, location.origin);
   for (const [k, v] of Object.entries(params)) if (v !== "" && v !== false && v != null) url.searchParams.set(k, v);
   const headers = { "X-Bdnex-Page": "1" };  // the server then sends no Basic challenge: the page has its own login form
   if (token) headers.Authorization = "Bearer " + token;
   if (method !== "GET") { headers["Content-Type"] = "application/json"; headers["X-Requested-With"] = "bdnex"; }
-  const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, signal });
   if (method !== "GET" && res.ok && !path.includes("/undo") && !path.includes("/redo")) setTimeout(() => refreshBadge(), 400);  // a change may have made an undo step
   if (res.status === 401 && res.headers.get("X-Bdnex-Login") === "password") { location.reload(); return new Promise(() => {}); }  // the login form
   if (res.status === 401) { await askToken(); return apiCall(path, { params, method, body }); }
@@ -2033,6 +2033,70 @@ async function route() {
   window.scrollTo(0, 0);
   syncSearch(id, params);
 }
+// The drop-down under the search box: series, albums and people whose name looks like what is typed, from the server's in-memory names (a few ms a key).
+// A request waits 120 ms after the last key and an older one is cancelled, so a fast typist sends few and never sees a late answer over a newer one.
+// Enter with nothing chosen is the search as before; a query with a field (`series:nains`) or a quote is the query language's, with no suggestions.
+// `scope()` (the Imports page): only the names of what that page lists, with its file names too; `pick(query)` then puts the choice in that page's own search
+// (the box of the top of the page goes to the Library). Without them: every name of the library, and a choice opens its page.
+function suggestions(form, box, { scope = null, pick = null } = {}) {
+  const list = el("div", { class: "suggest", role: "listbox", "aria-label": "suggestions" });
+  list.hidden = true;
+  form.append(list);
+  let rows = [], at = -1, timer = 0, ctl = null, asked = "";
+  const close = () => { clearTimeout(timer); if (ctl) ctl.abort(); ctl = null; asked = ""; list.hidden = true; list.replaceChildren(); rows = []; at = -1; box.setAttribute("aria-expanded", "false"); };
+  const mark = n => { at = n; [...list.querySelectorAll(".s-row")].forEach((node, i) => node.classList.toggle("on", i === at)); };
+  const open = row => { const href = row.href, query = row.query; close(); if (pick) { pick(query); return; } box.blur(); location.hash = href; };
+  const draw = data => {
+    rows = [];
+    const groups = [["series", "Series", x => `series:=${quoted(x.label)}`, null], ["albums", "Albums", x => `title:=${quoted(x.label)}`, x => "#/albums/" + x.id],
+      ["people", "People", x => `author:=${quoted(x.label)}`, null], ["files", "Files", x => `filename:=${quoted(x.label)}`, null]];
+    const nodes = [];
+    for (const [key, title, query, address] of groups) {
+      if (!(data[key] || []).length) continue;
+      nodes.push(el("div", { class: "s-head" }, title));
+      for (const x of data[key]) {
+        const row = { query: query(x), href: (address || (() => libraryHref(query(x))))(x) }, n = rows.length;
+        rows.push(row);
+        const node = el("a", { class: "s-row", role: "option", href: row.href }, el("span", { class: "s-label" }, x.label), x.note ? el("small", { class: "hint" }, " " + x.note) : null);
+        node.addEventListener("mousedown", e => e.preventDefault());  // (the box keeps the focus: a click is not a blur that closes the list first)
+        node.addEventListener("click", e => { e.preventDefault(); open(row); });
+        node.addEventListener("mousemove", () => { if (at !== n) mark(n); });
+        nodes.push(node);
+      }
+    }
+    list.replaceChildren(...nodes);
+    at = -1;
+    list.hidden = !rows.length;
+    box.setAttribute("aria-expanded", String(!!rows.length));
+  };
+  const ask = async text => {
+    if (ctl) ctl.abort();
+    ctl = new AbortController();
+    asked = text;
+    try {
+      const data = await apiCall("/api/suggest", { params: { q: text, scope: scope ? scope() : "" }, signal: ctl.signal });
+      if (asked === text && box.value.trim() === text && document.activeElement === box) draw(data);
+    } catch (e) { /* cancelled by the next key, or the server said no: the search box simply has no list */ }
+  };
+  box.setAttribute("aria-autocomplete", "list");
+  box.addEventListener("input", () => {
+    clearTimeout(timer);
+    const text = box.value.trim();
+    if (text.length < 2 || /[:"]/.test(text)) { close(); return; }
+    timer = setTimeout(() => ask(text), 120);
+  });
+  box.addEventListener("keydown", e => {
+    if (list.hidden || !rows.length) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      mark(e.key === "ArrowDown" ? (at + 1) % rows.length : (at <= 0 ? rows.length - 1 : at - 1));
+      const on = list.querySelector(".s-row.on"); if (on) on.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter" && at >= 0) { e.preventDefault(); open(rows[at]); }
+    else if (e.key === "Escape") close();
+  });
+  box.addEventListener("blur", () => close());
+  form.addEventListener("submit", close);
+}
 // The search box at the top of every page is the Library's search: Enter opens the Library on that query (`#/library?q=…`), and the box shows the query
 // the Library has now (empty on another page). `/` jumps to it, outside a field.
 function syncSearch(id, params) {
@@ -2048,6 +2112,7 @@ function syncSearch(id, params) {
     box.blur();
   });
   box.addEventListener("keydown", e => { if (e.key === "Escape") box.blur(); });
+  suggestions(form, box);
   document.addEventListener("keydown", e => {
     if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
     e.preventDefault(); box.focus(); box.select();

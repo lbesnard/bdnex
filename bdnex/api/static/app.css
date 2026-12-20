@@ -422,7 +422,14 @@ button.primary.done::before { color: #fff; }
 .login .eye .i-hide, .login .eye[aria-pressed="true"] .i-show { display: none; }
 .login .eye[aria-pressed="true"] .i-hide { display: block; }
 .login .eye[aria-pressed="true"] { opacity: 1; }
-.gsearch { margin: 0; } .gsearch input { width: 300px; max-width: 34vw; height: 30px; box-sizing: border-box; padding: 0 12px; border-radius: 15px; }
+.gsearch { margin: 0; position: relative; }
+/* the drop-down of suggestions under the search box */
+.suggest { position: absolute; z-index: 25; top: 34px; right: 0; width: max(100%, 380px); max-width: 92vw; max-height: 70vh; overflow-y: auto; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+.lib-search { position: relative; } .lib-search .suggest { top: 38px; left: 0; right: auto; width: min(100%, 560px); }  /* (under the Imports page's own search box) */
+.suggest .s-head { padding: 6px 8px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.suggest .s-row { display: block; padding: 5px 8px; border-radius: 6px; color: var(--text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.suggest .s-row.on { background: var(--tile); }
+.gsearch input { width: 300px; max-width: 34vw; height: 30px; box-sizing: border-box; padding: 0 12px; border-radius: 15px; }
 .topright { position: fixed; top: 10px; right: 14px; z-index: 21; display: flex; gap: 8px; align-items: center; }
 .theme-toggle { width: 34px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; line-height: 1; }
 body > .theme-toggle { position: fixed; top: 10px; right: 14px; z-index: 30; width: 38px; height: 34px; }
