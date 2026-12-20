@@ -1,4 +1,4 @@
-"""Suggestions for the search box at the top of every page: series, albums and people whose name looks like what is typed so far.
+"""Suggestions for the search boxes (the top of every page, and the Imports page's own): series, albums and people whose name looks like what is typed so far.
 
 The names are read once into memory (folded: no case, no accents) and every key typed is answered from there with the album list's own search
 (`album_search.search_folded`: every word, the letters in order as `fzf` does, a typo), so a key costs a few milliseconds and no query of the
@@ -15,13 +15,14 @@ from typing import NamedTuple
 
 from fastapi import APIRouter, Depends, Query
 
-from bdnex.api.browse_api import CheckCache
+from bdnex.api.browse_api import CheckCache, parse_scope
 from bdnex.api.context import Context
 from bdnex.importer.album_search import search_folded
-from bdnex.library import Library
+from bdnex.library import browse, Library
 from bdnex.library.query import fold
 
 REFRESH = 20.0  # seconds: the least time between two readings of the names
+REFRESH_WINDOW = 4.0  # (the inbox's names are few, and what was just imported should show)
 PER_KIND = 5  # suggestions of each kind: a longer list is not read
 MIN_LETTERS = 2  # one letter matches thousands of names
 SURE = 82  # a name that does not hold every typed word is only suggested when the search is this sure of it (a typo), never as noise
@@ -36,29 +37,43 @@ class Entry(NamedTuple):
 
 
 class Names:
-    """The names of the library, folded, and what `search_folded` keeps while a word is typed."""
+    """The names of the library (or, with ``window``, of the files the Imports page lists: what came in from the inbox), folded, and what
+    `search_folded` keeps while a word is typed. A window also lists the names of its files: a file nobody matched yet has no album to find."""
 
-    def __init__(self, lib: Library):
-        self.series, self.albums, self.people, self.albums_search = [], [], [], []
+    def __init__(self, lib: Library, window: str | None = None):
+        self.series, self.albums, self.people, self.albums_search, self.files = [], [], [], [], []
         self.series_name: dict[str, str] = {}  # album -> its series' name, folded
-        for row in lib.conn.execute("SELECT s.id, s.name, COUNT(a.id) FROM series s LEFT JOIN albums a ON a.series_id = s.id GROUP BY s.id"):
+        where = browse.imported_where(window) if window else "1"  # (a fixed string of the browse module, never the caller's text)
+        join = "FROM files f JOIN albums a ON a.id = f.album_id" if window else "FROM albums a"
+        for row in lib.conn.execute(f"SELECT s.id, s.name, COUNT(DISTINCT a.id) {join} JOIN series s ON s.id = a.series_id WHERE {where} GROUP BY s.id"):
             self.series.append(Entry(row[0], row[1], f"{row[2]} album(s)", None, f"s{row[0]}"))
-        for row in lib.conn.execute("SELECT a.id, a.title, a.volume, a.year, s.name FROM albums a LEFT JOIN series s ON s.id = a.series_id"):
+        for row in lib.conn.execute(f"SELECT DISTINCT a.id, a.title, a.volume, a.year, s.name {join} LEFT JOIN series s ON s.id = a.series_id WHERE {where}"):
             note = " · ".join(part for part in (row[4], f"T{row[2]}" if row[2] is not None else None, str(row[3]) if row[3] else None) if part)
             self.albums.append(Entry(row[0], row[1], note, row[2], f"a{row[0]}"))
             self.albums_search.append(fold(f"{row[4] or ''} {row[1]}"))
             self.series_name[f"a{row[0]}"] = fold(row[4] or "")
-        for row in lib.conn.execute("SELECT id, name FROM people"):
+        people = ("SELECT DISTINCT p.id, p.name FROM files f JOIN album_credits c ON c.album_id = f.album_id JOIN people p ON p.id = c.person_id "
+                  f"WHERE {where}") if window else "SELECT id, name FROM people"
+        for row in lib.conn.execute(people):
             self.people.append(Entry(row[0], row[1], "", None, f"p{row[0]}"))
+        if window:
+            for row in lib.conn.execute(f"SELECT f.id, f.path FROM files f WHERE {where}"):
+                name = row[1].rsplit("/", 1)[-1]
+                self.files.append(Entry(row[0], name, "", None, f"f{row[0]}"))
         self.series_search = [fold(e.label) for e in self.series]
         self.people_search = [fold(e.label) for e in self.people]
-        self.caches: dict[str, dict] = {"series": {}, "albums": {}, "people": {}}
-        self.folded = {e.url: f for entries, folded in ((self.series, self.series_search), (self.albums, self.albums_search), (self.people, self.people_search))
-                       for e, f in zip(entries, folded)}
+        self.files_search = [fold(e.label) for e in self.files]
+        self.caches: dict[str, dict] = {"series": {}, "albums": {}, "people": {}, "files": {}}
+        self.folded = {e.url: f for entries, folded in ((self.series, self.series_search), (self.albums, self.albums_search), (self.people, self.people_search),
+                                                         (self.files, self.files_search)) for e, f in zip(entries, folded)}
+        self.window = window
 
     def look(self, text: str) -> dict:
         out = {}
-        for kind, entries, folded in (("series", self.series, self.series_search), ("albums", self.albums, self.albums_search), ("people", self.people, self.people_search)):
+        kinds = [("series", self.series, self.series_search), ("albums", self.albums, self.albums_search), ("people", self.people, self.people_search)]
+        if self.window:
+            kinds.append(("files", self.files, self.files_search))
+        for kind, entries, folded in kinds:
             words = fold(text).split()
             found, _ = search_folded(entries, folded, text, PER_KIND * 6, self.caches[kind])  # (more than shown: some are dropped below)
             keep = [(e, score) for e, score in found if score >= SURE or all(word in self.folded[e.url] for word in words)]
@@ -72,30 +87,36 @@ KEEPERS: dict = {}
 
 
 class Keeper:
+    """The names of one library, and of each window of the Imports page asked for (a few: what is typed in that page's search box)."""
+
     def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.names: Names | None = None
-        self.stamp = None
-        self.read_at = 0.0
+        self.kept: dict = {}  # window -> (names, stamp, read_at)
 
-    def get(self, settings, lib: Library) -> Names:
+    def get(self, settings, lib: Library, window: str | None = None) -> Names:
         stamp = CheckCache.stamp_of(settings)
         with self.lock:  # (one reading at a time: a second key waits for the first rather than reading again)
-            old = self.names is not None and (stamp == self.stamp or time.monotonic() - self.read_at < REFRESH)
-            if not old:
-                self.names, self.stamp, self.read_at = Names(lib), stamp, time.monotonic()
-            return self.names
+            hit = self.kept.get(window)
+            if hit is None or (stamp != hit[1] and time.monotonic() - hit[2] >= (REFRESH_WINDOW if window else REFRESH)):
+                hit = (Names(lib, window), stamp, time.monotonic())
+                self.kept[window] = hit
+                while len(self.kept) > 8:
+                    self.kept.pop(next(k for k in self.kept if k is not None and k != window), None)
+            return hit[0]
 
 
 def router(ctx: Context) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/suggest", dependencies=ctx.guarded, summary="Series, albums and people whose name looks like `q` (the search box's drop-down)")
-    def suggest(q: str = Query("", description="what is typed so far; the words in any order, letters in order, a typo is forgiven"), lib: Library = Depends(ctx.library)):
+    def suggest(q: str = Query("", description="what is typed so far; the words in any order, letters in order, a typo is forgiven"),
+                scope: str = Query("", description="only what the Imports page lists in this window (`to check`, `last 7 days`, `run:…`, as for `/api/browse/files`): its series, albums, people and file names"),
+                lib: Library = Depends(ctx.library)):
+        window = parse_scope(scope, ctx.settings.import_.unsorted or "")
         text = q.strip()
         if len(text) < MIN_LETTERS:
-            return {"series": [], "albums": [], "people": []}
-        return KEEPERS.setdefault(str(ctx.settings.library_path), Keeper()).get(ctx.settings, lib).look(text)
+            return {"series": [], "albums": [], "people": [], **({"files": []} if window else {})}
+        return KEEPERS.setdefault(str(ctx.settings.library_path), Keeper()).get(ctx.settings, lib, window).look(text)
 
     return router
 

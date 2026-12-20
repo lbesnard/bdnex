@@ -551,6 +551,9 @@ async function drawLibrary(params, page = { id: "library" }) {
   // the search of the albums page, in the language of `bdnex ls`: its files are listed here, with the sheets, the views and the forms of every list
   const searchInput = el("input", { type: "search", value: state.search, placeholder: "Search albums: series:nains year:2010..2015 ^genre:humour", "aria-label": "search albums", title: "The same words as `bdnex ls`: field:value, ranges, ::regex, ^ to exclude" });
   const searchForm = el("form", { class: "row lib-search", onsubmit: e => { e.preventDefault(); state.search = searchInput.value.trim(); changed(true); } }, searchInput, el("button", { type: "submit" }, "Search"));
+  if (scoped) {  // the Imports page: suggestions of what it lists (the inbox), and a choice is searched here, among those files
+    suggestions(searchForm, searchInput, { scope: () => state.scope === "any time" ? "" : state.scope, pick: query => { searchInput.value = query; state.search = query; changed(true); } });
+  }
   const chips = el("div", { class: "row lib-chips" }), table = el("div", { class: "panel scroll" }), more = el("div", { class: "more" });
   autoLoad(more);  // "Show more" presses itself when the end of the list comes near
   // Physical library | Virtual library: the same list, with the files where they are or where `Write, convert and move` would put them

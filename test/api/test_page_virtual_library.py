@@ -356,6 +356,23 @@ def test_the_folders_of_a_window_of_time_are_those_of_its_files(waiting):
     assert after["total"] == 1 and [child["name"] for child in after["children"]] == ["Series"]  # (the other has no album: it can not be placed)
 
 
+def test_the_suggestions_of_the_imports_page_are_of_what_waits_in_the_inbox(waiting):
+    from fastapi.testclient import TestClient
+
+    from bdnex.api.app import create_app
+
+    waiting.import_.unsorted = "inbox"
+    web = TestClient(create_app(waiting), base_url="http://127.0.0.1")
+    got = web.get("/api/suggest", params={"q": "charl", "scope": "to check"}).json()
+    assert [x["label"] for x in got["series"]] == ["Charlotte"] and [x["label"] for x in got["files"]] == ["charlotte 03 scan.cbz"]
+    assert [x["label"] for x in web.get("/api/suggest", params={"q": "no idea", "scope": "to check"}).json()["files"]] == ["no idea what this is.cbz"]  # (no album: found by its name)
+    library = web.get("/api/suggest", params={"q": "charl"}).json()
+    assert "files" not in library and [x["label"] for x in library["series"]] == ["Charlotte"]
+    for q in ("blue", "tunic", "asterix"):  # the demo library's own series are not in the inbox
+        assert web.get("/api/suggest", params={"q": q, "scope": "to check"}).json() == {"series": [], "albums": [], "people": [], "files": []}
+    assert web.get("/api/suggest", params={"q": "charl", "scope": "nonsense"}).status_code == 400
+
+
 def test_a_folder_to_check_is_marked_on_the_imports_page_too(waiting, monkeypatch):
     from fastapi.testclient import TestClient
 

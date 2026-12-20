@@ -2036,23 +2036,26 @@ async function route() {
 // The drop-down under the search box: series, albums and people whose name looks like what is typed, from the server's in-memory names (a few ms a key).
 // A request waits 120 ms after the last key and an older one is cancelled, so a fast typist sends few and never sees a late answer over a newer one.
 // Enter with nothing chosen is the search as before; a query with a field (`series:nains`) or a quote is the query language's, with no suggestions.
-function suggestions(form, box) {
+// `scope()` (the Imports page): only the names of what that page lists, with its file names too; `pick(query)` then puts the choice in that page's own search
+// (the box of the top of the page goes to the Library). Without them: every name of the library, and a choice opens its page.
+function suggestions(form, box, { scope = null, pick = null } = {}) {
   const list = el("div", { class: "suggest", role: "listbox", "aria-label": "suggestions" });
   list.hidden = true;
   form.append(list);
   let rows = [], at = -1, timer = 0, ctl = null, asked = "";
   const close = () => { clearTimeout(timer); if (ctl) ctl.abort(); ctl = null; asked = ""; list.hidden = true; list.replaceChildren(); rows = []; at = -1; box.setAttribute("aria-expanded", "false"); };
   const mark = n => { at = n; [...list.querySelectorAll(".s-row")].forEach((node, i) => node.classList.toggle("on", i === at)); };
-  const open = row => { const href = row.href; close(); box.blur(); location.hash = href; };
+  const open = row => { const href = row.href, query = row.query; close(); if (pick) { pick(query); return; } box.blur(); location.hash = href; };
   const draw = data => {
     rows = [];
-    const groups = [["series", "Series", x => libraryHref(`series:=${quoted(x.label)}`)], ["albums", "Albums", x => "#/albums/" + x.id], ["people", "People", x => libraryHref(`author:=${quoted(x.label)}`)]];
+    const groups = [["series", "Series", x => `series:=${quoted(x.label)}`, null], ["albums", "Albums", x => `title:=${quoted(x.label)}`, x => "#/albums/" + x.id],
+      ["people", "People", x => `author:=${quoted(x.label)}`, null], ["files", "Files", x => `filename:=${quoted(x.label)}`, null]];
     const nodes = [];
-    for (const [key, title, href] of groups) {
+    for (const [key, title, query, address] of groups) {
       if (!(data[key] || []).length) continue;
       nodes.push(el("div", { class: "s-head" }, title));
       for (const x of data[key]) {
-        const row = { href: href(x) }, n = rows.length;
+        const row = { query: query(x), href: (address || (() => libraryHref(query(x))))(x) }, n = rows.length;
         rows.push(row);
         const node = el("a", { class: "s-row", role: "option", href: row.href }, el("span", { class: "s-label" }, x.label), x.note ? el("small", { class: "hint" }, " " + x.note) : null);
         node.addEventListener("mousedown", e => e.preventDefault());  // (the box keeps the focus: a click is not a blur that closes the list first)
@@ -2071,7 +2074,7 @@ function suggestions(form, box) {
     ctl = new AbortController();
     asked = text;
     try {
-      const data = await apiCall("/api/suggest", { params: { q: text }, signal: ctl.signal });
+      const data = await apiCall("/api/suggest", { params: { q: text, scope: scope ? scope() : "" }, signal: ctl.signal });
       if (asked === text && box.value.trim() === text && document.activeElement === box) draw(data);
     } catch (e) { /* cancelled by the next key, or the server said no: the search box simply has no list */ }
   };
