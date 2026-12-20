@@ -24,6 +24,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- Web page: on a phone the search box's suggestions use the width of the screen, under the top bar (they ran off the left edge).
 - Web page: the search box at the top, and the Imports page's own (among the inbox's files only), suggest series, albums, people and file names as you type (↑/↓ and Enter to open one; Enter alone is the search as before). The names are kept in memory: a few milliseconds a key. Typing an apostrophe in a word (`bout d'homme`) no longer fails with *No closing quotation* in the Library's search.
 - The Komga scan after a write or move finds the right Komga libraries by itself, from where your files are in Komga. It went by folder names, so it could scan `English Comics` and `French Comics` and never the library the files had moved into.
 - **Spare versions go in a `_versions` folder under their series** (`Series/X/_versions/`) instead of one `_versions` at the top of the collection. If you have spares already, your next `move` takes them there (preview it with `bdnex move -n`); `duplicates.versions_place: top` keeps the old layout. In Komga, have `_versions` among the excluded directories.
