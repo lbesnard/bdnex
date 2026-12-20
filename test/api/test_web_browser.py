@@ -681,6 +681,15 @@ def test_a_search_that_cannot_be_read_is_a_400_not_a_crash(shelf):
     assert web.get("/api/browse/ids", params={"q": '"open'}).status_code == 400
 
 
+def test_an_apostrophe_inside_a_word_is_a_letter_in_the_library_search(shelf):
+    settings, book, a, b = shelf
+    web = client(settings)
+    for q in ("bout d'homme", "l'oiseau du temps", "d'homme series:blueberry"):
+        assert web.get("/api/browse/files", params={"q": q}).status_code == 200, q
+        assert web.get("/api/browse/ids", params={"q": q}).status_code == 200, q
+    assert web.get("/api/browse/files", params={"q": "'open"}).status_code == 400  # a quote at the start of a word still has to close
+
+
 @pytest.mark.parametrize("folder", ["", "Series", "Series/Blueberry", "Series/Giroud-Louis/Giroud-Louis la Guigne - 1997"])
 def test_the_folder_of_a_file_is_the_one_the_tree_knows_however_deep(shelf, make_cbz, folder):
     # the card's folder link: the last two folders of the path only (what the terminal's table shows) listed nothing for a deeper file
@@ -743,3 +752,14 @@ def test_the_categories_in_use_are_listed_with_their_albums_most_used_first(shel
 def _file_ids(settings, paths):
     with Library.for_settings(settings, readonly=True) as lib:
         return [lib.get_file(p)["id"] for p in paths]
+
+
+def test_the_search_box_suggests_series_albums_and_people_from_what_is_typed(shelf):
+    settings, book, a, b = shelf
+    web = client(settings)
+    got = web.get("/api/suggest", params={"q": "blueb"}).json()
+    assert set(got) == {"series", "albums", "people"}
+    assert any("lueberry" in x["label"] for x in got["series"] + got["albums"])
+    assert web.get("/api/suggest", params={"q": "b"}).json() == {"series": [], "albums": [], "people": []}  # one letter matches thousands
+    assert web.get("/api/suggest", params={"q": "bout d'homme"}).status_code == 200  # an apostrophe is a letter
+    assert web.get("/api/suggest", params={"q": "zzzzqq"}).json() == {"series": [], "albums": [], "people": []}  # (no noise when nothing looks like it)

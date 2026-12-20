@@ -20,7 +20,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from bdnex.api import albums_api, bdgest_api, browse_api, dupes_api, edition_api, files_api, imports_api, jobs_api, komga_api, link_api, opds_api, paths_api, people_api, review_api, series_api, session_api, settings_api, status_api, wish_api
+from bdnex.api import albums_api, bdgest_api, browse_api, dupes_api, edition_api, files_api, imports_api, jobs_api, komga_api, link_api, suggest_api, opds_api, paths_api, people_api, review_api, series_api, session_api, settings_api, status_api, wish_api
 from bdnex.api.backup_keeper import BackupKeeper
 from bdnex.api.context import MAX_BODY, STATIC, Context, bare_name
 from bdnex.api.history import History
@@ -32,7 +32,7 @@ from bdnex.formatting import mebibytes, process_bytes, process_memory
 
 GROWTH_LOGGED = 20 << 20  # bytes: a request after which the server holds this much more than at the last one is logged even if it is a picture
 SLOW_REQUEST = 3.0  # seconds: a request slower than this is logged as a warning
-ROUTES = (session_api, status_api, settings_api, albums_api, files_api, edition_api, series_api, people_api, komga_api, paths_api, link_api, imports_api, wish_api, bdgest_api, review_api, browse_api, dupes_api, opds_api, jobs_api)
+ROUTES = (session_api, status_api, settings_api, albums_api, files_api, edition_api, series_api, people_api, komga_api, paths_api, link_api, imports_api, wish_api, bdgest_api, review_api, browse_api, dupes_api, opds_api, jobs_api, suggest_api)
 
 
 def create_app(settings: Settings, token: Optional[str] = None, allow_changes: Optional[bool] = None,
@@ -61,6 +61,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                     "`bdnex ls` (`series:nains year:2010..2015 ^genre:humour`).")
     app.router.on_startup.append(lambda: komga_api.warm(settings))  # the list of Komga's books is read before the first click (not for a test client)
     app.router.on_startup.append(lambda: link_api.warm(settings))  # the album list is built in the background: the first "Match with an album…" is as quick as the next (not for a test client)
+    app.router.on_startup.append(lambda: suggest_api.warm(settings))  # the names of the search box's drop-down are read in the background (not for a test client)
     app.router.on_startup.append(watcher.start)  # looks at the import sources when `watch.enabled` (not for a test client)
     app.router.on_shutdown.append(watcher.stop)
     keeper = BackupKeeper(settings)
