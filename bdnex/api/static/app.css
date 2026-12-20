@@ -593,6 +593,7 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
 .nav-extras { display: none; }
 @media (max-width: 800px) {
   .topright { right: 60px; }
+  .gsearch .suggest { position: fixed; top: 50px; left: 8px; right: 8px; width: auto; max-width: none; max-height: calc(100vh - 66px); }  /* the box is a small corner of the bar: the list takes the width of the screen under it */
   .gsearch input { width: min(34vw, calc(100vw - 275px)); min-width: 44px; max-width: none; }  /* what the logo, three icons and the menu button leave */
   .side .history { display: none; }  /* ← → sat under the search box and could not be seen: they are the first row of the menu now */
   .topright #theme-toggle { display: none !important; }
