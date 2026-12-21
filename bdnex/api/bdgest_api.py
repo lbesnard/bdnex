@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from bdnex import wishlist
 from bdnex.importer import bdgest, covers
-from bdnex.library import Library
+from bdnex.library import Library, thumbs
 from fastapi import APIRouter
 from bdnex.api.context import Context
 from bdnex.api import link_api
@@ -82,7 +82,7 @@ def router(ctx: Context) -> APIRouter:
 
     @router.get("/api/bdgest/cover", dependencies=guarded,
              summary="A cover thumbnail of a Top 5 page (Bédéthèque's `cache/thb_couv/…` only), fetched once and kept: the page's content policy does not let it load a picture from another site")
-    def bdgest_cover(url: str = Query(..., max_length=300)):
+    def bdgest_cover(url: str = Query(..., max_length=300), width: Optional[int] = Query(None, ge=60, le=800)):
         found = COVER.match(url)
         if found is None:
             raise HTTPException(400, "only a cover thumbnail of bedetheque.com can be loaded here")
@@ -97,6 +97,6 @@ def router(ctx: Context) -> APIRouter:
                     raise HTTPException(404, f"no cover: {err}") from err
             folder.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-        return FileResponse(target, headers={"Cache-Control": "private, max-age=86400"})
+        return FileResponse(thumbs.get(settings, target, width), headers={"Cache-Control": "private, max-age=86400"})
 
     return router

@@ -46,7 +46,7 @@ async function editionDialog(fileId, albumId, onClose) {
     const changed = pick !== undefined && pick !== ((data.editions.find(e => e.chosen) || {}).id || null);
     const select = id => { pick = id; show(last); };
     const cards = data.editions.map(e => el("figure", { class: "edition" + (e.id === now ? " chosen" : "") + (e.id === by ? " best" : "") },
-      cover(e.has_cover ? `/api/albums/${albumId}/editions/${e.id}/cover` : null, e.name),
+      cover(e.has_cover ? `/api/albums/${albumId}/editions/${e.id}/cover?width=200` : null, e.name),
       el("figcaption", {}, el("strong", {}, e.name), e.original ? el("span", { class: "tag" }, "original") : null,
         e.id === now ? el("span", { class: "tag ok" }, changed ? "selected" : "chosen") : null, e.id === by ? el("span", { class: "tag ok" }, "looks like the file") : null,
         el("div", { class: "hint" }, [e.publisher, e.printed || e.date].filter(Boolean).join(" · ")),

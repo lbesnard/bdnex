@@ -24,6 +24,9 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **Covers load faster.** The covers of albums (the wishlist, the album window, the editions) are sent as small kept pictures: 200 px wide for a tile, 400 px for the window, made once in `cover.dir/thumbs/` (a folder you can delete: it is made again). The wishlist's cover task prepares them as it downloads. Covers of your files already had theirs. `bdnex check` no longer lists the small pictures as strangers in the covers folder.
+
+
 - **Housekeeping, nothing to do for you.** The Imports page's list of what a run did now comes from data the import hands over (kept with the run in
   `<library>.tasks.sqlite`), no longer read back from the lines it printed: it no longer loses files on a very long run, and a file refused as damaged is
   said so by the import itself. Runs from before the upgrade keep working from the import log. Every page that waits for a task now does it the same way,

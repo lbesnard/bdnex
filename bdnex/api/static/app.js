@@ -1172,7 +1172,7 @@ async function albumDialog(id, note) {
   const wished = !!(a.marks && a.marks.wanted !== undefined), partial = !!(a.extra && a.extra.partial);
   const writeTags = () => { dialog.close(); startJob("write", { query: ["id:" + id], preview: false, interactive: true }); };
   dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
-    el("div", { class: "d-body" }, cover(`/api/albums/${id}/cover`, a.title),
+    el("div", { class: "d-body" }, cover(`/api/albums/${id}/cover?width=400`, a.title),
       el("div", {}, el("h2", { style: "margin-top:0" }, label(a), copyButton(label(a))), a.url ? el("a", { href: safeUrl(a.url), target: "_blank", rel: "noopener" }, "Open the album page") : null,
         canChange() ? el("div", { class: "row", style: "margin:8px 0" }, el("button", { onclick: () => dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"), el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, label(a)), editForm(a, dialog))) }, "Edit"),
           a.files.length ? el("button", { onclick: writeTags, title: "Write this album's values into its files" }, "Write the tags into its files") : null) : null,

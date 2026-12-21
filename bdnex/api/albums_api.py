@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from bdnex import ratings
 from bdnex.api.context import terms, Context, MAX_LIMIT
-from bdnex.library import journal, Library
+from bdnex.library import journal, Library, thumbs
 from bdnex.library.edits import MAX_BULK
 from bdnex.library.query import QueryError
 from bdnex.organizer import template as tpl_module
@@ -227,7 +227,7 @@ def router(ctx: Context) -> APIRouter:
             lib.close()
 
     @router.get("/api/albums/{album_id}/cover", dependencies=guarded, summary="The album's cover image")
-    def cover(album_id: int, lib: Library = Depends(library)):
+    def cover(album_id: int, width: Optional[int] = Query(None, ge=60, le=800), lib: Library = Depends(library)):
         found = lib.get_album(album_id)
         if found is None:
             raise HTTPException(404, f"no album {album_id}")
@@ -236,7 +236,7 @@ def router(ctx: Context) -> APIRouter:
         # the stored name is relative to cover.dir; never serve anything that resolves outside of it
         if target is None or not target.is_file() or settings.cover_path.resolve() not in target.resolve().parents:
             raise HTTPException(404, "this album has no saved cover (`bdnex import --fetch` downloads it)")
-        return FileResponse(target, headers={"Cache-Control": "private, max-age=600"})
+        return FileResponse(thumbs.get(settings, target, width), headers={"Cache-Control": "private, max-age=3600" if width else "private, max-age=600"})
 
     @router.get("/api/categories", dependencies=guarded, summary="The categories in use (Manga, Comics, BD...), each with its number of albums")
     def categories(lib: Library = Depends(library)):

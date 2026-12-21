@@ -41,11 +41,11 @@ def read(settings, row: dict) -> Optional[bytes]:
         return None
 
 
-def _make_with_opencv(image: bytes) -> Optional[bytes]:
+def _make_with_opencv(image: bytes, width: int = WIDTH) -> Optional[bytes]:
     """The kept picture through OpenCV (see ``pictures.opencv_scaled``: no memory left behind, a JPEG decoded smaller); ``None`` when PyMuPDF must."""
     from bdnex import pictures
 
-    scaled = pictures.opencv_scaled(image, WIDTH)
+    scaled = pictures.opencv_scaled(image, width)
     if scaled is None:
         return None
     try:
@@ -58,16 +58,16 @@ def _make_with_opencv(image: bytes) -> Optional[bytes]:
         return None
 
 
-def make(image: bytes) -> Optional[bytes]:
-    """The kept picture (a JPEG ``WIDTH`` pixels wide) of the first page ``image`` (any picture format), or ``None`` when it cannot be read."""
-    quick = _make_with_opencv(image)
+def make(image: bytes, width: int = WIDTH) -> Optional[bytes]:
+    """The kept picture (a JPEG ``width`` pixels wide, ``WIDTH`` by default) of the first page ``image`` (any picture format), or ``None`` when it cannot be read."""
+    quick = _make_with_opencv(image, width)
     if quick:
         return quick
     import pymupdf
 
     from bdnex import pictures
 
-    small = pictures.small_png(image, width=WIDTH)
+    small = pictures.small_png(image, width=width)
     if not small:
         return None
     try:
