@@ -727,7 +727,7 @@ def test_every_view_that_draws_a_file_draws_the_damaged_mark():
     assert library.count("item.corrupted ? brokenMark()") == 3  # the large icons' pair, the icon grid, the list
     assert 'item.corrupted ? el("p", { class: "broken-note" }' in library  # the card
     assert "brokenMark()" in open(os.path.join(static, "dupes.js"), encoding="utf-8").read()
-    assert "brokenMark()" in open(os.path.join(static, "app.js"), encoding="utf-8").read()
+    assert "const brokenMark = " in open(os.path.join(static, "app.js"), encoding="utf-8").read()  # (the one mark the views above and the imports page draw)
 
 
 def test_the_categories_in_use_are_listed_with_their_albums_most_used_first(shelf):
@@ -763,3 +763,19 @@ def test_the_search_box_suggests_series_albums_and_people_from_what_is_typed(she
     assert web.get("/api/suggest", params={"q": "b"}).json() == {"series": [], "albums": [], "people": []}  # one letter matches thousands
     assert web.get("/api/suggest", params={"q": "bout d'homme"}).status_code == 200  # an apostrophe is a letter
     assert web.get("/api/suggest", params={"q": "zzzzqq"}).json() == {"series": [], "albums": [], "people": []}  # (no noise when nothing looks like it)
+
+
+def test_big_answers_are_compressed_for_a_browser_that_accepts_it(shelf):
+    settings, book, a, b = shelf
+    web = client(settings)
+    plain = web.get("/static/app.js", headers={"Accept-Encoding": "identity"})
+    assert "content-encoding" not in plain.headers
+    packed = web.get("/static/app.js", headers={"Accept-Encoding": "gzip"})
+    assert packed.headers["content-encoding"] == "gzip" and packed.content == plain.content  # (the client undoes it)
+    assert packed.num_bytes_downloaded < len(plain.content) / 2  # (what crossed the network)
+    assert web.get("/healthz", headers={"Accept-Encoding": "gzip"}).json() == web.get("/healthz", headers={"Accept-Encoding": "identity"}).json()  # (an API answer reads the same)
+    book_file = web.get("/api/browse/files").json()["items"][0]["file_id"]
+    sent = web.get(f"/api/files/{book_file}/download", headers={"Accept-Encoding": "gzip"})
+    assert sent.status_code == 200 and "content-encoding" not in sent.headers  # (a comic file is already compressed, and a reader wants its size)
+    tree = web.get("/api/browse/tree", headers={"Accept-Encoding": "gzip"})
+    assert tree.status_code == 200 and tree.json()["total"] == 3

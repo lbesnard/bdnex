@@ -82,3 +82,16 @@ def test_a_folder_that_does_not_exist_is_not_made_up_for_the_library(tmp_path, m
     monkeypatch.setenv("BDNEX_CONFIG", str(path))
     monkeypatch.setattr("uvicorn.run", lambda app, **kw: None)
     assert serve_cmd.run(["--allow-changes"]) == 1 and not (tmp_path / "nowhere").exists()
+
+
+def test_starting_with_changes_allowed_settles_the_old_wishes_once_and_a_read_only_start_does_not(config, monkeypatch):
+    from bdnex import wishlist
+    from bdnex.library import Library
+
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: None)
+    asked = []
+    monkeypatch.setattr(wishlist, "settle_origins", lambda library: asked.append(1) or 0)
+    assert serve_cmd.run([]) == 0 and asked == []  # (read only: nothing is written)
+    assert serve_cmd.run(["--allow-changes"]) == 0 and asked == [1]
+    monkeypatch.setattr(wishlist, "settle_origins", lambda library: 1 / 0)
+    assert serve_cmd.run(["--allow-changes"]) == 0  # (a failure never stops the server from starting)
