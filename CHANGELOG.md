@@ -24,6 +24,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- Web page: an album opened from a link or the search box's suggestions (`#/albums/12`) shows its popup at once. It used to wait until the whole Library behind it (folder tree, filters, files) was drawn.
 - Web page: on a phone the search box's suggestions use the width of the screen, under the top bar (they ran off the left edge).
 - Web page: the search box at the top, and the Imports page's own (among the inbox's files only), suggest series, albums, people and file names as you type (↑/↓ and Enter to open one; Enter alone is the search as before). The names are kept in memory: a few milliseconds a key. Typing an apostrophe in a word (`bout d'homme`) no longer fails with *No closing quotation* in the Library's search.
 - The Komga scan after a write or move finds the right Komga libraries by itself, from where your files are in Komga. It went by folder names, so it could scan `English Comics` and `French Comics` and never the library the files had moved into.

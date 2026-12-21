@@ -2021,8 +2021,12 @@ async function route() {
   drawNav(); loading();
   try {  // a link such as #/albums?q=series:nains or #/series?name=nains opens the view already filtered
     if (id === "albums") {
+      // #/albums/12: the album's popup over the list. It does not need the list, so both are asked at once: the popup used to wait for the whole Library
+      // (the tree, the filters, the files) to be drawn behind it, seconds on a big library on a small server
+      const popup = /^\d+$/.test(album) && albumOpen !== album ? albumDialog(Number(album)) : null;
+      if (popup) popup.catch(() => {});  // (its error is shown below, once the list is in; until then it must not be reported twice)
       await entry.draw(new URLSearchParams());
-      if (/^\d+$/.test(album) && albumOpen !== album) await albumDialog(Number(album));  // #/albums/12: the album's popup over the list
+      if (popup) await popup;
     }
     else if (id === "series") await entry.draw(params.get("name") || "", params.get("missing") === "1");
     else if (id === "files" || id === "people") await entry.draw(params.get("q") || "");
