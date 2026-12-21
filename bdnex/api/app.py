@@ -63,6 +63,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
                     "`bdnex ls` (`series:nains year:2010..2015 ^genre:humour`).")
     app.router.on_startup.append(lambda: komga_api.warm(settings))  # the list of Komga's books is read before the first click (not for a test client)
     app.router.on_startup.append(lambda: link_api.warm(settings))  # the album list is built in the background: the first "Match with an album…" is as quick as the next (not for a test client)
+    app.router.on_startup.append(lambda: wish_api.warm(settings))  # the stored Top pages are parsed ahead (not for a test client)
     app.router.on_startup.append(lambda: suggest_api.warm(settings))  # the names of the search box's drop-down are read in the background (not for a test client)
     app.router.on_startup.append(watcher.start)  # looks at the import sources when `watch.enabled` (not for a test client)
     app.router.on_shutdown.append(watcher.stop)

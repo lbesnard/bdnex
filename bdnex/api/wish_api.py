@@ -30,6 +30,23 @@ class Wish(BaseModel):
     origins: dict[str, str] = Field(default_factory=dict, max_length=MAX_ALBUMS)  # album (as in `albums`) -> its origin, when a Top 5 page said it: Franco-Belge, Manga or Comics
 
 
+def warm(settings) -> None:
+    """At server start, in a thread of its own: parse the stored Top pages (what tells the origin of an old wish), so that the first look at the
+    wishlist does not wait for it. Never raises."""
+    import logging
+    import threading
+
+    def work() -> None:
+        try:
+            if settings.library_path.exists():
+                with Library.for_settings(settings, readonly=True) as lib:
+                    wishlist.stored_origins(lib)
+        except Exception as err:
+            logging.getLogger(__name__).info("the stored Top pages were not read ahead: %s", err)
+
+    threading.Thread(target=work, name="bdnex-warm-wishlist", daemon=True).start()
+
+
 def router(ctx: Context) -> APIRouter:
     router = APIRouter()
     settings, guarded, can_change, jobs, allow_changes = ctx.settings, ctx.guarded, ctx.can_change, ctx.jobs, ctx.allow_changes

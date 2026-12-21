@@ -470,6 +470,23 @@ def test_albums_wished_before_the_origin_was_noted_get_it_from_the_top_pages_the
     assert got["count"] == 1 and got["items"][0]["origin"] == "Comics"
 
 
+def test_a_stored_top_page_is_parsed_once_and_a_new_page_parses_alone(env, monkeypatch):
+    """Parsing thirty stored pages made the first look at the wishlist wait seconds, and every page stored later made it wait again."""
+    from bdnex.importer import bdgest
+
+    settings, _, _ = env
+    html = open(os.path.join(os.path.dirname(__file__), "..", "bdgest_top_2026_09.html"), encoding="utf-8").read()
+    calls, real = [], bdgest.parse
+    monkeypatch.setattr(bdgest, "parse", lambda text, kind: (calls.append(kind), real(text, kind))[1])
+    with Library.for_settings(settings) as lib:
+        lib.cache_put(bdgest.SOURCE, bdgest.KIND, bdgest.month_url(2026, 9), html)
+        first = wishlist.stored_origins(lib)
+        assert first and len(calls) == 1
+        assert wishlist.stored_origins(lib) == first and len(calls) == 1  # (kept)
+        lib.cache_put(bdgest.SOURCE, bdgest.KIND, bdgest.month_url(2026, 10), html)
+        assert wishlist.stored_origins(lib) == first and len(calls) == 2  # (only the new page was parsed)
+
+
 @pytest.fixture
 def rated_wishes(env):
     """Four wished albums: a 5.0 from two votes, a 4.6 from three hundred, a 3.2 from forty, and one nobody rated."""

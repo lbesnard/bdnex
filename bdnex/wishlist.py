@@ -33,7 +33,7 @@ def origin_of(name: Optional[str]) -> Optional[str]:
     return next((o for o in ORIGINS if fold(o) == wanted), None)
 
 
-_STORED: dict[Any, dict[str, str]] = {}  # (library file, the stored Top pages and when they were fetched) -> album number on the site -> origin
+_STORED: dict[Any, dict[str, str]] = {}  # (library file, a stored Top page, when it was fetched) -> album number on the site -> origin, for that one page
 
 
 def origins_in(page: dict[str, Any]) -> dict[str, str]:
@@ -49,26 +49,30 @@ def origins_in(page: dict[str, Any]) -> dict[str, str]:
 
 def stored_origins(library: Library) -> dict[str, str]:
     """What every Top 5 page the library keeps says of its albums (offline: the pages were read before), so that the albums wished for before the
-    origin was noted get theirs too. Parsed once per change of the stored pages."""
+    origin was noted get theirs too. Each page is read and parsed once (a page takes about a tenth of a second; thirty of them made the first look at the
+    wishlist wait seconds): a page stored later is the only one parsed again."""
     from bdnex.importer import bdgest
 
     pages = library.conn.execute("SELECT url, fetched FROM source_cache WHERE source = ? AND kind = ? ORDER BY url", (bdgest.SOURCE, bdgest.KIND)).fetchall()
-    key = (str(getattr(library, "path", "")), tuple((r[0], r[1]) for r in pages))
-    if key not in _STORED:
-        found: dict[str, str] = {}
-        for url, _ in pages:
-            kind = (bdgest.recognise(url) or {}).get("kind")
-            stored = library.cache_get(bdgest.SOURCE, bdgest.KIND, url)
-            if not kind or stored is None:
-                continue
-            try:
-                for album, name in origins_in(bdgest.parse(stored.decode("utf-8", errors="replace"), kind)).items():
-                    found.setdefault(album, name)
-            except bdgest.NotATopPage:
-                continue
-        _STORED.clear()  # (one library at a time is plenty)
-        _STORED[key] = found
-    return _STORED[key]
+    path = str(getattr(library, "path", ""))
+    keys = [(path, url, fetched) for url, fetched in pages]
+    found: dict[str, str] = {}
+    for key in keys:
+        if key not in _STORED:
+            kind = (bdgest.recognise(key[1]) or {}).get("kind")
+            stored = library.cache_get(bdgest.SOURCE, bdgest.KIND, key[1]) if kind else None
+            one: dict[str, str] = {}
+            if stored is not None:
+                try:
+                    one = origins_in(bdgest.parse(stored.decode("utf-8", errors="replace"), kind))
+                except bdgest.NotATopPage:
+                    pass
+            _STORED[key] = one
+        for album, name in _STORED[key].items():
+            found.setdefault(album, name)
+    for stale in [k for k in _STORED if k not in set(keys)]:  # (a page that changed, or another library: one library at a time is plenty)
+        del _STORED[stale]
+    return found
 
 
 def add(library: Library, source, text: str, today: Optional[str] = None, origin: Optional[str] = None) -> dict[str, Any]:
