@@ -2023,10 +2023,12 @@ async function route() {
     if (id === "albums") {
       // #/albums/12: the album's popup over the list. It does not need the list, so both are asked at once: the popup used to wait for the whole Library
       // (the tree, the filters, the files) to be drawn behind it, seconds on a big library on a small server
-      const popup = /^\d+$/.test(album) && albumOpen !== album ? albumDialog(Number(album)) : null;
-      if (popup) popup.catch(() => {});  // (its error is shown below, once the list is in; until then it must not be reported twice)
+      const wanted = /^\d+$/.test(album);
+      const early = wanted && albumOpen !== album ? albumDialog(Number(album)) : null;
+      if (early) early.catch(() => {});  // (its error is shown below, once the list is in; until then it must not be reported twice)
       await entry.draw(new URLSearchParams());
-      if (popup) await popup;
+      if (early) await early;
+      else if (wanted && albumOpen !== album) await albumDialog(Number(album));  // (a Save closes the popup and draws the list again: this shows the album again with its new values)
     }
     else if (id === "series") await entry.draw(params.get("name") || "", params.get("missing") === "1");
     else if (id === "files" || id === "people") await entry.draw(params.get("q") || "");

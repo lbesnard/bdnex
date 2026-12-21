@@ -24,6 +24,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- Web page: the server compresses its answers (the Library's folder tree of a big library went from 1.7 MB to 150 KB), so the pages load faster over a slow or busy network, and a connection that drops no longer cuts a huge answer half way. Pictures and comic files are sent as they are.
 - Web page: an album opened from a link or the search box's suggestions (`#/albums/12`) shows its popup at once. It used to wait until the whole Library behind it (folder tree, filters, files) was drawn.
 - Web page: on a phone the search box's suggestions use the width of the screen, under the top bar (they ran off the left edge).
 - Web page: the search box at the top, and the Imports page's own (among the inbox's files only), suggest series, albums, people and file names as you type (↑/↓ and Enter to open one; Enter alone is the search as before). The names are kept in memory: a few milliseconds a key. Typing an apostrophe in a word (`bout d'homme`) no longer fails with *No closing quotation* in the Library's search.

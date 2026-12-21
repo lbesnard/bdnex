@@ -10,6 +10,7 @@ The routes are by topic, one module each, all of the same shape: ``router(ctx) -
 
 from __future__ import annotations
 
+import inspect
 import logging
 import sqlite3
 import time
@@ -18,6 +19,7 @@ from typing import Optional
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from bdnex.api import albums_api, bdgest_api, browse_api, dupes_api, edition_api, files_api, imports_api, jobs_api, komga_api, link_api, suggest_api, opds_api, paths_api, people_api, review_api, series_api, session_api, settings_api, status_api, wish_api
@@ -124,4 +126,14 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
 
     for module in ROUTES:
         app.include_router(module.router(ctx))
+    # Compress what the page asks for (the folder tree of a big library is 1.7 MB of JSON, 10 times smaller compressed): on a busy network or a NAS behind a
+    # proxy a big answer is slow, and one that is cut half way fails with "Content-Length exceeds the body". Pictures (jpeg, png...) and the event stream of a
+    # task are left as they are (the middleware's own default). Added last, so it is the outermost layer.
+    # The comic files themselves (a download, an OPDS reader) are already compressed and a reader wants their size: never touched.
+    options: dict = {"minimum_size": 1000, "compresslevel": 5}
+    if "exclude_content_types" in inspect.signature(GZipMiddleware.__init__).parameters:  # (an older Starlette has no list: it leaves pictures and the event stream alone by itself)
+        from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
+
+        options["exclude_content_types"] = (*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/octet-stream", "application/pdf", "application/vnd.comicbook+zip", "application/vnd.comicbook-rar")
+    app.add_middleware(GZipMiddleware, **options)
     return app

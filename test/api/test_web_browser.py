@@ -763,3 +763,19 @@ def test_the_search_box_suggests_series_albums_and_people_from_what_is_typed(she
     assert web.get("/api/suggest", params={"q": "b"}).json() == {"series": [], "albums": [], "people": []}  # one letter matches thousands
     assert web.get("/api/suggest", params={"q": "bout d'homme"}).status_code == 200  # an apostrophe is a letter
     assert web.get("/api/suggest", params={"q": "zzzzqq"}).json() == {"series": [], "albums": [], "people": []}  # (no noise when nothing looks like it)
+
+
+def test_big_answers_are_compressed_for_a_browser_that_accepts_it(shelf):
+    settings, book, a, b = shelf
+    web = client(settings)
+    plain = web.get("/static/app.js", headers={"Accept-Encoding": "identity"})
+    assert "content-encoding" not in plain.headers
+    packed = web.get("/static/app.js", headers={"Accept-Encoding": "gzip"})
+    assert packed.headers["content-encoding"] == "gzip" and packed.content == plain.content  # (the client undoes it)
+    assert packed.num_bytes_downloaded < len(plain.content) / 2  # (what crossed the network)
+    assert web.get("/healthz", headers={"Accept-Encoding": "gzip"}).json() == web.get("/healthz", headers={"Accept-Encoding": "identity"}).json()  # (an API answer reads the same)
+    book_file = web.get("/api/browse/files").json()["items"][0]["file_id"]
+    sent = web.get(f"/api/files/{book_file}/download", headers={"Accept-Encoding": "gzip"})
+    assert sent.status_code == 200 and "content-encoding" not in sent.headers  # (a comic file is already compressed, and a reader wants its size)
+    tree = web.get("/api/browse/tree", headers={"Accept-Encoding": "gzip"})
+    assert tree.status_code == 200 and tree.json()["total"] == 3
