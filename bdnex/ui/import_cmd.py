@@ -181,6 +181,9 @@ def run(argv: list[str], out=sys.stdout, configure_logging: bool = True) -> int:
     return execute(build_parser().parse_args(argv), out=out, configure_logging=configure_logging)
 
 
+PAGE_WORDS = {TAGGED: "imported"}  # the outcomes as the Imports page words them (the others read the same: partial, skipped, duplicate, failed, already, pretend)
+
+
 def execute(args: argparse.Namespace, out=sys.stdout, configure_logging: bool = True) -> int:
     """``import`` with its options already read (the web page's tasks call this)."""
     parser = build_parser()
@@ -305,6 +308,7 @@ def execute(args: argparse.Namespace, out=sys.stdout, configure_logging: bool = 
         banner("Result", stream=out)
     reader = None  # opened at the first album to show, once for all the lines (not one library per line)
     on = color.enabled(out)
+    files: list[dict] = []  # the same files as data, for a page that runs this command (`out.record_files`): it must not have to read the lines below
     for outcome in (TAGGED, PARTIAL, SKIPPED, DUPLICATE, FAILED, PRETEND, ALREADY):  # one block per outcome: what happened to each kind of file, and why, said once
         group = [r for r in report.results if r.outcome == outcome and not (outcome == ALREADY and not args.verbose and "not fetched yet" not in r.note)]
         if not group:
@@ -315,17 +319,24 @@ def execute(args: argparse.Namespace, out=sys.stdout, configure_logging: bool = 
         for r in group:
             line = _where(settings, r.path) + (f" ({color.paint_score(f'{r.score:.0f}%', r.score, on)})" if r.score is not None and outcome in (TAGGED, PARTIAL, PRETEND) else "")  # (the score on its gradient)
             lines.append(line)
+            shown = None
             if r.album_id is not None and outcome in ("tagged", "partial", "skipped", "duplicate"):
                 if reader is None:
                     reader = Library.for_settings(settings)
                 album = reader.get_album(r.album_id)
                 if album:
-                    lines.append(f"-> {describe.short(album)}")
+                    shown = describe.short(album)
+                    lines.append(f"-> {shown}")
             if r.note and not shared:
                 lines.append(f"· {r.note}")
+            files.append({"name": os.path.basename(r.path), "outcome": "rejected" if r.rejected else PAGE_WORDS.get(outcome, outcome), "album": shown, "why": r.note[:200],
+                          "score": float(f"{r.score:.0f}") if r.score is not None and outcome in (TAGGED, PARTIAL, PRETEND) else None})
         print(results.block(OUTCOME_LABELS.get(outcome, outcome), f"{len(group)} file(s)" + (f" - {shared}" if shared else ""), lines, on, kind=outcome), file=out)
     if reader is not None:
         reader.close()
+    record = getattr(out, "record_files", None)
+    if record is not None:
+        record(files)
     if report.results:
         print("\nSee everything that was recorded with `bdnex ls --long` (add `--files` for the files).", file=out)
     order = (TAGGED, PARTIAL, ALREADY, SKIPPED, DUPLICATE, FAILED, PRETEND)

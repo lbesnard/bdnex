@@ -6,6 +6,7 @@ have not been imported yet, whether the watch is on, when it looks next, and its
 from __future__ import annotations
 
 import os
+import re
 import time
 from typing import Any
 
@@ -237,7 +238,7 @@ def _summaries(settings, runs) -> dict[int, dict[str, int]]:
     out: dict[int, dict[str, int]] = {}
     rest = []
     for job in runs:
-        items = [i for i in _from_output([_plain(line) for line in getattr(job, "lines", [])]) if i["outcome"] != "already"]
+        items = [i for i in getattr(job, "files", []) if i["outcome"] != "already"]
         if items:
             count: dict[str, int] = {}
             for item in items:
@@ -256,10 +257,11 @@ def _summaries(settings, runs) -> dict[int, dict[str, int]]:
 
 
 def _run_items(settings, job, limit: int = 5000) -> list[dict[str, Any]]:
-    """Every file a run looked at: its name, what became of it, the album it was linked to. The run's own output names them all (the import log only holds what was
-    decided in that run: a file skipped or found in the library at an earlier run is remembered, not logged again), so it is read first; the log is the fallback."""
+    """Every file a run looked at: its name, what became of it, the album it was linked to. The run says them all as data (``Job.files``: the import log only holds
+    what was decided in that run, a file skipped or found in the library at an earlier run is remembered, not logged again), so it is read first; the log is the
+    fallback (a run of an older bdnex, whose history holds only its output)."""
     text = [_plain(line) for line in job.lines]
-    items = _from_output(text)
+    items = list(job.files)
     if items:
         return items[:limit]
     if not settings.library_path.exists():
@@ -274,41 +276,7 @@ def _run_items(settings, job, limit: int = 5000) -> list[dict[str, Any]]:
                  "album": " ".join(x for x in (r["series"], f"T{r['volume']}" if r["volume"] else None, r["title"]) if x) or None} for r in rows]
 
 
-_HEAD = __import__("re").compile(r"^●\s+(complete|matched|skipped|duplicate|failed|already|pretend)\s+(\d+) file\(s\)(?: - (.*))?$")
-_SCORE = __import__("re").compile(r"^(.*) \((\d+)%\)$")
-_REJECTED = ("not a cbz", "damaged (", "unreadable archive", "can not be opened")  # what an unattended run says of a file it refused (it is "rejected" on the page, not a failure to retry)
-_WORDS = {"complete": "imported", "matched": "partial", "skipped": "skipped", "duplicate": "duplicate", "failed": "failed", "already": "already", "pretend": "pretend"}
-
-
-def _from_output(text: list[str]) -> list[dict[str, Any]]:
-    """The files of an import's ``Result`` blocks: ``● failed  6 file(s) - the reason`` then one line a file (``name`` or ``name (96%)``), its ``-> album`` and its own ``· note``."""
-    items: list[dict[str, Any]] = []
-    word, shared = None, ""
-    for line in (t.strip() for t in text):
-        head = _HEAD.match(line)
-        if head:
-            word, shared = head.group(1), head.group(3) or ""
-            continue
-        if word is None:
-            continue
-        if not line or line.startswith(("See ", "bdnex ", "(`")) or line[0].isdigit() and "file(s)" in line:
-            word = None  # (the closing lines are no file)
-        elif line.startswith("->") and items:
-            items[-1]["album"] = line[2:].strip()
-        elif line.startswith("· ") and items:
-            items[-1]["why"] = line[2:][:200]
-            if items[-1]["outcome"] == "failed" and items[-1]["why"].lower().startswith(_REJECTED):
-                items[-1]["outcome"] = "rejected"
-        else:
-            scored = _SCORE.match(line)
-            name, score = (scored.group(1), float(scored.group(2))) if scored else (line, None)
-            items.append({"name": os.path.basename(name), "outcome": _WORDS[word], "score": score, "why": shared[:200], "album": None})
-            if word == "failed" and shared.lower().startswith(_REJECTED):
-                items[-1]["outcome"] = "rejected"
-    return items
-
-
-_ANSI = __import__("re").compile(r"\x1b\[[0-9;]*m")
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def _plain(line: str) -> str:
@@ -325,7 +293,7 @@ def _why(text: list[str], name: str) -> str:
     return ""
 
 
-_COUNT = __import__("re").compile(r"\[(\d+)/(\d+)\]\s*(\d+%)?")
+_COUNT = re.compile(r"\[(\d+)/(\d+)\]\s*(\d+%)?")
 
 
 def _progress(job) -> str:

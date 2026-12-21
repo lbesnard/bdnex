@@ -24,6 +24,8 @@ class TaskHistory:
         with self._open() as conn:
             conn.execute("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, command TEXT NOT NULL, label TEXT NOT NULL, argv TEXT NOT NULL, "
                          "status TEXT NOT NULL, started REAL, finished REAL, exit_code INTEGER, output BLOB)")
+            if "files" not in {row[1] for row in conn.execute("PRAGMA table_info(runs)")}:  # (a history made before the outcomes of files were kept as data)
+                conn.execute("ALTER TABLE runs ADD COLUMN files BLOB")
 
     @contextlib.contextmanager
     def _open(self) -> Iterator[sqlite3.Connection]:
@@ -38,13 +40,14 @@ class TaskHistory:
         """Add a run, or bring the stored one up to date. ``record``: the columns and ``lines``, the output."""
         values = [json.dumps(record["argv"]) if name == "argv" else record.get(name) for name in _COLUMNS]
         output = zlib.compress("\n".join(record["lines"]).encode("utf-8", errors="replace")) if record["lines"] else None
+        files = zlib.compress(json.dumps(record["files"]).encode("utf-8")) if record.get("files") else None
         with self._open() as conn:
-            conn.execute(f"INSERT OR REPLACE INTO runs ({', '.join(_COLUMNS)}, output) VALUES ({', '.join('?' * (len(_COLUMNS) + 1))})", [*values, output])
+            conn.execute(f"INSERT OR REPLACE INTO runs ({', '.join(_COLUMNS)}, output, files) VALUES ({', '.join('?' * (len(_COLUMNS) + 2))})", [*values, output, files])
 
     def get(self, run_id: int) -> Optional[dict[str, Any]]:
         with self._open() as conn:
-            row = conn.execute(f"SELECT {', '.join(_COLUMNS)}, output FROM runs WHERE id = ?", (run_id,)).fetchone()
-        return None if row is None else self._record(row[:-1], row[-1])
+            row = conn.execute(f"SELECT {', '.join(_COLUMNS)}, output, files FROM runs WHERE id = ?", (run_id,)).fetchone()
+        return None if row is None else self._record(row[:-2], row[-2], row[-1])
 
     def page(self, before: Optional[int] = None, limit: int = 50) -> list[dict[str, Any]]:
         """Finished runs, newest first, without their output. ``before``: only those with a lower number (the next page)."""
@@ -70,8 +73,9 @@ class TaskHistory:
                                 (*ACTIVE, moment)).rowcount
 
     @staticmethod
-    def _record(row, output: Optional[bytes]) -> dict[str, Any]:
+    def _record(row, output: Optional[bytes], files: Optional[bytes] = None) -> dict[str, Any]:
         record = dict(zip(_COLUMNS, row))
         record["argv"] = json.loads(record["argv"])
         record["lines"] = zlib.decompress(output).decode("utf-8").split("\n") if output else []
+        record["files"] = json.loads(zlib.decompress(files).decode("utf-8")) if files else []
         return record
