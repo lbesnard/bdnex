@@ -58,7 +58,7 @@ def process_memory() -> str:
 
 _TRIMMED_AT = [0.0]
 _TRIM_EVERY = 1.0  # seconds: handing memory back walks the heap (tens of milliseconds on a big one)
-_LATER: Optional["threading.Timer"] = None  # the one pending call that settles what a busy second left
+_LATER: Optional[object] = None  # the one pending `threading.Timer` that settles what a busy second left
 
 
 def _malloc_trim() -> bool:
