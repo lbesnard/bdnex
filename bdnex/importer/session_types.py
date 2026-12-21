@@ -83,6 +83,7 @@ class ImportResult:
     score: Optional[float] = None
     album_id: Optional[int] = None
     note: str = ""
+    rejected: bool = False  # an unreadable or (unattended) damaged file the import refused for good: logged as `REJECTED`, reported as a failure
     journal: Optional[Journal] = field(default=None, repr=False, compare=False)
 
 

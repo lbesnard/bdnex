@@ -211,3 +211,13 @@ def test_a_file_the_template_refuses_says_why_instead_of_an_empty_would_go_to(en
     browse.fill_destinations(lib, settings, list(rows))
     refused = [r for r in rows if r.dest_why]
     assert refused and all(not r.dest and "same name" in r.dest_why for r in refused)
+
+
+def test_the_imports_window_keeps_names_and_times_out_of_its_sql():
+    from bdnex.library import browse
+
+    for scope in ("last 7 days|it's _unsorted", "to check|it's _unsorted", "run:1764972000:1764972100|it's _unsorted"):
+        sql, params = browse.imported_where(scope)
+        assert "it's" not in sql and "it's _unsorted/" in params and sql.count("?") == len(params)
+    sql, params = browse.imported_where("run:1764972000:1764972100")
+    assert params == [1764971998.0, 1764972102.0] and "1764972000" not in sql

@@ -124,21 +124,28 @@ def test_a_request_that_gave_up_does_not_stay_in_line():
     assert s.waiting() == 0
 
 
-def test_a_replaced_time_sleep_is_the_one_that_waits(monkeypatch):
-    """The tests make no one wait by replacing ``time.sleep``: a pause must go through it, also when a stop event is given."""
-    slept = []
+def test_the_pause_before_a_request_is_the_one_function_tests_replace(monkeypatch):
+    """No test makes anyone wait by replacing ``time.sleep``: the rest of an egress goes through ``scheduler.polite_pause``, looked up at each call."""
+    from bdnex import scheduler
 
-    def sleep(seconds):
-        slept.append(seconds)
-        if len(slept) > 100:  # a broken wait would call it for ever, and this list would take all the memory
-            raise AssertionError("the pause is waited out again and again")
-
-    monkeypatch.setattr(time, "sleep", sleep)
+    rested = []
+    monkeypatch.setattr(scheduler, "polite_pause", lambda seconds, stopped=None: rested.append(seconds) or False)
     s = Scheduler()
     s.run(lambda e: b"", ["a"], (50, 50), threading.Event())
     started = time.monotonic()
     s.run(lambda e: b"", ["a"], (0, 0), threading.Event())
-    assert len(slept) == 1 and 40 < slept[0] <= 50 and time.monotonic() - started < 1
+    assert len(rested) == 1 and 40 < rested[0] <= 50 and time.monotonic() - started < 1
+
+
+def test_pause_waits_and_ends_at_once_when_stopped():
+    from bdnex import scheduler
+
+    started = time.monotonic()
+    assert scheduler.polite_pause(0.05) is False and time.monotonic() - started >= 0.04
+    stopped = threading.Event()
+    stopped.set()
+    started = time.monotonic()
+    assert scheduler.polite_pause(30, stopped) is True and time.monotonic() - started < 1
 
 
 def test_the_error_when_every_egress_failed_carries_the_reasons_as_text():

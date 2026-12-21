@@ -43,21 +43,21 @@ class Names:
     def __init__(self, lib: Library, window: str | None = None):
         self.series, self.albums, self.people, self.albums_search, self.files = [], [], [], [], []
         self.series_name: dict[str, str] = {}  # album -> its series' name, folded
-        where = browse.imported_where(window) if window else "1"  # (a fixed string of the browse module, never the caller's text)
+        where, wp = browse.imported_where(window) if window else ("1", [])
         join = "FROM files f JOIN albums a ON a.id = f.album_id" if window else "FROM albums a"
-        for row in lib.conn.execute(f"SELECT s.id, s.name, COUNT(DISTINCT a.id) {join} JOIN series s ON s.id = a.series_id WHERE {where} GROUP BY s.id"):
+        for row in lib.conn.execute(f"SELECT s.id, s.name, COUNT(DISTINCT a.id) {join} JOIN series s ON s.id = a.series_id WHERE {where} GROUP BY s.id", wp):
             self.series.append(Entry(row[0], row[1], f"{row[2]} album(s)", None, f"s{row[0]}"))
-        for row in lib.conn.execute(f"SELECT DISTINCT a.id, a.title, a.volume, a.year, s.name {join} LEFT JOIN series s ON s.id = a.series_id WHERE {where}"):
+        for row in lib.conn.execute(f"SELECT DISTINCT a.id, a.title, a.volume, a.year, s.name {join} LEFT JOIN series s ON s.id = a.series_id WHERE {where}", wp):
             note = " · ".join(part for part in (row[4], f"T{row[2]}" if row[2] is not None else None, str(row[3]) if row[3] else None) if part)
             self.albums.append(Entry(row[0], row[1], note, row[2], f"a{row[0]}"))
             self.albums_search.append(fold(f"{row[4] or ''} {row[1]}"))
             self.series_name[f"a{row[0]}"] = fold(row[4] or "")
         people = ("SELECT DISTINCT p.id, p.name FROM files f JOIN album_credits c ON c.album_id = f.album_id JOIN people p ON p.id = c.person_id "
                   f"WHERE {where}") if window else "SELECT id, name FROM people"
-        for row in lib.conn.execute(people):
+        for row in lib.conn.execute(people, wp if window else []):
             self.people.append(Entry(row[0], row[1], "", None, f"p{row[0]}"))
         if window:
-            for row in lib.conn.execute(f"SELECT f.id, f.path FROM files f WHERE {where}"):
+            for row in lib.conn.execute(f"SELECT f.id, f.path FROM files f WHERE {where}", wp):
                 name = row[1].rsplit("/", 1)[-1]
                 self.files.append(Entry(row[0], name, "", None, f"f{row[0]}"))
         self.series_search = [fold(e.label) for e in self.series]

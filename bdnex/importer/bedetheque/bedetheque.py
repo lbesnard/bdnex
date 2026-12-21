@@ -24,6 +24,7 @@ from bdnex.importer.bedetheque import letters, parser, sitemap
 from bdnex.importer.bedetheque.sitemap import Candidate
 from bdnex.library import AlbumInfo, Library
 from bdnex.fetchers import FetchStopped
+from bdnex import scheduler
 from bdnex.scheduler import Scheduler
 
 SOURCE = parser.SOURCE
@@ -299,14 +300,14 @@ class Bedetheque:
     :param fetch: ``url -> bytes`` for album/series pages and covers; replaced in tests
     :param sitemap_fetch: ``url -> bytes`` for the sitemap files (defaults to ``fetch``)
     :param delay: ``(min, max)`` seconds slept before each *real* request
-    :param sleep: replaced in tests
+    :param sleep: how the polite wait is made, ``seconds -> None`` (tests give one that notes the time); by default `scheduler.polite_pause`, which ends at once when the import is stopped
     """
 
     name = SOURCE
     fetch_errors = (BlockedError, FileNotFoundError, OSError)  # (IncompletePage is an OSError)
 
     def __init__(self, library: Library, fetch: Callable[[str], bytes] = http_fetch,
-                 delay: tuple[float, float] = (3, 10), sleep: Callable[[float], None] = time.sleep,
+                 delay: tuple[float, float] = (3, 10), sleep: Optional[Callable[[float], None]] = None,
                  sitemap_fetch: Optional[Callable[[str], bytes]] = None,
                  sitemap_delay: tuple[float, float] = (0.5, 1.5),
                  image_fetch: Optional[Callable[[str], bytes]] = None, parallel: int = 1):
@@ -351,10 +352,10 @@ class Bedetheque:
         paced = bool(getattr(fetch, "paced", False))  # the fetcher waits its own endpoint's pause (the default one): no second, per-request wait here
         if not paced:
             wait = uniform(*(self.sitemap_delay if kind in ("sitemap", "letter") else self.delay))
-            if self._sleep is time.sleep:
-                self._stopped.wait(wait)  # the polite wait ends at once when the import is stopped
-            else:
+            if self._sleep is not None:
                 self._sleep(wait)
+            else:
+                scheduler.polite_pause(wait, self._stopped)  # (ends at once when the import is stopped)
         if self._stopped.is_set():
             raise RequestsStopped(f"{url}: the import was stopped")
         logger.debug(f"Fetching {url}")

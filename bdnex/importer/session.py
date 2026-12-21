@@ -557,7 +557,7 @@ class ImportSession(Reporting, FolderSeries, EarlyFetch, CoverPass, CoverVote):
                 self._unsettled.add(path)
                 return ImportResult(path, SKIPPED, note=f"it changed while it was read ({reason}): left for the next run")
             self._log(path, REJECTED, note=reason)
-            return ImportResult(path, FAILED, note=reason if not info.readable else f"damaged ({reason}): rejected, never imported")
+            return ImportResult(path, FAILED, note=reason if not info.readable else f"damaged ({reason}): rejected, never imported", rejected=True)
         damaged = f"archive damaged ({info.problem}): `bdnex repair` can try to fix it" if info.corrupted else ""
 
         dup = self._duplicate_file(path, md5)

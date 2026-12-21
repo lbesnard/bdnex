@@ -24,6 +24,11 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **Housekeeping, nothing to do for you.** The Imports page's list of what a run did now comes from data the import hands over (kept with the run in
+  `<library>.tasks.sqlite`), no longer read back from the lines it printed: it no longer loses files on a very long run, and a file refused as damaged is
+  said so by the import itself. Runs from before the upgrade keep working from the import log. Every page that waits for a task now does it the same way,
+  the polite pause before a request is one function (tests replace it, not `time.sleep`), and a few lines of SQL take their values as parameters.
+
 - Web page: the Wishlist no longer makes you wait the first time you open it after a start. It read and parsed every stored Top page to find the origin of the older wishes (about 2 s here, much more on a NAS). `bdnex serve --allow-changes` now writes that origin once, as the mark newer wishes already have (a one-line note at the next start), and the pages are never read again.
 - Web page: the **Files** page is gone from the menu (the Library lists the same files, with their cards and actions). The Overview's *files* and *files without an album* tiles open the Library, and an old `#/files` link redirects there.
 - Web page: the server compresses its answers (the Library's folder tree of a big library went from 1.7 MB to 150 KB), so the pages load faster over a slow or busy network, and a connection that drops no longer cuts a huge answer half way. Pictures and comic files are sent as they are.

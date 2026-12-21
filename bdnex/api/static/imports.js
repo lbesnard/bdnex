@@ -30,15 +30,11 @@
   // ← and → (or the arrows) go to the next file of the list; trashing one goes to the next. `after()` redraws the page once the dialog is closed.
   // A trash that waits behind a running task: the window (or the list) goes on at once; when the task is over this says what was done, then `then` draws the list again.
   async function followTrash(id, then) {
-    for (let waited = 0; waited < 7200; waited += 2) {
-      let job;
-      try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
-      if (job.status === "queued" || job.status === "running") { await new Promise(r => setTimeout(r, 2000)); continue; }
-      const r = job.result || {};
-      toast(job.status === "done" ? `${r.trashed || 0} inbox file(s) moved to the trash` + (r.left_count ? `; ${r.left_count} left: ${(r.left || []).join("; ")}` : "") : `The trash did not finish (${job.status}).`);
-      if (then && location.hash.startsWith("#/imports")) await then(r);  // (not when you went to another page meanwhile)
-      return;
-    }
+    const job = await waitForJob(id);
+    if (!job) return;
+    const r = job.result || {};
+    toast(job.status === "done" ? `${r.trashed || 0} inbox file(s) moved to the trash` + (r.left_count ? `; ${r.left_count} left: ${(r.left || []).join("; ")}` : "") : `The trash did not finish (${job.status}).`);
+    if (then && location.hash.startsWith("#/imports")) await then(r);  // (not when you went to another page meanwhile)
   }
   async function compareDialog(files, start, after) {
     const dialog = $("#dialog");

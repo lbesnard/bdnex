@@ -34,7 +34,8 @@ def test_the_menu_toggle_does_not_stop_the_script_when_an_old_page_has_no_button
 def test_the_page_refreshes_the_file_when_the_task_that_reads_the_new_album_pages_ends():
     lib = (STATIC / "library.js").read_text()
     assert "async function followJob" in lib and "if (done.job) followJob(done.job);" in lib
-    assert 'job.status === "running"' in lib and "shell.isConnected" in lib  # stops when you leave the page
+    start = lib.index("async function followJob")
+    assert "waitForJob(id" in lib[start:start + 400] and "shell.isConnected" in lib[start:start + 400]  # the shared wait, which stops when you leave the page
 
 
 def test_the_first_route_waits_for_the_second_script_so_a_slow_link_does_not_say_drawlibrary_is_not_defined():
