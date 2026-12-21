@@ -10,11 +10,11 @@ import logging
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from bdnex.library import Library, editions
+from bdnex.library import Library, editions, thumbs
 from fastapi import APIRouter
 from bdnex.api.context import Context
 
@@ -38,7 +38,7 @@ def router(ctx: Context) -> APIRouter:
         return editions.panel(settings, lib, row)
 
     @router.get("/api/albums/{album_id}/editions/{edition_id}/cover", dependencies=guarded, summary="The cover of one edition of an album, once downloaded")
-    def edition_cover(album_id: int, edition_id: str, lib: Library = Depends(library)):
+    def edition_cover(album_id: int, edition_id: str, width: Optional[int] = Query(None, ge=60, le=800), lib: Library = Depends(library)):
         album = lib.get_album(album_id)
         found = editions.find(editions.editions_of(lib, album), edition_id)
         if album is None or found is None:
@@ -46,7 +46,7 @@ def router(ctx: Context) -> APIRouter:
         target = editions.cover_file(settings, album, found)
         if target is None or not target.is_file() or settings.cover_path.resolve() not in target.resolve().parents:
             raise HTTPException(404, "this edition's cover is not downloaded yet")
-        return FileResponse(target, headers={"Cache-Control": "private, max-age=600"})
+        return FileResponse(thumbs.get(settings, target, width), headers={"Cache-Control": "private, max-age=3600" if width else "private, max-age=600"})
 
     @router.post("/api/files/{file_id}/editions/covers", dependencies=guarded,
               summary="**Reaches the site:** download, in the background, the covers of the album's editions that are not on disk yet")

@@ -24,6 +24,7 @@ OWN_FILES = {
     "api/bdgest_api.py": (1, "a downloaded cover"),
     "importer/covers.py": (8, "the cover cache"),
     "library/filecovers.py": (3, "the thumbnails of the files"),
+    "library/thumbs.py": (2, "the small pictures of album covers"),
     "importer/session_covers.py": (1, "a cover that was fetched and is not wanted"),
     "importer/pipeline.py": (4, "the worker processes' own notes"),
     "importer/textmodel.py": (2, "the download of the language model"),

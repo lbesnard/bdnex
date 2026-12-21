@@ -14,7 +14,7 @@ import logging
 from typing import Any, Callable, Optional
 
 from bdnex import ratings
-from bdnex.library import Library
+from bdnex.library import Library, thumbs
 from bdnex.library.query import fold
 
 MARK = "wanted"
@@ -343,7 +343,9 @@ def fetch_covers(library: Library, settings, source, say=print, only: Optional[i
             try:
                 data = source.fetch_cover(row["cover_url"])
                 covers.check_cover_image(data)
-                library.set_cover_file(row["id"], covers.save_cover(settings.cover_path, row["source"], row["source_id"], data))
+                saved = covers.save_cover(settings.cover_path, row["source"], row["source_id"], data)
+                library.set_cover_file(row["id"], saved)
+                thumbs.get(settings, settings.cover_path / saved, 200)  # the small picture of the wishlist's tile is ready before the page asks (never fails)
                 done["covers"] += 1
                 say(f"cover: {row['title']}")
             except (covers.CoverError, OSError, ValueError) as err:  # a cover is a help, never a reason to stop

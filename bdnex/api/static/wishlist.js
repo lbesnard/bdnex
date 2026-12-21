@@ -141,7 +141,7 @@
         const facts = [item.authors, item.publisher].filter(Boolean).join(" · ");
         const score = item.note != null ? `editors ${String(item.note).replace(".", ",")}/10` : item.votes != null ? `${item.votes} votes` : "";
         return el("label", { class: "top-card" + (free ? "" : " is-have"), title: item.label },
-          el("div", { class: "thumb" }, item.has_cover ? cover("/api/bdgest/cover?url=" + encodeURIComponent(item.cover), item.label) : cover(null, item.label), box,
+          el("div", { class: "thumb" }, item.has_cover ? cover("/api/bdgest/cover?width=200&url=" + encodeURIComponent(item.cover), item.label) : cover(null, item.label), box,
             item.rank != null ? el("span", { class: "rank" }, "#" + item.rank) : null),
           el("div", { class: "cap" }, el("strong", {}, item.label), facts ? el("div", { class: "hint" }, facts) : null,
             el("div", { class: "hint" }, [score, [item.origin, item.released].filter(Boolean).join(" · ")].filter(Boolean).join(" · ")),
@@ -230,7 +230,7 @@
     const open = item => e => { e.preventDefault(); albumDialog(item.album_id); };
     const card = item => el("div", { class: "wish" },
       el("input", { type: "checkbox", "data-wish": item.album_id, "aria-label": "tick " + item.label, checked: picked.has(item.album_id), onchange: e => { e.target.checked ? picked.add(item.album_id) : picked.delete(item.album_id); drawBar(); } }),
-      el("a", { href: "#/albums/" + item.album_id, class: "thumb wish-cover", title: "Details", onclick: open(item) }, cover(item.has_cover ? `/api/albums/${item.album_id}/cover` : null, item.label)),
+      el("a", { href: "#/albums/" + item.album_id, class: "thumb wish-cover", title: "Details", onclick: open(item) }, cover(item.has_cover ? `/api/albums/${item.album_id}/cover?width=200` : null, item.label)),
       el("div", { class: "wish-text" },
         el("div", { class: "wish-head" },
           el("a", { href: "#/albums/" + item.album_id, class: "wish-title", title: "Authors, genres, summary…", onclick: open(item) }, item.label),

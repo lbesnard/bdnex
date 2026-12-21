@@ -308,8 +308,10 @@ def _trash_findings(library: Library) -> list[Finding]:
 
 
 def _is_cached_cover(relative: Path) -> bool:
-    """``<source>/<id>/cover.<picture extension>``: how bdnex stores a cover it downloaded."""
+    """``<source>/<id>/cover.<picture extension>``: how bdnex stores a cover it downloaded (and the small pictures it keeps, see below)."""
     parts = relative.parts
+    if parts and parts[0] in ("files", "thumbs"):  # the small pictures bdnex makes of files' first pages and of covers (`filecovers`, `thumbs`)
+        return True
     return len(parts) == 3 and Path(parts[2]).stem == "cover" and relative.suffix.lower() in covers.IMAGE_EXTENSIONS
 
 
