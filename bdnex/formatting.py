@@ -58,7 +58,7 @@ def process_memory() -> str:
 
 _TRIMMED_AT = [0.0]
 _TRIM_EVERY = 1.0  # seconds: handing memory back walks the heap (tens of milliseconds on a big one)
-_LATER: list = []  # the one pending call that settles what a busy second left
+_LATER: Optional["threading.Timer"] = None  # the one pending call that settles what a busy second left
 
 
 def _malloc_trim() -> bool:
@@ -80,17 +80,20 @@ def trim_heap(force: bool = False) -> bool:
     import threading
     import time
 
+    global _LATER
     now = time.monotonic()
     if force or now - _TRIMMED_AT[0] >= _TRIM_EVERY:
         _TRIMMED_AT[0] = now
         return _malloc_trim()
-    if not _LATER:
+    if _LATER is None:  # (one trailing trim at a time)
         def settle() -> None:
-            time.sleep(_TRIM_EVERY + 0.3)
-            _LATER.clear()
+            global _LATER
+            _LATER = None
             trim_heap(force=True)
-        _LATER.append(True)
-        threading.Thread(target=settle, name="bdnex-trim", daemon=True).start()
+        _LATER = threading.Timer(_TRIM_EVERY + 0.3, settle)
+        _LATER.daemon = True
+        _LATER.name = "bdnex-trim"
+        _LATER.start()
     return False
 
 
