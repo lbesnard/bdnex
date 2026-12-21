@@ -1196,8 +1196,14 @@ let albumPushed = false;   // the popup added a history entry (so closing it mus
 let skipRoute = false;     // the next `hashchange` is our own `history.back()`: the page is already as it should be
 // After the popup closed, its `history.back()` lands a moment later: redraw the page behind it only once the address is that page's again
 // (route() at once would read `#/albums/<id>` and open the Library instead).
-async function addressBack() {
-  for (let i = 0; i < 50 && location.hash.startsWith("#/albums/"); i++) await new Promise(r => setTimeout(r, 20));
+function addressBack() {  // (the browser says when the address changed: `hashchange`; one second at most, then the page goes on all the same)
+  if (!location.hash.startsWith("#/albums/")) return Promise.resolve();
+  return new Promise(done => {
+    const end = () => { clearTimeout(limit); window.removeEventListener("hashchange", changed); done(); };
+    const changed = () => { if (!location.hash.startsWith("#/albums/")) end(); };
+    const limit = setTimeout(end, 1000);
+    window.addEventListener("hashchange", changed);
+  });
 }
 function albumAddress(id, dialog) {
   const mine = `#/albums/${id}`;

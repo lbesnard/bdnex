@@ -38,7 +38,7 @@ is in the background. The same questions can be answered from a phone. Two tasks
 you to confirm, and "Empty the trash" asks "Delete them for good?" (untick the box and it goes ahead, after the page's own
 "cannot be taken back" confirmation). `init` has no preview: it downloads the album list (about 70 MB). The task `bootstrap` is `init --from` on the `bootstrap.tar.gz` next to the library file, if there is one (`bootstrap` in `GET /api/overview`): album pages and covers from a `bdnex export`, merged into the library; it waits for every other task. Reading apps get the library as an OPDS catalogue at `/opds` (see [Read on a tablet](opds.md)). Editing is on the page too (open an album, then **Edit**; the Settings view
 edits the configuration); `missing`, `stats --by`, `candidates`, `mark` and `aliases` stay on the command line. The list of earlier runs is kept in a small database of its own beside the library
-(`<library>.tasks.sqlite`), with each run's output, so it survives a restart; the Tasks page loads older runs as you scroll. Runs older than
+(`<library>.tasks.sqlite`), with each run's output (and, for an import, what became of each file, as data: the Imports page reads that, not the printed lines), so it survives a restart; the Tasks page loads older runs as you scroll. Runs older than
 `api.keep_tasks_days` (30) are removed, at the start of the server and once a day. A task that was running when the server stopped is listed
 as "interrupted" (what it already did stays done: run it again to continue). With `watch.enabled` the server also runs an import of the sources by itself (see [Importing](importing.md#watching-the-sources-watchenabled)).
 The import task can also be told to touch no file
