@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import sys
 
@@ -10,6 +11,21 @@ from bdnex.config import LOCAL_HOSTS
 from bdnex.ui import context
 from bdnex.ui import output
 from bdnex.ui.output import add_verbosity, setup_logging
+
+
+def _settle_wishlist(settings) -> None:
+    """Once, before the server starts (nothing else holds the library): old wishes get the origin the stored Top pages say (`wishlist.settle_origins`).
+    Never stops the server from starting."""
+    try:
+        from bdnex import wishlist
+        from bdnex.library import Library
+
+        with Library.for_settings(settings) as library:
+            done = wishlist.settle_origins(library)
+        if done:
+            print(f"Wishlist: {done} old wish(es) now have their origin (Franco-Belge, Manga or Comics), from the Top pages you kept.", file=sys.stderr)
+    except Exception as err:
+        logging.getLogger(__name__).info("the origins of the old wishes were not settled: %s", err)
 
 
 def run(argv: list[str]) -> int:
@@ -48,6 +64,8 @@ def run(argv: list[str]) -> int:
             print(f"Made an empty library: {settings.library_path}", file=sys.stderr)
     if not context.has_library(settings):
         return 1
+    if args.allow_changes or settings.api.allow_changes:
+        _settle_wishlist(settings)
     host, port = args.host or settings.api.host, args.port or settings.api.port
     token = args.token or settings.api.token
     password = os.environ.get(args.password_env) or settings.api.password

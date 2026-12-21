@@ -32,7 +32,7 @@ The library is a single SQLite file (`library:` in the configuration). It is an
 | `staged_files` | files imported without being moved into the library folder, with the path they came from |
 | `series_index` | the letter index of a source (`bdnex init`, schema v12): every series by its site number (`series_id`, the number of its page and of `series.source_id`), its name as listed (the article put in front: `Les Nains`), the same folded for searching (without the disambiguation `(Marvel - 2008)`), its address, the country flag and the letter page. It lists names only; a series page is read on demand |
 | `bdtheque_pages` | the series pages of bdtheque.com (a second site, read for the albums you give by address), by canonical address, zlib-compressed (schema v13), apart from `source_cache` |
-| `meta` | small values: that paths are stored relative, when the album list last grew |
+| `meta` | small values: that paths are stored relative, when the album list last grew, `wishlist_origins_settled` (the day the origin of the wishes made before it was noted was written, once, as the `origin` mark) |
 
 ### Indexes
 

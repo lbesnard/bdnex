@@ -449,42 +449,48 @@ def test_the_origin_a_top_page_gave_is_kept_with_the_wish_and_filters_the_list(e
     assert wishlist.origin_of("Tout") is None and wishlist.origin_of("Franco-Belge") == "Franco-Belge"
 
 
-def test_albums_wished_before_the_origin_was_noted_get_it_from_the_top_pages_the_library_keeps(env, monkeypatch):
+def test_the_stored_top_pages_say_the_origin_of_their_albums(env):
+    from bdnex.importer import bdgest
+
+    settings, _, _ = env
+    page = {"lists": [{"id": "readers-manga", "origin": "Manga", "items": [{"album_id": "7", "origin": None}, {"album_id": "8", "origin": "Comics"}, {"album_id": "9", "origin": "Tout"}]}]}
+    assert wishlist.origins_in(page) == {"7": "Manga", "8": "Comics", "9": "Manga"}  # the album's own origin first, else the list's (an item saying "Tout" has none of its own)
+    with Library.for_settings(settings) as lib:
+        here = os.path.dirname(__file__)
+        lib.cache_put(bdgest.SOURCE, bdgest.KIND, bdgest.month_url(2026, 9), open(os.path.join(here, "..", "bdgest_top_2026_09.html"), encoding="utf-8").read())
+        lib.cache_put(bdgest.SOURCE, bdgest.KIND, bdgest.month_url(2026, 8), "<html>not a top page</html>")  # ignored, never a failure
+        assert set(wishlist._origins_on_stored_pages(lib).values()) >= {"Franco-Belge", "Comics"}
+
+
+def test_albums_wished_before_the_origin_was_noted_get_it_once_for_good(env, monkeypatch):
+    """The origin of an old wish used to be worked out from the stored Top pages at every start (30 pages parsed: the first look at the wishlist waited);
+    now it is written once, as the mark every newer wish has, and the pages are not read again."""
     from bdnex.importer import bdgest
 
     settings, _, _ = env
     web = client(settings, allow_changes=True)
     wish(web, NAINS)
-    page = {"lists": [{"id": "readers-manga", "origin": "Manga", "items": [{"album_id": "7", "origin": None}, {"album_id": "8", "origin": "Comics"}, {"album_id": "9", "origin": "Tout"}]}]}
-    assert wishlist.origins_in(page) == {"7": "Manga", "8": "Comics", "9": "Manga"}  # the album's own origin first, else the list's (an item saying "Tout" has none of its own)
     with Library.for_settings(settings) as lib:
         number = lib.conn.execute("SELECT source_id FROM albums WHERE id = ?", (wishlist.rows(lib)[0]["album_id"],)).fetchone()[0]
-        here = os.path.dirname(__file__)
-        lib.cache_put(bdgest.SOURCE, bdgest.KIND, bdgest.month_url(2026, 9), open(os.path.join(here, "..", "bdgest_top_2026_09.html"), encoding="utf-8").read())
-        lib.cache_put(bdgest.SOURCE, bdgest.KIND, bdgest.month_url(2026, 8), "<html>not a top page</html>")  # ignored, never a failure
-        stored = wishlist.stored_origins(lib)
-        assert set(stored.values()) >= {"Franco-Belge", "Comics"}
-    assert web.get("/api/wishlist").json()["origins"] == [["none", 1]]  # (the stored pages do not name this album)
-    monkeypatch.setattr(wishlist, "stored_origins", lambda library: {number: "Comics"})  # now a stored page that does
+        lib.cache_put(bdgest.SOURCE, bdgest.KIND, bdgest.month_url(2026, 9), "<html>a top page</html>")
+    assert web.get("/api/wishlist").json()["origins"] == [["none", 1]]
+    real, parsed = bdgest.parse, []
+    monkeypatch.setattr(bdgest, "parse", lambda text, kind: (parsed.append(kind), {"lists": [{"origin": "Comics", "items": [{"album_id": number}]}]})[1])
+    with Library.for_settings(settings) as lib:
+        assert wishlist.settle_origins(lib) == 1 and len(parsed) == 1
     got = web.get("/api/wishlist?origin=Comics").json()
     assert got["count"] == 1 and got["items"][0]["origin"] == "Comics"
-
-
-def test_a_stored_top_page_is_parsed_once_and_a_new_page_parses_alone(env, monkeypatch):
-    """Parsing thirty stored pages made the first look at the wishlist wait seconds, and every page stored later made it wait again."""
-    from bdnex.importer import bdgest
-
-    settings, _, _ = env
-    html = open(os.path.join(os.path.dirname(__file__), "..", "bdgest_top_2026_09.html"), encoding="utf-8").read()
-    calls, real = [], bdgest.parse
-    monkeypatch.setattr(bdgest, "parse", lambda text, kind: (calls.append(kind), real(text, kind))[1])
     with Library.for_settings(settings) as lib:
-        lib.cache_put(bdgest.SOURCE, bdgest.KIND, bdgest.month_url(2026, 9), html)
-        first = wishlist.stored_origins(lib)
-        assert first and len(calls) == 1
-        assert wishlist.stored_origins(lib) == first and len(calls) == 1  # (kept)
-        lib.cache_put(bdgest.SOURCE, bdgest.KIND, bdgest.month_url(2026, 10), html)
-        assert wishlist.stored_origins(lib) == first and len(calls) == 2  # (only the new page was parsed)
+        assert wishlist.settle_origins(lib) == 0 and len(parsed) == 1  # (done: the pages are not parsed again)
+    monkeypatch.setattr(bdgest, "parse", real)
+    assert web.get("/api/wishlist?origin=Comics").json()["count"] == 1  # (and it is in the library for good, not worked out per request)
+
+
+def test_settling_the_origins_of_a_library_with_no_wish_is_noted_and_changes_nothing_else(env):
+    settings, _, _ = env
+    with Library.for_settings(settings) as lib:
+        assert wishlist.settle_origins(lib) == 0
+        assert lib.get_meta(wishlist.SETTLED)
 
 
 @pytest.fixture

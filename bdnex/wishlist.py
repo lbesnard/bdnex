@@ -33,7 +33,6 @@ def origin_of(name: Optional[str]) -> Optional[str]:
     return next((o for o in ORIGINS if fold(o) == wanted), None)
 
 
-_STORED: dict[Any, dict[str, str]] = {}  # (library file, a stored Top page, when it was fetched) -> album number on the site -> origin, for that one page
 
 
 def origins_in(page: dict[str, Any]) -> dict[str, str]:
@@ -47,32 +46,43 @@ def origins_in(page: dict[str, Any]) -> dict[str, str]:
     return found
 
 
-def stored_origins(library: Library) -> dict[str, str]:
-    """What every Top 5 page the library keeps says of its albums (offline: the pages were read before), so that the albums wished for before the
-    origin was noted get theirs too. Each page is read and parsed once (a page takes about a tenth of a second; thirty of them made the first look at the
-    wishlist wait seconds): a page stored later is the only one parsed again."""
+SETTLED = "wishlist_origins_settled"  # (meta) set once the old wishes have their origin: see `settle_origins`
+
+
+def _origins_on_stored_pages(library: Library) -> dict[str, str]:
+    """What every Top 5 page the library keeps says of its albums (offline: the pages were read before): album number on the site -> origin."""
     from bdnex.importer import bdgest
 
-    pages = library.conn.execute("SELECT url, fetched FROM source_cache WHERE source = ? AND kind = ? ORDER BY url", (bdgest.SOURCE, bdgest.KIND)).fetchall()
-    path = str(getattr(library, "path", ""))
-    keys = [(path, url, fetched) for url, fetched in pages]
     found: dict[str, str] = {}
-    for key in keys:
-        if key not in _STORED:
-            kind = (bdgest.recognise(key[1]) or {}).get("kind")
-            stored = library.cache_get(bdgest.SOURCE, bdgest.KIND, key[1]) if kind else None
-            one: dict[str, str] = {}
-            if stored is not None:
-                try:
-                    one = origins_in(bdgest.parse(stored.decode("utf-8", errors="replace"), kind))
-                except bdgest.NotATopPage:
-                    pass
-            _STORED[key] = one
-        for album, name in _STORED[key].items():
-            found.setdefault(album, name)
-    for stale in [k for k in _STORED if k not in set(keys)]:  # (a page that changed, or another library: one library at a time is plenty)
-        del _STORED[stale]
+    for (url,) in library.conn.execute("SELECT url FROM source_cache WHERE source = ? AND kind = ? ORDER BY url", (bdgest.SOURCE, bdgest.KIND)).fetchall():
+        kind = (bdgest.recognise(url) or {}).get("kind")
+        stored = library.cache_get(bdgest.SOURCE, bdgest.KIND, url) if kind else None
+        if stored is None:
+            continue
+        try:
+            for album, name in origins_in(bdgest.parse(stored.decode("utf-8", errors="replace"), kind)).items():
+                found.setdefault(album, name)
+        except bdgest.NotATopPage:
+            continue
     return found
+
+
+def settle_origins(library: Library) -> int:
+    """One off: the albums wished for before the origin was noted get it, from the Top 5 pages the library keeps, written as the mark every newer wish has.
+    They used to be worked out from those pages (thirty of them parsed) at every start of the server, which made the first look at the wishlist wait.
+    Done once (``SETTLED``); a wish made later has its origin from the page it was made on. Returns how many wishes got an origin. Needs a library opened to write."""
+    if library.get_meta(SETTLED):
+        return 0
+    conn = library.conn
+    old = conn.execute("SELECT a.id, a.source_id FROM albums a WHERE a.source = 'bedetheque' AND a.id IN (SELECT album_id FROM album_attrs WHERE key = ?) "
+                       "AND a.id NOT IN (SELECT album_id FROM album_attrs WHERE key = ?)", (MARK, ORIGIN_MARK)).fetchall()
+    pages = _origins_on_stored_pages(library) if old else {}  # (the slow part, before the write)
+    found = [(row[0], pages[str(row[1])]) for row in old if str(row[1]) in pages]
+    with library.change():
+        for album_id, name in found:
+            library.set_attr("album", album_id, ORIGIN_MARK, name)
+        library.set_meta(SETTLED)
+    return len(found)
 
 
 def add(library: Library, source, text: str, today: Optional[str] = None, origin: Optional[str] = None) -> dict[str, Any]:
@@ -134,10 +144,6 @@ def _all(library: Library) -> list[dict[str, Any]]:
     uncovered = {r[0] for r in conn.execute("SELECT id FROM albums WHERE cover_url IS NOT NULL AND cover_url != '' AND cover_file IS NULL "
                                             "AND id IN (SELECT album_id FROM album_attrs WHERE key = ?)", (MARK,))}  # its page names a cover that was never downloaded
     origins = {r[0]: r[1] for r in conn.execute("SELECT album_id, value FROM album_attrs WHERE key = ? AND album_id IN (SELECT album_id FROM album_attrs WHERE key = ?)", (ORIGIN_MARK, MARK))}
-    pages = stored_origins(library)  # the albums wished before their origin was noted: the Top pages the library keeps say it
-    for album_id, number in conn.execute("SELECT id, source_id FROM albums WHERE source = 'bedetheque' AND id IN (SELECT album_id FROM album_attrs WHERE key = ?)", (MARK,)):
-        if album_id not in origins and str(number) in pages:
-            origins[album_id] = pages[str(number)]
     genres: dict[int, list[str]] = {}
     for album_id, name in conn.execute("SELECT ag.album_id, g.name FROM album_genres ag JOIN genres g ON g.id = ag.genre_id "
                                        "WHERE ag.album_id IN (SELECT album_id FROM album_attrs WHERE key = ?) ORDER BY g.name", (MARK,)):
