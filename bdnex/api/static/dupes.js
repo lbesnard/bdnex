@@ -122,22 +122,15 @@ async function drawDupes() {
 
   // ---------------------------------------------------------------- the Library's dialogs, on top of this page
   async function follow(id, text) {  // a change queued behind a running task: say where it is, read the card again when it ends
-    for (let waited = 0; waited < 7200; waited += 2) {
-      if (!list.isConnected) return;
-      let job;
-      try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
-      if (job.status === "queued" || job.status === "running") {
-        status.className = "hint warn";
-        status.replaceChildren(job.status === "queued" ? `${text}: waiting for the running task to end, then it is done by itself. ` : `${text}: going on… `, el("a", { href: "#/tasks?job=" + id }, "the queue"));
-        await new Promise(r => setTimeout(r, 2000));
-        continue;
-      }
-      status.className = job.status === "done" ? "hint ok" : "hint warn";
-      status.replaceChildren(job.status === "done" ? `✓ ${text}: done. ` : `${text}: it did not finish (${job.status}). `, el("a", { href: "#/tasks?job=" + id }, "See the task"));
-      if (job.status === "done" && job.result && job.result.job) follow(job.result.job, "Reading the album pages");
-      if (asked) await refreshGroup(asked);
-      return;
-    }
+    const job = await waitForJob(id, { stop: () => !list.isConnected, onLook: now => {
+      status.className = "hint warn";
+      status.replaceChildren(now.status === "queued" ? `${text}: waiting for the running task to end, then it is done by itself. ` : `${text}: going on… `, el("a", { href: "#/tasks?job=" + id }, "the queue"));
+    } });
+    if (!job) return;
+    status.className = job.status === "done" ? "hint ok" : "hint warn";
+    status.replaceChildren(job.status === "done" ? `✓ ${text}: done. ` : `${text}: it did not finish (${job.status}). `, el("a", { href: "#/tasks?job=" + id }, "See the task"));
+    if (job.status === "done" && job.result && job.result.job) follow(job.result.job, "Reading the album pages");
+    if (asked) await refreshGroup(asked);
   }
   const hostState = { items: [], ticked: new Set(), current: null };  // (`items` names the files of the dialog: the files of the group it was opened for)
   const dialogs = libraryDialogs({
@@ -365,17 +358,12 @@ async function drawDupes() {
     state.pending.add(item.key);  // (hidden until its turn has come: see `load`)
     toast(`${what} queued: it is done when the running task ends (see the Tasks page).`);
     await finish(item, `${what} queued behind the running task`);
-    for (let waited = 0; waited < 7200; waited += 2) {
-      let info;
-      try { info = await api(`/api/jobs/${job}`, { params: { after: "0" } }); } catch (e) { state.pending.delete(item.key); return; }
-      if (info.status === "queued" || info.status === "running") { await new Promise(r => setTimeout(r, 2000)); continue; }
-      state.pending.delete(item.key);
-      if (!list.isConnected) return;  // (the page was left)
-      if (info.status === "done") toast(`\u2713 ${what} done.`);
-      else toast(`${what} was not made: ${(info.lines.slice(-1)[0] || info.status)}`);
-      await load(true); refreshBadge();
-      return;
-    }
+    const info = await waitForJob(job);
+    state.pending.delete(item.key);
+    if (!info || !list.isConnected) return;  // (not over, not asked, or the page was left)
+    if (info.status === "done") toast(`\u2713 ${what} done.`);
+    else toast(`${what} was not made: ${(info.lines.slice(-1)[0] || info.status)}`);
+    await load(true); refreshBadge();
   }
   // a decided group leaves the list (the next one comes up); with "show the resolved ones" it stays, marked
   async function finish(item, text) {

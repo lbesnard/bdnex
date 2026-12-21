@@ -752,18 +752,13 @@ async function drawLibrary(params, page = { id: "library" }) {
   // The album pages of a new link are read by a task. When it ends, the page asks again, so the card shows the metadata that came in
   // without a click back on the file (it gives up when you leave the page, or after ten minutes).
   async function followJob(id) {
-    for (let waited = 0; waited < 3600; waited += 2) {  // (a task ahead of it in the queue may run a long time)
-      await new Promise(r => setTimeout(r, 2000));
-      if (!shell || !shell.isConnected) return;  // another page: nothing to refresh here
-      let job;
-      try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
-      if (job.status === "running" || job.status === "queued") continue;
-      try { await reloadAll(); refreshBadge(); } catch (e) { return; }
-      status.className = job.status === "done" ? "hint ok" : "hint warn";
-      status.replaceChildren(job.status === "done" ? "\u2713 The album pages were read: the details are up to date. "
-        : "The task that reads the album pages ended with a problem. ", el("a", { href: "#/tasks?job=" + id }, "See the task"));
-      return;
-    }
+    // (a task ahead of it in the queue may run a long time; another page: nothing to refresh here)
+    const job = await waitForJob(id, { looks: 1800, stop: () => !shell || !shell.isConnected });
+    if (!job) return;
+    try { await reloadAll(); refreshBadge(); } catch (e) { return; }
+    status.className = job.status === "done" ? "hint ok" : "hint warn";
+    status.replaceChildren(job.status === "done" ? "\u2713 The album pages were read: the details are up to date. "
+      : "The task that reads the album pages ended with a problem. ", el("a", { href: "#/tasks?job=" + id }, "See the task"));
   }
   // A change asked while a task runs is queued by the server (it answers `queued: <job>`): it is done when its turn comes, in order. This
   // follows it, says where it is, then draws the Library again with the result.
@@ -778,24 +773,17 @@ async function drawLibrary(params, page = { id: "library" }) {
   }
   async function followOperation(id, text) {
     const link = el("a", { href: "#/tasks?job=" + id }, "the queue");
-    for (let waited = 0; waited < 7200; waited += 2) {
-      if (!shell || !shell.isConnected) return;
-      let job;
-      try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
-      if (job.status === "queued" || job.status === "running") {
-        status.className = "hint warn";
-        status.replaceChildren(job.status === "queued" ? `${text}: waiting for the running task to end, then it is done by itself. ` : `${text}: going on… `, link);
-        await new Promise(r => setTimeout(r, 2000));
-        continue;
-      }
-      try { await reloadAll(); refreshBadge(); } catch (e) { return; }
-      const r = job.result || {};
-      status.className = job.status === "done" ? "hint ok" : "hint warn";
-      status.replaceChildren(job.status === "done" ? `\u2713 ${text}: done${r.linked != null ? ` (${r.linked} linked)` : r.changed != null ? ` (${r.changed} album(s) changed)` : r.done != null ? ` (${r.done})` : ""}. `
-        : `${text}: it did not finish (${job.status}). `, el("a", { href: "#/tasks?job=" + id }, "See the task"));
-      if (job.status === "done" && r.job) followJob(r.job);  // the pages of the new albums are read by a task: refresh again when it ends
-      return;
-    }
+    const job = await waitForJob(id, { stop: () => !shell || !shell.isConnected, onLook: now => {
+      status.className = "hint warn";
+      status.replaceChildren(now.status === "queued" ? `${text}: waiting for the running task to end, then it is done by itself. ` : `${text}: going on… `, link);
+    } });
+    if (!job) return;
+    try { await reloadAll(); refreshBadge(); } catch (e) { return; }
+    const r = job.result || {};
+    status.className = job.status === "done" ? "hint ok" : "hint warn";
+    status.replaceChildren(job.status === "done" ? `\u2713 ${text}: done${r.linked != null ? ` (${r.linked} linked)` : r.changed != null ? ` (${r.changed} album(s) changed)` : r.done != null ? ` (${r.done})` : ""}. `
+      : `${text}: it did not finish (${job.status}). `, el("a", { href: "#/tasks?job=" + id }, "See the task"));
+    if (job.status === "done" && r.job) followJob(r.job);  // the pages of the new albums are read by a task: refresh again when it ends
   }
   // A task started from the window of an action ended (a move, a write…): the list and the counts are read again, and a file that left the list is no longer ticked.
   const MOVES = ["write", "move", "convert", "repair"];
