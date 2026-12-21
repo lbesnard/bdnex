@@ -36,16 +36,10 @@ class AllFailed(Exception):
         self.problems = problems
 
 
-_REAL_SLEEP = time.sleep
-
-
-def _wait(seconds: float, stopped: Optional[threading.Event]) -> bool:
-    """Rest ``seconds``; True when the import was stopped meanwhile. The wait ends at once on a stop; a ``time.sleep`` that was replaced (the tests
-    do, so that no test waits) is the one that is called, as it always was."""
-    if stopped is None or time.sleep is not _REAL_SLEEP:
-        time.sleep(seconds)
-        return bool(stopped is not None and stopped.is_set())
-    return stopped.wait(seconds)
+def polite_pause(seconds: float, stopped: Optional[threading.Event] = None) -> bool:
+    """Rest ``seconds``; True when the import was stopped meanwhile (the wait ends at once on a stop). The one polite pause of a request: a test that must
+    not wait replaces ``bdnex.scheduler.polite_pause`` (callers look it up here at each call), never ``time.sleep``."""
+    return (stopped if stopped is not None else threading.Event()).wait(seconds)
 
 
 class Scheduler:
@@ -121,7 +115,7 @@ class Scheduler:
             tried.append(egress)
             made = False
             try:
-                if rest and _wait(rest, stopped):
+                if rest and polite_pause(rest, stopped):
                     raise FetchStopped("the import was stopped")
                 started, made = time.monotonic(), True
                 content = send(egress)
