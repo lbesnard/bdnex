@@ -120,6 +120,7 @@ def import_env(tmp_path, monkeypatch, make_cbz):
     monkeypatch.setattr(Bedetheque, "album_info", lambda self, url, recache=False: original(self, ALBUM_URL, recache))
     monkeypatch.setattr("bdnex.importer.bedetheque.bedetheque.uniform", lambda a, b: 0)
     monkeypatch.setattr("time.sleep", lambda s: None)
+    monkeypatch.setattr("bdnex.scheduler.polite_pause", lambda s, stopped=None: False)  # (the polite pause of a request)
     from bdnex.ui import init_cmd
     assert init_cmd.run([], out=io.StringIO(), bar_stream=io.StringIO()) == 0  # the album list, as `bdnex init`
     path = make_cbz("Nains - T01 - Redwin de la forge.cbz")

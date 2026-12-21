@@ -75,6 +75,7 @@ def cli(tmp_path, monkeypatch, make_cbz):
     monkeypatch.setattr(Bedetheque, "album_info", lambda self, url, recache=False, **more: original(self, ALBUM_URL, recache, **more))
     monkeypatch.setattr("bdnex.importer.bedetheque.bedetheque.uniform", lambda a, b: 0)
     monkeypatch.setattr("time.sleep", lambda s: None)
+    monkeypatch.setattr("bdnex.scheduler.polite_pause", lambda s, stopped=None: False)  # (the polite pause of a request)
     return web, tmp_path / "lib.sqlite", make_cbz
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
 from typing import Any, Optional
@@ -267,7 +268,7 @@ def parse_scope(scope: str, home: str = "") -> Optional[str]:
         return None
     if scope == "to check":
         return f"to check|{home}"  # (the holding folder's files: what waits for the user's check)
-    if __import__("re").fullmatch(r"run:\d+(\.\d+)?:\d+(\.\d+)?", scope):
+    if re.fullmatch(r"run:\d+(\.\d+)?:\d+(\.\d+)?", scope):
         return f"{scope}|{home}" if home else scope  # (one run of the watch: the Imports page's click on a run; what it put in the holding folder is part of it)
     if scope not in browse.ADDED_SQL:
         raise HTTPException(400, f"scope is one of: to check, {', '.join(browse.ADDED_SQL)}, any time")

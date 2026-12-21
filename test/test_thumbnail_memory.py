@@ -53,3 +53,27 @@ def test_many_thumbnails_leave_the_memory_as_it_was():
         filecovers.scaled(kept, 200)
     grown = anon_mb() - before
     assert grown < 30, f"the memory grew by {grown} MB over 120 thumbnails"  # (the leak was 0.7 MB each: about 90 MB)
+
+
+def test_a_trim_asked_too_soon_is_made_once_when_the_second_is_over(monkeypatch):
+    """The last of a burst of requests is never left out: one timer settles it, and a second early request does not start another."""
+    from bdnex import formatting
+
+    made, timers = [], []
+
+    class Timer:
+        def __init__(self, seconds, function):
+            self.seconds, self.function, self.daemon, self.name = seconds, function, False, ""
+            timers.append(self)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(formatting, "_malloc_trim", lambda: made.append(1) or True)
+    monkeypatch.setattr("threading.Timer", Timer)
+    monkeypatch.setattr(formatting, "_LATER", None)
+    formatting.trim_heap(force=True)
+    assert formatting.trim_heap() is False and formatting.trim_heap() is False
+    assert len(timers) == 1 and timers[0].daemon and made == [1]
+    timers[0].function()  # (the second is over)
+    assert made == [1, 1] and formatting._LATER is None

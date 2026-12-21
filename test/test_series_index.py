@@ -69,6 +69,7 @@ def test_init_reads_the_index_and_can_skip_it(tmp_path, monkeypatch):
     monkeypatch.setattr(plugin, "build_fetcher", lambda settings: web)
     monkeypatch.setattr("bdnex.importer.bedetheque.bedetheque.uniform", lambda a, b: 0)
     monkeypatch.setattr("time.sleep", lambda s: None)
+    monkeypatch.setattr("bdnex.scheduler.polite_pause", lambda s, stopped=None: False)  # (the polite pause of a request)
     from bdnex.ui import init_cmd
 
     out = io.StringIO()

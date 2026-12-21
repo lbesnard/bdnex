@@ -34,6 +34,19 @@ def test_back_closes_the_popup_and_the_address_goes_back_to_the_page_it_was_open
     assert page.errors == []
 
 
+def test_addressback_waits_for_the_address_to_leave_the_album_and_never_longer_than_a_second(show):
+    """A page that redraws after the popup closed waits for the browser's own `hashchange`, not for a polled clock."""
+    page = show("#/series")
+    page.wait("document.querySelector('#view h1, #view h2')")
+    page.run("location.hash = '#/albums/2';")
+    page.wait(OPEN)
+    page.run("window.__waited = null; const t = performance.now(); skipRoute = true; history.back(); addressBack().then(() => { window.__waited = [location.hash, performance.now() - t]; });")
+    page.wait("window.__waited !== null")
+    assert page.run("return window.__waited;")[0] == "#/series" and page.run("return window.__waited;")[1] < 900  # (the event, not the limit)
+    page.run("window.__waited = null; const t = performance.now(); addressBack().then(() => { window.__waited = performance.now() - t; });")  # (already elsewhere: at once)
+    page.wait("window.__waited !== null && window.__waited < 50")
+
+
 def test_the_form_clears_a_field_and_a_second_press_keeps_it(show):
     page = show("#/albums/1")
     page.wait(OPEN)

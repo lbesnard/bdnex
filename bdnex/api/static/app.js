@@ -1057,18 +1057,32 @@ function editForm(a, dialog, note, fileId) {
       el("button", { class: "primary", type: "submit" }, "Save"), el("button", { type: "button", onclick: () => albumDialog(a.id) }, "Cancel")));
 }
 
+// Waits for a task to end, the one place that does (a change the server queued behind a running task, a task the page started and follows): it looks at the task
+// every `every` ms (a number, or a function of how many looks were made) up to `looks` times, and `onLook(job)` sees each look while it goes. `stop()` true
+// (the page or dialog was left) gives up. `fail` says what a look the server does not answer does: "stop" (the wait ends), "retry" or "throw".
+// Gives the ended task (any status but queued and running), or null when it gave up, could not ask, or the task was not over in time.
+async function waitForJob(id, { every = 2000, looks = 3600, onLook = null, stop = null, fail = "stop" } = {}) {
+  for (let n = 0; n < looks; n++) {
+    if (stop && stop()) return null;
+    let job = null;
+    try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) {
+      if (fail === "throw") throw e;
+      if (fail === "stop") return null;
+    }
+    if (job && job.status !== "queued" && job.status !== "running") return job;
+    if (job && onLook) onLook(job);
+    await new Promise(r => setTimeout(r, typeof every === "function" ? every(n) : every));
+  }
+  return null;
+}
 // What was asked of the people page is done at once, or (a task is running) behind the task: then the page waits for it to end.
 async function afterChange(done, what, redraw) {
   if (!done.queued) { toast(what + " The files keep their old tags until you write them (Tasks page).", false); refreshBadge(); redraw(); return; }
   toast("A task is running: the change waits for it.");
-  for (let i = 0; i < 600; i++) {
-    await new Promise(r => setTimeout(r, 1000));
-    const job = await api("/api/jobs/" + done.queued);
-    if (job.status === "done" || job.status === "failed" || job.status === "cancelled") {
-      if (job.status !== "done") { alert((job.lines || []).slice(-3).join("\n") || "The change could not be made."); return; }
-      toast(what + " The files keep their old tags until you write them (Tasks page).", false); refreshBadge(); redraw(); return;
-    }
-  }
+  const job = await waitForJob(done.queued, { every: 1000, looks: 600, fail: "throw" });
+  if (!job) return;
+  if (job.status !== "done") { alert((job.lines || []).slice(-3).join("\n") || "The change could not be made."); return; }
+  toast(what + " The files keep their old tags until you write them (Tasks page).", false); refreshBadge(); redraw();
 }
 
 function renameDialog(person, redraw) {
@@ -1182,8 +1196,14 @@ let albumPushed = false;   // the popup added a history entry (so closing it mus
 let skipRoute = false;     // the next `hashchange` is our own `history.back()`: the page is already as it should be
 // After the popup closed, its `history.back()` lands a moment later: redraw the page behind it only once the address is that page's again
 // (route() at once would read `#/albums/<id>` and open the Library instead).
-async function addressBack() {
-  for (let i = 0; i < 50 && location.hash.startsWith("#/albums/"); i++) await new Promise(r => setTimeout(r, 20));
+function addressBack() {  // (the browser says when the address changed: `hashchange`; one second at most, then the page goes on all the same)
+  if (!location.hash.startsWith("#/albums/")) return Promise.resolve();
+  return new Promise(done => {
+    const end = () => { clearTimeout(limit); window.removeEventListener("hashchange", changed); done(); };
+    const changed = () => { if (!location.hash.startsWith("#/albums/")) end(); };
+    const limit = setTimeout(end, 1000);
+    window.addEventListener("hashchange", changed);
+  });
 }
 function albumAddress(id, dialog) {
   const mine = `#/albums/${id}`;
@@ -1707,13 +1727,13 @@ function firstRun() {
     let job;
     try { job = await api("/api/jobs", { method: "POST", body: step.job }); } catch (e) { status.textContent = e.message; body.append(el("div", { class: "row ask-actions" }, el("button", { type: "button", onclick: next }, "Skip"))); return; }
     const tick = async () => {
-      if (!dialog.isConnected) return;  // closed: the job goes on without it
-      let now;
-      try { now = await api(`/api/jobs/${job.id}`, { params: { after: 0 } }); } catch (e) { setTimeout(tick, 2000); return; }
-      const progress = jobProgress(now);
-      if (progress.percent === null) bar.removeAttribute("value"); else bar.value = progress.percent;
-      said.textContent = now.status === "queued" ? "Waiting for the task that is running…" : progress.text || "Working…";
-      if (now.status === "queued" || now.status === "running") { setTimeout(tick, 1000); return; }
+      const show = now => {
+        const progress = jobProgress(now);
+        if (progress.percent === null) bar.removeAttribute("value"); else bar.value = progress.percent;
+        said.textContent = now.status === "queued" ? "Waiting for the task that is running…" : progress.text || "Working…";
+      };
+      const now = await waitForJob(job.id, { every: 1000, looks: Infinity, onLook: show, fail: "retry", stop: () => !dialog.isConnected });  // (closed: the job goes on without it)
+      if (!now) return;
       if (now.status === "done") { bar.value = 100; setTimeout(next, 600); return; }
       status.replaceChildren(`It ${now.status === "cancelled" ? "was cancelled" : "failed"}: `, el("a", { href: "#/tasks?job=" + job.id, onclick: () => dialog.close() }, "see the output"), ".");
       body.append(el("div", { class: "row ask-actions" }, el("button", { type: "button", onclick: next }, "Skip this step")));
@@ -1765,16 +1785,14 @@ function toast(text, undoable) {
 // status line; this is for the rest, so a queued change is never taken for a done one.
 async function followQueued(id, text, then) {
   toast(`A task is running: ${text} waits its turn and is done when it ends (see the Tasks page).`);
-  for (let waited = 0; waited < 7200; waited += 2) {
-    let job;
-    try { job = await api(`/api/jobs/${id}`, { params: { after: "0" } }); } catch (e) { return; }
-    if (job.status === "queued" || job.status === "running") { await new Promise(r => setTimeout(r, 2000)); continue; }
+  const job = await waitForJob(id);
+  if (!job) return;
+  {
     const r = job.result || {}, last = String((job.lines || []).slice(-1)[0] || "");
     toast(job.status === "done" ? `✓ ${text}: done` + (r.left_count ? `; ${r.left_count} left: ${(r.left || []).slice(0, 3).join("; ")}` : "") + (r.problems && r.problems.length ? `; ${r.problems.join("; ")}` : "")
       : `${text}: it did not finish (${job.status})${last ? ": " + last : ""}`);
     refreshBadge();
     if (then) await then(job);
-    return;
   }
 }
 // A call whose failure nobody caught must not vanish (a button that looks dead): the message is shown.
@@ -1868,19 +1886,15 @@ async function backupNow() {
   let job;
   try { job = await api("/api/jobs", { method: "POST", body: { command: "backup", queue: true, preview: false } }); } catch (e) { setBackup("failed", e.message); alert(e.message); return; }
   setBackup("running");
-  for (let waited = 0; waited < 1800; waited += 1) {  // a copy of a big library takes a minute or two: looked at every second at first, then every three
-    await new Promise(r => setTimeout(r, waited < 15 ? 1000 : 3000));
-    let now;
-    try { now = await api(`/api/jobs/${job.id}`); } catch (e) { setBackup("idle"); return; }
-    if (now.status === "queued" || now.status === "running") continue;
+  {
+    const now = await waitForJob(job.id, { every: n => n < 15 ? 1000 : 3000, looks: 1800 });  // a copy of a big library takes a minute or two: looked at every second at first, then every three
+    if (!now) { setBackup("idle"); return; }
     const said = (now.lines || []).map(l => String(l).replace(/\x1b\[[0-9;]*m/g, "").trim()).filter(Boolean).pop();  // what `bdnex backup` said: the copy made, or why none
     const text = (said || "").replace(/^\S+\s+/, "").replace(/^done\s+/, "Copy made: ").replace(/\s*\[[a-z ]+\]\s*$/, "");  // (without its leading mark and the reason in brackets)
     toast(now.status === "done" ? (said || "Backup done.") : `The backup did not finish (${now.status}): ${said || "see the Tasks page"}.`);
     setBackup(now.status === "done" ? "done" : "failed", text);
     loadCopies();
-    return;
   }
-  setBackup("idle");
 }
 async function restoreBackup(name, label) {
   if (!name || !canChange()) return;
@@ -1889,16 +1903,13 @@ async function restoreBackup(name, label) {
   let job;
   try { job = await api("/api/jobs", { method: "POST", body: { command: "restore", backup: name, queue: true, preview: false } }); } catch (e) { alert(e.message); return; }
   toast("Restoring the copy… (it waits for the tasks that are running)");
-  for (;;) {
-    await new Promise(r => setTimeout(r, 1500));
-    let now;
-    try { now = await api(`/api/jobs/${job.id}`); } catch (e) { alert("The restore could not be followed: see the Tasks page."); return; }
-    if (now.status === "queued" || now.status === "running") continue;
+  {
+    const now = await waitForJob(job.id, { every: 1500, looks: Infinity });
+    if (!now) { alert("The restore could not be followed: see the Tasks page."); return; }
     const said = (now.lines || []).map(l => String(l).replace(/\x1b\[[0-9;]*m/g, "").trim()).filter(Boolean).pop();
     if (now.status !== "done") { alert(`The restore did not finish: ${said || "see the Tasks page"}`); return; }
     alert(said || "The library was restored.");
     location.reload();  // everything on the page was read from the library as it was
-    return;
   }
 }
 // a menu left open closes when you press elsewhere

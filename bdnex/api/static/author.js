@@ -25,13 +25,9 @@
     // Start the task that reads a page and wait for it: ``{status, output, id}`` (a task ahead of it in the queue may run a while).
     async function runTask(extra) {
       const job = await api("/api/jobs", { method: "POST", body: { command: "author-read", preview: false, queue: true, person: personId, ...extra } });
-      for (let waited = 0; waited < 900; waited++) {
-        await new Promise(r => setTimeout(r, 1000));
-        if (!dialog.open) return null;
-        const state = await api(`/api/jobs/${job.id}`, { params: { after: "0" } });
-        if (state.status !== "running" && state.status !== "queued") return { status: state.status, output: state.output || [], id: job.id };
-      }
-      return { status: "timeout", output: [], id: job.id };
+      const state = await waitForJob(job.id, { every: 1000, looks: 900, fail: "throw", stop: () => !dialog.open });
+      if (!state) return dialog.open ? { status: "timeout", output: [], id: job.id } : null;
+      return { status: state.status, output: state.output || [], id: job.id };
     }
 
     // The volumes of a series with no row in the library (a series you lack, a one-shot, one whose page was not read): from its page on the site, read

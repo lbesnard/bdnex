@@ -2,6 +2,7 @@
 
 import io
 import os
+import time
 
 import pytest
 import yaml
@@ -333,7 +334,7 @@ def test_the_files_list_and_its_filters_can_be_limited_to_a_window_and_a_run_lis
         lib.log_import(str(tmp_path / "x" / "stuck.cbz"), "skipped")
     from bdnex.api import imports_api
 
-    fake = type("J", (), {"started": time.time() - 30, "finished": time.time() + 5, "lines": ["\x1b[31mstuck.cbz: no album found\x1b[0m", "See everything with `bdnex ls --long`", "Error: boom"]})()
+    fake = type("J", (), {"started": time.time() - 30, "finished": time.time() + 5, "files": [], "lines": ["\x1b[31mstuck.cbz: no album found\x1b[0m", "See everything with `bdnex ls --long`", "Error: boom"]})()
     assert imports_api._summaries(settings, [type("R", (), {"id": 7, "started": fake.started, "finished": fake.finished})()]) == {7: {"imported": 1, "skipped": 1}}
     items = imports_api._run_items(settings, fake)
     assert [(i["name"], i["outcome"]) for i in items] == [(os.path.basename(book), "imported"), ("stuck.cbz", "skipped")]
@@ -391,22 +392,52 @@ def test_the_scope_accepts_a_run_and_nothing_else(env, tmp_path):
     assert web.get("/api/browse/files", params={"scope": "run:1;drop:2"}).status_code == 400
 
 
-def test_a_run_lists_every_file_its_output_names_not_only_what_was_logged(env, tmp_path):
+def test_a_run_lists_every_file_it_says_as_data_not_only_what_was_logged(env, tmp_path):
     """A file skipped or found in the library at an earlier run is remembered, not logged again: the run still looked at it, and the page shows all of them."""
-    from bdnex.api.imports_api import _from_output, _summaries
+    from bdnex.api.imports_api import _run_items, _summaries
 
-    text = ["== Result ==", "● skipped  1 file(s)", "    a/one.cbz", "    · skipped earlier; moved to the holding folder: /c/_unsorted/inbox/one.cbz",
-            "", "● duplicate  1 file(s) - already in the library (the identical file): left in its folder", "    two.cbz", "", "● complete  1 file(s)", "    three.cbz (96%)", "    -> Nains T3 Le trésor", "",
-            "See everything that was recorded with `bdnex ls --long`.", "3 file(s): 1 complete, 1 skipped, 1 duplicate"]
-    items = _from_output(text)
-    assert [(i["name"], i["outcome"]) for i in items] == [("one.cbz", "skipped"), ("two.cbz", "duplicate"), ("three.cbz", "imported")]
-    assert items[0]["why"].startswith("skipped earlier") and items[1]["why"].startswith("already in the library") and items[2]["album"] == "Nains T3 Le trésor" and items[2]["score"] == 96.0
-    assert items[2]["why"] == ""  # (the closing lines are not a file's reason)
+    files = [{"name": "one.cbz", "outcome": "skipped", "score": None, "why": "skipped earlier; moved to the holding folder", "album": None},
+             {"name": "two.cbz", "outcome": "duplicate", "score": None, "why": "already in the library (the identical file)", "album": None},
+             {"name": "three.cbz", "outcome": "imported", "score": 96.0, "why": "", "album": "Nains T3 Le trésor"},
+             {"name": "four.cbz", "outcome": "already", "score": None, "why": "not fetched yet", "album": None}]
 
     class Job:
-        id, lines = 7, text
+        id, lines = 7, ["(what it printed for a person)"]
+    Job.files = files
     settings, book, album = env
-    assert _summaries(settings, [Job()]) == {7: {"skipped": 1, "duplicate": 1, "imported": 1}}
+    assert _run_items(settings, Job()) == files
+    assert _summaries(settings, [Job()]) == {7: {"skipped": 1, "duplicate": 1, "imported": 1}}  # (`already` is not a thing a run did)
+
+
+def test_a_run_of_an_older_bdnex_has_only_the_import_log_to_go_by(env, tmp_path):
+    from bdnex.api.imports_api import _run_items
+    from bdnex.library import Library
+
+    settings, book, album = env
+    with Library.for_settings(settings) as lib:
+        lib.log_import(str(tmp_path / "old.cbz"), "skipped", 71, note="best guess scored 71")
+
+    class Job:
+        id, lines, files, started, finished = 3, ["● skipped  1 file(s)", "    old.cbz"], [], time.time() - 5, time.time() + 5
+    assert [(i["name"], i["outcome"]) for i in _run_items(settings, Job())] == [("old.cbz", "skipped")]
+
+
+def test_the_files_of_a_run_are_kept_in_the_history_and_survive_a_restart(env, tmp_path):
+    from bdnex.api import jobs
+    from bdnex.library.task_history import TaskHistory
+
+    settings, book, album = env
+    history = TaskHistory(tmp_path / "t.sqlite")
+    files = [{"name": "a.cbz", "outcome": "rejected", "score": None, "why": "not a CBZ, CBR or PDF file", "album": None}]
+    history.save({"id": 1, "command": "import", "label": "x", "argv": [], "status": "done", "started": 1.0, "finished": 2.0, "exit_code": 0, "lines": ["hi"], "files": files})
+    history.save({"id": 2, "command": "import", "label": "y", "argv": [], "status": "done", "started": 1.0, "finished": 2.0, "exit_code": 0, "lines": ["hi"]})  # (no files)
+    assert history.get(1)["files"] == files and history.get(2)["files"] == [] and history.page()[0]["files"] == []
+    import sqlite3
+    with sqlite3.connect(tmp_path / "t.sqlite") as conn:  # a history made before the column existed is brought up to date, and what it holds stays
+        conn.execute("ALTER TABLE runs DROP COLUMN files")
+    older = TaskHistory(tmp_path / "t.sqlite")
+    assert older.get(1)["lines"] == ["hi"] and older.get(1)["files"] == []
+    assert jobs.Job(5, "import", "x", [], files=files).files == files
 
 
 def test_files_found_in_the_library_can_be_trashed_from_the_imports_page(env, tmp_path):
@@ -503,13 +534,41 @@ def test_the_history_looks_a_file_up_in_the_import_log_with_its_reason(env, tmp_
     assert len(web.get("/api/imports/history").json()["items"]) == 2 and web.get("/api/imports/history", params={"q": "%"}).json()["items"] == []  # (a wildcard is not one)
 
 
-def test_a_file_a_run_refused_as_damaged_is_listed_as_rejected_not_failed():
-    from bdnex.api.imports_api import _from_output
+def test_the_import_says_what_became_of_each_file_as_data_for_the_page(tmp_path, monkeypatch):
+    """The page's list of a run is not read back from the lines the command printed: the command hands it the files (`out.record_files`)."""
+    from bdnex.importer.session_types import ImportReport, ImportResult
 
-    text = ["● failed  2 file(s)", "    broken.cbz", "    · not a CBZ, CBR or PDF file", "    site.cbz", "    · timeout after 30 s"]
-    assert [(i["name"], i["outcome"]) for i in _from_output(text)] == [("broken.cbz", "rejected"), ("site.cbz", "failed")]
-    shared = ["● failed  1 file(s) - not a CBZ, CBR or PDF file", "    only.cbz"]
-    assert [i["outcome"] for i in _from_output(shared)] == ["rejected"]
+    conf = tmp_path / "c.yaml"
+    conf.write_text(yaml.safe_dump({"config_version": 2, "collection_path": str(tmp_path / "comics"), "library": str(tmp_path / "l.sqlite")}))
+    monkeypatch.setenv("BDNEX_CONFIG", str(conf))
+    (tmp_path / "comics").mkdir()
+    from bdnex.library import Library
+    with Library.for_settings(build_settings(yaml.safe_load(conf.read_text()))[0]):
+        pass
+    results = [ImportResult("/x/broken.cbz", "failed", note="not a CBZ, CBR or PDF file", rejected=True), ImportResult("/x/site.cbz", "failed", note="timeout after 30 s"),
+               ImportResult("/x/new.cbz", "pretend", score=95.6), ImportResult("/x/done.cbz", "tagged", score=96.2), ImportResult("/x/old.cbz", "already", note="already imported"),
+               ImportResult("/x/part.cbz", "partial", score=88.0, note="not fetched yet")]
+
+    class Session:
+        def __init__(self, *a, **k):
+            pass
+
+        def run(self, paths):
+            return ImportReport(results=results)
+
+    class Out(io.StringIO):
+        def record_files(self, items):
+            self.items = items
+
+    monkeypatch.setattr(import_cmd, "ImportSession", Session)
+    monkeypatch.setattr(import_cmd, "ensure_album_list", lambda *a, **k: True)
+    monkeypatch.setattr(import_cmd, "create_source", lambda *a, **k: type("S", (), {"name": "bedetheque", "is_ready": lambda s: True})())
+    out = Out()
+    import_cmd.run(["-n", "--unattended", str(tmp_path / "comics")], out=out)
+    got = {i["name"]: (i["outcome"], i["score"], i["why"]) for i in out.items}
+    assert got == {"broken.cbz": ("rejected", None, "not a CBZ, CBR or PDF file"), "site.cbz": ("failed", None, "timeout after 30 s"), "new.cbz": ("pretend", 96.0, ""),
+                   "done.cbz": ("imported", 96.0, ""), "part.cbz": ("partial", 88.0, "not fetched yet")}  # (`already` is listed only where the command prints it, as before)
+    assert "broken.cbz" in out.getvalue()  # and it still says it to a person
 
 
 def test_ticked_trash_entries_are_deleted_for_good_and_the_others_stay(env, tmp_path):

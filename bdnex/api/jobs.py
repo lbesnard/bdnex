@@ -390,6 +390,7 @@ class Job:
     exit_code: Optional[int] = None
     lines: list[str] = field(default_factory=list)
     dropped: int = 0                 # lines forgotten once MAX_LINES were kept
+    files: list[dict] = field(default_factory=list)  # what the command says of each file it dealt with, as data (`_Log.record_files`; an import's outcomes): the page reads this, never the text above
     thread_id: Optional[int] = None
     finishing: bool = False          # the run is over and its thread is putting things away: a cancel can no longer be let in
     interactive: bool = False        # questions are asked on the page (else the run never asks)
@@ -453,6 +454,12 @@ class _Log(io.TextIOBase):
 
     def isatty(self) -> bool:
         return False
+
+    def record_files(self, items: list[dict]) -> None:
+        """A command that knows what became of each file says it here, as data (``name``, ``outcome``, ``score``, ``why``, ``album``): the page's list of a run
+        reads these, not the lines the command printed for a person."""
+        with self.lock:
+            self.job.files = list(items)
 
     def write(self, text: str) -> int:
         with self.lock:
@@ -524,7 +531,7 @@ class JobManager:
     @staticmethod
     def _job_of(record: dict) -> Job:
         return Job(record["id"], record["command"], record["label"], record["argv"], status=record["status"],
-                   started=record["started"], finished=record["finished"], exit_code=record["exit_code"], lines=record["lines"])
+                   started=record["started"], finished=record["finished"], exit_code=record["exit_code"], lines=record["lines"], files=record.get("files") or [])
 
     def _save(self, job: Job) -> None:
         if self.history is None:
@@ -532,7 +539,7 @@ class JobManager:
         try:
             with self._lock:
                 record = {"id": job.id, "command": job.command, "label": job.label, "argv": job.argv, "status": job.status,
-                          "started": job.started, "finished": job.finished, "exit_code": job.exit_code, "lines": list(job.lines)}
+                          "started": job.started, "finished": job.finished, "exit_code": job.exit_code, "lines": list(job.lines), "files": list(job.files)}
             self.history.save(record)
         except (sqlite3.Error, OSError):
             pass  # the history is a convenience: never a reason for a job to fail

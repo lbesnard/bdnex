@@ -264,6 +264,7 @@ def test_a_series_page_that_is_not_stored_is_fetched_with_the_real_fetcher(tmp_p
     monkeypatch.setattr(plugin, "uses_saved_pages", lambda settings: False, raising=False)
     monkeypatch.setattr("bdnex.importer.bedetheque.bedetheque.uniform", lambda a, b: 0)
     monkeypatch.setattr("time.sleep", lambda s: None)
+    monkeypatch.setattr("bdnex.scheduler.polite_pause", lambda s, stopped=None: False)  # (the polite pause of a request)
     with Library(tmp_path / "lib.sqlite"):
         pass
     settings = _load().settings

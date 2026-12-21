@@ -346,6 +346,7 @@ def test_a_file_rejected_as_damaged_is_not_read_again_until_it_changes(env, tmp_
         source.prepare()
         first = ImportSession(lib, source=source, settings=on, park=True, steps={"match"}).run([str(inbox)])
         assert [r.outcome for r in first.results] == ["failed"] and junk.exists()
+        assert first.results[0].rejected  # (said by the import itself: the page does not guess it from the reason's words)
         last = lib.last_import(str(junk))
         assert last["outcome"] == "rejected" and "not a CBZ" in last["note"]
         again = ImportSession(lib, source=source, settings=on, park=True, steps={"match"}).run([str(inbox)])
