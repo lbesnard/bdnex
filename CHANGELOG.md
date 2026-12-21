@@ -24,6 +24,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- Web page: the **Files** page is gone from the menu (the Library lists the same files, with their cards and actions). The Overview's *files* and *files without an album* tiles open the Library, and an old `#/files` link redirects there.
 - Web page: the server compresses its answers (the Library's folder tree of a big library went from 1.7 MB to 150 KB), so the pages load faster over a slow or busy network, and a connection that drops no longer cuts a huge answer half way. Pictures and comic files are sent as they are.
 - Web page: an album opened from a link or the search box's suggestions (`#/albums/12`) shows its popup at once. It used to wait until the whole Library behind it (folder tree, filters, files) was drawn.
 - Web page: on a phone the search box's suggestions use the width of the screen, under the top bar (they ran off the left edge).

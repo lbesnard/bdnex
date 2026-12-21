@@ -338,11 +338,11 @@ const VIEWS = {
         el("p", { class: "hint" }, o.album_list ? "Your library has no file yet." : "The album list is not downloaded yet.") ),
         el("button", { type: "button", class: "primary", onclick: firstRun }, "Set up your library…")) : null,
       el("div", { class: "tiles" },
-        tile(o.albums, "albums", "#/library"), tile(o.series, "series", "#/series"), tile(o.files, "files", "#/files"),
+        tile(o.albums, "albums", "#/library"), tile(o.series, "series", "#/series"), tile(o.files, "files", "#/library"),
         tile(o.oneshots, "one-shots", "#/library?facet=Kind%3Aoneshot"),
         tile(o.review, "to review", "#/review", true), tile(o.corrupted, "damaged files", "#/library?facet=Other%3Adamaged", true),
         ...(o.to_check != null ? [tile(o.to_check, "folders to check", "#/library?check=1", true)] : []),
-        tile(o.untagged, "files without an album", "#/files", true), tile(o.partial, "albums to fetch", "#/tasks", true)),
+        tile(o.untagged, "files without an album", "#/library?facet=Link%3Ano%20album", true), tile(o.partial, "albums to fetch", "#/tasks", true)),
       el("div", { class: "cols" },
         el("div", { class: "panel" }, el("h3", {}, "Files by format"), bars(o.formats)),
         el("div", { class: "panel" }, el("h3", {}, "Albums by decade"), Object.keys(o.decades).length ? bars(o.decades) : el("p", { class: "hint" }, "No year known yet."))),
@@ -721,31 +721,6 @@ const VIEWS = {
       live.length ? el("div", { class: "panel task-step" }, el("h2", {}, "Running now"), ...live.map(j => runLine(j))) : null,
       filesPanel, tasksPanel,
       el("h2", {}, "Earlier runs"), el("div", { class: "panel" }, history.items.length ? runList(history, j => runLine(j)) : el("span", { class: "hint" }, "Nothing has run yet.")));
-  } },
-  files: { name: "Files", icon: "▤", async draw(q = "", offset = 0) {
-    const mine = ++drawToken;
-    const data = await api("/api/files", { params: { q, limit: 100, offset } });
-    if (mine !== drawToken) return;
-    const again = () => VIEWS.files.draw(q, offset);
-    const post = async (f, what, body) => { try { const r = await api(`/api/files/${f.file_id}/${what}`, { method: "POST", body: body || {} }); if (r.note) alert(r.note); again(); } catch (e) { alert(e.message); return false; } };
-    const run = (command, f, extra) => startJob(command, { query: [`fileid:${f.file_id}`], preview: false, interactive: true, ...extra });
-    const actions = f => !canChange() ? "" : el("details", { class: "acts" }, el("summary", {}, "Actions"), el("div", { class: "menu" },
-      f.id ? el("button", { onclick: () => albumDialog(f.id) }, "Album") : null,
-      f.id ? el("button", { onclick: () => run("write", f) }, "Write tags") : null,
-      f.id ? el("button", { onclick: () => run("move", f) }, "Move into place") : null,
-      f.corrupted ? el("button", { onclick: () => run("repair", f) }, "Repair") : null,
-      el("button", { title: "Choose its album again", onclick: () => startJob("import", { paths: [f.path], steps: ["match"], force: true, files: "no_move", preview: false, interactive: true }) }, "Rematch"),
-      f.id ? el("button", { onclick: () => post(f, "spare", { spare: !f.spare }) }, f.spare ? "Not a spare version" : "Mark as spare version") : null,
-      f.id ? el("button", { onclick: async () => (await askYes(`Forget which album ${f.path} belongs to?`, "Unlink", true)) && post(f, "unlink") }, "Unlink from its album") : null,
-      el("button", { class: "danger", onclick: async () => (await askYes(`Move ${f.path} to the trash? (Restore it from the Trash page.)`, "Move to the trash", true)) && post(f, "trash", { reason: "moved to the trash from the Files page" }) }, "Move to the trash")));
-    const rows = data.items.map(f => el("tr", {}, el("td", {}, f.path), el("td", {}, formatBadge(f.format)), el("td", {}, size(f.size)),
-      el("td", {}, f.corrupted ? [brokenMark(), el("span", { class: "tag bad" }, "damaged")] : "", f.spare ? el("span", { class: "tag" }, "spare") : "", f.review ? el("span", { class: "tag warn" }, "to review") : ""),
-      el("td", {}, actions(f))));
-    const to = offset + data.items.length;
-    render(...header("Files", `${data.count} file(s)`), searchBox("format:cbz corrupted:true tagged:false", q, v => VIEWS.files.draw(v, 0)),
-      el("div", { class: "panel scroll", style: "margin-top:12px" }, el("table", {}, el("thead", {}, el("tr", {}, ["Path", "Format", "Size", "", ""].map(h => el("th", {}, h)))), el("tbody", {}, rows))),
-      el("div", { class: "more" }, el("button", { disabled: offset === 0, onclick: () => VIEWS.files.draw(q, Math.max(0, offset - 100)) }, "‹ Previous"), " ",
-        el("button", { disabled: to >= data.count, onclick: () => VIEWS.files.draw(q, to) }, "Next ›")));
   } },
 
   trash: { name: "Trash", icon: "✕", async draw() {
@@ -2015,6 +1990,11 @@ async function route() {
     history.replaceState(null, "", "#/library" + (q ? "?q=" + encodeURIComponent(q) : ""));
     return route();
   }
+  if (id === "files") {  // the old Files page is gone (the Library lists the same files): its links and bookmarks open the Library
+    const q = params.get("q");
+    history.replaceState(null, "", "#/library" + (q ? "?q=" + encodeURIComponent(q) : ""));
+    return route();
+  }
   const entry = VIEWS[id === "albums" ? "library" : id] || VIEWS.overview;
   if ((id === "library" || id === "imports") && typeof libraryRestore === "function" && libraryRestore(params)) { drawNav(); return; }  // Back / Forward inside the Library
   following += 1; if (stopFollowKeys) stopFollowKeys(); drawToken += 1;  // leaving a job's page: its polling and its keys end with it
@@ -2031,7 +2011,7 @@ async function route() {
       else if (wanted && albumOpen !== album) await albumDialog(Number(album));  // (a Save closes the popup and draws the list again: this shows the album again with its new values)
     }
     else if (id === "series") await entry.draw(params.get("name") || "", params.get("missing") === "1");
-    else if (id === "files" || id === "people") await entry.draw(params.get("q") || "");
+    else if (id === "people") await entry.draw(params.get("q") || "");
     else if (id === "tasks") await entry.draw(params.get("job"));
     else if (id === "library" || id === "imports") await entry.draw(params);
     else await entry.draw();

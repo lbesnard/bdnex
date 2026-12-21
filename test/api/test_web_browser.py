@@ -727,7 +727,7 @@ def test_every_view_that_draws_a_file_draws_the_damaged_mark():
     assert library.count("item.corrupted ? brokenMark()") == 3  # the large icons' pair, the icon grid, the list
     assert 'item.corrupted ? el("p", { class: "broken-note" }' in library  # the card
     assert "brokenMark()" in open(os.path.join(static, "dupes.js"), encoding="utf-8").read()
-    assert "brokenMark()" in open(os.path.join(static, "app.js"), encoding="utf-8").read()
+    assert "const brokenMark = " in open(os.path.join(static, "app.js"), encoding="utf-8").read()  # (the one mark the views above and the imports page draw)
 
 
 def test_the_categories_in_use_are_listed_with_their_albums_most_used_first(shelf):

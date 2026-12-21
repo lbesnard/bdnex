@@ -44,7 +44,7 @@ Read more: [Checking the matches](checking-matches.md), [Duplicates, versions an
 | Confirm a match | `mark`, `review` | ✅ Library view |
 | Mark (tick) several files | `mark` | ✅ Library view (tick) |
 | Duplicates side by side: keep one, both, or as a version | `duplicates` (lists), the import asks | ✅ Duplicates view |
-| Delete a file to the trash | `trash` | ✅ Files view |
+| Delete a file to the trash | `trash` | ✅ Library (a file's card) |
 
 ## Look at the library
 
@@ -52,7 +52,7 @@ Read more: [Querying the library](queries.md), [Maintaining](maintaining.md#seri
 
 | Feature | CLI | Web |
 |---|---|---|
-| Search and list albums and files | `ls` | ✅ Library (with its search box) and Files views |
+| Search and list albums and files | `ls` | ✅ Library (with its search box) |
 | Cover wall | ➖ | ✅ |
 | A series and its volumes (owned, missing); say a series is complete | `series`, `series NAME --complete` | ✅ Series view |
 | Shopping list of missing volumes | `missing` | ➖ |
