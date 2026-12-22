@@ -24,6 +24,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- Web page: the search box at the top has a small cross (there only when it holds text) that clears it, and the Library's search with it. It looks the same in every browser, Firefox included.
+
 - **Covers load faster.** The covers of albums (the wishlist, the album window, the editions) are sent as small kept pictures: 200 px wide for a tile, 400 px for the window, made once in `cover.dir/thumbs/` (a folder you can delete: it is made again). The wishlist's cover task prepares them as it downloads. Covers of your files already had theirs. `bdnex check` no longer lists the small pictures as strangers in the covers folder.
 
 

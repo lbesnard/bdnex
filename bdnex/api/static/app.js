@@ -2099,7 +2099,10 @@ function suggestions(form, box, { scope = null, pick = null } = {}) {
 function syncSearch(id, params) {
   const box = $("#global-q");
   if (box && document.activeElement !== box) box.value = (id === "library" || id === "albums") ? (params.get("q") || "") : "";
+  showClear();
 }
+// The little cross in the search box: there only when there is something to clear.
+function showClear() { const clear = $("#global-clear"), box = $("#global-q"); if (clear && box) clear.hidden = box.value === ""; }
 {
   const form = $("#global-search"), box = $("#global-q");
   form.addEventListener("submit", e => {
@@ -2109,6 +2112,12 @@ function syncSearch(id, params) {
     box.blur();
   });
   box.addEventListener("keydown", e => { if (e.key === "Escape") box.blur(); });
+  box.addEventListener("input", showClear);
+  $("#global-clear").addEventListener("click", () => {
+    box.value = ""; showClear(); box.focus();
+    box.dispatchEvent(new Event("input", { bubbles: true }));  // (the suggestions go away)
+    if (/^#\/(library|albums)\?q=/.test(location.hash)) location.hash = "#/library";  // the search the Library shows is cleared too
+  });
   suggestions(form, box);
   document.addEventListener("keydown", e => {
     if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
