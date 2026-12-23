@@ -149,11 +149,16 @@ async function drawDupes() {
   };
 
   // ---------------------------------------------------------------- reading the list
+  // The one request for the groups (the page, and the recount of the bar): the filters of the bar AND the Library view this page was opened from
+  // (its folders, filters, search, window). A second copy of this list is how a count once ignored the search.
+  const listing = (offset, limit) => api("/api/dupes?" + new URLSearchParams([...state.view.getAll("folder").map(f => ["folder", f]), ...state.view.getAll("facet").map(f => ["facet", f])]),
+    { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", staged: state.staged ? "true" : "", album: state.album || "",
+      q: state.view.get("q") || "", scope: state.view.get("scope") || "", virtual: state.view.get("virtual") || "", offset, limit } });
   async function load(reset) {
     if (state.loading) return;
     state.loading = true;
     try {
-      const got = await api("/api/dupes?" + new URLSearchParams([...state.view.getAll("folder").map(f => ["folder", f]), ...state.view.getAll("facet").map(f => ["facet", f])]), { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", staged: state.staged ? "true" : "", album: state.album || "", q: state.view.get("q") || "", scope: state.view.get("scope") || "", virtual: state.view.get("virtual") || "", offset: reset ? 0 : state.items.length, limit: DUP_PAGE } });
+      const got = await listing(reset ? 0 : state.items.length, DUP_PAGE);
       if (mine !== drawToken) return;
       const before = state.items.length;
       // (a decision queued behind a running task is not done yet: the server still lists its group, which must not come back to be decided a second time)
@@ -330,7 +335,7 @@ async function drawDupes() {
   // ---------------------------------------------------------------- a card changes alone
   async function recount() {  // the numbers of the bar (a group may have appeared or gone elsewhere)
     try {
-      const got = await api("/api/dupes?" + new URLSearchParams([...state.view.getAll("folder").map(f => ["folder", f]), ...state.view.getAll("facet").map(f => ["facet", f])]), { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", staged: state.staged ? "true" : "", album: state.album || "", offset: 0, limit: 1 } });
+      const got = await listing(0, 1);
       Object.assign(state, { total: got.total, counts: got.counts, scanned: got.covers_scanned });
       drawBar();
       fill(more, state.items.length < state.total ? el("button", { type: "button", onclick: () => load(false) }, `Show more (${state.total - state.items.length})`) : null);
