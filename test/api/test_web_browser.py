@@ -779,3 +779,22 @@ def test_big_answers_are_compressed_for_a_browser_that_accepts_it(shelf):
     assert sent.status_code == 200 and "content-encoding" not in sent.headers  # (a comic file is already compressed, and a reader wants its size)
     tree = web.get("/api/browse/tree", headers={"Accept-Encoding": "gzip"})
     assert tree.status_code == 200 and tree.json()["total"] == 3
+
+
+def test_the_suggestions_mark_an_album_with_no_file_as_missing(shelf):
+    """An album the library knows (wishlist, a page read) but holds no file of is flagged, so the drop-down can show it is not in the collection."""
+    from bdnex.library import AlbumInfo, SeriesInfo
+
+    settings, book, a, b = shelf
+    with Library.for_settings(settings) as lib:
+        lib.add_album(AlbumInfo("bedetheque", "7777", "Le Grimoire Absent", series=SeriesInfo("bedetheque", "8888", "Grimoire"), volume=2))
+    from bdnex.api import suggest_api
+
+    suggest_api.KEEPERS.clear()
+    got = client(settings).get("/api/suggest", params={"q": "grimoire absent"}).json()
+    (hit,) = [a for a in got["albums"] if a["label"] == "Le Grimoire Absent"]
+    assert hit["missing"] is True
+    with Library.for_settings(settings, readonly=True) as lib:
+        title = lib.get_file(a)["album_id"] and lib.conn.execute("SELECT title FROM albums WHERE id = ?", (lib.get_file(a)["album_id"],)).fetchone()[0]
+    kept = [x for x in client(settings).get("/api/suggest", params={"q": title}).json()["albums"] if x["label"] == title]
+    assert kept and not any(x.get("missing") for x in kept)  # albums with a file are not flagged

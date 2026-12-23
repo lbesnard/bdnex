@@ -54,6 +54,9 @@ const ACTIONS = [
   // not a task: the ticked files go to the trash folder at once (after a question), and the Trash page restores them. Only ticked files: never "the whole view".
   { command: "trash", icon: "🗑", label: "Move to the trash", help: "Moves the ticked files to the trash folder (restore them from the Trash page). A file of a source that is only copied from is never touched.", trash: true },
 ];
+// A file's size in MB, short enough for a corner of a cover: one decimal under 10 MB (a 0.4 MB file is not "0"), whole above, empty when unknown.
+const megabytes = b => b == null || b === "" ? "" : b < 1e7 ? Math.max(0.1, b / 1e6).toFixed(1) + " MB" : Math.round(b / 1e6).toLocaleString("en") + " MB";
+const sizeLine = item => item.fields && item.fields.size != null ? el("div", { class: "sz", title: "Size of the file" }, megabytes(item.fields.size)) : null;
 const actionIcon = action => el("span", { class: "act-icon", "aria-hidden": "true" }, action.icon === "komga" ? bookIcon() : action.icon);
 
 // Why a file has no "would go to" (its path template refuses it): the first sentence in the cell, all of it on hover and in the file's card.
@@ -883,6 +886,7 @@ async function drawLibrary(params, page = { id: "library" }) {
           el("figure", {}, siteBox, said)),
         el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
         el("div", { class: "cap2" }, item.album || "no album"),
+        sizeLine(item),
         el("div", { class: "vs-foot" },
           item.cover != null ? el("span", { class: "tag " + (item.cover >= 60 ? "ok" : item.cover >= 30 ? "warn" : "bad"), title: "How much the two covers look alike (0-100)" }, `covers ${Math.round(item.cover)}%`) : el("span", { class: "hint" }, "not compared"),
           el("button", { type: "button", class: "linkish", onclick: e => { if (modified(e)) return; e.stopPropagation(); openFile(item); } }, "details")));
@@ -901,6 +905,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
           onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted), readOver(item), item.corrupted ? brokenMark() : null, heart(item, drawTable), readEye(item), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
       el("div", { class: "cap" }, shownName(item), item.spare ? el("span", { class: "tag" }, "spare") : null, moveMark(item)),
+      sizeLine(item),
       state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
     table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
     drawBar();
@@ -921,10 +926,11 @@ async function drawLibrary(params, page = { id: "library" }) {
     return el("span", { class: "tag warn move-mark", title: `Now: ${item.now}\nAfter Write, convert and move: ${item.dest}` }, el("span", { "aria-hidden": "true" }, "\u21E2 "), what);
   }
   function fileCell(item) {
-    if (!state.virtual) return [item.name, item.spare ? el("span", { class: "tag" }, "spare") : null];
-    if (!item.dest) return [item.name, el("span", { class: "tag bad" }, "can not be placed"), el("div", { class: "vpath-why" }, item.dest_why)];
+    const mb = item.fields && item.fields.size != null ? el("small", { class: "hint size-hint", title: "Size of the file" }, " " + megabytes(item.fields.size)) : null;  // (always in view: the Size column is far to the right)
+    if (!state.virtual) return [item.name, mb, item.spare ? el("span", { class: "tag" }, "spare") : null];
+    if (!item.dest) return [item.name, mb, el("span", { class: "tag bad" }, "can not be placed"), el("div", { class: "vpath-why" }, item.dest_why)];
     const cut = item.dest.lastIndexOf("/");
-    return [shownName(item), item.spare ? el("span", { class: "tag" }, "spare") : null, moveMark(item) || el("span", { class: "tag" }, "unchanged"),
+    return [shownName(item), mb, item.spare ? el("span", { class: "tag" }, "spare") : null, moveMark(item) || el("span", { class: "tag" }, "unchanged"),
       el("div", { class: "vpath-folder" }, cut < 0 ? "the top folder" : item.dest.slice(0, cut + 1))];
   }
   function drawTable() {
@@ -968,7 +974,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     edition: { label: "Edition", cell: item => item.edition || "" },
     format: { label: "Format", cell: item => (item.format || "").toUpperCase() },
     pages: { label: "Pages", cell: field("pages") },
-    size: { label: "Size", cell: item => { const b = field("size")(item); return b === "" ? "" : b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB"; } },
+    size: { label: "Size", cell: item => megabytes(item.fields && item.fields.size) },
     link: { label: "Link", cell: item => item.link || "" },
     score: { label: "Score", cell: item => item.score != null ? item.score.toFixed(0) : "" },
     review: { label: "Review", cell: item => item.review ? item.review.replace(/^checked=/, "") : "" },
@@ -1143,6 +1149,17 @@ async function drawLibrary(params, page = { id: "library" }) {
     files.forEach(f => { f.favorite = !every; }); drawTable(); drawBar(); if (state.current) drawDetail();  // (also when a task is running: the heart is put when it ends)
     if (got.queued) followOperation(got.queued, `Putting the heart on ${ids.length} file(s)`);
   }
+  // the address of the Duplicates page for this view: the same words as the Library's own (`folder`, `facet`, `q`, `scope`)
+  const viewIsWhole = () => !state.folders.size && !state.facets.size && !state.search && (!scoped || state.scope === "any time") && !state.virtual;
+  function dupesOfView() {
+    if (viewIsWhole()) return "#/dupes";
+    const q = new URLSearchParams();
+    state.folders.forEach(f => q.append("folder", f)); state.facets.forEach(f => q.append("facet", f));
+    if (state.search) q.set("q", state.search);
+    if (scoped && state.scope !== "any time") q.set("scope", state.scope);
+    if (state.virtual) q.set("virtual", "true");
+    return "#/dupes?" + q;
+  }
   function drawBar() {
     const n = state.ticked.size, target = n ? [...state.ticked] : (state.current ? [state.current.file_id] : []);
     setRow(bar, [panelButton, modeSwitch(),
@@ -1164,6 +1181,8 @@ async function drawLibrary(params, page = { id: "library" }) {
         onclick: () => matchAgain([...state.ticked]) }, `Match the ${n} ticked again`) : null,
       n ? el("button", { class: "keep", disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green (key C)",
         onclick: () => decideTicked("keep") }, `Confirm the ${n} ticked`) : null,
+      n ? el("button", { class: "danger", disabled: !canChange(), title: canChange() ? "Move the ticked files to the trash (asks first; the Trash page restores them). Key Delete" : "Read-only server: `api.allow_changes` lets you do this",
+        onclick: trashTicked }, `🗑 Trash the ${n} ticked`) : null,
       n ? el("button", { disabled: !canChange(), title: "Remove the match with the online album (Bédéthèque): for a file that was matched to the wrong book. It stays on disk and in the library, with no album, and is not matched again by itself",
         onclick: unlinkTicked }, `Unlink the ${n} ticked`) : null,
       el("button", { class: "primary", disabled: !target.length || !canChange(),
@@ -1178,12 +1197,14 @@ async function drawLibrary(params, page = { id: "library" }) {
           every ? "♥ Not favorite" : "♡ Mark as favorite");
       })(),
       el("button", { type: "button", title: "The keyboard shortcuts of this page (also the ? key)", onclick: keysWindow }, "⌨ Keys"),
-      el("a", { class: "btn", href: "#/dupes?staged=1", title: "The Duplicates page, only the pairs with a file the watch imported that waits in the holding folder" }, "⧉ Duplicates of the imported"),
+      // the Duplicates page, limited to the view as it is now (its folders, filters, search): the pairs with a file in it. The imported ones belong to the Imports page.
+      el("a", { class: "btn", href: dupesOfView(), title: viewIsWhole() ? "The Duplicates page, for the whole library" : "The Duplicates page, only the pairs with a file in this view (the folders, filters and search chosen now)" }, viewIsWhole() ? "⧉ Duplicates" : "⧉ Duplicates of this view"),
+      scoped ? el("a", { class: "btn", href: "#/dupes?staged=1", title: "The Duplicates page, only the pairs with a file the watch imported that waits in the holding folder" }, "⧉ Duplicates of the imported") : null,
       el("span", { class: "viewmode keep", role: "group", "aria-label": "how the files are shown" }, [["details", "☰", "Details"], ["small", "▦", "Small icons"], ["large", "▩", "Large icons"], ["compare", "▥", "Compare covers with Bédéthèque"]].map(([id, icon, text]) =>
         el("button", { type: "button", title: text, "aria-pressed": String(state.view === id), class: state.view === id ? "on" : "",
           onclick: () => { state.view = id; try { localStorage.setItem("bdnex.libview", id); } catch (e) {} drawTable(); } }, icon))),
       el("details", { class: "acts actions" }, el("summary", { class: "btn" }, "Actions ▾"), el("div", { class: "menu" },
-        ACTIONS.map(action => el("button", { type: "button", class: action.trash ? "danger-item" : "", disabled: action.trash ? !state.ticked.size || !canChange() : !state.count, title: action.trash && !state.ticked.size ? "Tick the files to move to the trash first" : action.help.replace(/`/g, ""),
+        [...ACTIONS.filter(a => a.trash), ...ACTIONS.filter(a => !a.trash)].map(action => el("button", { type: "button", class: action.trash ? "danger-item" : "", disabled: action.trash ? !state.ticked.size || !canChange() : !state.count, title: action.trash && !state.ticked.size ? "Tick the files to move to the trash first" : action.help.replace(/`/g, ""),
           onclick: ev => { ev.target.closest("details").open = false; return applyAction(action); } }, actionIcon(action), el("span", {}, action.label), KEY_OF[action.command] ? el("kbd", { class: "menu-key" }, KEY_OF[action.command]) : null))))], i => i === panelButton || i.classList.contains("keep"));  // (what is used all the time stays: the ticked files' Confirm, the two 'only' filters, the four views)
   }
 

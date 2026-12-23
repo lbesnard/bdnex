@@ -107,7 +107,10 @@ async function drawDupes() {
   const mine = ++drawToken;
   if (typeof komgaStatus === "function") komgaStatus();  // starts the background reading of Komga's books, so each file's button answers at once
   const album = (/[?&]album=(\d+)/.exec(location.hash) || [])[1] || null;  // `#/dupes?album=ID`: a file card's "look at them here": only that album's groups, the decided ones too
-  const state = { show: album ? "all" : "open", why: "", album, staged: /[?&]staged=1/.test(location.hash), editions: false, items: [], total: 0, counts: { open: 0, resolved: 0 }, labels: [], remembered: [], scanned: true, loading: false, pending: new Set() };
+  const view = new URLSearchParams(location.hash.split("?")[1] || "");  // `#/dupes?folder=…&facet=…&q=…&scope=…`: only the Library view they were opened from
+  for (const key of ["album", "staged", "file"]) view.delete(key);
+  const inView = [...view.keys()].length > 0;
+  const state = { show: album ? "all" : "open", why: "", album, view, staged: /[?&]staged=1/.test(location.hash), editions: false, items: [], total: 0, counts: { open: 0, resolved: 0 }, labels: [], remembered: [], scanned: true, loading: false, pending: new Set() };
   const list = el("div", { class: "dup-list" });
   const bar = el("div", { class: "dup-bar" });
   const more = el("div", { class: "more" });
@@ -150,7 +153,7 @@ async function drawDupes() {
     if (state.loading) return;
     state.loading = true;
     try {
-      const got = await api("/api/dupes", { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", staged: state.staged ? "true" : "", album: state.album || "", offset: reset ? 0 : state.items.length, limit: DUP_PAGE } });
+      const got = await api("/api/dupes?" + new URLSearchParams([...state.view.getAll("folder").map(f => ["folder", f]), ...state.view.getAll("facet").map(f => ["facet", f])]), { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", staged: state.staged ? "true" : "", album: state.album || "", q: state.view.get("q") || "", scope: state.view.get("scope") || "", virtual: state.view.get("virtual") || "", offset: reset ? 0 : state.items.length, limit: DUP_PAGE } });
       if (mine !== drawToken) return;
       const before = state.items.length;
       // (a decision queued behind a running task is not done yet: the server still lists its group, which must not come back to be decided a second time)
@@ -167,11 +170,16 @@ async function drawDupes() {
     draw();
   }
 
+  function viewText() {  // what the view was, in a few words
+    const parts = [...state.view.getAll("folder").map(f => f || "the top folder"), ...state.view.getAll("facet"), state.view.get("q") ? `search “${state.view.get("q")}”` : "", state.view.get("scope") || ""].filter(Boolean);
+    return parts.length > 3 ? `${parts.slice(0, 3).join(", ")} and ${parts.length - 3} more` : parts.join(", ") || "a view of the Library";
+  }
   function drawBar() {
     const reasons = el("select", { "aria-label": "reason", onchange: e => { state.why = e.target.value; load(true); } },
       el("option", { value: "" }, "every reason"), ...(state.reasons || []).map(r => el("option", { value: r, selected: r === state.why }, r)));
     const resolved = el("input", { type: "checkbox", id: "dup-resolved", checked: state.show !== "open", onchange: e => { state.show = e.target.checked ? "all" : "open"; load(true); } });
     fill(bar,
+      inView ? el("span", { class: "dup-album" }, el("b", {}, "This view only"), ` · ${viewText()} · `, el("a", { href: "#/dupes" }, "the whole library")) : null,
       state.album ? el("span", { class: "dup-album" }, el("b", {}, "One album only"), " · ", el("a", { href: "#/dupes" }, "all the albums")) : null,
       el("span", { class: "dup-count" }, `${state.counts.open} to decide`, state.counts.resolved ? ` · ${state.counts.resolved} resolved` : ""),
       reasons,
@@ -322,7 +330,7 @@ async function drawDupes() {
   // ---------------------------------------------------------------- a card changes alone
   async function recount() {  // the numbers of the bar (a group may have appeared or gone elsewhere)
     try {
-      const got = await api("/api/dupes", { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", staged: state.staged ? "true" : "", album: state.album || "", offset: 0, limit: 1 } });
+      const got = await api("/api/dupes?" + new URLSearchParams([...state.view.getAll("folder").map(f => ["folder", f]), ...state.view.getAll("facet").map(f => ["facet", f])]), { params: { state: state.show, why: state.why, editions: state.editions ? "true" : "false", staged: state.staged ? "true" : "", album: state.album || "", offset: 0, limit: 1 } });
       Object.assign(state, { total: got.total, counts: got.counts, scanned: got.covers_scanned });
       drawBar();
       fill(more, state.items.length < state.total ? el("button", { type: "button", onclick: () => load(false) }, `Show more (${state.total - state.items.length})`) : null);

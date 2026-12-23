@@ -247,3 +247,15 @@ def test_the_staged_filter_also_lists_a_spare_version_matched_by_hand_in_the_hol
     got = web.get("/api/dupes", params={"staged": "true"}).json()
     assert [sorted(f["file_id"] for f in i["files"]) for i in got["items"]] == [sorted(ids)]
     assert got["items"][0]["why"] == "spare version"
+
+
+def test_a_library_view_limits_the_pairs_to_those_with_a_file_in_it(twins):
+    """`Duplicates of this view`: the Library's own folder / search words narrow the groups; a view with no file of the pair lists none."""
+    settings, album, paths, ids = twins
+    web = client(settings)
+    assert len(web.get("/api/dupes", params={"folder": "Klezmer"}).json()["items"]) == 1
+    assert len(web.get("/api/dupes", params={"q": "Klezmer"}).json()["items"]) == 1
+    assert web.get("/api/dupes", params={"folder": "Elsewhere"}).json()["items"] == []
+    assert web.get("/api/dupes", params={"q": "nothing like it zzz"}).json()["items"] == []
+    assert web.get("/api/dupes", params={"q": '"open'}).status_code == 400  # a quote left open is refused, as in the Library
+    assert len(web.get("/api/dupes").json()["items"]) == 1  # no view: everything

@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from bdnex.library import Library, dupes, journal, labels
 from fastapi import APIRouter
+from bdnex.api.browse_api import view_ids
 from bdnex.api.context import Context
 
 MAX_PAGE = 50
@@ -84,8 +85,12 @@ def router(ctx: Context) -> APIRouter:
                    editions: bool = Query(False, description="also the files that are different editions of their album (you chose them), which are two books and not listed by default"),
                    staged: bool = Query(False, description="only the groups with a file that waits in the holding folder (what the watch imported and nobody accepted yet)"),
                    album: Optional[int] = Query(None, description="only the groups with a file of this album (its id)"),
+                   folder: list[str] = Query([], description="the Library's folders: only the groups with a file of that view (with `facet`, `q`, `scope`: the view as the Library lists it)"),
+                   facet: list[str] = Query([]), q: str = Query(""), scope: str = Query(""), virtual: bool = Query(False),
                    lib: Library = Depends(library)):
-        found = dupes.listing(lib, settings, state, why, offset, limit, editions, staged, album)
+        in_view = bool(folder or facet or q.strip() or (scope and scope != "any time"))
+        only = set(view_ids(lib, settings, folder, facet, q, scope, virtual)) if in_view else None
+        found = dupes.listing(lib, settings, state, why, offset, limit, editions, staged, album, only)
         if state == "open":  # a group decided and waiting its turn behind a running task is not open to decide again (the queue lives in memory: a restart drops it, and the group is back)
             hidden = pending_groups()
             found["items"] = [item for item in found["items"] if item["key"] not in hidden]
