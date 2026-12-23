@@ -296,6 +296,17 @@ def search_of(q: str) -> list[tuple[str, list[str]]]:
     return [("search", terms)] if terms else []
 
 
+def view_ids(lib, settings, folder: list[str], facet: list[str], q: str, scope: str, virtual: bool = False) -> list[int]:
+    """The ids of every file of a Library view (its folders, filters, search and window of time), however many: what a page that works on
+    "the current view" (the Duplicates page) is limited to. A bad filter or query is a 400."""
+    komga_api.read_states(settings, lib)  # (a `Read:` filter is answered from it)
+    selections = [("planned" if virtual else "folder", value) for value in folder] + parse_facets(facet, parse_scope(scope, settings.import_.unsorted or "")) + search_of(q)
+    try:
+        return browse.rows_for_many(lib, settings, selections, PLAN.get(lib, settings)[0][0] if virtual else None, ids_only=True)
+    except ValueError as err:
+        raise HTTPException(400, str(err)) from err
+
+
 def row_json(row) -> dict[str, Any]:
     return {"file_id": row.file_id, "path": row.path, "name": row.path.rsplit("/", 1)[-1], "folder": row.stored_folder, "album": row.album,
             "album_id": row.album_id, "album_url": row.album_url, "score": row.score, "cover": row.cover, "link": row.link,

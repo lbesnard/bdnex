@@ -34,6 +34,7 @@ class Entry(NamedTuple):
     note: str
     volume: int | None  # (what the search sorts equal scores by)
     url: str  # (and then by this: the same order every time)
+    missing: bool = False  # an album the library knows (wishlist, a page read) but holds no file of
 
 
 class Names:
@@ -47,9 +48,9 @@ class Names:
         join = "FROM files f JOIN albums a ON a.id = f.album_id" if window else "FROM albums a"
         for row in lib.conn.execute(f"SELECT s.id, s.name, COUNT(DISTINCT a.id) {join} JOIN series s ON s.id = a.series_id WHERE {where} GROUP BY s.id", wp):
             self.series.append(Entry(row[0], row[1], f"{row[2]} album(s)", None, f"s{row[0]}"))
-        for row in lib.conn.execute(f"SELECT DISTINCT a.id, a.title, a.volume, a.year, s.name {join} LEFT JOIN series s ON s.id = a.series_id WHERE {where}", wp):
+        for row in lib.conn.execute("SELECT DISTINCT a.id, a.title, a.volume, a.year, s.name, " + ("0" if window else "NOT EXISTS (SELECT 1 FROM files x WHERE x.album_id = a.id)") + f" {join} LEFT JOIN series s ON s.id = a.series_id WHERE {where}", wp):
             note = " · ".join(part for part in (row[4], f"T{row[2]}" if row[2] is not None else None, str(row[3]) if row[3] else None) if part)
-            self.albums.append(Entry(row[0], row[1], note, row[2], f"a{row[0]}"))
+            self.albums.append(Entry(row[0], row[1], note, row[2], f"a{row[0]}", bool(row[5])))
             self.albums_search.append(fold(f"{row[4] or ''} {row[1]}"))
             self.series_name[f"a{row[0]}"] = fold(row[4] or "")
         people = ("SELECT DISTINCT p.id, p.name FROM files f JOIN album_credits c ON c.album_id = f.album_id JOIN people p ON p.id = c.person_id "
@@ -79,7 +80,7 @@ class Names:
             keep = [(e, score) for e, score in found if score >= SURE or all(word in self.folded[e.url] for word in words)]
             if kind == "albums":  # the series name typed: the series line says it, its albums would fill the list
                 keep = [(e, score) for e, score in keep if not all(word in self.series_name[e.url] for word in words)]
-            out[kind] = [{"id": e.id, "label": e.label, "note": e.note} for e, _ in keep[:PER_KIND]]
+            out[kind] = [{"id": e.id, "label": e.label, "note": e.note, **({"missing": True} if e.missing else {})} for e, _ in keep[:PER_KIND]]
         return out
 
 

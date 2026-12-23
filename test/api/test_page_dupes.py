@@ -127,3 +127,22 @@ def test_compare_marks_the_file_that_is_damaged(twins, show):  # noqa: F811
     assert sum(m[1] for m in marked) == 1, marked
     assert [m for m in marked if m[1]][0][0].endswith("(copy).cbz"), marked
     assert page.errors == []
+
+
+def test_after_deciding_a_pair_of_a_view_the_count_still_counts_only_that_view(twins, show):  # noqa: F811
+    """`Duplicates of this view`: the bar's numbers are asked again after a decision, with the view's search: the other album's pair is not in the view."""
+    page = show("#/dupes?q=series%3Anains%20volume%3A1")
+    page.wait(f"{CARDS}.length === 1")
+    assert page.run("return document.querySelector('.dup-count').textContent;").startswith("1 to decide")
+    use = "[...document.querySelectorAll('.dup-card')[0].querySelectorAll('button')].find(b => b.textContent === 'Use the suggestion')"
+    page.run(f"{use}.scrollIntoView({{block: 'center'}});")
+    page.run(f"{use}.click();")
+    page.wait(f"{STATE}.every(s => s)")
+    page.run("window.asked = []; const was = window.fetch; window.fetch = (u, ...rest) => { asked.push(String(u)); return was(u, ...rest); };")
+    page.run("document.querySelectorAll('.dup-card')[0].querySelector('button.primary').click();")
+    page.wait(f"{CARDS}.length === 0")
+    page.wait("asked.some(u => u.includes('/api/dupes?') && /limit=1(&|$)/.test(u))")  # (the recount of the bar)
+    asked = [u for u in page.run("return asked;") if "/api/dupes?" in u]
+    assert asked and all("q=series%3Anains" in u for u in asked), asked  # (a recount without the search counts the volume 3 pair, which is not in this view)
+    page.wait("document.querySelector('.dup-count').textContent.startsWith('0 to decide')")
+    assert page.errors == []

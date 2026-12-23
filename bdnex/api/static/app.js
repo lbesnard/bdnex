@@ -2054,7 +2054,8 @@ function suggestions(form, box, { scope = null, pick = null } = {}) {
       for (const x of data[key]) {
         const row = { query: query(x), href: (address || (() => libraryHref(query(x))))(x) }, n = rows.length;
         rows.push(row);
-        const node = el("a", { class: "s-row", role: "option", href: row.href }, el("span", { class: "s-label" }, x.label), x.note ? el("small", { class: "hint" }, " " + x.note) : null);
+        const node = el("a", { class: "s-row", role: "option", href: row.href }, el("span", { class: "s-label" }, x.label), x.note ? el("small", { class: "hint" }, " " + x.note) : null,
+          x.missing ? el("span", { class: "s-missing", role: "img", title: "Not in your collection: the library knows this album, but holds no file of it", "aria-label": "missing from the collection" }) : null);
         node.addEventListener("mousedown", e => e.preventDefault());  // (the box keeps the focus: a click is not a blur that closes the list first)
         node.addEventListener("click", e => { e.preventDefault(); open(row); });
         node.addEventListener("mousemove", () => { if (at !== n) mark(n); });
