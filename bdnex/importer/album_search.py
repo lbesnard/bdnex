@@ -1,7 +1,8 @@
 """Search the whole album list by text, as ``fzf`` would: no network, no library write.
 
-``search_folded`` is the one search (the web page and ``bdnex ls --sitemap`` both use it). ``search_file`` adds what a person
-types after looking at a file: the series from its folder, the title words and the volume from its name, then ranks the
+``AlbumList.search`` is the one search of the list (the web page and ``bdnex ls --sitemap`` both use it): the words typed are looked up in
+an index (``word_index``), and only when that finds nothing are the letters looked for in every name (``search_folded``, which the search boxes also
+use for the library's own, much shorter, list of names). ``search_file`` adds what a person types after looking at a file: the series from its folder, the title words and the volume from its name, then ranks the
 albums found by every query with the volume asked for.
 """
 
@@ -17,6 +18,7 @@ from typing import Optional
 from bdnex.importer.matching import (query_from_filename, queries_for, rerank, series_queries, volumes_for)
 from bdnex.library.query import fold
 from bdnex.importer.source import display_name
+from bdnex.importer.word_index import WordIndex
 
 COVERAGE_BONUS = 10.0  # at most, for an album whose name has every word of the file's
 POOL = 60  # albums read per query before the volume is looked at
@@ -227,6 +229,26 @@ def _search(catalogue: list, folded: list[str], query: str, limit: int, cache: d
     return [(catalogue[index], score) for index, score in found], max(len(pool), len(found))
 
 
+def _word_index(catalogue: list, folded: list[str], cache: dict) -> tuple[WordIndex, list]:
+    """The index of the list and the volume of each album, made once (again when the list was replaced)."""
+    held = cache.get("words")
+    if held is None or held[0] is not folded or held[1] != len(folded):
+        held = cache["words"] = (folded, len(folded), WordIndex(folded), [candidate.volume for candidate in catalogue])
+    return held[2], held[3]
+
+
+def search_words(catalogue: list, folded: list[str], text: str, limit: int, cache: dict) -> tuple[list, int]:
+    """The names that have the words of ``text``, best first, as ``([(candidate, score)], matches)``: from the word index, typos and missing
+    articles forgiven, and from :func:`search_folded` (the letters in order, then any resemblance) when no name has them."""
+    if not fold(text).strip():
+        return [], len(catalogue)
+    index, volumes = _word_index(catalogue, folded, cache)
+    found, total = index.search(text, volumes, limit)
+    if not found:
+        return search_folded(catalogue, folded, text, limit, cache)
+    return [(catalogue[number], score) for number, score in found], total
+
+
 class AlbumList:
     """The album list of a source, loaded once, searched by text."""
 
@@ -236,8 +258,12 @@ class AlbumList:
         self.folded = folded_names(self.catalogue)
         self.cache: dict = {}  # the albums of the words typed so far, and the last answers: typing one more letter is quick
 
+    def load_index(self) -> None:
+        """Index the words of the list now (about a second), so that the first search does not wait for it."""
+        _word_index(self.catalogue, self.folded, self.cache)
+
     def search(self, text: str, limit: int = 20) -> tuple[list, int]:
-        return search_folded(self.catalogue, self.folded, text, limit, self.cache)
+        return search_words(self.catalogue, self.folded, text, limit, self.cache)
 
     def load_series(self) -> None:
         """Read the series of the letter index now (a caller that lets go of the source afterwards needs them already)."""
@@ -252,7 +278,7 @@ class AlbumList:
         self.load_series()
         if not self.series:
             return [], 0
-        return search_folded(self.series, self.series_folded, text, limit, self.series_cache)
+        return search_words(self.series, self.series_folded, text, limit, self.series_cache)
 
 
 @dataclass

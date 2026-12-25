@@ -29,6 +29,9 @@ One interface: the web page. The command line stays the core, and the page runs 
 - **Web page: Missing.** A new page with the volumes you lack in every series (`bdnex missing`): search, what appeared lately, a ♡ for the wishlist, copy the list or download
   it as CSV. In the Library, *Trash the N ticked* stays on the bar instead of going into *More*.
 - More tests for the safety of files: a move between two mounts, the copies kept in the trash, a restore while a backup runs.
+- **Searching the album list is faster and finds more** (the *Choose the album* window, the wishlist, `bdnex ls --sitemap`). The words are looked up in an
+  index instead of reading every name. A whole file name with its author and year now finds its album, and so do `Les Sisters 10` (listed as *Sisters*) and a series
+  name with a typo and a volume. Albums that only share some letters no longer fill the list. It takes some 50 MB more memory while `bdnex serve` runs.
 
 - **Web page, Library and search.** The search box's drop-down marks an album the library knows but holds no file of (the wishlist, a page read) with a small red
   ring. Every view of the Library shows each file's size in MB (a line under the cover; next to the name in Details). The cross in the search box no longer
