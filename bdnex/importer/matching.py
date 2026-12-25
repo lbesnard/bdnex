@@ -136,9 +136,11 @@ VOLUME_MARKER = re.compile(r"\b(?:tome\s*0*(\d{1,3})|(?:vol|t)\s*0*(\d{1,2})|(?:
 
 def explicit_volume(path: str) -> Optional[int]:
     """The volume a file name SAYS it is: ``T01``, ``Tome 1``, ``Vol. 3``. A bare number may be part of the title (``CYCLE 2 - Tome 01``
-    is volume 1 of a series whose second cycle this is), so when the name says it, that number wins. ``None``: it does not say."""
+    is volume 1 of a series whose second cycle this is), so when the name says it, that number wins. ``Tome`` and ``T`` are read before
+    ``Vol``: a series is often called ``Thor Vol2`` (its second run), and then ``Thor Vol2 - T05`` is volume 5. ``None``: it does not say."""
     stem = os.path.splitext(os.path.basename(path))[0]
-    found = VOLUME_MARKER.search(re.sub(r"[_\-.]+", " ", _drop_groups(stem)))
+    markers = list(VOLUME_MARKER.finditer(re.sub(r"[_\-.]+", " ", _drop_groups(stem))))
+    found = next((m for m in markers if not m.group(0).lower().startswith("vol")), markers[0] if markers else None)
     return int(found.group(1) or found.group(2) or found.group(3)) if found else None
 
 
