@@ -645,6 +645,10 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
     def wished_ids(self) -> set[int]:
         return {r[0] for r in self.conn.execute(self.WISHED)}
 
+    def wished_by_source_id(self) -> dict[str, int]:
+        """``{id on the site: album id}`` of the albums you want: what a series page lists has only the first."""
+        return {str(r[0]): r[1] for r in self.conn.execute(f"SELECT source_id, id FROM albums WHERE id IN ({self.WISHED})")}
+
     def stats(self) -> dict[str, int]:
         q = lambda sql: self.conn.execute(sql).fetchone()[0]  # noqa: E731
         held = f"id NOT IN ({self.WISHED})"

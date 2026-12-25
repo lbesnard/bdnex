@@ -34,7 +34,7 @@ def gaps(library: Library, words: list[str], specials: bool = False, new_days: i
             if since is not None and (album.get("seen") or "") < since:
                 continue
             rows.append({"series": series["name"], "volume": album.get("volume"), "title": album["title"],
-                         "url": album["url"], "seen": album.get("seen")})
+                         "url": album["url"], "seen": album.get("seen"), "series_id": series["id"], "source_id": str(album["source_id"])})
     rows.sort(key=lambda r: (r["series"].lower(), r["volume"] is None, r["volume"] or 0, r["title"]))
     return rows, unknown
 
@@ -46,7 +46,7 @@ def one_line(row: dict) -> str:
 def render(rows: list[dict], how: str, on: bool = False) -> str:
     """The rows as text: grouped by series (``text``), one line each (``list``), a checklist (``markdown``), ``csv`` or ``json``."""
     if how == "json":
-        return json.dumps(rows, ensure_ascii=False, indent=2)
+        return json.dumps([{k: row[k] for k in ("series", "volume", "title", "url", "seen")} for row in rows], ensure_ascii=False, indent=2)
     if how == "csv":
         buffer = io.StringIO()
         writer = csv.writer(buffer, lineterminator="\n")

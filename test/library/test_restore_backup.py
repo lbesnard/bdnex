@@ -100,3 +100,24 @@ def test_the_command_asks_before_it_restores(env, monkeypatch, answer, expected)
     monkeypatch.setattr("bdnex.ui.prompts.InquirerPrompter.confirm", lambda self, message, default=False: answer)
     assert backup_cmd.run(["--restore", name], out=io.StringIO()) == 0
     assert _read(settings.library_path) == expected
+
+
+# ------------------------------------------------------------------ found by mutation testing: a backup that runs meanwhile
+def test_nothing_is_restored_while_a_backup_runs(env, monkeypatch):
+    settings, folder, name = env
+    real = backup.make
+
+    def then_another_starts(*args, **kwargs):  # the safety copy is made, then a backup of another process takes the lock
+        result = real(*args, **kwargs)
+        held.append(backup._single_flight(folder))
+        assert held[0].__enter__() is True
+        return result
+
+    held = []
+    monkeypatch.setattr(backup, "make", then_another_starts)
+    try:
+        result = backup.restore(settings, name)
+    finally:
+        held[0].__exit__(None, None, None)
+    assert not result.ok and "a backup is running" in result.message
+    assert _read(settings.library_path) == "now"  # the library is as it was

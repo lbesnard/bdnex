@@ -377,3 +377,29 @@ def test_fit_name_keeps_what_fits_to_the_byte_and_works_for_a_folder_not_made_ye
     assert fileops.fit_name(tmp_path, exact + "a", reserve=10) == exact  # one byte more: cut by one
     later = tmp_path / "not" / "there" / "yet"
     assert fileops.fit_name(later, "a" * 300, reserve=0) == "a" * limit  # (the disk of the nearest folder that exists)
+
+
+# ------------------------------------------------------------------ found by mutation testing: two mounts of one disk, a name that is not the clash
+def test_a_move_between_two_mounts_of_one_disk_is_a_copy_then_a_delete(tmp_path, monkeypatch):
+    """Docker volumes, bind mounts, a NAS: both folders say they are on the same device, and the rename is refused (EXDEV) all the same."""
+    def refused(*args, **kwargs):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    real = fileops._into_place
+    monkeypatch.setattr(fileops, "_into_place", lambda src, dest, replace: refused() if os.path.basename(src) == "a.cbz" else real(src, dest, replace))
+    source = file(tmp_path / "in" / "a.cbz", "new")
+    fileops.move(source, tmp_path / "out" / "a.cbz")
+    assert (tmp_path / "out" / "a.cbz").read_text() == "new" and not source.exists()
+    assert os.listdir(tmp_path / "out") == ["a.cbz"]
+
+
+def test_a_move_refused_for_another_reason_is_not_tried_as_a_copy(tmp_path, monkeypatch):
+    def refused(*args, **kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(fileops, "_into_place", refused)
+    monkeypatch.setattr(fileops, "_copy_into_place", lambda *args: pytest.fail("the move was refused: nothing may be copied"))
+    source = file(tmp_path / "a.cbz", "new")
+    with pytest.raises(PermissionError):
+        fileops.move(source, tmp_path / "b.cbz")
+    assert source.read_text() == "new"

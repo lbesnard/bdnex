@@ -100,6 +100,32 @@ def _opencv_png(image: bytes, width: int) -> Optional[tuple[bytes, int, int]]:
         return None
 
 
+READER_TYPES = ((b"\xff\xd8", "image/jpeg"), (b"\x89PNG", "image/png"), (b"GIF8", "image/gif"))  # what a reading app is promised (OPDS page streaming)
+
+
+def for_reading(image: bytes, width: int) -> Optional[tuple[bytes, str]]:
+    """``(picture, its type)`` of a comic's page for a reading app, at most ``width`` pixels wide: the page as it is in the file when it fits and is a
+    JPEG, PNG or GIF (nothing is lost, nothing is decoded), else a JPEG made from it. ``None`` when it cannot be read."""
+    from bdnex.importer import covers
+
+    kind = next((name for start, name in READER_TYPES if image.startswith(start)), None)
+    size = covers.image_size(image)
+    if kind and size and size[0] <= width:
+        return image, kind
+    wanted = min(width, size[0]) if size else width
+    scaled = opencv_scaled(image, wanted)
+    if scaled is not None:
+        try:
+            cv2, _ = covers._opencv()
+            done, jpeg = cv2.imencode(".jpg", scaled[0], [cv2.IMWRITE_JPEG_QUALITY, 88])
+            if done:
+                return jpeg.tobytes(), "image/jpeg"
+        except Exception as err:
+            logger.debug(f"no page through OpenCV: {err}")
+    small = small_png(image, width=wanted)
+    return (small[0], "image/png") if small else None
+
+
 def pair(left: bytes, right: bytes, height: int = 360, gap: int = 16) -> Optional[bytes]:
     """Two images side by side in one PNG (same height), or ``None`` when one can not be read."""
     import pymupdf

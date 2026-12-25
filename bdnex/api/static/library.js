@@ -1181,7 +1181,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         onclick: () => matchAgain([...state.ticked]) }, `Match the ${n} ticked again`) : null,
       n ? el("button", { class: "keep", disabled: !canChange(), title: "Confirm the match of every ticked file: they turn green (key C)",
         onclick: () => decideTicked("keep") }, `Confirm the ${n} ticked`) : null,
-      n ? el("button", { class: "danger", disabled: !canChange(), title: canChange() ? "Move the ticked files to the trash (asks first; the Trash page restores them). Key Delete" : "Read-only server: `api.allow_changes` lets you do this",
+      n ? el("button", { class: "danger keep", disabled: !canChange(), title: canChange() ? "Move the ticked files to the trash (asks first; the Trash page restores them). Key Delete" : "Read-only server: `api.allow_changes` lets you do this",
         onclick: trashTicked }, `🗑 Trash the ${n} ticked`) : null,
       n ? el("button", { disabled: !canChange(), title: "Remove the match with the online album (Bédéthèque): for a file that was matched to the wrong book. It stays on disk and in the library, with no album, and is not matched again by itself",
         onclick: unlinkTicked }, `Unlink the ${n} ticked`) : null,

@@ -24,6 +24,12 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **Tablet (OPDS).** An app that knows page streaming can read an album page by page, without downloading it. Lists send the small covers instead of the full-size ones,
+  a book whose saved cover is gone shows its first page, and the search finds an author's name.
+- **Web page: Missing.** A new page with the volumes you lack in every series (`bdnex missing`): search, what appeared lately, a ♡ for the wishlist, copy the list or download
+  it as CSV. In the Library, *Trash the N ticked* stays on the bar instead of going into *More*.
+- More tests for the safety of files: a move between two mounts, the copies kept in the trash, a restore while a backup runs.
+
 - **Web page, Library and search.** The search box's drop-down marks an album the library knows but holds no file of (the wishlist, a page read) with a small red
   ring. Every view of the Library shows each file's size in MB (a line under the cover; next to the name in Details). The cross in the search box no longer
   crowds the rounded edge. *Trash the N ticked* is a button of its own (and first in *Actions*). **Duplicates of this view** opens the Duplicates page for the pairs

@@ -18,7 +18,7 @@ class Page:
     items: list[dict[str, Any]]
 
 
-_BOOK = """SELECT f.id AS file_id, f.path, f.format, f.size, f.added, a.id AS album_id, a.title, a.volume, a.alternate_number, a.summary, a.language,
+_BOOK = """SELECT f.id AS file_id, f.path, f.format, f.size, f.page_count, f.added, a.id AS album_id, a.title, a.volume, a.alternate_number, a.summary, a.language,
                   a.year, a.cover_file, s.name AS series,
                   (SELECT group_concat(name, char(10)) FROM (SELECT DISTINCT p.name AS name FROM album_credits c JOIN people p ON p.id = c.person_id
                    WHERE c.album_id = a.id AND c.role IN ('Writer', 'Penciller') ORDER BY p.name)) AS authors
@@ -75,12 +75,13 @@ def of_category(lib, name: str, offset: int, size: int) -> Page:
 
 
 def search(lib, text: str, offset: int, size: int) -> Page:
-    """Every word, in any order, somewhere in the series, the title or the file name; case and accents do not matter."""
+    """Every word, in any order, somewhere in the series, the title, the file name or a name of its credits; case and accents do not matter."""
     words = fold(text).split()
     if not words:
         return Page(0, [])
-    one = "fold(COALESCE(s.name, '') || ' ' || COALESCE(a.title, '') || ' ' || basename(f.path)) LIKE ? ESCAPE '\\'"
-    likes = tuple("%" + w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" for w in words)
+    one = ("(fold(COALESCE(s.name, '') || ' ' || COALESCE(a.title, '') || ' ' || basename(f.path)) LIKE ? ESCAPE '\\' OR a.id IN "
+           "(SELECT c.album_id FROM album_credits c JOIN people p ON p.id = c.person_id WHERE fold(p.name) LIKE ? ESCAPE '\\'))")
+    likes = tuple("%" + w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" for w in words for _ in range(2))  # (each word twice: the names of the book, the people)
     return _books(lib, " AND ".join(["f.spare = 0", *[one] * len(words)]), likes, "fold(COALESCE(s.name, a.title)), " + _IN_ORDER, offset, size)
 
 
