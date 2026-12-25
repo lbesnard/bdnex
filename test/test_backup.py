@@ -234,3 +234,15 @@ def test_a_command_does_not_retry_a_failed_first_backup_at_every_start(settings,
 def test_no_library_no_backup(settings):
     result = backup.make(settings)
     assert result.skipped and "no library" in result.message
+
+
+def test_a_recent_copy_is_enough_even_when_the_library_changed_and_the_last_try_is_not_known(settings, library):
+    """The state file can be lost (a copy made by hand, a folder brought back): the age of the newest copy is what counts. Found by mutation testing."""
+    assert backup.make(settings).ok
+    folder = backup.folder_of(settings)
+    (folder / backup.STATE).unlink()
+    with Library.for_settings(settings) as lib:
+        lib.add_album(AlbumInfo("bedetheque", "new", "A new one"))
+    assert backup.due(settings) is None
+    age(backup.copies(folder)[0], settings.backup.every_hours + 1)
+    assert backup.due(settings) == "the library changed since the last backup"

@@ -1,12 +1,15 @@
 """``/opds``: the library as a catalogue for reading apps (KOReader, Panels...), in OPDS 1.2, which is Atom with a few rules.
 
-Only menus are made here. The covers and the files themselves are the ones the page uses (``/api/albums/…/cover``, ``/api/files/…/download``),
-behind the same login: a reading app sends the user name and password as HTTP Basic."""
+The menus are made here, and the pages of a book for the apps that read without downloading (the Page Streaming Extension, OPDS-PSE 1.2). The covers and
+the files themselves are the ones the page uses (``/api/albums/…/cover``, ``/api/files/…/download``), behind the same login: a reading app sends the user
+name and password as HTTP Basic."""
 
 from __future__ import annotations
 
+import mimetypes
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
@@ -15,9 +18,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 
 from bdnex.api.context import Context
+from bdnex.formatting import trim_heap
 from bdnex.library import Library, shelves
 
 SIZE = 50
+THUMB = 200  # pixels: the kept small picture of a cover
+READ_WIDTH, MIN_WIDTH, MAX_WIDTH = 1600, 200, 3000  # pixels of a page: when the app names no width, and the least and the most it gets
 ATOM = "application/atom+xml;profile=opds-catalog"
 NAVIGATION, BOOKS = f"{ATOM};kind=navigation", f"{ATOM};kind=acquisition"
 TYPES = {"cbz": "application/vnd.comicbook+zip", "cbr": "application/vnd.comicbook-rar", "pdf": "application/pdf"}
@@ -42,7 +48,7 @@ def _el(parent, tag: str, text: Any = None, **attributes):
 
 
 def _feed(title: str, here: str, kind: str):
-    feed = ET.Element("feed", {"xmlns": "http://www.w3.org/2005/Atom", "xmlns:dc": "http://purl.org/dc/terms/"})
+    feed = ET.Element("feed", {"xmlns": "http://www.w3.org/2005/Atom", "xmlns:dc": "http://purl.org/dc/terms/", "xmlns:pse": "http://vaemendis.net/opds-pse/ns"})
     _el(feed, "id", "urn:bdnex:" + here)
     _el(feed, "title", title)
     _el(feed, "updated", _date())
@@ -62,7 +68,22 @@ def _menu(feed, title: str, href: str, note: str = "", kind: str = NAVIGATION) -
     _el(entry, "link", rel="subsection", href=href, type=kind)
 
 
-def _book(feed, book: dict) -> None:
+def _covers(book: dict, folder: Path) -> tuple[str, str, str]:
+    """``(address of the cover, its type, address of the small one)``: the album's cover, else (none, or its picture is gone) the file's first page."""
+    kept = book["cover_file"]
+    if kept and (folder / kept).is_file():
+        address = f"/api/albums/{book['album_id']}/cover"
+        return address, mimetypes.guess_type(kept)[0] or "image/jpeg", f"{address}?width={THUMB}"
+    address = f"/api/files/{book['file_id']}/cover"
+    return address, "image/jpeg", f"{address}?width={THUMB}"
+
+
+def _width(asked: str) -> int:
+    """The width an app asks for, kept within reason. Some leave it empty, or send the template's own ``{maxWidth}``: they get the usual one."""
+    return min(max(int(asked), MIN_WIDTH), MAX_WIDTH) if asked.isascii() and asked.isdigit() else READ_WIDTH
+
+
+def _book(feed, book: dict, cover_folder: Path) -> None:
     entry = _el(feed, "entry")
     _el(entry, "id", f"urn:bdnex:file:{book['file_id']}")
     _el(entry, "title", shelves.title_of(book))
@@ -76,12 +97,15 @@ def _book(feed, book: dict) -> None:
         _el(entry, "dc:issued", book["year"])
     if book["summary"]:
         _el(entry, "summary", book["summary"], type="text")
-    cover = f"/api/albums/{book['album_id']}/cover" if book["cover_file"] else f"/api/files/{book['file_id']}/cover"
-    _el(entry, "link", rel="http://opds-spec.org/image", href=cover, type="image/jpeg")
-    _el(entry, "link", rel="http://opds-spec.org/image/thumbnail", href=cover, type="image/jpeg")
+    cover, kind, small = _covers(book, cover_folder)
+    _el(entry, "link", rel="http://opds-spec.org/image", href=cover, type=kind)
+    _el(entry, "link", rel="http://opds-spec.org/image/thumbnail", href=small, type="image/jpeg")
     extra = {"length": str(book["size"])} if book["size"] else {}
     _el(entry, "link", rel="http://opds-spec.org/acquisition", href=f"/api/files/{book['file_id']}/download",
         type=TYPES.get(book["format"], "application/octet-stream"), **extra)
+    if book["page_count"]:  # to read it page by page, without downloading it
+        _el(entry, "link", rel="http://vaemendis.net/opds-pse/stream", type="image/jpeg",
+            href=f"/opds/page/{book['file_id']}/{{pageNumber}}?width={{maxWidth}}", **{"pse:count": book["page_count"]})
 
 
 def _answer(feed, kind: str) -> Response:
@@ -106,7 +130,7 @@ def router(ctx: Context) -> APIRouter:
         feed = _feed(title, path + ("?" + urlencode(query) if query else ""), BOOKS)
         _pages(feed, found.total, page, path, BOOKS, **query)
         for book in found.items:
-            _book(feed, book)
+            _book(feed, book, ctx.settings.cover_path)
         return _answer(feed, BOOKS)
 
     @router.get("/opds", dependencies=guarded, summary="The catalogue for reading apps (OPDS 1.2): give this address to KOReader, Panels…")
@@ -182,12 +206,31 @@ def router(ctx: Context) -> APIRouter:
             for name in names:
                 _menu(feed, name, "/opds/folders?" + urlencode({"path": f"{path}/{name}" if path else name}))
         for book in found.items:
-            _book(feed, book)
+            _book(feed, book, ctx.settings.cover_path)
         return _answer(feed, kind)
 
-    @router.get("/opds/search", dependencies=guarded, summary="OPDS: search by series, title or file name")
+    @router.get("/opds/search", dependencies=guarded, summary="OPDS: search by series, title, author or file name")
     def search(q: str = Query("", max_length=500), page: int = Number, lib: Library = Depends(library)):
         return books(f"Search: {q}", "/opds/search", shelves.search(lib, q, (page - 1) * SIZE, SIZE), page, q=q)
+
+    @router.get("/opds/page/{file_id}/{number}", dependencies=guarded, summary="OPDS: one page of a file (0 is the first), to read it without downloading it")
+    def page(file_id: int, number: int, width: str = Query("", max_length=20), lib: Library = Depends(library)):
+        from bdnex import pictures
+        from bdnex.importer import covers
+
+        row = lib.file_by_id(file_id)
+        if row is None:
+            raise HTTPException(404, f"no file {file_id}")
+        wanted = _width(width)
+        image, count = covers.page_image(row["path"], row["format"], number, pdf_width=wanted) if number >= 0 and Path(row["path"]).is_file() else (None, 0)
+        if number >= count:  # (`page_image` gives the last page for a number past it)
+            raise HTTPException(404, f"file {file_id} has no page {number}")
+        ready = pictures.for_reading(image, wanted) if image else None
+        del image
+        trim_heap()  # (the full-size page is freed: hand its memory back)
+        if ready is None:
+            raise HTTPException(404, "this page could not be read from the file")
+        return Response(ready[0], media_type=ready[1], headers={"Cache-Control": "private, max-age=3600"})
 
     @router.get("/opds/search.xml", dependencies=guarded, summary="OPDS: how a reading app searches (OpenSearch)")
     def search_description():

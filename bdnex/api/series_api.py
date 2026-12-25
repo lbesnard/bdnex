@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from bdnex import ratings
 from bdnex.api.context import Context
 from bdnex.library import journal, series_list, Library
+from bdnex.ui import missing_cmd
 
 
 class SeriesComplete(BaseModel):
@@ -31,6 +32,19 @@ def router(ctx: Context) -> APIRouter:
             return series_list.listing(lib, name.split(), missing, genre, year, sort, desc, [w for w in without.split(",") if w])
         except ValueError as err:
             raise HTTPException(400, str(err)) from err
+
+    @router.get("/api/missing", dependencies=guarded, summary="The shopping list: the albums of your series you do not have (`bdnex missing`)")
+    def missing(name: str = Query("", max_length=200, description="words of the series name"),
+                specials: bool = Query(False, description="also the albums with no volume number (hors-séries, intégrales, other editions)"),
+                new: Optional[int] = Query(None, ge=1, le=36500, description="only what appeared in the last days, as seen when a series page was read again"),
+                how: Optional[Literal["list", "markdown", "csv"]] = Query(None, description="the list as `text` in this shape, instead of `items`"),
+                lib: Library = Depends(library)):
+        rows, unknown = missing_cmd.gaps(lib, name.split(), specials, new)
+        answer = {"count": len(rows), "series": len({r["series_id"] for r in rows}), "unknown": unknown}
+        if how:
+            return {**answer, "text": missing_cmd.render(rows, how)}
+        wished = lib.wished_by_source_id()
+        return {**answer, "items": [{**row, "album_id": wished.get(row["source_id"]), "wanted": row["source_id"] in wished} for row in rows]}
 
     @router.post("/api/series/{series_id}/complete", dependencies=guarded,
               summary="**Change:** say a series is complete (nothing is missing from it, whatever the site lists), or not")

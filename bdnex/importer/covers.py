@@ -106,9 +106,9 @@ def front_cover(path: str, fmt: str) -> Optional[bytes]:
     return None
 
 
-def page_image(path: str, fmt: str, index: int = 0) -> tuple[Optional[bytes], int]:
+def page_image(path: str, fmt: str, index: int = 0, pdf_width: Optional[int] = None) -> tuple[Optional[bytes], int]:
     """``(the picture of page ``index`` (0 is the first), how many pages the file has)``: the web page's full-size view, to read the credits.
-    ``(None, 0)`` when the file cannot be read."""
+    ``(None, 0)`` when the file cannot be read. ``pdf_width``: draw the page of a PDF this many pixels wide (to read it), not at the resolution of a cover."""
     try:
         fmt = _sniff(path) or fmt
         if fmt in ("cbz", "cbr"):
@@ -127,7 +127,12 @@ def page_image(path: str, fmt: str, index: int = 0) -> tuple[Optional[bytes], in
                 if doc.page_count == 0:
                     return None, 0
                 index = max(0, min(index, doc.page_count - 1))
-                return doc[index].get_pixmap(dpi=PDF_COVER_DPI).tobytes("png"), doc.page_count
+                page = doc[index]
+                if pdf_width and page.rect.width > 0:
+                    zoom = pdf_width / page.rect.width
+                    if page.rect.width * page.rect.height * zoom * zoom <= MAX_PIXELS:  # (a page as long as a scroll is drawn as a cover is)
+                        return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom)).tobytes("jpeg", jpg_quality=90), doc.page_count
+                return page.get_pixmap(dpi=PDF_COVER_DPI).tobytes("png"), doc.page_count
     except Exception as err:
         logger.debug(f"no page {index} from {path}: {err}")
     return None, 0

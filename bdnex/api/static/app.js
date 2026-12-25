@@ -51,7 +51,7 @@ const calls = new Map();  // what the page is waiting for now: id -> { what, sin
 const WHAT = [[/\/browse\/link\/plan/, "Reading the album page(s) to plan the links"], [/\/browse\/link\/apply/, "Linking the files to their albums"],
   [/\/browse\/decide/, "Confirming or unlinking the ticked files"], [/\/browse\/bulk/, "Saving the changes to the ticked files"],
   [/\/browse\/candidates/, "Looking for the likely albums"], [/\/browse\/tree/, "Loading the folder tree"], [/\/browse\/files/, "Loading the files"],
-  [/\/browse\/facets/, "Loading the filters"], [/\/albumlist\/search/, "Searching the album list"], [/\/wishlist/, "Updating the wishlist"], [/\/comicvine\//, "Asking Comic Vine"],
+  [/\/browse\/facets/, "Loading the filters"], [/\/albumlist\/search/, "Searching the album list"], [/\/wishlist/, "Updating the wishlist"], [/\/api\/missing/, "Listing what is missing"], [/\/comicvine\//, "Asking Comic Vine"],
   [/\/albums\/\d+\/edit/, "Saving the album"], [/\/albums\/\d+\/cover|\/files\/\d+\/cover/, "Loading a cover"], [/\/albums/, "Loading the albums"],
   [/\/series/, "Loading the series"], [/\/jobs/, "Talking to the tasks"], [/\/overview/, "Loading the overview"], [/\/login|\/logout/, "Logging in or out"]];
 const whatIs = (path, method) => (WHAT.find(([re]) => re.test(path)) || [0, `${method} ${path.split("?")[0]}`])[1];
@@ -1259,6 +1259,29 @@ function readEye(item) {
   return eye;
 }
 
+// The heart of an album you miss (the Series page, the Missing page): on the wishlist (offline; its details are read afterwards by a task), and off it
+// again. `v`: its `url`, `wanted` and, once wanted, `album_id`; `after(wanted)` is told of a change.
+function wishHeart(v, after = () => {}) {
+  const tip = () => !canChange() ? "Read-only server: `api.allow_changes` lets you use the wishlist" : v.wanted ? "On your wishlist: click to take it off" : "Want it: put it on your wishlist";
+  const want = el("button", { type: "button", class: "heart small" + (v.wanted ? " on" : ""), "aria-pressed": String(!!v.wanted), disabled: !canChange(), title: tip(),
+    "aria-label": `want ${v.title || "this album"}`,
+    onclick: async () => {
+      try {
+        if (v.wanted) await api(`/api/wishlist/${v.album_id}`, { method: "DELETE" });
+        else {
+          const got = await api("/api/wishlist", { method: "POST", body: { albums: [v.url], fetch: true } });
+          if (got.queued) { want.disabled = true; toast("A task is running: your wish waits behind it."); return; }  // (its album id is not known yet: it cannot be taken back from here)
+          if (!got.added.length) { alert(got.messages.join("\n") || "Not added."); return; }
+          v.album_id = got.added[0].album_id;
+        }
+        v.wanted = !v.wanted;
+        want.classList.toggle("on", v.wanted); want.setAttribute("aria-pressed", String(v.wanted)); want.textContent = v.wanted ? "♥" : "♡"; want.title = tip();
+        after(v.wanted);
+      } catch (err) { alert(err.message); }
+    } }, v.wanted ? "♥" : "♡");
+  return want;
+}
+
 async function seriesVolumes(id, redraw, without = []) {  // `without`: the specials you excluded are not shown as missing
   const s = await api("/api/series/" + id);
   const shown = s.volumes.filter(v => v.owned || !(v.special || []).some(k => without.includes(k))), hidden = s.volumes.length - shown.length;
@@ -1268,17 +1291,7 @@ async function seriesVolumes(id, redraw, without = []) {  // `without`: the spec
     if (v.owned && v.album_id) return el("button", { class: "vol", title: tip, onclick: () => albumDialog(v.album_id) }, text);
     const page = el(safeUrl(v.url) ? "a" : "span", { class: "vol missing" + (v.wanted ? " wanted" : ""), title: tip, href: safeUrl(v.url), target: safeUrl(v.url) ? "_blank" : null, rel: safeUrl(v.url) ? "noopener" : null }, text);
     if (!v.url) return page;
-    // a missing volume can go on the wishlist (offline; its details are read afterwards by a task), and come off it again
-    const want = el("button", { type: "button", class: "heart small" + (v.wanted ? " on" : ""), "aria-pressed": String(!!v.wanted), disabled: !canChange(),
-      title: !canChange() ? "Read-only server: `api.allow_changes` lets you use the wishlist" : v.wanted ? "On your wishlist: click to take it off" : "Want it: put it on your wishlist",
-      onclick: async () => {
-        try {
-          if (v.wanted) await api(`/api/wishlist/${v.album_id}`, { method: "DELETE" });
-          else { const got = await api("/api/wishlist", { method: "POST", body: { albums: [v.url], fetch: true } }); if (!got.added.length) { alert(got.messages.join("\n") || "Not added."); return; } v.album_id = got.added[0].album_id; }
-          v.wanted = !v.wanted;
-          want.classList.toggle("on", v.wanted); want.setAttribute("aria-pressed", String(v.wanted)); want.textContent = v.wanted ? "♥" : "♡"; page.classList.toggle("wanted", v.wanted);
-        } catch (err) { alert(err.message); }
-      } }, v.wanted ? "♥" : "♡");
+    const want = wishHeart(v, wanted => page.classList.toggle("wanted", wanted));
     return el("span", { class: "vol-wrap" }, page, want);
   });
   // you decide when a series is complete (no integrale wanted, a series the site lists more of than exists): nothing is missing from it then

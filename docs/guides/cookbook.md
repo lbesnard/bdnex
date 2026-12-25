@@ -383,7 +383,7 @@ bdnex author --id 1234 --refresh     # a person by their number in the library (
 ```
 
 It lists the numbered volumes of the series whose page was read (`bdnex import --fetch`); the number of series without a list is
-said at the end. See [Maintaining](maintaining.md#series-what-you-have-and-what-is-missing).
+said at the end. See [Maintaining](maintaining.md#series-what-you-have-and-what-is-missing). On the web page, **Missing** shows the same list.
 
 ## …find the files that did not match?
 

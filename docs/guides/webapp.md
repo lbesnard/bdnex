@@ -25,6 +25,7 @@ bar and a **Skip**, and the **Set up your library…** card on the Overview open
 | **Imports** | what the folder watch imported, to check before it goes into the collection: the status and **Import now**, the [Library](#the-library)'s list of the files waiting in the holding folder with **Write and move**, what is left in the inbox (rejected, already in the library: compare and trash), and the activity log, a bar per run with every file by what became of it, searchable. See [importing](importing.md) |
 | **Series** | each series with a progress bar; open one to see every volume, filled when you have it, dashed when you miss it, with a ♡ to put a missing one on the [wishlist](#wishlist), and **Mark this series as complete** when nothing more is wanted (no integrale, say) |
 | **Wishlist** | albums you want and do not have yet: [add them from the album list](#wishlist) |
+| **Missing** | the shopping list: the volumes you lack in every series, with a ♡ for the wishlist, what appeared lately, and **Copy the list** or **Download as CSV** (the same list is `bdnex missing`) |
 | **People** | every credited name and their albums: [merge, rename, split](#people) |
 | **Review** | the doubtful matches, one card at a time: the file's cover beside the album's, then **Keep the match** or **Unlink** |
 | **Duplicates** | files that look like one book, a group at a time: compare them side by side, then keep, make a spare version, trash |

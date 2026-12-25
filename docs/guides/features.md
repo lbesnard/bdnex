@@ -55,7 +55,7 @@ Read more: [Querying the library](queries.md), [Maintaining](maintaining.md#seri
 | Search and list albums and files | `ls` | ✅ Library (with its search box) |
 | Cover wall | ➖ | ✅ |
 | A series and its volumes (owned, missing); say a series is complete | `series`, `series NAME --complete` | ✅ Series view |
-| Shopping list of missing volumes | `missing` | ➖ |
+| Shopping list of missing volumes | `missing` | ✅ Missing view |
 | Mark a file as a favorite (♡), list the favorites | `mark`, `ls attr:favorite` | ✅ Library heart, Mark as favorite, filter Favorite |
 | Wish for the albums of a bdgest.com Top 5 (a month, every month of a year, a whole year), after unticking what you do not want | `wish top 09/2026` | ✅ Wishlist: Add from BDGest tops |
 | Wishlist: albums you want and do not have yet (offline; their details are read afterwards, and a file you get for one clears it) | `wish` | ✅ Wishlist view |

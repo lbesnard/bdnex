@@ -916,3 +916,7 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 #nav .disk-low { color: var(--red); margin-left: auto; font-size: 13px; }
 #nav .disk-low + .count { margin-left: 6px; }
 .disk-low-note { color: var(--bad); border-color: var(--bad); font-weight: 600; margin: 12px 0; }
+
+/* the Missing page: one panel for each series, its albums under it */
+.missing-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.missing-list li { overflow-wrap: anywhere; }

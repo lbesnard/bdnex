@@ -102,3 +102,22 @@ def test_the_move_is_recorded_first_and_a_failed_move_leaves_no_record(lib_env, 
     with pytest.raises(OSError):
         trash.move_to_trash(library, settings, path, "x")
     assert library.trash_entries() == [] and os.path.exists(path)  # no record of a file that is not in the trash
+
+
+# ------------------------------------------------------------------ found by mutation testing: taking a copy back out of the trash
+def test_the_copy_of_a_repair_that_did_not_happen_goes_with_its_record_and_folder(lib_env):
+    settings, library, path, album, root = lib_env
+    entry = trash.keep_copy(library, settings, path, "damaged original")
+    copy = library.get_trash(entry)["trash_path"]
+    assert os.path.exists(copy) and os.path.exists(path)
+    trash.discard(library, entry, settings)
+    assert not os.path.exists(copy) and not os.path.exists(os.path.dirname(copy))
+    assert library.get_trash(entry) is None and os.path.exists(path)  # the comic itself is not touched
+
+
+def test_discarding_a_record_that_points_outside_the_trash_never_deletes_what_it_names(lib_env, make_cbz):
+    settings, library, path, album, root = lib_env
+    precious = make_cbz("precious.cbz")
+    entry = library.add_trash(path, precious, "a record from another library", album_id=album)
+    trash.discard(library, entry, settings)
+    assert os.path.exists(precious) and library.get_trash(entry) is None  # the bad record is forgotten, the comic it names stays
