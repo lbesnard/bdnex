@@ -43,3 +43,14 @@ def test_the_release_pushes_the_bump_and_its_tag_last_and_together():
     text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert text.index("build-push-action") < text.index("git push --atomic") < text.index("gh release create")
     assert "if: github.ref == 'refs/heads/main'" in text and "ref: ${{ github.sha }}" in text  # main only, the tested commit
+
+
+def test_the_all_extra_holds_every_optional_part():
+    """`install.sh` and the guide install `bdnex[all]`: what it leaves out is off without a word (the language model was)."""
+    import tomllib
+    from pathlib import Path
+
+    extras = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]
+    for name, needs in extras.items():
+        if name not in ("dev", "docs", "all"):  # (the two for working on bdnex itself)
+            assert set(needs) <= set(extras["all"]), f"`all` lacks what `{name}` asks for"

@@ -12,8 +12,11 @@ curl -fsSL https://raw.githubusercontent.com/lbesnard/bdnex/main/install.sh | sh
 ```
 
 The script fetches the latest GitHub release wheel and installs it with `uv tool` (falling back to `pipx`, then `pip`),
-**with every optional part** (`bdnex[all]`: the web page, `bdnex serve`, and Comic Vine). With uv, use the `all` extra: you do not
-have to pick `api`, `comicvine`... one by one.
+**with every optional part** (`bdnex[all]`: the web page, `bdnex serve`, Comic Vine, and the packages of the
+[language model](importing.md#a-language-model-as-a-second-opinion-optional) that helps the matcher). With uv, use the `all` extra: you do not have to pick `api`, `comicvine`, `text-model`... one by one.
+
+The model itself (about 80 MB) is downloaded once, by the first command that matches files, and each matching worker needs about 500 MB more memory with it.
+`match.text_model: ""` in your config turns it off.
 
 Or with uv alone, always the **latest release** (no version to type):
 

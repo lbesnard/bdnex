@@ -40,7 +40,7 @@ dependencies = [
 dev = ["Simyan>=4.2", "pytest", "pytest-cov", "pytest-xdist", "ipdb", "fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27", "opentelemetry-api<1.46"]
 docs = ["sphinx>=7", "furo", "myst-parser"]
 api = ["fastapi>=0.110", "uvicorn>=0.29", "opentelemetry-api<1.46"]  # `bdnex serve`: read-only HTTP API and web page
-all = ["fastapi>=0.110", "uvicorn>=0.29", "Simyan>=4.2", "opentelemetry-api<1.46"]  # everything optional: `uv tool install "bdnex[all] @ ..."`, `uv sync --extra all`
+all = ["fastapi>=0.110", "uvicorn>=0.29", "Simyan>=4.2", "opentelemetry-api<1.46", "onnxruntime", "tokenizers>=1,<2"]  # everything optional: `uv tool install "bdnex[all] @ ..."`, `uv sync --extra all`
 # tokenizers: 1.0 changed the calls `importer/textmodel.py` makes, and the model silently stopped loading. A next major version is tried before it is allowed.
 text-model = ["onnxruntime", "tokenizers>=1,<2"]  # `match.text_model`: the small language model that gives the matcher a second opinion (docs/guides/importing.md)
 comicvine = ["Simyan>=4.2"]  # a Comic Vine source by address (search and addresses on the web page): see docs/guides/comicvine.md

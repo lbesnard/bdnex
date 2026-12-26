@@ -718,10 +718,10 @@ Measured on 1,416 files whose album you confirmed by hand, **from series the mod
 (77 files gained, 33 lost); applied unasked at 90 or more: 785 files with 23 wrong, with the model 777 with 21 wrong. Adding its similarity to the score instead looked
 better (81%) but applied 1,164 files with 216 wrong, which is why it is not done.
 
-It is off until you give it a model: `pip install "bdnex[text-model]"` (onnxruntime and tokenizers), then `match.text_model: /path/to/folder`. The folder is made from your own
+It needs the `text-model` extra (onnxruntime and tokenizers), which `bdnex[all]` and `install.sh` include. To use a model of your own: `match.text_model: /path/to/folder`. The folder is made from your own
 checked files with `tools/text_model.py` (pairs, train, export: three commands, 15 minutes of CPU). Without the option, the folder or the packages, nothing changes.
 
-**Automatically (Docker).** `match.text_model: auto` uses the folder `text-model` beside the library (in the image: the `/data` volume, so it is kept), and downloads it there once
+**Automatically (the default).** `match.text_model: auto` uses the folder `text-model` beside the library (in the image: the `/data` volume, so it is kept), and downloads it there once
 from `match.text_model_url` (https, a `.tar.gz` holding `model.onnx` and `tokenizer.json`) when it is missing, if the file has the checksum in `match.text_model_sha256`
 (a file with another checksum is thrown away). A failed download is not tried again for an hour, and never stops a command. The Docker image has the packages (`text-model` extra), and the three options are set by default (while the model is tested): a file of yours that does not mention them gets them. `match.text_model: ""` turns the model off. It is only downloaded when `onnxruntime` and `tokenizers` are installed. The model is not part of the image, so a new image version does not download it again.
 
