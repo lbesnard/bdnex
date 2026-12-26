@@ -27,9 +27,10 @@ bdnex ls --files tagged:false         # registered files not yet matched to an a
 ```
 
 `bdnex ls` looks in your library. With **`--sitemap`** the words are searched in the whole album list instead (the sitemap: every album of the
-site, whether you own it or not), the way `fzf` would: every word has to be in the album's name (case and accents do not
-matter); when few names have every word, the letters you typed are looked for in order, spaces ignored, and a number at the end is the volume
-(`batmandarkvic2` finds `Batman Dark Victory Tome 2`); a typo is forgiven; and nothing is requested (the list is stored in the library). `--limit` defaults to 20; `--json` and `-c` work as usual.
+site, whether you own it or not). Words can be in any order; case and accents do not matter, and a whole file name works too (what is in
+parentheses or brackets is left out, `T05` and `Tome 5` are the volume). A typo is forgiven, and so is an article the site leaves out (`Les Sisters` is listed as
+`Sisters`). When no album has the words, the letters are looked for in order, as `fzf` does, with a number at the end as the volume
+(`batmandarkvic2` finds `Batman Dark Victory Tome 2`). Nothing is requested (the list is stored in the library). `--limit` defaults to 20; `--json` and `-c` work as usual.
 
 ```
 bdnex ls --sitemap batman dark victory           # the albums of the whole list that look like these words

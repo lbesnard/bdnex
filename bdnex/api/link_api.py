@@ -74,6 +74,7 @@ def album_list(settings):
             _index.update(key=None, list=None)  # (let go of the old list first: the new one must not be built beside it)
             found = AlbumList(source)
             found.load_series()  # (before the library closes)
+        found.load_index()  # (now, not in the first search)
         found.source = None  # (the library is closed: nothing may use the source again)
         _index.update(key=key, list=found, signature=signature, checked=now)
         return found
@@ -142,7 +143,7 @@ def router(ctx: Context) -> APIRouter:
     settings, guarded, library, can_change, jobs, allow_changes = ctx.settings, ctx.guarded, ctx.library, ctx.can_change, ctx.jobs, ctx.allow_changes
 
     @router.get("/api/albumlist/search", dependencies=guarded,
-             summary="Search the album list (offline, every word must be in the name; a typo or missing letters fall back to a fuzzy match); `series` and `albums` are its two tick boxes")
+             summary="Search the album list (offline: words in any order or a whole file name; typos and missing articles forgiven); `series` and `albums` are its two tick boxes")
     def albums_search(q: str = Query(..., min_length=1, max_length=200), limit: int = Query(20, ge=1, le=100),
                       series: bool = Query(False, description="also search the series (their address is a series page: the files get their volumes)"),
                       albums: bool = Query(True, description="search the albums (with `series=true` and `albums=false`: the series only)")):

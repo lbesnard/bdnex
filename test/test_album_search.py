@@ -118,8 +118,13 @@ def test_typing_letter_by_letter_gives_the_same_answers_as_asking_at_once(albums
     """The albums of `batman dark` are looked for among those of `batman`: quicker, and never different."""
     cold = album_search.AlbumList(Source())
     for typed in ["b", "ba", "bat", "batman", "batman d", "batman dark", "batman dark vic", "dark batman", "batmandarkvic2", "yoko ts", "yoko"]:
-        assert albums.search(typed) == album_search.search_folded(cold.catalogue, cold.folded, typed, 20)
-    assert albums.search("batman dark")[1] == 1 and "pools" in albums.cache and "results" in albums.cache
+        assert albums.search(typed) == album_search.search_words(cold.catalogue, cold.folded, typed, 20, {})
+    assert albums.search("batman dark")[1] == 1
+    names = album_search.folded_names(CATALOGUE)  # the library's own names (the search boxes) are searched without the word index
+    cache: dict = {}
+    for typed in ["b", "ba", "bat", "batman", "batman d", "batman dark", "batman dark vic", "dark batman", "batmandarkvic2", "yoko ts", "yoko"]:
+        assert album_search.search_folded(CATALOGUE, names, typed, 20, cache) == album_search.search_folded(CATALOGUE, names, typed, 20)
+    assert "pools" in cache and "results" in cache
 
 
 def test_the_index_and_the_letter_pools_answer_exactly_as_the_plain_scan_does(monkeypatch):
