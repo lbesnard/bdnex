@@ -21,7 +21,7 @@ WHEEL_URL="https://github.com/${REPO}/releases/download/v${VERSION}/bdnex-${VERS
 
 if command -v uv >/dev/null 2>&1; then
   echo "Installing via uv..."
-  uv tool install "bdnex[all] @ ${WHEEL_URL}" --force  # [all]: the web page and Comic Vine too
+  uv tool install "bdnex[all] @ ${WHEEL_URL}" --force  # [all]: the web page, Comic Vine and the language model's packages too
 elif command -v pipx >/dev/null 2>&1; then
   echo "Installing via pipx..."
   pipx install "bdnex[all] @ ${WHEEL_URL}" --force
