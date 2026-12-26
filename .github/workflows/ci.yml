@@ -26,7 +26,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install package and dev dependencies
-        run: uv sync --extra dev
+        run: uv sync --extra dev --extra text-model  # the language model's packages, so its test runs: a new version of one that breaks it is seen here
 
       - name: Run tests
         run: uv run pytest -n auto --cov=bdnex --cov-report=xml  # the tests share nothing (each has its own home and temp folders): one process per core

@@ -30,16 +30,17 @@ class TextModel:
     def __init__(self, folder: str):
         import numpy as np
         import onnxruntime
-        from tokenizers import Tokenizer
+        from tokenizers import Padding, Tokenizer, Truncation
 
         self._np = np
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = 2  # a match is one short sentence: more threads cost more than they save
         options.log_severity_level = 3
         self._session = onnxruntime.InferenceSession(os.path.join(folder, "model.onnx"), options, providers=["CPUExecutionProvider"])
-        self._tokenizer = Tokenizer.from_file(os.path.join(folder, "tokenizer.json"))
-        self._tokenizer.enable_truncation(MAX_TOKENS)
-        self._tokenizer.enable_padding()
+        tokenizer = Tokenizer.from_file(os.path.join(folder, "tokenizer.json"))
+        tokenizer.truncation = Truncation(MAX_TOKENS)
+        tokenizer.padding = Padding()
+        self._tokenizer = tokenizer.compile()
         self._cache: dict[str, "object"] = {}
         self._pid = os.getpid()
         self._lock = threading.Lock()
@@ -76,7 +77,7 @@ def _complete(folder: str) -> bool:
     return all(os.path.isfile(os.path.join(folder, name)) for name in FILES)
 
 
-WORKER_MB = 700  # memory a worker process needs with the model (measured: the matcher 270 MB, the tokenizer 290, the session 140, the cache)
+WORKER_MB = 770  # memory a worker process needs with the model (measured: the matcher 270 MB, the tokenizer 350, the session 140, the cache)
 
 
 def wanted(match) -> bool:
@@ -177,7 +178,7 @@ def load(folder: str) -> Optional[TextModel]:
 
 
 def release() -> bool:
-    """Let go of the loaded model: about 450 MB that a server would otherwise hold until it is restarted, for work it only does during an import. The
+    """Let go of the loaded model: about 500 MB that a server would otherwise hold until it is restarted, for work it only does during an import. The
     next :func:`load` reads it again (under a second). Whoever is using it keeps it until they are done. True when there was one."""
     with _LOAD_LOCK:
         held = [key for key, model in _LOADED.items() if model is not None]  # (a failure to load is kept: not tried, and warned about, again and again)
