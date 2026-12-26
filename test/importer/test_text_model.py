@@ -1,4 +1,5 @@
 """The optional language model only takes points away: it can reorder the choices and make a file doubtful, never make one apply that did not."""
+import json
 import types
 
 import pytest
@@ -79,6 +80,40 @@ def test_loading_never_raises(tmp_path):
     (tmp_path / "model.onnx").write_bytes(b"not a model")
     (tmp_path / "tokenizer.json").write_text("{}")
     assert textmodel.load(str(tmp_path)) is None
+
+
+def test_the_model_loads_and_reads_names_with_the_real_tokenizers_package(tmp_path, monkeypatch):
+    """Only the ONNX session is faked: ``load`` hides any error, so a tokenizers version without the calls bdnex makes would go unseen (1.0 did)."""
+    pytest.importorskip("tokenizers")
+    onnxruntime = pytest.importorskip("onnxruntime")
+    import numpy as np
+
+    seen = []
+
+    class Session:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def run(self, outputs, inputs):
+            seen.append(inputs)
+            ids, mask = inputs["input_ids"], inputs["attention_mask"]
+            rows = np.array([[float(((row == word) & (on == 1)).any()) for word in (1, 2, 3)] for row, on in zip(ids, mask)])
+            return [rows / np.maximum(np.linalg.norm(rows, axis=1, keepdims=True), 1)]
+
+    monkeypatch.setattr(onnxruntime, "InferenceSession", Session)
+    monkeypatch.setattr(textmodel, "_LOADED", {})
+    (tmp_path / "model.onnx").write_bytes(b"")
+    (tmp_path / "tokenizer.json").write_text(json.dumps({
+        "version": "1.0", "truncation": None, "padding": None, "added_tokens": [], "normalizer": None, "pre_tokenizer": {"type": "Whitespace"},
+        "post_processor": None, "decoder": None,
+        "model": {"type": "WordLevel", "vocab": {"[UNK]": 0, "bob": 1, "morane": 2, "coria": 3}, "unk_token": "[UNK]"}}))
+    model = textmodel.load(str(tmp_path))
+    assert model is not None
+    same, other = model.similarities("bob morane", ["bob morane", "coria"])
+    assert same == pytest.approx(1) and other == pytest.approx(0)
+    assert seen[0]["attention_mask"].tolist() == [[1, 1], [1, 0]]  # the shorter name is padded
+    model.vectors(["bob " * 100])
+    assert seen[-1]["input_ids"].shape == (1, textmodel.MAX_TOKENS)  # and a very long one is cut
 
 
 # ---- the model that downloads itself (match.text_model: auto)

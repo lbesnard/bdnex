@@ -41,7 +41,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install package and dev dependencies
-        run: uv sync --extra dev
+        run: uv sync --extra dev --extra text-model
 
       - name: Run tests
         run: uv run pytest -n auto
