@@ -38,3 +38,12 @@ def test_a_name_that_does_not_say_it_is_read_as_before(name, volume):
 
 def test_a_name_without_a_number_has_no_volume():
     assert explicit_volume("/x/Batman - Killing Joke.cbz") is None and volumes_for("/x/Batman - Killing Joke.cbz") == []
+
+
+@pytest.mark.parametrize("name, volumes", [
+    ("13m28.cbz", []), ("24h01.cbz", []), ("13M28.cbz", []),  # a time: the title, no volume glued to it
+    ("13m28 - T02.cbz", [2]), ("13m28 - 2.cbz", [2]),
+    ("SOA3.cbz", [3]), ("100Bullets5.cbz", [5]), ("Blam3.cbz", [3]), ("7Nains12.cbz", [12]),  # glued to a title: still read
+])
+def test_a_time_is_not_a_volume_glued_to_the_title(name, volumes):
+    assert volumes_for("/x/" + name) == volumes

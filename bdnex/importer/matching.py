@@ -225,13 +225,16 @@ def volumes_for(path: str) -> list[int]:
     return [volume] if title and volume is not None else volumes_in(query_from_filename(path))
 
 
+CLOCK_TIME = re.compile(r"\b\d{1,2}[hm]\d{2}\b", re.I)  # `13m28`, `24h01`: a title that is a time, not a title with a volume glued to it
+
+
 def volumes_in(query: str) -> list[int]:
     """Numbers that look like volume numbers in a file name (``T01``, ``Tome 3``, ``- 2 -``)."""
     found = [int(n) for n in re.findall(r"(?:\bt|\btome\s*|\bvol\.?\s*|\b#)\s*0*(\d{1,3})\b", query, re.I)]
     if not found:
         found = [int(n) for n in re.findall(r"(?<![\d\w])0*(\d{1,3})(?![\d\w])", query)]  # every number: the title may hold one (`Fantastic 4 20`) but so may what follows the volume (`07 - Les 3 crimes`); measured: no rule on the position does better
-    if not found:  # last resort: the number glued to the title (``SOA1``, ``SonOfAnarchy6``)
-        found = [int(n) for n in re.findall(r"(?<=[^\W\d_])0*(\d{1,3})\b", query)][-1:]
+    if not found:  # last resort: the number glued to the title (``SOA1``, ``SonOfAnarchy6``), but not the end of a time (``13m28``)
+        found = [int(n) for n in re.findall(r"(?<=[^\W\d_])0*(\d{1,3})\b", CLOCK_TIME.sub(" ", query))][-1:]
     return found
 
 

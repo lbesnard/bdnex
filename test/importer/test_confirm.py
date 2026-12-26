@@ -220,3 +220,54 @@ def test_the_folders_opinion_makes_a_confirmed_match_doubtful_and_is_kept_in_the
     assert confirmed.verdict == CONFIRMED
     doubted = confirm.judge("/c/Tiger Joe - T08 (Dupont) [1985].cbz", album(), outlier="the other files of the folder are another series")
     assert doubted.verdict == confirm.DOUBTFUL and "another series" in " ".join(doubted.weak)
+
+
+@pytest.mark.parametrize("name, about", [
+    ("7 ans, c'est tentant! (Jean Amadou Barberousse).cbr", dict(series="7 ans, c'est tentant !", title="Tome 1", volume=1)),
+    ("7 ans, c'est tentant!.cbr", dict(series="Collection", title="7 ans", volume=1)),
+    ("Fantastic 4.cbz", dict(series="Fantastic 4", title="Origines", volume=1)),  # the number ends the title
+    ("7 ans - 7 ans déjà.cbz", dict(series="7 ans", title="7 ans déjà", volume=1)),  # twice, and both are the title's
+    ("13m28.cbz", dict(series=None, title="13m28", volume=0)),
+])
+def test_a_number_of_the_albums_title_is_not_a_volume_that_differs(name, about):
+    ev = confirm.assess("/c/" + name, album(year=None, credits={}, **about))
+    assert not ev.strong and not ev.weak and ev.verdict == UNVERIFIED
+
+
+@pytest.mark.parametrize("name, about, said", [
+    ("Nains 7.cbz", dict(series="Nains", title="Les 7 pierres", volume=1), "tome 7"),  # not beside the same word
+    ("Nains 07 ans.cbz", dict(series="Nains", title="7 ans", volume=1), "tome 7"),  # `07` is a volume's way of writing it
+    ("Nains T7 ans.cbz", dict(series="Nains", title="7 ans", volume=1), "tome 7"),  # the name says it is a volume
+    ("Fantastic 4 20.cbz", dict(series="Fantastic 4", title="Origines", volume=1), "says tome 20,"),  # the 4 is the title's, the 20 is not
+    ("7 merveilles 7.cbz", dict(series="7 merveilles", title="Halicarnasse", volume=6), "tome 7"),  # the second 7 is the volume
+    ("Nains 7 les amis.cbz", dict(series="Nains", title="Les amis perdus au loin", volume=1), "tome 7"),  # the words after it are the title's, not the 7
+    ("Nains 14 18.cbz", dict(series="Guerre 14 18", title="Verdun", volume=1), "tome 14, 18"),  # two numbers side by side prove nothing
+])
+def test_a_volume_that_differs_is_still_seen_when_the_title_has_a_number(name, about, said):
+    ev = confirm.assess("/c/" + name, album(year=None, credits={}, **about))
+    assert said in ev.reason and ev.verdict == CONTRADICTED
+
+
+def test_a_number_of_the_title_that_is_also_the_albums_volume_agrees():
+    assert confirm.assess("/c/Fantastic 4.cbz", album(series="Fantastic 4", title="x", volume=4)).agree == ["tome 4"]
+
+
+def test_a_title_with_a_number_raises_no_doubt_about_the_first_choice():
+    """The matcher asks `assess` before it applies a match unasked: the title's own number must not make it ask."""
+    from bdnex.library.models import AlbumInfo, SeriesInfo
+    from bdnex.importer.matching import find_matches
+    from bdnex.importer.source import Candidate
+
+    right = Candidate("1", "https://x/BD-7-ans-c-est-tentant-Tome-1-1.html", "7 ans tentant 1", volume=1)
+
+    class Source:
+        use_embedded = False
+
+        def candidates(self, query, limit=5):
+            return [(right, 100.0)]
+
+        def partial_info(self, candidate):
+            return AlbumInfo("x", "1", "Tome 1", volume=1, series=SeriesInfo("x", "s", "7 ans c est tentant"))
+
+    assert find_matches(Source(), "/c/7 ans, c'est tentant!.cbr")[0].doubt == ""
+    assert "tome 7" in find_matches(Source(), "/c/7 ans, c'est tentant! - T07.cbr")[0].doubt

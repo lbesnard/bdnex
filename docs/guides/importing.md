@@ -405,7 +405,7 @@ arrives) compares the file with what the page says, offline and without reading 
 | Signal | Agrees when | Against |
 |---|---|---|
 | the file's own tags | their series or title is the album's (or inside it) | they name another book: **strong** |
-| the volume | the file's volume is the album's | another volume, or a "supplément", "hors-série" or "intégrale" matched to a numbered tome: **strong**, unless the album's title is written in the file name (then it is probably another numbering, and only noted) |
+| the volume | the file's volume is the album's | another volume, or a "supplément", "hors-série" or "intégrale" matched to a numbered tome: **strong**, unless the album's title is written in the file name (then it is probably another numbering, and only noted). A bare number that stands beside the same word in the album's title (`7 ans, c'est tentant!`) is part of the title, not a volume; `T07` always is one |
 | the year | a year in the file name or tags is within a year of the album's | another year: weak (a reissue has one) |
 | the authors | a name in a `(group)` of the file name is among the credits | none of them is: weak (a group is often a publisher or a scanner) |
 | the folder | (`check --matches` only) the album is of the series most files of the folder are of | a folder of four files or more, mostly one series, and this album is of another series sharing no word with it: weak |
