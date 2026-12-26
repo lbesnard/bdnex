@@ -217,7 +217,7 @@ def test_the_default_number_of_workers_fits_the_memory_of_a_container_with_the_m
     monkeypatch.setattr(pipeline.os, "cpu_count", lambda: 8)
     monkeypatch.setattr(pipeline, "memory_limit_mb", lambda: 3072)
     assert pipeline.resolve_workers(0) == 7  # no model: one per core less one, as before
-    assert pipeline.resolve_workers(0, textmodel.WORKER_MB) == 2  # (3072 - 1500) // 700
+    assert pipeline.resolve_workers(0, textmodel.WORKER_MB) == 2  # (3072 - 1500) // 770
     monkeypatch.setattr(pipeline, "memory_limit_mb", lambda: 2048)
     assert pipeline.resolve_workers(0, textmodel.WORKER_MB) == 1  # never below one
     monkeypatch.setattr(pipeline, "memory_limit_mb", lambda: None)

@@ -25,8 +25,9 @@ One interface: the web page. The command line stays the core, and the page runs 
 ### Also
 
 - **The language model works again on a new install.** The `text-model` extra took tokenizers 1.0 (out since 15 December), which bdnex cannot use: the matcher
-  said `match.text_model ... is not used: ... no attribute 'enable_truncation'` and went on without its second opinion. The extra now asks for `tokenizers<1`:
-  install bdnex again (or pull the next Docker image).
+  said `match.text_model ... is not used: ... no attribute 'enable_truncation'` and went on without its second opinion. bdnex now uses
+  tokenizers 1.x, with the same results from the model: install bdnex again (or pull the next Docker image).
+  A matching worker needs about 65 MB more (770 MB), and the automatic number of workers counts it.
 - **Tablet (OPDS).** An app that knows page streaming can read an album page by page, without downloading it. Lists send the small covers instead of the full-size ones,
   a book whose saved cover is gone shows its first page, and the search finds an author's name.
 - **Web page: Missing.** A new page with the volumes you lack in every series (`bdnex missing`): search, what appeared lately, a ♡ for the wishlist, copy the list or download
