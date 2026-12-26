@@ -30,6 +30,9 @@ One interface: the web page. The command line stays the core, and the page runs 
   said `match.text_model ... is not used: ... no attribute 'enable_truncation'` and went on without its second opinion. bdnex now uses
   tokenizers 1.x, with the same results from the model: install bdnex again (or pull the next Docker image).
   A matching worker needs about 65 MB more (770 MB), and the automatic number of workers counts it.
+- **A number in a title is no longer held against the match.** `7 ans, c'est tentant!` was reported as "the file says tome 7, the album is tome 1", and `13m28` as
+  tome 28. A bare number that stands beside the same word in the album's title is now part of the title, and a time is never a volume. `T07` still says a volume.
+  Not yet measured on a real library. `tools/eval_matching.py report` now lists every file whose name says another volume than its album.
 - **Tablet (OPDS).** An app that knows page streaming can read an album page by page, without downloading it. Lists send the small covers instead of the full-size ones,
   a book whose saved cover is gone shows its first page, and the search finds an author's name.
 - **Web page: Missing.** A new page with the volumes you lack in every series (`bdnex missing`): search, what appeared lately, a ♡ for the wishlist, copy the list or download

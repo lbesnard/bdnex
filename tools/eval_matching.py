@@ -16,12 +16,14 @@ year or the tags agree with. ``compare`` is the guard for a change of the matche
 lists the files that got worse (right first choice lost, or its score down by more than 3 points) and the ones that got better.
 The matcher is given the name each file **arrived** with (``files.original_name``): after a ``move`` the current name is made from the
 album, which would give the answer away. ``--part 2/6`` runs one slice of the files, to run several at once and join the results.
+``report`` ends with every file whose name says another volume than its album, so you can correct those links.
 Keep the results files out of the repository: they hold your file names.
 """
 import argparse
 import json
 import os
 import random
+import re
 import sys
 
 
@@ -66,7 +68,7 @@ def run(out_path: str, sample: int | None, checked: bool = False, part: str = ""
             embedded[name] = file["embedded"] or {}
             found = matching.find_matches(source, name, limit=5)
             evidence = confirm.assess(name, album, file["embedded"] or None)
-            results.append({"path": name, "album": album["source_id"], "verdict": "confirmed" if checked else evidence.verdict,
+            results.append({"path": name, "now": path, "album": album["source_id"], "verdict": "confirmed" if checked else evidence.verdict,
                             "reason": evidence.reason, "doubt": found[0].doubt if found else "", "matches": [[m.candidate.source_id, round(m.score, 1)] for m in found]})
             if number % 500 == 0:
                 print(f"{number}/{len(files)}", file=sys.stderr, flush=True)
@@ -153,6 +155,25 @@ def report(path: str) -> None:
           f"the matcher still picks the album they have for {sum(ok(e) for e in strong_bad)} of them")
     for e in random.Random(2).sample(strong_bad, min(12, len(strong_bad))):
         print(f"  {os.path.basename(e['path'])[:60]:<60} {e['reason'][:110]}")
+    volume_mismatches(data)
+
+
+VOLUME_MISMATCH = re.compile(r"the file says tome [\d, ]+, the album is tome \d+")  # as `confirm._volume_signal` words it
+SAME_TITLE = "(same title: perhaps another numbering)"
+
+
+def volume_mismatches(data: list[dict]) -> None:
+    """Every file whose name says another volume than its album, whatever its score: the links to look at by hand."""
+    found = [(e, said.group(0)) for e in data if (said := VOLUME_MISMATCH.search(e["reason"]))]
+    same_title = [f for f in found if SAME_TITLE in f[0]["reason"]]
+    others = [f for f in found if SAME_TITLE not in f[0]["reason"]]
+    print(f"\nevery file whose name says another volume than its album: {len(found)}")
+    for title, rows in (("the title is not in the file name, so the link may be wrong", others),
+                        ("the album's title is in the file name, so perhaps only the numbering differs", same_title)):
+        if rows:
+            print(f"\n {title}: {len(rows)}")
+        for entry, said in sorted(rows, key=lambda row: row[0].get("now") or row[0]["path"]):
+            print(f"  {said}: {entry.get('now') or entry['path']}")  # the whole path, to find the file (older results have only the first name)
 
 
 if __name__ == "__main__":

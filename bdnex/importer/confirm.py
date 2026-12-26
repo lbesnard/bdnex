@@ -123,8 +123,27 @@ def _author_signal(stem: str, album: dict, ev: Evidence) -> None:
         ev.weak.append("the names in the file name (" + ", ".join(sorted(words)[:3]) + ") are not among the credits")
 
 
+def _title_numbers(query: str, album: dict) -> set[int]:
+    """The bare numbers of a file name that are words of the album's own series or title, not a volume (``7 ans, c'est tentant!``).
+
+    The number must stand beside the same word in both: ``Nains 7`` is still volume 7 when the album is ``Les 7 pierres``. It must also be
+    written alike: ``07`` is how a volume is numbered, not how a title says seven."""
+    def pairs(words: list[str]) -> set[tuple[str, str]]:
+        return set(zip(words, words[1:]))
+
+    titles = pairs(fold(album.get("series")).split()) | pairs(fold(album.get("title")).split())
+    words = fold(query).split()
+    of_title, alone = set(), set()  # a number written twice (`7 merveilles 7`) is the title's only when both are
+    for place, word in enumerate(words):
+        if word.isdigit():
+            beside = pairs(words[max(0, place - 1):place + 2])
+            shared = any(not (left.isdigit() and right.isdigit()) for left, right in beside & titles)
+            (of_title if shared else alone).add(int(word))
+    return of_title - alone
+
+
 def _volume_signal(path: str, album: dict, ev: Evidence) -> None:
-    from bdnex.importer.matching import query_from_filename, volumes_for
+    from bdnex.importer.matching import explicit_volume, query_from_filename, volumes_for
 
     stem = os.path.splitext(os.path.basename(path))[0]
     volume, special = album.get("volume"), SPECIAL.search(stem)
@@ -138,7 +157,11 @@ def _volume_signal(path: str, album: dict, ev: Evidence) -> None:
         return
     if volume in wanted:
         ev.agree.append(f"tome {volume}")
-    else:
+        return
+    if explicit_volume(path) is None:  # (`T07` says a volume, whatever the title holds)
+        in_title = _title_numbers(query_from_filename(path), album)
+        wanted = [number for number in wanted if number not in in_title]
+    if wanted:
         against.append(f"the file says tome {', '.join(map(str, wanted[:2]))}, the album is tome {volume}"
                        + (" (same title: perhaps another numbering)" if against is ev.weak else ""))
 
