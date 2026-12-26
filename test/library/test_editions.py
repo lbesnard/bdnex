@@ -301,11 +301,43 @@ def test_a_partial_album_has_no_editions_even_when_a_page_is_cached(env):
     assert editions.editions_of(library, library.get_album(partial)) == []
 
 
-def test_only_the_asked_number_of_covers_is_weighed(env):
+def test_every_edition_is_weighed_however_many_there_are(env):
     settings, library, album_id, path = env
     album = library.get_album(album_id)
-    for edition, seed in zip(EDITIONS, (1, 2, 3)):
-        covers.save_edition_cover(settings.cover_path, "bedetheque", "2521", edition["id"], jpeg(art(seed)))
-    editions._SCORES.clear()
-    ranked = editions.rank(settings, album, EDITIONS, jpeg(art(2)), limit=1)
-    assert [r.score is not None for r in ranked] == [True, False, False]
+    many = [{"id": str(n), "label": f"Tome 1 a{2000 + n}", "cover_url": f"https://x/{n}.jpg"} for n in range(15)]
+    for n, edition in enumerate(many):
+        covers.save_edition_cover(settings.cover_path, "bedetheque", "2521", edition["id"], jpeg(art(20 + n)))
+    ranked = editions.rank(settings, album, many, jpeg(art(34)))
+    assert all(r.score is not None for r in ranked) and ranked[0].edition["id"] == "14" and editions.suggest(ranked) is ranked[0]
+
+
+def test_the_page_count_settles_covers_that_look_alike():
+    def ranked(*rows):
+        return [Ranked({"id": str(i)}, score, agree) for i, (score, agree) in enumerate(rows)]
+
+    def chosen(*rows):
+        found = editions.suggest(ranked(*rows))
+        return found and found.edition["id"]
+
+    assert chosen((50, False), (50, True), (3, False)) == "1"
+    assert chosen((50, True), (50, True)) is None  # both have the file's pages
+    assert chosen((50, False), (50, False)) is None  # neither has
+    assert chosen((50, None), (50, True)) is None  # the pages of one are not known: it could be that one
+    assert chosen((50, False), (3, True)) == "0"  # the cover comes first: pages only tell apart covers that look alike
+    assert chosen((14, False), (11.9, True)) is None  # its cover is too weak to be named, whatever its pages
+    assert chosen((14, False), (12.0, True)) == "1"  # (the boundary)
+    assert [r.edition["id"] for r in editions.tied(ranked((50, None), (42.1, None), (42, None), (None, None)))] == ["0", "1"]
+    assert editions.tied(ranked((11.9, None))) == []
+
+
+def test_choosing_an_edition_answers_the_flag_that_asked_and_no_other(env):
+    settings, library, album_id, path = env
+    library.flag_review(path, editions.UNCLEAR + "too alike")
+    editions.choose(library, path, None)
+    assert library.get_file(path)["review"]  # nothing was chosen: the question stands
+    editions.choose(library, path, "41070")
+    assert library.get_file(path)["review"] is None
+    library.flag_review(path, "another tome")
+    editions.choose(library, path, "2521")
+    assert library.get_file(path)["review"] == "another tome"
+

@@ -103,7 +103,7 @@ class CoverVote:
 
     def _best_edition(self, candidate, local: bytes, path: str) -> float:
         """The best similarity of the file's cover with the covers of the candidate's editions (0 when it has none, or when covers are not
-        downloaded). The editions' covers are requested one at a time, in the site's order (a plain request each, ``editions.TRY_LIMIT`` at most), and
+        downloaded). The editions' covers are requested one at a time, in the site's order (a plain request each), and
         the first that is the file's (``cover_vote_import_min`` or more: obviously the right album) ends it: an album with many editions is looked at
         in full, but never further than it takes. A best effort: whatever fails counts as no edition."""
         if not self.settings.cover.download or self._cover_off:
@@ -115,7 +115,7 @@ class CoverVote:
                 return 0.0
             fetch = getattr(self.source, "fetch_cover", None)
             enough, best = self.settings.match.cover_vote_import_min, 0.0
-            for edition in options[:editions.TRY_LIMIT]:
+            for edition in options:
                 if self._cover_off:
                     break
                 if fetch is not None:

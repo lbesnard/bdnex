@@ -22,7 +22,9 @@ MIN_SCORE = 12.0  # cover similarity (0-100) an edition must reach to be suggest
 LEAD = 8.0  # ... and it must lead the next edition by this much, else the cover does not tell them apart and you choose
 SWITCH_LEAD = 20.0  # a recheck changes an edition that is already chosen only for one whose cover is this much more alike than the chosen one's
 BY_HAND = "edition_by_hand"  # the file's mark that you picked its edition yourself: a recheck never changes it
-TRY_LIMIT = 12  # editions whose cover is weighed at most (a long-running series has dozens: the ones with a picture on disk, in the site's order)
+SURE = 70.0  # a cover this alike is the file's: nothing else is fetched to compare. (Reprints share their drawing: with another title over a tenth of the
+# cover the wrong one still scored 44-56 on made-up covers, the same cover scanned 63-75. Under this the other editions are looked at.)
+UNCLEAR = "which edition? "  # how the reason starts when an import flags a file only because its edition is not clear: choosing one takes the flag off
 
 
 def editions_of(library, album: Optional[dict]) -> list[dict[str, Any]]:
@@ -193,18 +195,15 @@ def _weigh(local_cover: bytes, path: Path) -> float:
     return _SCORES[key]
 
 
-def rank(settings, album: dict, editions: list[dict], local_cover: Optional[bytes], file_pages: Optional[int] = None,
-         limit: int = TRY_LIMIT) -> list[Ranked]:
-    """Every edition with the similarity of its cover to the file's cover (best first, the ones with no picture last). At most ``limit``
-    covers are weighed. Offline."""
-    ranked, weighed = [], 0
+def rank(settings, album: dict, editions: list[dict], local_cover: Optional[bytes], file_pages: Optional[int] = None) -> list[Ranked]:
+    """Every edition with the similarity of its cover to the file's cover (best first, the ones with no picture last). Offline."""
+    ranked = []
     for edition in editions:
         path = cover_file(settings, album, edition)
         score = None
-        if local_cover is not None and path is not None and weighed < limit:
+        if local_cover is not None and path is not None:
             try:
                 score = _weigh(local_cover, path)
-                weighed += 1
             except (covers.CoverError, OSError):
                 score = None
         pages = edition.get("pages")
@@ -217,14 +216,29 @@ def rank(settings, album: dict, editions: list[dict], local_cover: Optional[byte
 
 
 def suggest(ranked: list[Ranked]) -> Optional[Ranked]:
-    """The edition the cover says it is, when it says so clearly: it scores at least ``MIN_SCORE`` and leads the next one by ``LEAD``. Never a guess:
+    """The edition the cover says it is, when it says so clearly: it scores at least ``MIN_SCORE`` and leads the next one by ``LEAD``. Covers
+    closer than that (reprints often share one) are told apart by the page count, when the file has the pages of exactly one of them. Never a guess:
     otherwise ``None`` and you choose."""
-    scored = [r for r in ranked if r.score is not None]
+    alike = tied(ranked)
+    if len(alike) < 2:
+        return alike[0] if alike else None
+    agree = [r for r in alike if r.pages_agree]
+    if len(agree) == 1 and agree[0].score >= MIN_SCORE and all(r.pages_agree is False for r in alike if r is not agree[0]):
+        return agree[0]
+    return None
+
+
+def tied(ranked: list[Ranked]) -> list[Ranked]:
+    """The editions the cover does not tell apart: the best one and those less than ``LEAD`` behind it (``[]`` when no cover is alike enough)."""
+    scored = sorted((r for r in ranked if r.score is not None), key=lambda r: -r.score)
     if not scored or scored[0].score < MIN_SCORE:
-        return None
-    if len(scored) > 1 and scored[0].score - scored[1].score < LEAD:
-        return None
-    return scored[0]
+        return []
+    return [r for r in scored if r is scored[0] or scored[0].score - r.score < LEAD]
+
+
+def picked_by_hand(library, row: Optional[dict]) -> bool:
+    """Did you choose this file's edition yourself? (The mark outlives a link to another album, which forgets the edition: both are needed.)"""
+    return bool(row and row.get("edition") and BY_HAND in library.attrs_of("file", row["id"]))
 
 
 def closer(found: "Found") -> Optional[Ranked]:
@@ -300,6 +314,8 @@ def choose(library, path, edition_id: Optional[str], by_hand: bool = False) -> N
             library.set_attr("file", row["id"], BY_HAND)
         else:
             library.remove_attr("file", row["id"], BY_HAND)
+        if edition_id is not None and (row.get("review") or "").startswith(UNCLEAR):
+            library.clear_review(path)  # that was the question, and this is the answer
     if is_another_book(library, library.get_file(path)):
         library.set_file_fields(path, spare=0)  # a different edition is not a spare copy of the main file: it is another book
 

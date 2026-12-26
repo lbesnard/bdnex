@@ -200,30 +200,61 @@ class CoverPass:
             result.note = "; ".join(n for n in (result.note, f"the match looks {evidence.verdict}: `bdnex review` to look at it") if n)
 
     def _is_another_edition(self, result: ImportResult, album: dict, local: bytes, beats: float = 0.0) -> bool:
-        """The file's cover is not the album's (the original's) but may be a reprint's: weigh it against the album's other editions. When one
-        of them is clearly it, the file is that edition (kept with the file) and nothing is flagged; else nothing changes here. ``beats``: the score
-        of the cover the site shows, which an edition must lead by ``editions.LEAD`` (a reprint's cover that is alike enough to pass the check is
-        still another edition when a different one is far more alike)."""
+        """The file's cover is not surely the album's (the original's) and may be a reprint's: weigh it against all the album's editions. When one of
+        them is clearly it, the file is that edition (kept with the file). When it is one of them but not clear which, the file is flagged for
+        ``bdnex review`` and no edition is recorded. ``True`` in both cases: the album is right, nothing else is to be said. ``beats``: the score of the
+        cover the site shows, when it is alike enough to pass the check."""
         if self.pretend or not self.settings.cover.download:
             return False
-        if self.pinned is not None and (self.library.get_file(result.path) or {}).get("edition"):
-            return True  # you chose the album, and the edition earlier: nothing here changes it
+        row = self.library.get_file(result.path) or {}
+        if editions.picked_by_hand(self.library, row) or (self.pinned is not None and row.get("edition")):
+            return True  # you chose the edition earlier: nothing here changes it
         try:
             options = editions.editions_of(self.library, album)
             if len(options) < 2:
                 return False
             fetch = getattr(self.source, "fetch_cover", None)
             if fetch is not None:
-                editions.download_covers(self.settings, self.source, album, options, limit=editions.TRY_LIMIT, stop=lambda: self._cover_off)
-            best = editions.suggest(editions.rank(self.settings, album, options, local, None))
+                editions.download_covers(self.settings, self.source, album, options, stop=lambda: self._cover_off)
+            missing = len(editions.missing_covers(self.settings, album, options))
+            ranked = editions.rank(self.settings, album, options, local, row.get("page_count"))
         except (covers.CoverError, OSError, *self.source.fetch_errors) as err:
             logger.debug(f"{result.path}: editions not weighed ({err})")
             return False
-        if best is None or best.score < max(self.settings.cover.match_percentage, beats + editions.LEAD if beats else 0.0):
+        best, alike = editions.suggest(ranked), editions.tied(ranked)
+        first = next((r for r in ranked if r.edition is options[0]), None)
+        original = max(beats, (first.score if first else None) or 0.0)
+        floor = self.settings.cover.match_percentage
+        if first is None or first.score is None:  # the original could not be weighed among the others: they must lead the cover the site shows
+            floor = max(floor, beats + editions.LEAD if beats else 0.0)
+        if not alike or (best or alike[0]).score < floor:
             return False
+        if best is None:
+            if alike[0].score - original < editions.LEAD:  # the original is one of those that look alike: nothing says the file is another edition
+                return False
+            names = ", ".join(f"{editions.name(r.edition)} {r.score:.0f}%" for r in alike)
+            return self._edition_unclear(result, row, f"its cover is not the original's, and these are too alike to tell: {names}")
+        if best.edition is options[0] and beats:  # the original, as the album says already: nothing to record
+            if missing and best.score < editions.SURE:
+                result.note = "; ".join(n for n in (result.note, f"{missing} edition cover(s) did not download: another edition may be closer") if n)
+            return False
+        name = editions.name(best.edition)
+        if missing and best.score < editions.SURE:  # a cover that did not come could be the right one
+            return self._edition_unclear(result, row, f"closest to {name} ({best.score:.0f}%), but {missing} edition cover(s) did not download")
         self.library.set_file_fields(result.path, edition=str(best.edition["id"]), cover_score=best.score)
-        self.detail(f"    cover: {best.score:.0f}%  the {editions.name(best.edition)} edition  {os.path.basename(result.path)}")
-        result.note = "; ".join(n for n in (result.note, f"its cover is the {editions.name(best.edition)} edition's ({best.score:.0f}%)") if n)
+        if (row.get("review") or "").startswith(editions.UNCLEAR):
+            self.library.clear_review(result.path)  # an earlier run could not tell; this one can
+        self.detail(f"    cover: {best.score:.0f}%  the {name} edition  {os.path.basename(result.path)}")
+        result.note = "; ".join(n for n in (result.note, f"its cover is the {name} edition's ({best.score:.0f}%)") if n)
+        return True
+
+    def _edition_unclear(self, result: ImportResult, row: dict, why: str) -> bool:
+        """The file is another edition than the original, but which one is yours to say. A flag that is there already is not replaced, and an album
+        you pinned is not flagged (as for a cover that differs)."""
+        reason = editions.UNCLEAR + why
+        if self.pinned is None and (not row.get("review") or row["review"].startswith(editions.UNCLEAR)):
+            self.library.flag_review(result.path, reason)
+        result.note = "; ".join(n for n in (result.note, f"{reason}: `bdnex review` to look at it") if n)
         return True
 
     def _check_cover(self, result: ImportResult) -> None:
@@ -259,7 +290,7 @@ class CoverPass:
         self.detail(f"    cover: {score:.0f}%  {os.path.basename(path)}")  # it arrives later than the match: the name says whose
         threshold = self.settings.cover.match_percentage
         if score >= threshold:
-            if score < self.settings.match.cover_vote_import_min:  # not obviously the original's cover: a reprint's may be alike enough to pass, and another edition far more
+            if score < editions.SURE:  # not surely the original's cover: a reprint with the same drawing passes too, and may be far more alike
                 self._is_another_edition(result, album, local, beats=score)
             return
         if self._is_another_edition(result, album, local):

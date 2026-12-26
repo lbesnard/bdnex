@@ -33,6 +33,10 @@ One interface: the web page. The command line stays the core, and the page runs 
 - **Web page: Missing.** A new page with the volumes you lack in every series (`bdnex missing`): search, what appeared lately, a ♡ for the wishlist, copy the list or download
   it as CSV. In the Library, *Trash the N ticked* stays on the bar instead of going into *More*.
 - More tests for the safety of files: a move between two mounts, the copies kept in the trash, a restore while a backup runs.
+- **The import uses the edition whose cover is the closest.** It stopped at the original as soon as that cover was 40% alike, so a reprint with the same
+  drawing was missed. All the editions are now compared (no more limit of 12) unless a cover is 70% alike or more; two that look alike are told apart by the
+  page count. When it is not clear, or a cover did not download, the file is flagged for `bdnex review` (and, like any flagged file, not moved by that import).
+  An edition you picked by hand is no longer changed by `import --force`. Expect more cover downloads for albums with several editions, once per cover.
 - **Searching the album list is faster and finds more** (the *Choose the album* window, the wishlist, `bdnex ls --sitemap`). The words are looked up in an
   index instead of reading every name. A whole file name with its author and year now finds its album, and so do `Les Sisters 10` (listed as *Sisters*) and a series
   name with a typo and a volume. Albums that only share some letters no longer fill the list. It takes some 50 MB more memory while `bdnex serve` runs.
