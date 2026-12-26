@@ -24,6 +24,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **`bdnex[all]` and `install.sh` now include the language model's packages** (`text-model`). They were left out, so installing that way turned the model off without a word.
+  The model (about 80 MB) is downloaded once by the first command that matches files; `match.text_model: ""` turns it off.
 - **The language model works again on a new install.** The `text-model` extra took tokenizers 1.0 (out since 15 December), which bdnex cannot use: the matcher
   said `match.text_model ... is not used: ... no attribute 'enable_truncation'` and went on without its second opinion. bdnex now uses
   tokenizers 1.x, with the same results from the model: install bdnex again (or pull the next Docker image).
