@@ -339,3 +339,141 @@ def test_pinning_the_album_again_leaves_the_edition_you_chose(tmp_path, monkeypa
     env.session.run([path])
     got = env.lib.get_file(path)
     assert got["edition"] == "245127" and got["review"] is None
+
+
+# ------------------------------------------------------------------------------------------------ the edition whose cover is the closest
+def same_drawing(seed, title, share):
+    """The cover ``seed`` with the top ``share`` of it drawn anew: a reprint that keeps the drawing and changes the title."""
+    image = art(seed).copy()
+    rows = int(image.shape[0] * share)
+    image[:rows] = art(title)[:rows]
+    return image
+
+
+def an_unattended_import(tmp_path, monkeypatch, original, reprints, mine, pages=()):
+    """Import a file whose cover is ``mine``; a reprint that is ``None`` is one whose cover does not download. ``pages``: of each edition."""
+    options = [dict(EDITIONS[0])] + [{"id": f"90{n}", "label": f"Tome 1 a{2001 + n}", "cover_url": REPRINT_URL.replace("999999", f"90{n}")}
+                                     for n in range(len(reprints))]
+    for option, count in zip(options, pages):
+        option["pages"] = count
+    with_editions(monkeypatch, options)
+    web = web_with_cover(1)
+    web.pages[COVER_URL] = jpeg(original)
+    for option, picture in zip(options[1:], reprints):
+        web.pages[option["cover_url"]] = jpeg(picture) if picture is not None else b"<html>an error</html>"
+    env = env_for(web, None, download=True, auto="all")
+    env.session.settings.cover.match_percentage = 3  # the real default
+    path = tmp_path / FILE
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("page-1.jpg", jpeg(mine))
+        archive.writestr("page-2.jpg", jpeg(art(99)))
+    result = env.session.run([str(path)]).results[0]
+    return env, str(path), result, env.lib.get_file(str(path))
+
+
+def test_a_reprint_with_the_same_drawing_wins_over_an_original_that_is_alike(tmp_path, monkeypatch):
+    from bdnex.importer import covers
+
+    original, reprint = art(1), same_drawing(1, 7, 0.2)
+    assert 40 < covers.sift_similarity(jpeg(reprint), jpeg(original)) < 70  # alike enough that the reprints used not to be looked at
+    env, path, result, row = an_unattended_import(tmp_path, monkeypatch, original, [reprint], reprint)
+    assert row["edition"] == "900" and row["cover_score"] > 70 and row["review"] is None
+
+
+def test_the_right_edition_is_found_beyond_the_twelfth(tmp_path, monkeypatch):
+    env, path, result, row = an_unattended_import(tmp_path, monkeypatch, art(1), [art(20 + n) for n in range(13)] + [art(2)], art(2))
+    assert row["edition"] == "9013"
+
+
+def test_two_reprints_with_one_cover_are_flagged_and_none_is_recorded(tmp_path, monkeypatch):
+    env, path, result, row = an_unattended_import(tmp_path, monkeypatch, art(1), [art(2), art(2)], art(2))
+    assert row["edition"] is None and row["review"].startswith("which edition?") and "a2001" in row["review"] and "a2002" in row["review"]
+    assert result.outcome == TAGGED and "bdnex review" in result.note
+
+
+def test_two_reprints_with_one_cover_are_told_apart_by_the_pages_of_the_file(tmp_path, monkeypatch):
+    env, path, result, row = an_unattended_import(tmp_path, monkeypatch, art(1), [art(2), art(2)], art(2), pages=("40", "60", "2"))
+    assert row["edition"] == "901" and row["review"] is None  # (the file has two pages)
+
+
+def test_an_original_and_a_reprint_with_one_cover_stay_the_original_without_a_flag(tmp_path, monkeypatch):
+    shared = same_drawing(1, 7, 0.2)  # what both show; the file's own is a little different, so that the editions are looked at
+    env, path, result, row = an_unattended_import(tmp_path, monkeypatch, shared, [shared], art(1))
+    assert row["edition"] is None and row["review"] is None
+
+
+def test_a_cover_that_did_not_download_leaves_the_edition_to_you(tmp_path, monkeypatch):
+    env, path, result, row = an_unattended_import(tmp_path, monkeypatch, art(1), [same_drawing(2, 7, 0.3), None], art(2))
+    assert row["edition"] is None and row["review"].startswith("which edition?") and "did not download" in row["review"]
+
+
+def test_a_cover_that_is_surely_the_files_needs_no_other(tmp_path, monkeypatch):
+    env, path, result, row = an_unattended_import(tmp_path, monkeypatch, art(1), [art(2), None], art(2))
+    assert row["edition"] == "900" and row["review"] is None
+
+
+def test_the_original_kept_while_a_cover_is_missing_says_so(tmp_path, monkeypatch):
+    env, path, result, row = an_unattended_import(tmp_path, monkeypatch, same_drawing(1, 7, 0.2), [art(3), None], art(1))
+    assert row["edition"] is None and row["review"] is None and "another edition may be closer" in result.note
+
+
+def test_a_later_run_that_can_tell_takes_the_flag_off(tmp_path, monkeypatch):
+    env, path, result, row = an_unattended_import(tmp_path, monkeypatch, art(1), [same_drawing(2, 7, 0.3), None], art(2))
+    env.source._image_fetch.pages[REPRINT_URL.replace("999999", "901")] = jpeg(art(2))
+    env.session.force = True
+    env.session.run([path])
+    row = env.lib.get_file(path)
+    assert row["edition"] == "901" and row["review"] is None
+
+
+def test_an_edition_picked_by_hand_survives_a_forced_import(tmp_path, monkeypatch):
+    from bdnex.library import editions
+
+    env, path, result, row = an_unattended_import(tmp_path, monkeypatch, art(1), [art(2), art(3)], art(2))
+    assert row["edition"] == "900"
+    env.session.force = True
+    editions.choose(env.lib, path, "901", by_hand=True)
+    env.session.run([path])
+    assert env.lib.get_file(path)["edition"] == "901" and env.lib.get_file(path)["review"] is None
+    editions.choose(env.lib, path, "901")  # the same, but not by hand: the import may change it
+    env.session.run([path])
+    assert env.lib.get_file(path)["edition"] == "900"
+
+
+def weighed(tmp_path, monkeypatch, scores, **setup):
+    """`_is_another_edition` on a file already imported, with the scores of the original and of the reprints given (``None``: nothing to weigh)."""
+    from bdnex.library import editions
+
+    env, path, result, row = an_unattended_import(tmp_path, monkeypatch, art(1), [art(3)] * (len(scores) - 1), art(1))
+    monkeypatch.setattr(editions, "rank", lambda settings, album, options, local, pages=None:
+                        [editions.Ranked(option, score, None) for option, score in zip(options, scores)])
+    for name, value in setup.items():
+        setattr(env.session, name, value)
+    return env, path, result, env.lib.get_album(row["album_id"])
+
+
+@pytest.mark.parametrize("scores, beats, settled, edition, flagged", [
+    ((5.0, 11.0), 5.0, False, None, False),  # nothing is alike enough
+    ((30.0, 37.9), 30.0, False, None, False),  # the original looks as much like it
+    ((30.0, 38.0), 30.0, True, "900", False),  # (the boundary)
+    ((None, 37.9), 30.0, False, None, False),  # the original's cover could not be weighed again: the score the check gave counts
+    ((None, 38.0), 30.0, True, "900", False),
+    ((30.0, 45.0, 44.0), 30.0, True, None, True),  # one of the two reprints, but which
+    ((37.5, 45.0, 44.0), 37.5, False, None, False),  # ... or the original
+    ((None, 45.0, 44.0), 37.5, False, None, False),
+])
+def test_what_the_scores_of_the_editions_decide(tmp_path, monkeypatch, scores, beats, settled, edition, flagged):
+    env, path, result, album = weighed(tmp_path, monkeypatch, scores)
+    assert env.session._is_another_edition(result, album, b"", beats=beats) is settled
+    row = env.lib.get_file(path)
+    assert row["edition"] == edition and bool(row["review"]) is flagged
+
+
+def test_an_unclear_edition_does_not_replace_another_flag_and_a_pinned_album_gets_none(tmp_path, monkeypatch):
+    env, path, result, album = weighed(tmp_path, monkeypatch, (30.0, 45.0, 44.0))
+    env.lib.flag_review(path, "another tome")
+    assert env.session._is_another_edition(result, album, b"", beats=30.0)
+    assert env.lib.get_file(path)["review"] == "another tome"
+    env.lib.clear_review(path)
+    env.session.pinned = env.source.candidate_for(ALBUM_URL)
+    assert env.session._is_another_edition(result, album, b"", beats=30.0) and env.lib.get_file(path)["review"] is None
