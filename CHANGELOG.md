@@ -39,6 +39,8 @@ One interface: the web page. The command line stays the core, and the page runs 
   with a file in the folders, filters and search shown (`GET /api/dupes` takes `folder`, `facet`, `q`, `scope`); *Duplicates of the imported* stays on the Imports page.
 - Web page: the search box at the top has a small cross (there only when it holds text) that clears it, and the Library's search with it. It looks the same in every browser, Firefox included.
 
+- **The volume of a file whose series name has a `Vol`**: `Eternals vol4 2008 - T01` was read as volume 4; `T01` / `Tome 1` now wins over `Vol`.
+
 - **Covers load faster.** The covers of albums (the wishlist, the album window, the editions) are sent as small kept pictures: 200 px wide for a tile, 400 px for the window, made once in `cover.dir/thumbs/` (a folder you can delete: it is made again). The wishlist's cover task prepares them as it downloads. Covers of your files already had theirs. `bdnex check` no longer lists the small pictures as strangers in the covers folder.
 
 

@@ -14,6 +14,10 @@ from bdnex.importer.matching import explicit_volume, volumes_for
     ("Nains - T01 - Redwin de la forge.cbz", 1),
     ("14-18 - T02.cbz", 2),
     ("Astérix Tome 12.cbz", 12),
+    ("Eternals vol4 2008 - T01 - The eyes of the fulcrum.cbz", 1),  # `vol4` is the series' fourth run: T01 is the volume
+    ("Capitan America Vol 3 Tome 43 - El regreso.cbz", 43),
+    ("Thor T05 (Vol2).cbz", 5),
+    ("Thor Vol. 2 - Vol. 7.cbz", 2),  # two alike: the first, as before
 ])
 def test_the_number_the_name_says_is_the_volume(name, volume):
     path = "/comics/" + name
