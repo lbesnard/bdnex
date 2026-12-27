@@ -1,8 +1,8 @@
 """The duplicates page: the groups of files that look like one book, each with the facts to decide, a suggestion, and the decision applied.
 
 The groups are ``health.duplicates`` (same bytes, same album, similar cover). This module adds what a person needs to choose: each file's
-facts (size, pages, sharpness, damaged), where ``move`` would put it, the album they share, and which file to keep (``suggest``: the best of
-the first two, then that one against the third, and so on). A decision is staged by the page and applied here in one go, checked first.
+facts (size, pages, sharpness, damaged), where ``move`` would put it, the album they share, and which file to keep (``suggest``: the best
+score out of 100, worked out in ``versions.scores``). A decision is staged by the page and applied here in one go, checked first.
 
 A group is *resolved* once it was decided; the mark is kept in the library's ``meta`` (one JSON value, no schema change) so the group is
 not listed again, until someone asks to see the resolved ones. A mark is made for the exact set of files: when a third file joins, the group is new.
@@ -63,18 +63,20 @@ def facts_of(row: dict[str, Any]) -> versions.FileFacts:
                               cover, bool(row.get("spare")), row.get("dpi"))
 
 
-def suggest(library, settings, rows: list[dict[str, Any]]) -> tuple[int, str]:
-    """``(file id to keep, why)``: the best of the first two, then that one against the third... (a tie keeps the first, the one in the library)."""
-    prefer = list(settings.duplicates.prefer)
-    facts = {row["id"]: facts_of(row) for row in rows}
-    best, reason = rows[0], "the only file"
-    for other in rows[1:]:
-        verdict = versions.compare([facts[best["id"]]], facts[other["id"]], prefer)
-        if verdict.suggestion == versions.KEEP_NEW:
-            best, reason = other, verdict.reason
-        else:
-            reason = verdict.reason
-    return best["id"], reason
+def suggest(library, settings, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Which file to keep and why: ``{"file_id", "reason", "close", "scores": {file id: {"total", "out", "parts": {name: [points, most]}}}}``.
+    All the files are weighed together; a tie keeps the main file, then the first. ``close``: the best two are about as good as each other."""
+    facts = []
+    for row in rows:
+        known = facts_of(row)
+        known.missing = not os.path.exists(row["path"])
+        facts.append(known)
+    best, reason, found = versions.best_of(facts, list(settings.duplicates.prefer))
+    totals = sorted((s.total for s in found if s.total is not None), reverse=True)
+    close = len(totals) > 1 and totals[0] - totals[1] < versions.CLOSE and len({f.md5 or f.path for f in facts}) > 1
+    return {"file_id": rows[best]["id"], "reason": reason, "close": close,
+            "scores": {row["id"]: {"total": s.total, "out": s.out, "parts": {name: [round(points), versions.WEIGHTS[name]] for name, points in s.parts.items()}}
+                       for row, s in zip(rows, found)}}
 
 
 def relation_of(library, settings, rows: list[dict[str, Any]]) -> str:
@@ -261,11 +263,12 @@ def raw_groups(library, include_editions: bool = False) -> list[dict[str, Any]]:
 
 def item_of(library, settings, group: dict[str, Any], key: str, marks: dict, planned: dict, root: str) -> dict[str, Any]:
     rows = [library.file_by_id(row["id"]) or row for row in group["files"]]
-    keep, reason = suggest(library, settings, rows)
+    advice = suggest(library, settings, rows)
+    scores = advice.pop("scores")
     albums: dict = {}  # (each album is read once for the card)
     return {"key": key, "why": group["why"], "reasons": group["reasons"], "resolved": marks.get(key), "common": common_of(library, rows, albums),
-            "relation": relation_of(library, settings, rows), "suggest": {"file_id": keep, "reason": reason},
-            "files": [file_json(library, row, planned.get(row["id"]), root, albums) for row in rows]}
+            "relation": relation_of(library, settings, rows), "suggest": advice,
+            "files": [{**file_json(library, row, planned.get(row["id"]), root, albums), "score": scores[row["id"]]} for row in rows]}
 
 
 def planned_for(library, settings, ids: list[int]) -> dict[int, str]:
@@ -402,7 +405,9 @@ def best_of_identical(library, settings, limit: Optional[int] = None) -> list[tu
         rows = [library.file_by_id(row["id"]) or row for row in group["files"]]
         if len({row.get("album_id") for row in rows}) > 1:
             continue  # the same bytes under two albums: one of them is wrong, a person looks
-        keep, _ = suggest(library, settings, rows)
+        keep = suggest(library, settings, rows)["file_id"]
+        if not any(row["id"] == keep and os.path.exists(row["path"]) for row in rows):
+            continue  # none of them is on the disk (a drive that is not mounted?): their records are not thrown away unasked
         found.append((key, rows, {row["id"]: {"action": "keep" if row["id"] == keep else "trash"} for row in rows}))
         if limit and len(found) >= limit:
             break
