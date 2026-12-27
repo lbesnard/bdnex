@@ -117,7 +117,7 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
   and is stored in the album's edits so a re-import keeps it.
 - **The AI** (`importer/ai.py`: providers Claude and OpenAI through `net.post_json`, the `ACTIONS` table, one switch each in the `ai` section;
   `ui/review_ai.py`: `review --ai`): what it links is marked `ai_matched` and is **cyan**. It never sets `checked` (green is the user's, and the answer key of the
-  eval tools), never unlinks, touches a file or decides a duplicate. A new action = a row in `ACTIONS`, a config switch, a test that it is off when the switch is.
+  eval tools), never unlinks, touches a file or decides a duplicate; what it cannot confirm is red (never orange). `ai.after_import` queues it after a `watch` job (`watch.ai_after_import`), for that run's files only. A new action = a row in `ACTIONS`, a config switch, a test that it is off when the switch is.
 - Aliases (`aliases: ["NAME = COMMAND  # WHY"]`, `commands.expand_alias`) are a shorter way to type a bdnex command, nothing else: never
   let one run a shell command. Every command needs rows in `ui/examples.py`.
 

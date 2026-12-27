@@ -516,3 +516,100 @@ def test_apply_does_what_the_dry_run_said_and_never_asks(lib):
     done = lib.run(never, "--apply")
     assert "1 linked to an album" in done.text and (lib.state(shown).album, lib.state(shown).colour) == ("245127", "cyan")
     assert lib.state(other).album is None and lib.state(other).marks == {}  # never asked about: left for a real run
+
+
+def test_like_the_auto_import_a_file_ends_cyan_or_red(lib):
+    """An orange match the AI cannot confirm, or whose real album is taken, turns red and keeps its album; a dry run only says so."""
+    lib.add("Nains - T01.cbz", linked="245127", score=95)
+    unsure, taken = lib.add("b.cbz", linked="253769", score=80), lib.add("Nains redwin.cbz", linked="250011", score=80)
+    reply = lambda how, texts: choosing("redwin")(how, texts) if "redwin.cbz" in texts[0] else {"choice": 0, "search": ""}
+    assert "2 would turn red" in lib.run(reply, "--dry-run").text and lib.state(unsure).colour == lib.state(taken).colour == "orange"
+    lib.run(reply)
+    for path, album in ((unsure, "253769"), (taken, "250011")):
+        now = lib.state(path)
+        assert (now.colour, now.album) == ("red", album) and "did not confirm" in now.review and ai.MATCHED not in now.marks
+
+
+def test_a_file_still_in_an_import_folder_is_left_to_the_import(lib, tmp_path):
+    from bdnex.config import build_settings as build
+
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    settings = build({"config_version": 2, "collection_path": lib.settings.collection_path, "library": str(lib.settings.library_path),
+                      "import": {"sources": [{"path": str(inbox), "mode": "copy", "name": "inbox"}]}})[0]
+    (inbox / "a.cbz").write_bytes(b"x")
+    with Library.for_settings(settings) as library:
+        library.log_import(str(inbox / "a.cbz"), "skipped", 40)
+        assert [row["path"] for row in library.unmatched()] == [str(inbox / "a.cbz")] and review_ai.files_to_ask(library, settings, []) == []
+
+
+def test_after_an_automatic_import_the_ai_looks_at_its_new_files_and_only_once(world, monkeypatch, tmp_path):  # noqa: F811
+    """The real watch job, the real import, the real `review --ai` behind it; only the web and the model are fakes."""
+    import time
+    import zipfile
+
+    import yaml
+
+    pytest.importorskip("fastapi")
+    from bdnex.api import jobs, watch
+    from bdnex.config import load_config
+    from bdnex.importer.bedetheque.bedetheque import Bedetheque
+    from helpers import FakeWeb
+
+    inbox, conf = tmp_path / "inbox", tmp_path / "bdnex.yaml"
+    inbox.mkdir()
+    conf.write_text(yaml.safe_dump({"config_version": 2, "collection_path": world.settings.collection_path, "library": str(world.settings.library),
+                                    "cover": {"dir": str(world.settings.cover.dir)}, "ai": {"provider": "claude", "api_key": "sk-ant-x"}, "match": {"text_model": ""},
+                                    "import": {"sources": [{"path": str(inbox), "mode": "copy", "name": "inbox"}]}, "watch": {"enabled": True, "settle": 0}}))
+    monkeypatch.setenv("BDNEX_CONFIG", str(conf))
+    first, web = Bedetheque.__init__, FakeWeb()
+    monkeypatch.setattr(Bedetheque, "__init__", lambda self, library, **kw: first(self, library, **{**kw, "fetch": web, "delay": (0, 0), "sleep": lambda s: None}))
+    old = world.confirm("an old file nobody matched.cbz", "250004")  # the backlog: never paid for by an import
+    with Library.for_settings(world.settings) as library:
+        library.remove_attr("file", library.get_file(old)["id"], "checked")
+        library.set_file_album(old, None)
+
+    def arrive(name):
+        with zipfile.ZipFile(inbox / name, "w") as archive:
+            archive.writestr("page-1.jpg", cover_of("245127"))
+            archive.writestr("page-2.jpg", jpeg(art(len(name))))
+
+    asked = []
+    monkeypatch.setattr(ai.Model, "ask", lambda self, how, schema, content: asked.append(content[0]) or {
+        "answer": choosing("redwin", "Nains Redwin de la Forge")(how, [c for c in content if isinstance(c, str)]), "why": "", "in": 1, "out": 1})
+    settings = load_config().settings
+    manager = jobs.JobManager(settings, store=tmp_path / "h.sqlite")
+    manager.after["watch"] = lambda job: watch.ai_after_import(settings, manager, job)
+    watcher = watch.Watcher(settings, manager)
+
+    def look():
+        """The commands of the tasks one look ran."""
+        before = {job.id for job in manager.all()}
+        assert watcher.look(now=True), watcher.reason
+        for _ in range(400):
+            ran = [job for job in manager.all() if job.id not in before]
+            if all(job.status not in ("running", "queued") for job in ran):
+                assert all(job.status == "done" for job in ran), [job.lines for job in ran]
+                return sorted(job.command for job in ran)
+            time.sleep(0.05)
+        raise AssertionError("not over")
+
+    arrive("xkcd forgeron scan.cbz")
+    assert look() == ["watch"] and asked == []  # off by default
+    settings.ai.after_import = True
+    time.sleep(1.1)  # (the library counts in seconds)
+    arrive("zzz forgeron scan.cbz")
+    assert look() == ["review-ai", "watch"]
+    assert asked and all("zzz forgeron" in text for text in asked)
+    with Library.for_settings(settings) as library:
+        path, = (row["path"] for row in library.query([], files=True) if "zzz" in row["path"])
+        assert path.startswith(str(settings.collection_path)) and library.get_album(library.get_file(path)["album_id"])["source_id"] == "245127"
+        assert browse.links(library, STRONG)[path] == "AI matched"
+        assert library.get_file(old)["album_id"] is None
+    asked.clear()
+    assert look() == ["watch"] and asked == []  # nothing new: nothing asked
+    settings.ai.api_key = None
+    for name in ai.PROVIDER_KEY_ENV.values():
+        monkeypatch.delenv(name, raising=False)
+    arrive("yyy forgeron scan.cbz")
+    assert look() == ["watch"]  # no key: the import goes on without it

@@ -1,7 +1,8 @@
 """``bdnex review --ai``: a language model does the first look at the matches, within what the ``ai`` section allows (``importer/ai.py``).
 
 It goes through the files you have not confirmed: the ones with no album, the red, the orange and, when allowed, the cyan. Whatever it links or keeps is
-**cyan** ("AI matched"): only you make a file green. A file it cannot tell is left exactly as it was. An album that already has another file is not taken: that is a
+**cyan** ("AI matched"): only you make a file green. As after an automatic import, a file ends cyan or red: an orange match it cannot confirm turns red, and a file
+that was red or has no album stays as it was. An album that already has another file is not taken: that is a
 duplicate, and duplicates are yours to decide. Each decision is written at once, so a run that is stopped goes on where it was; a file is not asked about twice.
 
 ``--dry-run`` asks for real (so it costs) and says what it would do, with the library open read-only. Its answers are kept in a file of their own beside the library
@@ -40,6 +41,8 @@ def files_to_ask(library, settings, terms: list[str], again: bool = False, only:
     paths = [row["path"] for row in library.query(terms, files=True, light=True)]
     if all(":" not in term for term in terms):  # plain words: also the files without an album, which `query` finds only through a field (`path:`, `colour:red`)
         paths += [row["path"] for row in library.unmatched(terms)]
+    # a file still in an import folder and not in the library is the import's: linked where it is, it would never be copied or moved into the collection
+    paths = [path for path in paths if settings.source_for(path) is None or library.get_file(path) is not None]
     order = {"no album": 0, "doubtful": 1, "medium match": 2, "auto matched": 3}
     found = [(path, links.get(path, "no album")) for path in dict.fromkeys(paths) if path not in checked and path not in asked]
     wanted = {KINDS[kind] for kind in only or KINDS}
@@ -135,8 +138,15 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
             library.flag_review(path, f"the AI ({name}) says it is another album")
         return "doubted", f"does not look like {label(album)}"
     choice = answer["choice"]
+
+    def unsure(outcome: str, why: str) -> tuple[str, str]:
+        if link != "medium match":
+            return outcome, why
+        if not dry:
+            library.flag_review(path, f"the AI ({name}) did not confirm this album: {why}"[:300])
+        return "doubted", f"{label(album)} is not confirmed: {why}"
     if choice is None:
-        return "left", answer["why"]
+        return unsure("left", answer["why"])
     chosen = library.find_album(source.name, choice["id"])
     if album is not None and chosen == row["album_id"]:
         if not dry:
@@ -145,11 +155,11 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
                 _mark(library, path, ai.MATCHED, name)
         return "kept", label(album)
     if chosen is not None and any(f["path"] != os.path.abspath(path) for f in library.files_for_album(chosen)):
-        return "duplicate", f"{label(library.get_album(chosen))} already has a file: link it yourself if it is another copy"
+        return unsure("duplicate", f"{label(library.get_album(chosen))} already has a file: link it yourself if it is another copy")
     before = f" (now {label(album)})" if album is not None else ""
     if dry:
         if choice["id"] in taken:
-            return "duplicate", f"{choice['name']} would already go to {os.path.basename(taken[choice['id']])}"
+            return unsure("duplicate", f"{choice['name']} would already go to {os.path.basename(taken[choice['id']])}")
         taken[choice["id"]] = path
         return "linked", (label(library.get_album(chosen)) if chosen is not None else choice["name"]) + before
     with stopping.finish_first():

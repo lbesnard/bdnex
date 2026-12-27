@@ -22,6 +22,23 @@ FIRST_LOOK = 45.0   # seconds after the server starts
 POLL = 30.0         # seconds between two checks of the settings while waiting
 
 
+def ai_after_import(settings, jobs: JobManager, job) -> None:
+    """After an automatic import: let the AI look at the files it brought (``ai.after_import``), in a task of its own. Only those files, and only the ones it was never
+    asked about: the rest of the collection is looked at when somebody starts it, so a cost never comes from a backlog."""
+    from bdnex.importer import ai
+    from bdnex.library import Library
+    from bdnex.ui.review_ai import files_to_ask
+
+    if not settings.ai.after_import or not ai.key_place(settings) or not settings.library_path.exists():
+        return
+    with Library.for_settings(settings, readonly=True) as library:
+        ids = library.files_since(job.started)
+        query = ["fileid:" + ",".join(map(str, ids))]
+        if not ids or not files_to_ask(library, settings, query):
+            return
+    jobs.start("review-ai", {"preview": False, "query": query}, allow_changes=True, queue=True)
+
+
 class Watcher:
     def __init__(self, settings, jobs: JobManager, wait: Optional[Callable[[float], bool]] = None):
         self.settings, self.jobs = settings, jobs

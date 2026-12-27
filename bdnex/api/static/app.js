@@ -881,7 +881,7 @@ function optionSection(section, open, saved) {
 // ------------------------------------------------------------------ the AI page: what it does, a run to start, its switches
 const splitTerms = text => (text.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g) || []).map(t => t.replace(/"([^"]*)"|'([^']*)'/g, (m, a, b) => a ?? b));
 const AI_KINDS = [["none", "ai.find_missing", "with no album", "find it"], ["red", "ai.change_doubtful", "red: a doubtful match", "correct it, or say it is right"],
-  ["orange", "ai.check_medium", "orange: a medium match", "correct it, or say it is right"], ["cyan", "ai.doubt_strong", "cyan: auto matched", "only turn it red when it looks wrong"]];
+  ["orange", "ai.check_medium", "orange: a medium match", "correct it, say it is right, or turn it red"], ["cyan", "ai.doubt_strong", "cyan: auto matched", "only turn it red when it looks wrong"]];
 
 async function drawAi() {
   const mine = ++drawToken;
@@ -921,8 +921,9 @@ async function drawAi() {
   refresh();
   render(...header("AI", "It looks at the covers for you: finds the album of the files that have none, and corrects the doubtful ones."),
     el("div", { class: "panel ai-about" }, el("p", { class: ready ? "" : "hint warn" }, el("b", {}, state)),
-      el("p", {}, el("b", {}, "It runs only when you start it. "), "An import or the folder watch never calls it."),
-      el("p", {}, el("b", {}, "What it links is cyan, "), "for you to confirm. It never confirms or unlinks a file, never changes a comic, and never decides a duplicate."),
+      on("ai.after_import") ? el("p", {}, el("b", {}, "It runs when you start it, and after each automatic import, "), "on the files that import brought and it was never asked about.") :
+        el("p", {}, el("b", {}, "It runs only when you start it. "), "Tick ", el("code", {}, "ai.after_import"), " in the settings below to let it look at the new files after each automatic import."),
+      el("p", {}, el("b", {}, "A file ends cyan or red, "), "as after an automatic import: cyan when it found or confirmed the album, red when it could not. Green is only yours. It never confirms or unlinks a file, never changes a comic, and never decides a duplicate."),
       el("p", {}, el("b", {}, "It never looks at "), "the files you confirmed, nor again at the ones it was already asked about.")),
     el("div", { class: "panel ai-run" }, el("h2", {}, "Start a run"),
       el("h3", {}, "1 · Which files?"), el("div", { class: "row" }, search), kinds.map(k => k.row),

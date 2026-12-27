@@ -29,7 +29,7 @@ MATCHED, ASKED = "ai_matched", "ai_asked"  # the marks of a file: the model that
 ACTIONS = (  # (the switch in the `ai` section, what it lets the model do)
     ("find_missing", "find the album of a file that has none"),
     ("change_doubtful", "link a doubtful (red) file to another album, or say the album it has is right"),
-    ("check_medium", "the same with a medium (orange) match"),
+    ("check_medium", "the same with a medium (orange) match, which turns red when it cannot confirm it"),
     ("search_again", "search the album list again with a title it reworded"),
     ("doubt_strong", "turn an auto matched (cyan) file red when its album looks wrong"),
 )

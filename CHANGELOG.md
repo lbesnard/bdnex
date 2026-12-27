@@ -26,7 +26,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 - **An AI can do the first look at the matches: `bdnex review --ai`** (Claude or OpenAI, off until you set `ai.provider` and a key). It finds the album of the files that have
   none and corrects the doubtful ones by looking at the covers. What it links is **cyan**, for you to confirm; each thing it may do has its own switch (the new **AI** page, where a run is started too), and a
-  run stops at `ai.max_cost`. `--dry-run` shows what it would do without changing a match, and `--apply` then does it without paying again. Measure it on your own confirmed files first with `tools/eval_reviewer.py`: see the guide "Checking the matches".
+  run stops at `ai.max_cost`. `--dry-run` shows what it would do without changing a match, and `--apply` then does it without paying again. With `ai.after_import` it also looks at the new files after each automatic import. Measure it on your own confirmed files first with `tools/eval_reviewer.py`: see the guide "Checking the matches".
 - **Which duplicate to keep is now a score out of 100** (the Duplicates page, and the question of `import` and `move`): sharpness 50 points, format 20, size 15, pages 15.
   The size counted for nothing before, one page more beat a far sharper file, and a CBZ always beat a bigger CBR. Now a clearly sharper file wins, a CBZ or CBR beats
   a PDF of about the same sharpness however big it is, and between a CBZ and a CBR the bigger one wins. A damaged file, or one that clearly lacks pages, is never suggested.

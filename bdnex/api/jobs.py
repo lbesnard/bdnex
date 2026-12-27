@@ -505,6 +505,7 @@ CLEAN_EVERY = 24 * 3600  # how often runs older than `api.keep_tasks_days` are r
 class JobManager:
     def __init__(self, settings, store: Optional[Path] = None):
         self.settings = settings
+        self.after: dict[str, Callable[[Job], None]] = {}  # command -> what to do when one of its runs is over (not when it was cancelled)
         self.jobs: dict[int, Job] = {}
         self._lock = threading.Lock()      # protects the logs and the table of jobs
         self._running = {lane: threading.Lock() for lane in LANES}   # one job at a time in each lane (two queues that do not wait for each other)
@@ -706,6 +707,11 @@ class JobManager:
                     code = stop.code if isinstance(stop.code, int) else 2
             job.exit_code = code or 0
             status = "done" if not job.exit_code else "failed"
+            if job.command in self.after:  # (what it queues waits for this job's end: they share a lane)
+                try:
+                    self.after[job.command](job)
+                except Exception:  # the job itself went well
+                    logger.exception("what follows the task #%s could not be started", job.id)
         except KeyboardInterrupt:
             status = "cancelled"
         except Exception as err:  # the job failed; the page shows why

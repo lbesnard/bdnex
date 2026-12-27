@@ -28,7 +28,7 @@ from bdnex.api.context import MAX_BODY, STATIC, Context, bare_name
 from bdnex.api.history import History
 from bdnex.api.jobs import JobManager
 from bdnex.api.plan_keeper import PlanKeeper
-from bdnex.api.watch import Watcher
+from bdnex.api.watch import Watcher, ai_after_import
 from bdnex.config import Settings
 from bdnex.formatting import mebibytes, process_bytes, process_memory
 
@@ -57,6 +57,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     jobs = JobManager(settings)
     history = History(Path(str(settings.library_path) + ".changes.jsonl"))
     watcher = Watcher(settings, jobs)
+    jobs.after["watch"] = lambda job: ai_after_import(settings, jobs, job)
     app = FastAPI(
         title="bdnex", version=__version__, docs_url=None, redoc_url=None, openapi_url=None,  # served below, behind the login
         description="Read-only view of your bdnex library. The `q` parameter takes the same terms as "

@@ -158,7 +158,8 @@ against an original; a low similarity alone proves nothing (scans are cropped an
 
 `bdnex review --ai` shows a language model (Claude or OpenAI) what you would look at: the first page of a file and the covers of the albums it could be.
 It finds the album of the files that have none and corrects the doubtful ones; when no album found is the file, it may search the list again with a
-title it reworded, as you would. **Everything it links or keeps is cyan ("AI matched")**: only you make a file green.
+title it reworded, as you would. **A file ends cyan or red, as after an automatic import**: cyan ("AI matched") when it found
+or confirmed the album, red when it could not (an orange match it cannot confirm turns red). Only you make a file green.
 
 ```yaml
 ai:
@@ -172,7 +173,10 @@ The key is typed there (it is kept in your configuration file, and the page neve
 `BDNEX_AI_API_KEY`, which wins (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` are used when there is no other). Type it on the page only at home or over HTTPS: over plain HTTP it can
 be read on the way, like your login.
 
-**It runs only when you start it**: an import or the folder watch never calls it. A run takes your whole collection, or what you searched or ticked, and of those only the files you
+**It runs when you start it**, and, with `ai.after_import: true`, after each automatic import of `bdnex serve` (the folder watch, or **Import now**): then only on the files that
+import brought, each asked about once. That spends money by itself, up to `ai.max_cost` each time. A file still in an import folder is left to the import.
+
+A run you start takes your whole collection, or what you searched or ticked, and of those only the files you
 have not confirmed that have no album, or are red or orange.
 
 Then try it on a small part of the library first:
@@ -198,7 +202,7 @@ Each action has its own switch, in the `ai` section of the configuration and on 
 |---|---|---|
 | `ai.find_missing` | on | find the album of a file that has none |
 | `ai.change_doubtful` | on | link a doubtful (red) file to another album, or say the album it has is right |
-| `ai.check_medium` | on | the same with a medium (orange) match |
+| `ai.check_medium` | on | the same with a medium (orange) match; the ones it cannot confirm turn red |
 | `ai.search_again` | on | search the album list again with a title it reworded (a second question for that file) |
 | `ai.doubt_strong` | **off** | look at the auto matched (cyan) files too, and turn red the ones whose cover looks wrong; their album stays |
 

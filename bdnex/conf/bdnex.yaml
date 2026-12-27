@@ -61,9 +61,10 @@ ai:                                     # let a language model review the matche
   api_key: null                         # the provider's API key (it can be typed on the Settings page, which never shows it): or set BDNEX_AI_API_KEY, which wins
   max_cost: 2                           # dollars one run may spend: it stops there, and the next run goes on
   hints: ""                             # your own advice to the AI, added after its fixed instructions (1000 letters at most), e.g. "an Intégrale is never a single volume"
+  after_import: false                   # after each automatic import of `bdnex serve` (the folder watch, or Import now), let the AI look at the files it brought: only those, and each file once. It spends money by itself, up to max_cost each time
   find_missing: true                    # the AI may: find the album of a file that has none
   change_doubtful: true                 # the AI may: link a doubtful (red) file to another album, or say the album it has is right
-  check_medium: true                    # the AI may: do the same with a medium (orange) match
+  check_medium: true                    # the AI may: do the same with a medium (orange) match; the ones it cannot confirm turn red
   search_again: true                    # the AI may: search the album list again with a title it reworded, when no candidate is the file
   doubt_strong: false                   # the AI may: look at the auto matched (cyan) files too and turn the ones that look wrong red; it changes no link of theirs
 
