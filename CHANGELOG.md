@@ -24,6 +24,9 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **An AI can do the first look at the matches: `bdnex review --ai`** (Claude or OpenAI, off until you set `ai.provider` and a key). It finds the album of the files that have
+  none and corrects the doubtful ones by looking at the covers. What it links is **cyan**, for you to confirm; each thing it may do has its own switch (Settings page, `ai` section), and a
+  run stops at `ai.max_cost`. Measure it on your own confirmed files first with `tools/eval_reviewer.py`: see the guide "Checking the matches".
 - **`bdnex[all]` and `install.sh` now include the language model's packages** (`text-model`). They were left out, so installing that way turned the model off without a word.
   The model (about 80 MB) is downloaded once by the first command that matches files; `match.text_model: ""` turns it off.
 - **The language model works again on a new install.** The `text-model` extra took tokenizers 1.0 (out since 15 December), which bdnex cannot use: the matcher

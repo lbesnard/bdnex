@@ -58,7 +58,7 @@ saying what moved its score and which searches found it. To link a file to an al
 | `^term` | negation |
 | `a b , c` | a lone comma is **or**: albums matching `a` and `b`, or `c` (each side is ANDed). The comma must be a word of its own |
 | `attr:name`, `attr:name=value` | a mark you put with [`bdnex mark`](maintaining.md#your-own-marks-bdnex-mark): the file (or album) has it, or has it with that value |
-| `colour:red` (or `color:`) | the colour of a file in the Library: `green` (you confirmed it), `cyan` (auto matched), `orange` (medium match), `red` (doubtful, or no album, not confirmed). It uses `match.strong_threshold`. `bdnex import --force -s path:OneShots -s colour:red` redoes only the red ones |
+| `colour:red` (or `color:`) | the colour of a file in the Library: `green` (you confirmed it), `cyan` (auto matched, chosen by you, or by the AI), `orange` (medium match), `red` (doubtful, or no album, not confirmed). It uses `match.strong_threshold`. `bdnex import --force -s path:OneShots -s colour:red` redoes only the red ones |
 | `year-`, `title+` | sorts by that field, newest/last first (`-`) or oldest/first (`+`); several give several keys. See `bdnex ls --fields` |
 
 `bdnex ls --fields` lists every field with its kind (text, number, yes/no). `bdnex ls year- --limit 10` shows the ten most

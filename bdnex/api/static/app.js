@@ -674,7 +674,7 @@ const VIEWS = {
       const kinds = choose(["", "all formats"], ["cbz,cbr", "CBZ and CBR files"], ["cbr", "CBR files only"], ["cbz", "CBZ files only"]);
       const lately = choose(["", "whatever was read before"], ["1d", "skip the files read in the last day"], ["7d", "skip the files read in the last 7 days"], ["12h", "skip the files read in the last 12 hours"]);
       const oldDir = el("input", { type: "text", placeholder: "the folder the files used to be in" }), newDir = el("input", { type: "text", placeholder: "the folder they are in now" });
-      const again = el("label", { class: "tick" }, el("input", { type: "checkbox" }), " measure again the files that have a number already");
+      const again = el("label", { class: "tick" }, el("input", { type: "checkbox" }), j.command === "review-ai" ? " also the files it was already asked about (they are paid for again)" : " measure again the files that have a number already");
       const komga = j.command.startsWith("komga");
       const only = komga ? choose(["", "books and series"], ["books", "books only"], ["series", "series only"]) : null;
       const withReview = j.command === "komga-push" ? el("label", { class: "tick" }, el("input", { type: "checkbox" }), " also the files whose match waits for a review") : null;
@@ -850,7 +850,7 @@ const VIEWS = {
           out.textContent = r.changes.join("\n") + (preview ? "\n\nNot saved yet." : "\n\nSaved." + (r.restart.length ? ` Restart the server for ${r.restart.join(", ")}.` : " It applies now.") + " The previous file is kept as a .bak.");
         } catch (e) { out.textContent = e.message; }
       };
-      return el("details", { class: "panel optsec", open: n === 0 }, el("summary", {}, section.name),
+      return el("details", { class: "panel optsec", open: n === 0 }, el("summary", {}, section.name === "ai" ? "AI: who is asked, and what it may do" : section.name),
         controls.map(c => c.wrap), out,
         edit && section.options.some(o => o.editable) ? el("div", { class: "row" }, el("button", { onclick: () => send(true) }, "Check the changes"), el("button", { class: "primary", onclick: () => send(false) }, "Save")) : null);
     });

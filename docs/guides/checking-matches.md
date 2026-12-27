@@ -77,7 +77,7 @@ is never the only sign:
 | | colour | meaning |
 |---|---|---|
 | `●` | {green}`green` | **confirmed**: you decided (kept the match, linked it, or said there is no album online) |
-| `○` | {cyan}`cyan` | **auto matched** (a strong match: the import's score is at least `match.strong_threshold`, nothing against it) or **manual** (you chose the album), not confirmed yet |
+| `○` | {cyan}`cyan` | **auto matched** (a strong match: the import's score is at least `match.strong_threshold`, nothing against it), **manual** (you chose the album) or **AI matched** ([the AI](#let-an-ai-do-the-first-look) chose or kept it), not confirmed yet |
 | `◐` | {orange}`orange` | **medium match**: applied with a lower score, not confirmed yet |
 | `✖` | {red}`red` | **doubtful** (flagged: something is against the match) or **no album**, not confirmed: look here first |
 
@@ -153,3 +153,63 @@ line says how many it could be. Each file is printed as `[n/total]` as soon as i
 needs OpenCV, and, for an album whose page was not read, looks at the address the site uses for covers, which can be
 wrong (that candidate is then not compared). A cover that is *very* like the file's settles most questions of a reissue
 against an original; a low similarity alone proves nothing (scans are cropped and compressed).
+
+## Let an AI do the first look
+
+`bdnex review --ai` shows a language model (Claude or OpenAI) what you would look at: the first page of a file and the covers of the albums it could be.
+It finds the album of the files that have none and corrects the doubtful ones; when no album found is the file, it may search the list again with a
+title it reworded, as you would. **Everything it links or keeps is cyan ("AI matched")**: only you make a file green.
+
+```yaml
+ai:
+  provider: claude        # or openai
+  max_cost: 2             # dollars one run may spend
+```
+
+The key goes in the variable `BDNEX_AI_API_KEY` (or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, or `ai.api_key` in the file, which the web page never shows).
+Then try it on a small part of the library first:
+
+```bash
+bdnex review --ai -n path:Nains     # sends nothing: how many files, and about what it costs
+bdnex review --ai path:Nains
+bdnex ls -s colour:cyan             # what is left for you to confirm
+```
+
+On the web page it is the task **Let the AI review the matches** (Tasks page), and in the Library's **Actions**.
+
+### What it may do
+
+Each action has its own switch, in the `ai` section of the configuration and on the **Settings** page:
+
+| Switch | Default | The AI may |
+|---|---|---|
+| `ai.find_missing` | on | find the album of a file that has none |
+| `ai.change_doubtful` | on | link a doubtful (red) file to another album, or say the album it has is right |
+| `ai.check_medium` | on | the same with a medium (orange) match |
+| `ai.search_again` | on | search the album list again with a title it reworded (a second question for that file) |
+| `ai.doubt_strong` | **off** | look at the auto matched (cyan) files too, and turn red the ones whose cover looks wrong; their album stays |
+
+What it never does, whatever the switches: confirm a file, look at one you confirmed, unlink one, change, move or delete a comic file, or decide a
+duplicate (an album that already has a file is left to you). When the file's name says another volume than the album the AI chose, the name wins and the
+file is left as it was.
+
+- **Privacy**: the names of the files (with their folder), their first page and the album covers are sent to the provider, made smaller. Never a whole comic.
+- **Cost**: a run stops at `ai.max_cost`, counted from the tokens the provider reports. A model bdnex does not know the price of counts as a dear one. A file is asked about once;
+  `--again` asks about it again.
+- The page of each album it links is read from the site, with the usual pauses.
+
+### Measure it before you trust it
+
+`tools/eval_reviewer.py` (in the repository, not a `bdnex` command) asks the same questions on files **you confirmed**, which are the answer key. It changes
+nothing in the library or the files.
+
+```bash
+uv run python tools/eval_reviewer.py prepare ~/reviewer-test                   # free: makes the test
+uv run python tools/eval_reviewer.py ask ~/reviewer-test                       # paid: says about how much, and asks first
+uv run python tools/eval_reviewer.py report ~/reviewer-test                    # what the cover rules do alone, and each model asked
+```
+
+- `prepare` takes 300 confirmed files and requests the covers it needs that are not saved yet, with the usual pauses.
+- `ask` uses `claude-haiku-5-5`; the tool's help names the other models (`gpt-6-luna` for OpenAI). It needs `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and stops at 5 dollars.
+- The number to look at is *wrongly confirmed*: a file left to you costs a click, a wrong album costs more.
+- Duplicates are not measured: the files you confirmed do not say which copy you would keep.

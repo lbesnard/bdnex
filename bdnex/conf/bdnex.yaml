@@ -55,6 +55,17 @@ comicvine:                              # Comic Vine, by address (on the web pag
   timeout: 20                           # seconds to wait for each answer
   cache_days: 14                        # an answer is kept this long next to the library (comicvine-cache.sqlite), so a second look costs no request
 
+ai:                                     # let a language model review the matches (`bdnex review --ai`): what it links is cyan, for you to confirm. File names, first pages and album covers are sent to the provider, never a whole comic
+  provider: none                        # who is asked: none (off) | claude | openai
+  model: ""                             # empty: the small one (claude-haiku-5-5, gpt-6-luna); or another model of the provider, by its exact name
+  api_key: null                         # the provider's API key: or set BDNEX_AI_API_KEY, which wins
+  max_cost: 2                           # dollars one run may spend: it stops there, and the next run goes on
+  find_missing: true                    # the AI may: find the album of a file that has none
+  change_doubtful: true                 # the AI may: link a doubtful (red) file to another album, or say the album it has is right
+  check_medium: true                    # the AI may: do the same with a medium (orange) match
+  search_again: true                    # the AI may: search the album list again with a title it reworded, when no candidate is the file
+  doubt_strong: false                   # the AI may: look at the auto matched (cyan) files too and turn the ones that look wrong red; it changes no link of theirs
+
 trash:
   dir: .bdnex-trash                     # replaced files wait here, inside `collection_path` (see `bdnex trash`)
 

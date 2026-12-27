@@ -153,6 +153,23 @@ def download(url: str, *, headers: Optional[dict] = None, timeout=TIMEOUT, max_b
     return body
 
 
+def post_json(url: str, payload: dict, *, headers: Optional[dict] = None, timeout=TIMEOUT, max_bytes: int = MAX_BYTES):
+    """Send ``payload`` as JSON (a question to a language model), with the rules above. The answer is the usual response, already read."""
+    host = urlsplit(url).netloc.lower()
+    _wait_turn(host)
+    try:
+        response = requests.post(url, json=payload, headers=headers, timeout=timeout, stream=True, allow_redirects=False)  # (a redirect could take the key elsewhere)
+        response._content = _read(response, max_bytes)
+        response._content_consumed = True
+    except TooLarge:
+        raise
+    except requests.RequestException:
+        _answered(host, False)
+        raise
+    _answered(host, not _is_failure(response.status_code), _asked_to_wait(response))
+    return response
+
+
 def session() -> requests.Session:
     """For a server of your own that needs a login and several calls (Komga): no pause, no resting. Pass a timeout with every call."""
     return requests.Session()

@@ -130,6 +130,9 @@ class FilesStore:
                               "edition = CASE WHEN album_id IS ? THEN edition ELSE NULL END, "
                               "cover_score = CASE WHEN ? IS NULL OR album_id IS ? THEN cover_score ELSE NULL END WHERE path = ?",
                               (album_id, album_id, album_id, album_id, stored))
+            if before is not None and before["album_id"] != album_id:  # what a language model said was about the album it had
+                self.conn.execute("DELETE FROM file_attrs WHERE (key = 'ai_matched' OR (key = 'ai_asked' AND ? IS NOT NULL)) AND file_id = (SELECT id FROM files WHERE path = ?)",
+                                  (album_id, stored))  # (you unlinked what it chose: it would only say the same again, so it is not asked again)
             if before is not None and before["album_id"] is not None and before["album_id"] != album_id:
                 self.settle_spare(before["album_id"])  # the file left its album: if it was the main one, a spare version takes its place
 

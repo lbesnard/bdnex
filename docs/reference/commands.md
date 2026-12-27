@@ -241,8 +241,8 @@ Examples:
 Go through the doubtful matches: one by one with both covers, or settled by rule with --auto.
 
 ```text
-usage: bdnex review [-h] [--list] [--json] [--auto] [--candidates N] [--no-cover] [-y]
-                    [-n] [-v] [--log-file PATH]
+usage: bdnex review [-h] [--list] [--json] [--auto] [--ai] [--again] [--candidates N]
+                    [--no-cover] [-y] [-n] [-v] [--log-file PATH]
                     [query ...]
 
 ``bdnex review``: the flagged matches, one file at a time in the terminal, both covers
@@ -265,6 +265,13 @@ options:
                    the file's (see --candidates), else unlinked (`bdnex import
                    --skipped --auto=all` decides them again); the ones nothing
                    confirms or contradicts are left as they are
+  --ai             ask the language model of the `ai` section of the configuration
+                   (Claude or OpenAI) about the files you have not confirmed: it finds
+                   or corrects their album by looking at the covers, within what that
+                   section allows. What it links is cyan, for you to confirm; file
+                   names, first pages and covers are sent to the provider; -n says how
+                   many files and about what it costs
+  --again          with --ai: also the files it was already asked about
   --candidates N   for each contradicted file, compare the covers of its N best other
                    candidates (the saved cover when there is one, else one request
                    each; needs OpenCV) and propose the album whose cover is clearly
@@ -273,7 +280,8 @@ options:
                    compared, nor the candidates')
   -y, --yes        with --auto: do not ask for confirmation before unlinking or
                    switching
-  -n, --pretend    show what would be settled (with --auto); change nothing
+  -n, --pretend    show what would be settled (with --auto) or asked about (with
+                   --ai); change nothing
   -v, --verbose    more detail: -v what is decided and why (every file), -vv how
                    (reads, cache, requests, threads), -vvv everything, libraries and
                    SQL included
@@ -294,6 +302,8 @@ Examples:
   bdnex review --list series:nains  only list the flagged files of one series
   bdnex review --list               only list the flagged files and why; ask nothing
   bdnex review --auto -n            preview the rule: how many are confirmed, switched, unlinked; changes nothing
+  bdnex review --ai -n              how many files the AI of the `ai` section would look at, and about what it costs; nothing is sent
+  bdnex review --ai                 let it look at them: what it links is cyan, for you to confirm
   bdnex review --auto               settle the doubtful matches by rule (asks once before changing anything)
 ```
 

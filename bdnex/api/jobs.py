@@ -308,6 +308,10 @@ SPECS: dict[str, Spec] = {
     # what `check --fix` settles)
     "matches": Spec("Check the matches against their album pages", True,
                     _simple("check_cmd", lambda o, s: {"matches": True, "fix": not _preview(o), "query": _terms(o)}), fields=("query",)),
+    # a language model looks at the files nobody confirmed, within the switches of the `ai` section: what it links is cyan (it reads the page of an album it links)
+    "review-ai": Spec("Let the AI review the matches", True,
+                      _simple("review_cmd", lambda o, s: {"ai": True, "pretend": _preview(o), "again": bool(o.get("again")), "query": _terms(o)}),
+                      fields=("query", "again"), lane="site"),
     "quality": Spec("Measure how sharp the files are (dpi)", True,
                     _simple("check_cmd", lambda o, s: {"quality": True, "again": bool(o.get("again")), "query": _terms(o)}),
                     fields=("query", "again"), preview=False),

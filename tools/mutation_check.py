@@ -147,7 +147,7 @@ def main(argv=None) -> int:
     chosen = random.Random(args.seed).sample(sites.found, min(args.n, len(sites.found)))
 
     with tempfile.TemporaryDirectory(prefix="bdnex-mutation-") as scratch:
-        for name in ("bdnex", "test", "pyproject.toml"):
+        for name in ("bdnex", "test", "tools", "pyproject.toml"):
             (shutil.copytree if (REPO / name).is_dir() else shutil.copy)(REPO / name, Path(scratch) / name)
         target = Path(scratch) / args.module
         env = dict(os.environ, PYTHONPATH=scratch)

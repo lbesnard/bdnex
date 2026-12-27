@@ -162,6 +162,19 @@ class Comicvine(_Section):
     cache_days: int = Field(ge=1, le=3650)  # how long an answer is kept (Simyan's own cache, next to the library): fewer of the 200 requests an hour
 
 
+class Ai(_Section):
+    provider: Literal["none", "claude", "openai"] = "none"  # who is asked (`importer/ai.py`); none: nothing is ever sent
+    model: str = ""  # empty: the small model of the provider
+    api_key: Optional[str] = None  # BDNEX_AI_API_KEY wins over it, then ANTHROPIC_API_KEY / OPENAI_API_KEY are looked at
+    max_cost: float = Field(default=2.0, gt=0, le=1000)  # dollars one run may spend
+    # what it may do: one switch per row of `importer/ai.py` ACTIONS
+    find_missing: bool = True
+    change_doubtful: bool = True
+    check_medium: bool = True
+    search_again: bool = True
+    doubt_strong: bool = False
+
+
 class Trash(_Section):
     dir: str = Field(min_length=1)
 
@@ -396,6 +409,7 @@ class Settings(_Section):
     duplicates: Duplicates
     trash: Trash
     comicvine: Comicvine
+    ai: Ai = Field(default_factory=Ai)
     quality: Quality
     watch: Watch
     backup: Backup
@@ -754,7 +768,7 @@ FIRST_RUN_MESSAGE = (
 
 
 # Options that hold a secret: ``bdnex config`` hides them (``--clear`` shows them) and the web page never sends them.
-SECRET_KEYS = {"api.token", "api.password", "komga.api_key", "komga.password", "fetch.endpoint", "comicvine.api_key"}
+SECRET_KEYS = {"api.token", "api.password", "komga.api_key", "komga.password", "fetch.endpoint", "comicvine.api_key", "ai.api_key"}
 HIDDEN_VALUE = "<hidden>"
 
 

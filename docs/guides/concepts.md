@@ -37,7 +37,7 @@ The Library of the web page uses four colours. **They say how bdnex linked a fil
 | Colour | Meaning |
 |---|---|
 | {green}`green` | **confirmed**: you decided (kept the match, linked it, or said there is no album online) |
-| {cyan}`cyan` | **auto matched**: a strong match, nothing against it, not confirmed yet |
+| {cyan}`cyan` | **auto matched**: a strong match, nothing against it, or an album the AI chose; not confirmed yet |
 | {orange}`orange` | **medium match**: applied with a lower score, not confirmed yet |
 | {red}`red` | **doubtful** (something is against the match) or **no album**: look here first |
 
