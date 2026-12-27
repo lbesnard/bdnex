@@ -161,7 +161,9 @@ none and corrects the doubtful ones. It reads names; bdnex compares the covers i
 
 1. The model reads the name of the file and of the 10 likeliest albums, and gives each a score from 0 to 100.
 2. bdnex compares the covers of the likeliest ones with the first page of the file, one by one. The file is linked when a cover agrees and is clearly ahead of the
-   others (the rule of the import: `match.cover_vote_import_min`, 15 points ahead).
+   others (the rule of the import: `match.cover_vote_import_min`, 15 points ahead). When none of them agrees, the covers of **all the editions** of these albums are compared
+   too, the likeliest album first, until one is the file's: a reprint often has another cover. The editions are on the album's page: when it was never read, that needs `ai.open_pages`.
+   Before it gives up on the names, bdnex also compares the covers of the next best albums, up to 5, that the AI found unlikely without ruling them out.
 3. Else the list is searched again, up to 30 albums in all: a simpler title, the name of the series alone (then the volume in it), or the one-shots alone.
 4. When the names find nothing, bdnex tries to read the title on the first page (OCR), on your computer: good with plain letters, weak with drawn or slanted ones. A language
    file of 1 MB is downloaded once for it, beside the library.
@@ -197,6 +199,7 @@ bdnex review --ai -n path:Nains          # sends nothing: how many files, and ab
 bdnex review --ai --dry-run path:Nains   # asks the AI, and says what it would do with each file; no match is changed
 bdnex review --ai --apply path:Nains     # does what the dry run said; the AI is not asked, nothing is paid
 bdnex review --ai path:Nains             # asks and links at once (what a dry run already asked is not paid for again)
+bdnex review --ai --export ai.json       # what it decided on each file and what you made of it since
 bdnex ls -s colour:cyan             # what is left for you to confirm
 ```
 
@@ -204,6 +207,20 @@ bdnex ls -s colour:cyan             # what is left for you to confirm
 as the file, its album, the model and your hints stay the same.
 
 For ticked files it is also in the Library's **Actions** (**Let the AI review the matches**).
+
+**To improve its search**, bdnex notes each decision of the AI and why (the albums it looked at with their scores, its searches, what was read on the page) in
+`<library>.ai-history.sqlite`, a small file beside the library that you can delete at any time. `bdnex review --ai --export FILE`, or **Export for improvement** on the AI page, puts
+beside each decision what **you** made of the file since. Your review is the answer: there is nothing else to fill in.
+
+| In the export | It means |
+|---|---|
+| `wrong` | you gave the file another album than the AI's, took it away, or confirmed a cyan match it doubted |
+| `missed` | the AI found nothing, and you found the album (`it_was_shown`: it was among the albums the AI looked at) |
+| `right` | you confirmed the album the AI found |
+| `no album` | the AI found nothing, and you left the file without an album |
+| `not reviewed` | you did not look at the file yet |
+
+The file holds the names of files (with their folder's name) and of albums; no path, no picture and no key. Those names say what is in your collection: do not put it in a public place.
 
 ### What it may do
 
@@ -218,7 +235,7 @@ Each action has its own switch, in the `ai` section of the configuration and on 
 | `ai.search_again` | on | search the album list again with a simpler title |
 | `ai.search_series` | on | search by the name of the series alone, then find the file among its albums (the series' page is read when the list does not say) |
 | `ai.search_oneshot` | on | search the one-shots alone, by title (a name that says OS, or has no volume) |
-| `ai.open_pages` | on | have bdnex open an album's page when the cover of a likely album is missing |
+| `ai.open_pages` | on | have bdnex open an album's page when the cover of a likely album is missing, or its editions are not known |
 | `ai.read_ocr` | on | (nothing is sent) read the title on the first page on your computer, when the names find nothing |
 | `ai.read_picture` | **off** | as a last resort, look at a small picture of the first page to read its title |
 

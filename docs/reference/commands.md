@@ -72,8 +72,8 @@ usage: bdnex import [-h] [-m] [-f] [--skipped] [--sources] [-s TERM] [--as-is]
                     [--unattended] [--force] [--auto [=all]] [--no-auto] [--reparse]
                     [-n] [-W] [--move | --copy | --no-move] [--album ADDRESS|NUMBER]
                     [--keep-both] [--database-only] [--park] [--clear-sources]
-                    [--settled SECONDS] [--cover-check | --no-cover-check] [--series |
-                    --no-series] [--workers N] [-v] [--log-file PATH]
+                    [--settled SECONDS] [--cover-check | --no-cover-check]
+                    [--series | --no-series] [--workers N] [-v] [--log-file PATH]
                     [paths ...]
 
 ``bdnex import``: match files to Bédéthèque albums and record them in the library.
@@ -91,7 +91,8 @@ options:
   --sources             the folders of `import.sources` in the configuration: what is
                         new in them is copied or moved into the collection, each
                         source in its own mode. Added to the paths, if any
-  -s, --select TERM     work on the files already in the library that match this
+  -s TERM, --select TERM
+                        work on the files already in the library that match this
                         `bdnex ls --files` term (repeatable, all must match):
                         `--select tagged:false`, `--select 'author:uderzo'`. Added to
                         the paths, if any
@@ -242,8 +243,8 @@ Go through the doubtful matches: one by one with both covers, or settled by rule
 
 ```text
 usage: bdnex review [-h] [--list] [--json] [--auto] [--ai] [--dry-run] [--apply]
-                    [--only COLOUR] [--again] [--candidates N] [--no-cover] [-y] [-n]
-                    [-v] [--log-file PATH]
+                    [--only COLOUR] [--export FILE] [--again] [--candidates N]
+                    [--no-cover] [-y] [-n] [-v] [--log-file PATH]
                     [query ...]
 
 ``bdnex review``: the flagged matches, one file at a time in the terminal, both covers
@@ -282,6 +283,10 @@ options:
   --only COLOUR    with --ai: only the files with no album (none), the doubtful (red),
                    the medium (orange) or the auto matched ones (cyan); give it
                    several times for several
+  --export FILE    with --ai: write in FILE (a new one) what the AI decided on each
+                   file and what you made of it since (confirmed, another album,
+                   unlinked), to improve its search; it holds names of files and of
+                   albums, no path, no picture and no key; nothing is asked or paid
   --again          with --ai: also the files it was already asked about
   --candidates N   for each contradicted file, compare the covers of its N best other
                    candidates (the saved cover when there is one, else one request
@@ -318,6 +323,7 @@ Examples:
   bdnex review --ai --apply                 do what the dry run said; the AI is not asked again, nothing is paid
   bdnex review --ai --only none             only the files that have no album
   bdnex review --ai                         let it look at them: what it links is cyan, for you to confirm
+  bdnex review --ai --export ai.json        what it decided on each file and what you made of it since, in one file, to improve its search
   bdnex review --auto                       settle the doubtful matches by rule (asks once before changing anything)
 ```
 

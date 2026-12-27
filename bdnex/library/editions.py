@@ -49,6 +49,23 @@ def editions_of(library, album: Optional[dict]) -> list[dict[str, Any]]:
     return parse_editions(BeautifulSoup(page.decode("utf-8", "replace"), "lxml"))
 
 
+def record_of(library, source: str, candidate) -> dict:
+    """The album of a candidate as its editions are read from it: its record when it is a full one, else just its address (a partial record, made
+    from the album list, has no editions; the page, once read and stored, has)."""
+    known = library.find_album(source, candidate.source_id)
+    album = library.get_album(known) if known else None
+    if not album or (album.get("extra") or {}).get("partial"):
+        album = {"source": source, "source_id": candidate.source_id, "url": getattr(candidate, "url", None), "cover_url": None}
+    return album
+
+
+def unknown(library, album: dict) -> bool:
+    """The album has neither its editions stored nor its page: they can only be learnt by reading the page."""
+    if (album.get("extra") or {}).get("editions") or not album.get("url"):
+        return False
+    return library.cache_get(album["source"], "album", album["url"]) is None
+
+
 def find(editions: list[dict], edition_id: Optional[str]) -> Optional[dict]:
     return next((e for e in editions if str(e.get("id")) == str(edition_id)), None) if edition_id else None
 

@@ -48,8 +48,12 @@ VOLUME_GROUP = re.compile(r"^\s*(?:t|tome|vol\.?|n°|#)?\s*0*\d{1,3}\s*$", re.I)
 GROUPS = re.compile(r"\(([^()]*)\)|\[([^\[\]]*)\]")
 
 
+# what a scanner's team adds at the end of a name: `@9-art-BD`, `@N_art_BD_FR`, `@BD_fr`, `@9`. Its 9 is no volume. Only these words: `@ctivists` is a title.
+SCAN_TAG = re.compile(r"(?<=.)@(?:[\s_.\-]*(?:9|n|art|livre|bd|db|fr)(?![^\W_]))*[\s_.\-]*(?:\(\d+\)\s*)?(?=(?:\.\w{2,4})?$)", re.I)
+
+
 def _drop_groups(text: str) -> str:
-    """Remove ``(Author)`` and ``[2021]`` parts, which are not in the album title.
+    """Remove ``(Author)`` and ``[2021]`` parts, which are not in the album title, and the scanner's tag (:data:`SCAN_TAG`).
 
     A group that is only a volume number (``(T3)``, ``[12]``) is kept, as is any group when removing
     them would leave nothing.
@@ -58,6 +62,7 @@ def _drop_groups(text: str) -> str:
         inner = match.group(1) if match.group(1) is not None else match.group(2)
         return f" {inner} " if VOLUME_GROUP.match(inner) else " "
 
+    text = SCAN_TAG.sub("", text)
     stripped = GROUPS.sub(replace, text)
     return stripped if re.search(r"\w", stripped) else text
 

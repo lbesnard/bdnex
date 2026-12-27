@@ -4,7 +4,7 @@ import pytest
 
 from bdnex.importer.bedetheque import Bedetheque, sitemap
 from bdnex.importer.matching import (NO_VOLUME_CAP, find_matches, VOLUME_MISMATCH_CAP, queries_for, query_from_filename, rerank,
-                                     series_queries)
+                                     series_queries, volumes_for)
 from bdnex.importer.source import Candidate
 from bdnex.library import Library
 
@@ -105,6 +105,17 @@ def test_series_and_volume_find_the_right_tome_among_many(tmp_path):
 
 def test_n_of_m_is_one_volume():
     assert query_from_filename("Le Clan des Chimeres 1 of 6_Suro_Fr.pdf") == "Le Clan des Chimeres 1 Suro Fr"
+
+
+@pytest.mark.parametrize("tag", ["@9-art-BD", "@9_art_BD", "@N_art_BD_FR", "@BD_fr", "@9", "@", "@_9_art", "@9_art (2)", " @n-art-db-fr"])
+def test_the_tag_of_a_scanner_is_neither_a_volume_nor_a_word_of_the_title(tag):
+    assert query_from_filename(f"Nains (Les) - Redwin de la Forge{tag}.cbr") == "Nains Redwin de la Forge" and volumes_for(f"Nains - Redwin de la Forge{tag}.cbr") == []
+    assert volumes_for(f"Nains (Les) - 01 - 2015{tag}.cbr") == [1] and volumes_for(f"Nains_Tome_2{tag}.cbr") == [2]
+
+
+def test_a_title_with_an_at_sign_stays_whole():
+    assert "ctivists 1 Cellule" in query_from_filename("@ctivists - T01 - Cellule.cbz")
+    assert volumes_for("Nains@9mm - 03.cbz") == [3] and "mail" in query_from_filename("Un amour @mail.cbz")
 
 
 def test_album_without_volume_is_not_strong_for_a_file_with_one():

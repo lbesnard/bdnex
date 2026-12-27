@@ -134,7 +134,8 @@ class Choice:
     title_number: bool = False
     candidate: Any = field(default=None, repr=False)
     score: int = 0  # how likely the model finds it (0-100)
-    cover: Optional[float] = None  # how alike its cover and the file's first page are, once compared
+    cover: Optional[float] = None  # how alike its cover and the file's first page are, once compared (the best of its editions, when these were looked at)
+    edition: str = ""  # the edition whose cover that is, when it is not the album's own cover
 
 
 def check_content(name: str, says: str, cover: Optional[float]) -> str:
@@ -488,6 +489,40 @@ class Finder:
         """Put on ``choice`` how alike its cover and the file's first page are, by bdnex's own comparison (``None`` stays: it could not be told)."""
         choice.cover = alike(page, self.cover(choice))
 
+    def compare_editions(self, choice: Choice, page: bytes, enough: float) -> bool:
+        """A reprint often has another cover than the one the site shows for the album: go through the covers of its editions, in the site's order, until one is the file's
+        (``enough`` or more), as the import's cover vote does. The best goes on ``choice``. The album's page is read for them only when pages may be opened."""
+        from bdnex.importer import covers
+        from bdnex.library import editions
+
+        if choice.candidate is None:
+            return False
+        album = editions.record_of(self.library, self.source.name, choice.candidate)
+        if editions.unknown(self.library, album):
+            if not (self.pages and self.settings.ai.open_pages and hasattr(self.source, "cover_url_of")):
+                return False
+            try:
+                self.source.cover_url_of(choice.candidate)  # (it reads the page, and keeps it)
+            except self.source.fetch_errors as err:
+                logger.debug(f"the editions of {choice.url} are not known ({err})")
+                return False
+        listed = editions.editions_of(self.library, album)
+        for edition in listed if len(listed) > 1 else []:
+            kept = editions.cover_file(self.settings, album, edition)
+            try:
+                data = kept.read_bytes() if kept else self.source.fetch_cover(edition["cover_url"]) if edition.get("cover_url") else b""
+                if data:
+                    covers.check_cover_image(data)
+            except (covers.CoverError, OSError, *self.source.fetch_errors) as err:
+                logger.debug(f"no cover for the edition {edition.get('id')} of {choice.url} ({err})")
+                continue
+            score = alike(page, data)
+            if score is not None and score > (choice.cover if choice.cover is not None else -1.0):
+                choice.cover, choice.edition = score, editions.name(edition)
+            if score is not None and score >= enough:
+                return True
+        return False
+
 
 def alike(page: bytes, cover: Optional[bytes]) -> Optional[float]:
     from bdnex.importer import covers
@@ -576,10 +611,22 @@ class _Hunt:
             if another_volume(self.path, choice):  # the file's name says another: covers of one series look alike, so it is not even compared
                 choice.score = 0
         self.shown += batch
-        for choice in sorted((c for c in batch if c.score >= LIKELY), key=lambda c: -c.score)[:COMPARED]:
+        likely, enough = sorted((c for c in batch if c.score >= LIKELY), key=lambda c: -c.score)[:COMPARED], settings.match.cover_vote_import_min
+        for choice in likely:
             self.finder.compare(choice, self.page)
-        found = winner(self.shown, settings.match.cover_vote_import_min)
+        if not any((c.cover or 0.0) >= enough for c in self.shown):  # no album's own cover is the file's, but a reprint's may be
+            any(self.finder.compare_editions(choice, self.page, enough) for choice in likely)  # (it stops at the first that is)
+        found = winner(self.shown, enough)
         self.wanted = wanted_search(reply["answer"], settings)
+        return Decision(found) if found else None
+
+    def last_look(self) -> Optional[Decision]:
+        """No likely album has the file's cover: compare those of the next ones too. How likely the model finds an album changes from one run to the next (35, then 5 for the right
+        one), and comparing is free. Not the ones at 0, which it ruled out, or which are another volume than the file's name says."""
+        rest = sorted((c for c in self.shown if 0 < c.score < LIKELY and c.cover is None), key=lambda c: -c.score)[:COMPARED]
+        for choice in rest:
+            self.finder.compare(choice, self.page)
+        found = winner(self.shown, self.finder.settings.match.cover_vote_import_min) if rest else None
         return Decision(found) if found else None
 
     def nothing(self) -> Decision:
@@ -609,6 +656,9 @@ def _hunt(hunt: _Hunt) -> Decision:
             return done
         if question and hunt.wanted is None:
             break
+    done = hunt.last_look()
+    if done:
+        return done
     for allowed, reader in ((settings.ai.read_ocr, lambda: {"title": finder.ocr(page)}), (settings.ai.read_picture, lambda: read_picture(model, page))):
         read = {"series": "", "volume": 0, "title": "", **reader()} if allowed else {}
         words = " ".join(str(part) for part in read.values() if part)

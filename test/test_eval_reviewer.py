@@ -296,6 +296,25 @@ def test_the_red_files_stay_the_same_and_nothing_is_paid_twice(world, capsys):
     assert not any(world.settings.collection_path in str(value) for value in row.values())
 
 
+def test_a_cover_is_asked_of_the_site_once_whatever_the_number_of_runs(tmp_path):
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        if "gone" in url:
+            raise FileNotFoundError(url)
+        return url.encode()
+
+    for _ in range(2):
+        source = types.SimpleNamespace(fetch_cover=fetch)
+        tool.keep_covers(source, tmp_path / "covers")
+        assert source.fetch_cover("https://x/1.jpg") == b"https://x/1.jpg" and source.fetch_cover("https://x/2.jpg") == b"https://x/2.jpg"
+    assert asked == ["https://x/1.jpg", "https://x/2.jpg"]
+    with pytest.raises(FileNotFoundError):
+        source.fetch_cover("https://x/gone.jpg")
+    assert len(list((tmp_path / "covers").iterdir())) == 2  # a cover that did not come is not kept
+
+
 def test_the_report_counts_right_wrong_and_left(world, capsys):
     made(world, [("right", 80), ("right", 0), ("right", 0), ("neighbour", 60), ("neighbour", 0), ("neighbour", 0)],
          [("a", "1", "", [("1", 0), ("2", 0)]), ("b", "", "1", [("2", 0)]), ("c", "1", "", [("1", 0)])])

@@ -112,6 +112,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="with --ai: do what the last dry runs said, and nothing else: the AI is not asked, nothing is paid")
     parser.add_argument("--only", action="append", choices=("none", "red", "orange", "cyan"), default=[], metavar="COLOUR",
                         help="with --ai: only the files with no album (none), the doubtful (red), the medium (orange) or the auto matched ones (cyan); give it several times for several")
+    parser.add_argument("--export", metavar="FILE",
+                        help="with --ai: write in FILE (a new one) what the AI decided on each file and what you made of it since (confirmed, another album, unlinked), to improve its "
+                             "search; it holds names of files and of albums, no path, no picture and no key; nothing is asked or paid")
     parser.add_argument("--again", action="store_true", help="with --ai: also the files it was already asked about")
     add_candidate_options(parser)
     parser.add_argument("-y", "--yes", action="store_true", help="with --auto: do not ask for confirmation before unlinking or switching")
@@ -125,8 +128,8 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
 
 
 def execute(args: argparse.Namespace, out=sys.stdout, prompter=None) -> int:
-    if not args.ai and (args.dry_run or args.apply or args.only or args.again):  # `review --auto --dry-run` must not settle anything for somebody who thinks it only looks
-        print("--dry-run, --apply, --only and --again go with --ai (with --auto, -n shows what would be settled).", file=sys.stderr)
+    if not args.ai and (args.dry_run or args.apply or args.only or args.again or args.export):  # `review --auto --dry-run` must not settle anything for somebody who thinks it only looks
+        print("--dry-run, --apply, --only, --again and --export go with --ai (with --auto, -n shows what would be settled).", file=sys.stderr)
         return 2
     if args.apply and (args.dry_run or args.again):
         print("--apply does what a dry run said: it does not go with --dry-run or --again.", file=sys.stderr)
@@ -135,6 +138,10 @@ def execute(args: argparse.Namespace, out=sys.stdout, prompter=None) -> int:
     settings = context.settings()
     if settings is None:
         return 1
+    if args.ai and args.export:
+        from bdnex.ui.review_ai import export_to
+
+        return export_to(settings, args.export, out)
     if args.ai:
         from bdnex.ui.review_ai import run_ai
 

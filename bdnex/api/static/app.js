@@ -945,6 +945,10 @@ async function drawAi() {
       el("h3", {}, "2 · What should it do?"), count.row, dry.row, keep && keep.row, real.row,
       canChange() ? null : el("p", { class: "hint warn" }, rich("Read-only server: only counting. Set `api.allow_changes: true` for the rest.")),
       el("div", { class: "row" }, start)),
+    el("div", { class: "panel ai-about" }, el("h2", {}, "Help it improve"),
+      el("p", {}, "bdnex notes what the AI decided on each file, and why. Your review is the answer: a file you confirm was right, one you give another album was wrong. There is nothing else to fill in."),
+      el("p", {}, "This makes one file of it, the mistakes first, to improve the search with. It holds the names of files and of albums; no path, no picture, no key."),
+      el("div", { class: "row" }, el("button", { onclick: () => el("a", { href: "/api/ai/export", download: "bdnex-ai-export.json" }).click() }, "Export for improvement"))),
     optionSection(section, true, () => setTimeout(() => location.hash.startsWith("#/ai") && drawAi(), 900), about));
 }
 

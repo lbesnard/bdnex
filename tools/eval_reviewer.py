@@ -554,6 +554,23 @@ class Remembered:
         return reply
 
 
+def keep_covers(source, folder: Path) -> None:
+    """Keep every cover the site gives in ``folder``: the same files are run again and again, and a picture is asked of the site once."""
+    folder.mkdir(parents=True, exist_ok=True)
+    fetch = source.fetch_cover
+
+    def kept(url: str) -> bytes:
+        path = folder / hashlib.sha1(url.encode()).hexdigest()
+        if not path.exists():
+            data = fetch(url)
+            part = path.with_suffix(".part")
+            part.write_bytes(data)
+            part.replace(path)
+        return path.read_bytes()
+
+    source.fetch_cover = kept
+
+
 def red_sample(work: Path, library, settings, wanted: tuple[int, int], folder: str = "") -> list:
     """The red files of the test, ``[{"path", "where"}]``: chosen once at random, then always the same ones. ``wanted``: how many in the folder of the automatic import
     (``import.unsorted``, or ``folder``), and how many elsewhere."""
@@ -600,6 +617,7 @@ def red(work: Path, name: str, max_cost: float, wanted: tuple[int, int], folder:
         if not files or (not yes and input("Ask? [y/N] ").strip().lower() not in ("y", "yes")):
             return
         source = open_source(settings, library)
+        keep_covers(source, work / "covers")
         finder, rows = ai.Finder(library, source, settings, pages=False), []
         for number, item in enumerate(files, start=1):
             if asked.spent >= max_cost:
@@ -630,7 +648,7 @@ def red(work: Path, name: str, max_cost: float, wanted: tuple[int, int], folder:
 
 
 def _seen(choice: ai.Choice) -> dict:
-    return {"id": choice.id, "album": choice.name, "url": choice.url, "likely": choice.score, "cover": None if choice.cover is None else round(choice.cover)}
+    return {"id": choice.id, "album": choice.name, "url": choice.url, "likely": choice.score, "cover": None if choice.cover is None else round(choice.cover), "edition": choice.edition}
 
 
 def red_table(rows: list, before: list, number: int) -> str:
@@ -642,7 +660,7 @@ def red_table(rows: list, before: list, number: int) -> str:
         return f"[{cell(album['album'])}]({album['url']})" if album and album.get("url") else cell((album or {}).get("album"))
 
     def scores(album) -> str:
-        return f"{album['likely']}% likely, cover " + ("not compared" if album["cover"] is None else f"{album['cover']}%")
+        return f"{album['likely']}% likely, cover " + ("not compared" if album["cover"] is None else f"{album['cover']}%" + (f" (edition {album['edition']})" if album.get("edition") else ""))
 
     old = {r["file"]: (r["proposed"] or {}).get("id") for r in before}
     lines = [f"# Red files, run {number}", "", f"{sum(bool(r['proposed']) for r in rows)} of {len(rows)} files have a proposal. Nothing was linked.",

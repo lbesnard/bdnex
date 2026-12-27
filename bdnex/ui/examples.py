@@ -44,6 +44,7 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex review --ai --apply", "do what the dry run said; the AI is not asked again, nothing is paid"),
         ("bdnex review --ai --only none", "only the files that have no album"),
         ("bdnex review --ai", "let it look at them: what it links is cyan, for you to confirm"),
+        ("bdnex review --ai --export ai.json", "what it decided on each file and what you made of it since, in one file, to improve its search"),
         ("bdnex review --auto", "settle the doubtful matches by rule (asks once before changing anything)"),
     ],
     "ls": [

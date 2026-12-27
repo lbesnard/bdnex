@@ -86,20 +86,10 @@ class CoverVote:
             logger.debug(f"{candidate.url}: the cover its page names did not come ({err})")
 
     def _album_record(self, candidate) -> dict:
-        """The album of a candidate as the editions are read from it: its record when it is a full one, else just its address (a partial record, made
-        from the album list, has no editions; the page, once read and stored, has)."""
-        known = self.library.find_album(self.source.name, candidate.source_id)
-        album = self.library.get_album(known) if known else None
-        if not album or (album.get("extra") or {}).get("partial"):
-            album = {"source": self.source.name, "source_id": candidate.source_id, "url": getattr(candidate, "url", None), "cover_url": None}
-        return album
+        return editions.record_of(self.library, self.source.name, candidate)
 
     def _editions_unknown(self, candidate) -> bool:
-        """The album has neither its editions stored nor its page: they can only be learnt by reading the page."""
-        album = self._album_record(candidate)
-        if (album.get("extra") or {}).get("editions") or not album.get("url"):
-            return False
-        return self.library.cache_get(album.get("source") or self.source.name, "album", album["url"]) is None
+        return editions.unknown(self.library, self._album_record(candidate))
 
     def _best_edition(self, candidate, local: bytes, path: str) -> float:
         """The best similarity of the file's cover with the covers of the candidate's editions (0 when it has none, or when covers are not

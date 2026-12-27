@@ -21,7 +21,7 @@ from pathlib import Path
 from bdnex import stopping
 from bdnex.describe import label
 from bdnex.importer import ai, covers
-from bdnex.library import Library, browse
+from bdnex.library import Library, ai_history, browse
 from bdnex.library.query import QueryError
 from bdnex.ui import color, context
 
@@ -112,17 +112,29 @@ def _ask(model: ai.Model, finder: ai.Finder, path: str, link: str, row: dict) ->
     page = covers.front_cover(path, row.get("format") or os.path.splitext(path)[1].lstrip(".").lower())
     if not page:
         return {"unread": True, "why": "its first page cannot be read"}
+    album = library.get_album(row["album_id"]) if row.get("album_id") is not None else None
     if link == "auto matched":
-        album = library.get_album(row["album_id"]) if row.get("album_id") is not None else None
         if album is None:
             return {"unread": True, "why": "it has no album any more"}
         cover = ai.cover_of(library, source, settings, album["source_id"]) if album["source"] == source.name else None
         says = ", ".join(str(v) for v in (label(album), album.get("publisher"), album.get("year")) if v)
-        reply = model.ask(ai.CHECK, ai.CHECK_SCHEMA, ai.check_content(os.path.join(os.path.basename(os.path.dirname(path)), os.path.basename(path)), says, ai.alike(page, cover)))
-        return {"wrong": (reply["answer"] or {}).get("answer") == "different"}
+        alike = ai.alike(page, cover)
+        reply = model.ask(ai.CHECK, ai.CHECK_SCHEMA, ai.check_content(_short(path), says, alike))
+        return {"wrong": (reply["answer"] or {}).get("answer") == "different", "before": album["source_id"], "cover": alike and round(alike)}
     decision = ai.choose(model, finder, path, page)
     chosen = decision.choice
-    return {"why": decision.why, "choice": chosen and {"id": chosen.id, "name": chosen.name, "url": chosen.url, "score": chosen.score, "cover": round(chosen.cover)}}
+    return {"why": decision.why, "choice": chosen and _seen(chosen), "before": album and album["source_id"], "searches": decision.searches, "read": decision.read,
+            "albums": [_seen(c) for c in sorted(decision.shown, key=lambda c: (c is not chosen, -c.score))[:ai_history.ALBUMS]], "looked_at": len(decision.shown)}
+
+
+def _seen(choice: ai.Choice) -> dict:
+    return {"id": choice.id, "name": choice.name, "url": choice.url, "score": choice.score, "cover": None if choice.cover is None else round(choice.cover),
+            **({"edition": choice.edition} if choice.edition else {})}
+
+
+def _short(path: str) -> str:
+    """The name of a file with its folder's, as the model is given it."""
+    return os.path.join(os.path.basename(os.path.dirname(path)), os.path.basename(path))
 
 
 def _apply(library, source, path: str, link: str, row: dict, answer: dict, name: str, taken: dict | None) -> tuple[str, str]:
@@ -184,6 +196,22 @@ OUTCOMES = (  # (name, colour, what was done, what a dry run says)
     ("refused", "warn", "could not be linked", "could not be linked"), ("unread", "warn", "could not be looked at", "could not be looked at"))
 
 
+def export_to(settings, name: str, out=sys.stdout) -> int:
+    """``--export``: the decisions of the AI and your verdict on each, in a new file."""
+    if not context.has_library(settings, "nothing to export."):
+        return 1
+    made = ai_history.export(settings)
+    try:
+        with open(name, "x", encoding="utf-8") as file:  # (never over a file that is there)
+            json.dump(made, file, ensure_ascii=False, indent=1)
+    except OSError as err:
+        print(f"{name} was not written: {err.strerror or err}", file=sys.stderr)
+        return 1
+    print(f"{len(made['files'])} file(s) in {name}: " + (", ".join(f"{number} {verdict}" for verdict, number in made["count"].items() if number) or "the AI looked at none yet")
+          + ". It holds names of files and of albums; no path, no picture, no key.", file=out)
+    return 0
+
+
 def run_ai(args, settings, out=sys.stdout, model=None) -> int:
     if not context.has_library(settings, "nothing to review."):
         return 1
@@ -240,7 +268,7 @@ def run_ai(args, settings, out=sys.stdout, model=None) -> int:
                 if answer is None and model.spent >= settings.ai.max_cost:
                     stopped = f"Stopped at ${settings.ai.max_cost:.2f} (`ai.max_cost`), {len(files) - number + 1} file(s) left: the next run goes on."
                     break
-                row = library.get_file(path) or {}
+                row, spent, asked_now = library.get_file(path) or {}, model.spent, answer is None
                 if answer is None:
                     answer = _ask(model, finder, path, link, row)
                     if dry and not answer.get("unread"):
@@ -251,6 +279,10 @@ def run_ai(args, settings, out=sys.stdout, model=None) -> int:
                     used.append(path)
                     if outcome not in ("unread", "refused"):  # (nothing was decided for those: the next run may try again)
                         _mark(library, path, ai.ASKED, model.name)
+                if not answer.get("unread"):
+                    seen = library.get_file(path) or {}
+                    ai_history.note(settings, seen.get("id"), _short(path), "dry" if dry else "real" if asked_now else "apply", outcome,
+                                    {**answer, "added": seen.get("added"), "link": link, "model": model.name, "bdnex": ai_history.bdnex_version(), **({"cost": round(model.spent - spent, 6)} if asked_now else {})})
                 role, what = said_as[outcome]
                 print(f"[{number}/{len(files)}] {color.role(os.path.basename(path), 'path', on)}\n    {color.role(what, role, on)}" + (f": {said}" if said else ""),
                       file=out, flush=True)

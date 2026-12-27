@@ -798,17 +798,116 @@ def test_the_key_is_taken_out_of_a_connection_error():
     assert "sekret" not in str(err.value) and "<key>" in str(err.value)
 
 
-def hunt_with(scores, compared):
-    """One file searched in albums that the model gives ``scores``; ``compared`` notes whose covers were compared, none of them alike."""
+# --------------------------------------------------------------------------------------------------------------- what is kept to improve it
+def exported(lib):
+    from bdnex.library import ai_history
+
+    made = ai_history.export(lib.settings)
+    return made, {f["name"].split("/")[-1]: f for f in made["files"]}
+
+
+def by_hand(lib, path, album=None, mark="keep"):
+    """What a person does on the web page."""
+    with Library.for_settings(lib.settings) as library:
+        library.set_file_album(path, library.find_album("bedetheque", album) if album else None)
+        library.set_attr("file", library.get_file(path)["id"], "checked", mark)
+
+
+def test_a_file_the_ai_linked_is_right_once_you_confirm_it_and_wrong_when_you_change_it(lib):
+    path = lib.add("Nains redwin.cbz")
+    lib.run(choosing("redwin"))
+    made, files = exported(lib)
+    one = files["Nains redwin.cbz"]
+    assert (one["verdict"], one["outcome"], one["run"], one["choice"]["id"], one["model"]) == ("not reviewed", "linked", "real", "245127", "claude-haiku-5-5")
+    assert one["albums"][0]["id"] == "245127" and one["albums"][0]["cover"] > 40 and one["looked_at"] >= 1 and one["cost"] > 0 and one["before"] is None
+    by_hand(lib, path, "245127")
+    assert exported(lib)[1]["Nains redwin.cbz"]["verdict"] == "right"
+    by_hand(lib, path, "253769")
+    changed = exported(lib)[1]["Nains redwin.cbz"]
+    assert changed["verdict"] == "wrong" and changed["your_album"]["id"] == "253769"
+    by_hand(lib, path, None, "unlink")
+    assert exported(lib)[1]["Nains redwin.cbz"]["verdict"] == "wrong"
+
+
+def test_a_file_the_ai_did_not_find_is_missed_only_when_you_found_its_album(lib):
+    path = lib.add("Nains redwin.cbz")
+    lib.run(lambda how, texts: said())
+    assert exported(lib)[1]["Nains redwin.cbz"]["verdict"] == "not reviewed"
+    by_hand(lib, path, None, "leave")
+    assert exported(lib)[1]["Nains redwin.cbz"]["verdict"] == "no album"
+    by_hand(lib, path, "245127")
+    missed = exported(lib)[1]["Nains redwin.cbz"]
+    assert missed["verdict"] == "missed" and missed["your_album"]["id"] == "245127" and missed["it_was_shown"] is True
+
+
+def test_a_dry_run_is_judged_only_when_you_looked_and_the_last_decision_counts(lib):
+    path = lib.add("Nains redwin.cbz", linked="253769", review="its cover differs", score=95)
+    lib.run(choosing("redwin"), "--dry-run")
+    one = exported(lib)[1]["Nains redwin.cbz"]
+    assert (one["verdict"], one["run"], one["before"]) == ("not reviewed", "dry", "253769")  # it still has its old album: nobody said the AI is wrong
+    by_hand(lib, path, "253769")
+    assert exported(lib)[1]["Nains redwin.cbz"]["verdict"] == "wrong"
+    with Library.for_settings(lib.settings) as library:
+        library.remove_attr("file", library.get_file(path)["id"], "checked")
+        library.flag_review(path, "its cover differs")
+    lib.run(choosing("redwin"), "--apply")
+    made, files = exported(lib)
+    assert len(made["files"]) == 1 and files["Nains redwin.cbz"]["run"] == "apply" and "cost" not in files["Nains redwin.cbz"]
+
+
+def test_the_export_starts_with_what_there_is_to_learn_from_and_holds_no_path_nor_key(lib, tmp_path):
+    lib.settings.ai.api_key = "sekret-key"
+    right, missed = lib.add("Nains redwin.cbz"), lib.add("zzkqw.cbz")
+    lib.run(choosing("redwin"))
+    by_hand(lib, right, "245127")
+    by_hand(lib, missed, "250013")
+    made, files = exported(lib)
+    assert [f["verdict"] for f in made["files"]] == ["missed", "right"] and made["count"]["missed"] == made["count"]["right"] == 1
+    assert "sekret" not in json.dumps(made) and lib.settings.collection_path not in json.dumps(made)
+    with Library.for_settings(lib.settings) as library:
+        library.remove_file(right)
+    assert exported(lib)[1]["Nains redwin.cbz"]["verdict"] == "gone"
+    out, name = io.StringIO(), str(tmp_path / "ai.json")
+    assert review_ai.export_to(lib.settings, name, out) == 0 and "1 missed" in out.getvalue() and json.load(open(name))["count"]["gone"] == 1
+    assert review_ai.export_to(lib.settings, name, out) == 1  # never over a file that is there
+
+
+@pytest.mark.parametrize("answer, album, verdict", [("same", "245127", "right"), ("same", "253769", "wrong"), ("different", "245127", "wrong"), ("different", "253769", "right")])
+def test_a_check_of_a_cyan_file_is_judged_by_what_you_kept(lib, answer, album, verdict):
+    path = lib.add("Nains redwin.cbz", linked="245127", score=95)
+    lib.run(choosing(answer), doubt_strong=True)
+    assert exported(lib)[1]["Nains redwin.cbz"]["verdict"] == "not reviewed"
+    by_hand(lib, path, album)
+    assert exported(lib)[1]["Nains redwin.cbz"]["verdict"] == verdict
+
+
+def test_a_history_that_cannot_be_written_does_not_stop_a_paid_run(lib):
+    from bdnex.library import ai_history
+
+    ai_history.path_for(lib.settings).mkdir()
+    path = lib.add("Nains redwin.cbz")
+    assert lib.run(choosing("redwin")).code == 0 and lib.state(path).album == "245127"
+
+
+def test_an_export_before_the_ai_was_ever_used_makes_no_file(lib):
+    from bdnex.library import ai_history
+
+    lib.add("Nains redwin.cbz")
+    assert exported(lib)[0]["files"] == [] and not ai_history.path_for(lib.settings).exists()
+
+
+def hunt_with(scores, compared, cover=5.0, editions=None):
+    """One file searched in albums that the model gives ``scores``; ``compared`` notes whose covers were compared, each ``cover`` alike; ``editions`` compares those of an album."""
     choices = [ai.Choice(str(n), f"Album {n}", "", None) for n in range(1, len(scores) + 1)]
     settings = build_settings({"ai": {"provider": "claude", "read_ocr": False}})[0]
     batches = iter([choices])
 
     def compare(choice, page):
         compared.append(choice.score)
-        choice.cover = 5.0
+        choice.cover = cover(choice.score) if callable(cover) else cover
 
-    finder = types.SimpleNamespace(settings=settings, matched=lambda path: [], again=lambda path, wanted: [], compare=compare, choices=lambda found, seen: next(batches, []))
+    finder = types.SimpleNamespace(settings=settings, matched=lambda path: [], again=lambda path, wanted: [], compare=compare,
+                                   compare_editions=lambda choice, page, enough: editions is not None and editions(choice, enough), choices=lambda found, seen: next(batches, []))
     answer = {"scores": [{"album": n, "score": score} for n, score in enumerate(scores, start=1)], "search": "", "kind": "any", "volume": 0}
     model = types.SimpleNamespace(ask=lambda *given: {"answer": answer, "why": "", "in": 1, "out": 1})
     return ai.choose(model, finder, "/c/x.cbz", b"page")
@@ -816,12 +915,75 @@ def hunt_with(scores, compared):
 
 def test_only_the_likely_albums_are_compared_and_five_at_most():
     compared = []
-    hunt_with([29, 30, 10], compared)
-    assert compared == [30]
-    compared.clear()
     done = hunt_with([31, 90, 40, 50, 60, 70, 80], compared)
     assert compared == [90, 80, 70, 60, 50] and done.choice is None and len(done.shown) == 7
     assert done.why.count("% likely") == 3 and "Album 2 90% likely, cover 5% alike" in done.why
+
+
+def test_an_unlikely_album_is_compared_last_and_one_that_was_ruled_out_never():
+    compared = []
+    done = hunt_with([29, 30, 0, 10, 5, 4, 3, 2, 1], compared)
+    assert compared == [30, 29, 10, 5, 4, 3] and done.choice is None  # the likely one, then five more at most
+    compared.clear()
+    done = hunt_with([5, 98, 0], compared, cover=lambda score: 45.0 if score < 30 else 1.0)
+    assert compared == [98, 5] and done.choice.score == 5  # the cover decides
+    compared.clear()
+    assert hunt_with([5, 98], compared, cover=50.0).choice.score == 98 and compared == [98]  # a likely one has the cover: no last look
+
+
+def test_the_editions_are_compared_when_no_cover_of_an_album_is_the_files_likeliest_first_until_one_is():
+    looked = []
+
+    def editions(choice, enough):
+        looked.append((choice.score, enough))
+        if choice.score == 80:
+            choice.cover = 60.0
+        return choice.score == 80
+
+    done = hunt_with([20, 70, 90, 80], [], editions=editions)
+    assert looked == [(90, 40), (80, 40)] and done.choice.score == 80  # neither the unlikely album, nor the one after the edition that is the file's
+    looked.clear()
+    assert hunt_with([90], [], cover=40.0, editions=editions).choice and looked == []  # its own cover is enough: nothing more is requested
+
+
+def test_every_edition_of_an_album_is_compared_with_the_file_until_one_is_it(lib, monkeypatch):
+    from bdnex.importer.bedetheque.bedetheque import Bedetheque
+    from bdnex.importer.source import Candidate
+    from bdnex.library import editions
+
+    listed = [{"id": "1", "badge": "EO", "cover_url": "https://x/250004.jpg"}, {"id": "2", "badge": "a1999"}, {"id": "3", "badge": "a2001", "cover_url": "https://x/gone.jpg"},
+              {"id": "4", "badge": "a2005", "cover_url": "https://x/245127.jpg"}, {"id": "5", "badge": "a2010", "cover_url": "https://x/253769.jpg"}]
+    asked, opened, known = [], [], []
+
+    def fetch(self, url):
+        asked.append(url.rsplit("/", 1)[1])
+        if "gone" in url:
+            raise FileNotFoundError(url)
+        return cover_of(url.rsplit("/", 1)[1].split(".")[0])
+
+    monkeypatch.setattr(Bedetheque, "fetch_cover", fetch)
+    monkeypatch.setattr(editions, "unknown", lambda library, album: not known)
+    monkeypatch.setattr(editions, "editions_of", lambda library, album: listed if known else [])
+    with Library.for_settings(lib.settings) as library:
+        finder, source = finder_of(lib, library)
+        monkeypatch.setattr(source, "cover_url_of", lambda c: opened.append(c.source_id) or known.append(1))
+
+        def compared():
+            choice = ai.Choice("999", "x", candidate=Candidate("999", "https://www.bedetheque.com/BD-X-999.html", "x", None), cover=3.0)
+            return finder.compare_editions(choice, cover_of("245127"), 40), choice
+
+        lib.settings.ai.open_pages = False
+        assert compared()[0] is False and not opened and not asked  # its page was never read, and may not be
+        lib.settings.ai.open_pages = True
+        found, choice = compared()
+        assert found and opened == ["999"] and choice.cover > 40 and choice.edition == "a2005"
+        assert asked == ["250004.jpg", "gone.jpg", "245127.jpg"]  # in the site's order, and no further than it takes
+        listed[3:] = []
+        found, choice = compared()
+        assert not found and choice.cover < 40
+        listed[1:] = []
+        asked.clear()
+        assert compared()[0] is False and not asked  # one edition only: its cover is the album's
 
 
 @pytest.mark.parametrize("name, looked", [("Authority OS.cbz", True), ("Authority T03 OS.cbz", True), ("Authority.cbz", True), ("Authority T03.cbz", False)])
