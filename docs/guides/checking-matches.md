@@ -180,7 +180,11 @@ ai:
   max_cost: 2             # dollars one run may spend
 ```
 
-On the web page, the **AI** page has all of it: what it does, the settings and the key, which files to look at, and the ways to run (only count, dry run, apply the dry run, for real).
+On the web page, the **AI** page has all of it, in two parts:
+
+- **Settings** are saved and used by every run: which AI, the key, the spending limit, whether new files are checked after each automatic import, which files it may check and how it may search.
+- **Check files now** goes once through files already in your library, then stops: only count, dry run, use the answers of the dry run, or check and link. What you choose there is for that run
+  only: it changes no setting, and a kind of files that is off in the settings can't be turned on there.
 
 The key is typed there (it is kept in your configuration file, and the page never shows it back), or set in the variable
 `BDNEX_AI_API_KEY`, which wins (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` are used when there is no other). Type it on the page only at home or over HTTPS: over plain HTTP it can

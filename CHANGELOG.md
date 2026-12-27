@@ -29,6 +29,8 @@ One interface: the web page. The command line stays the core, and the page runs 
   run stops at `ai.max_cost`. `--dry-run` shows what it would do without changing a match, and `--apply` then does it without paying again. With `ai.after_import` it also looks at the new files after each automatic import. Measure it on your own confirmed files first with `tools/eval_reviewer.py`: see the guide "Checking the matches".
 - **What the AI decided is kept, to improve it**: with **Export for improvement** on the AI page, or `bdnex review --ai --export FILE`, you get one file with each decision and what you made of the file since
   (confirmed, given another album, unlinked). It is noted in a small file beside the library (`<library>.ai-history.sqlite`), not in the library itself.
+- **The AI page is clearer**: it says first what happens to new files and to the files you already have, tells the settings in plain words, and keeps them (saved, for every run) apart from
+  **Check files now** (one run, then it stops). A run does not start while a change of the settings is not saved.
 - **Which duplicate to keep is now a score out of 100** (the Duplicates page, and the question of `import` and `move`): sharpness 50 points, format 20, size 15, pages 15.
   The size counted for nothing before, one page more beat a far sharper file, and a CBZ always beat a bigger CBR. Now a clearly sharper file wins, a CBZ or CBR beats
   a PDF of about the same sharpness however big it is, and between a CBZ and a CBR the bigger one wins. A damaged file, or one that clearly lacks pages, is never suggested.
