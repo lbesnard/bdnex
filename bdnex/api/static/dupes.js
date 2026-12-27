@@ -103,6 +103,15 @@ function tagsDisagree(file) {
 }
 const dupAlbumLabel = a => [a.series, a.volume != null ? "T" + String(a.volume).padStart(2, "0") : a.special, a.title && a.title !== a.series ? a.title : ""].filter(Boolean).join(" · ");
 
+// A file's score out of 100 beside the others of its group (versions.py), with the points it is made of; a file that is out says why instead.
+function dupScore(file, best) {
+  const score = file.score;
+  if (!score) return null;
+  if (score.total == null) return el("div", { class: "dup-score out" }, "not suggested: " + score.out);
+  const parts = Object.entries(score.parts).map(([name, [points, most]]) => `${name} ${points}/${most}`).join(" · ");
+  return el("div", { class: "dup-score" + (best ? " best" : ""), title: "The points for each thing, against the best file of this group" }, el("b", {}, `score ${score.total}`), el("span", { class: "hint" }, " " + parts));
+}
+
 async function drawDupes() {
   const mine = ++drawToken;
   if (typeof komgaStatus === "function") komgaStatus();  // starts the background reading of Komga's books, so each file's button answers at once
@@ -300,6 +309,7 @@ async function drawDupes() {
           return file.album && Object.keys(file.says || {}).length ? el("div", { class: "dup-says ok", title: "What the file's own tags say matches the album" }, "✓ its own tags agree with the album") : null;
         })(),
         el("div", { class: "dup-facts" }, formatBadge(file.format), " " + [file.pages != null ? file.pages + " pages" : "pages ?", size(file.size), file.quality].filter(Boolean).join(" · ")),
+        files.length > 1 ? dupScore(file, best) : null,
         el("div", { class: "dup-path", title: file.path }, el("b", {}, "now "), file.where),
         file.dest ? el("div", { class: "dup-path", title: file.dest }, el("b", {}, "goes to "), file.dest) : null,
         el("div", { class: "dup-tools" }, komgaButton(file.file_id),
@@ -311,7 +321,9 @@ async function drawDupes() {
     const relationText = alone ? "marked as a spare version, but no other file holds this album: `move` would put the only copy in the spare versions folder" : (DUP_RELATION[item.relation] || "");
     const card = el("section", { class: "panel dup-card" + (item.resolved ? " done" : ""), id: "dup-" + item.key },
       el("header", { class: "dup-head" },
-        el("div", {}, el("h2", {}, title), metaLine ? el("div", { class: "dup-meta" }, metaLine) : null, el("div", { class: "hint" }, rich(`${item.reasons.join(" + ")} — ${relationText}`))),
+        el("div", {}, el("h2", {}, title), metaLine ? el("div", { class: "dup-meta" }, metaLine) : null, el("div", { class: "hint" }, rich(`${item.reasons.join(" + ")} — ${relationText}`)),
+          alone ? null : el("div", { class: "dup-why" }, el("b", {}, "★ " + (files.find(f => f.file_id === item.suggest.file_id) || {}).name), ": " + item.suggest.reason,
+            item.suggest.close ? el("span", { class: "dup-close" }, " Close call: compare them before you choose.") : null)),
         el("div", { class: "dup-head-tools" }, files.length > 1 ? el("button", { type: "button", class: "dup-compare", title: "Open the files side by side, one control turns the page of all of them",
           onclick: () => compareFilesDialog(files, title) }, el("span", { "aria-hidden": "true" }, "📖"), " Compare") : null,
           item.resolved ? el("span", { class: "tag ok" }, "resolved: " + item.resolved.how) : null)),

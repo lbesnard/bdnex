@@ -40,7 +40,9 @@ def test_a_group_has_the_common_metadata_the_facts_of_each_file_and_the_best_to_
     assert item["common"]["series"] == "Klezmer" and item["common"]["title"] == "Kishinev-des-fous" and item["common"]["volume"] == 5
     assert {f["name"] for f in item["files"]} == {"T05.cbz", "T05 bis.cbz", "T05 ter.cbz"}
     assert all(f["size"] and f["format"] == "cbz" for f in item["files"])
-    # the best of the first two, then that one against the third: 7 pages beat 4, and a tie keeps the one already ahead
+    scores = {f["file_id"]: f["score"] for f in item["files"]}
+    assert scores[ids[0]] == {"total": None, "out": "only 4 of 7 pages", "parts": {}}
+    assert scores[ids[1]]["total"] == scores[ids[2]]["total"] == 100 and scores[ids[1]]["parts"]["size"] == [15, 15] and set(item["suggest"]) == {"file_id", "reason", "close"}
     assert item["suggest"]["file_id"] == ids[1]  # 7 pages beat 4; the third is a tie with it, and a tie keeps the one already ahead
 
 
@@ -118,6 +120,38 @@ def test_the_bulk_answer_keeps_the_suggested_file_of_identical_copies(tmp_path, 
     assert sorted(c["action"] for c in choices.values()) == ["keep", "trash"]
     dupes.apply(library, settings, rows, choices, key)
     assert len(library.files_for_album(album)) == 1
+
+
+def test_a_copy_that_is_gone_from_the_disk_is_never_the_one_to_keep(tmp_path, make_cbz):
+    """The bulk answer trashes the others: keeping a record with no file would have put the only real copy in the trash."""
+    root = tmp_path / "comics"
+    root.mkdir()
+    settings = build_settings({"config_version": 2, "collection_path": str(root), "library": str(tmp_path / "l.sqlite")})[0]
+    library = Library.for_settings(settings)
+    album = library.add_album(AlbumInfo("b", "1", "A", volume=1))
+    for name in ("a.cbz", "copy.cbz"):
+        shutil.copy(make_cbz("x.cbz", pages=3), root / name)
+        library.add_file(str(root / name), album)
+    os.remove(root / "a.cbz")
+    ((_, rows, choices),) = dupes.best_of_identical(library, settings)
+    assert {os.path.basename(r["path"]): choices[r["id"]]["action"] for r in rows} == {"a.cbz": "trash", "copy.cbz": "keep"}
+    os.remove(root / "copy.cbz")  # none is there (a drive that is not mounted): nothing is decided
+    assert dupes.best_of_identical(library, settings) == []
+
+
+def test_the_suggestion_says_when_it_is_a_close_call(env):
+    settings, library, album, paths, ids = env
+    rows = [library.file_by_id(i) for i in ids[1:]]
+    assert dupes.suggest(library, settings, rows)["close"] is False  # the same bytes: nothing to compare
+    near = [{**rows[0], "md5": "a", "format": "cbr"}, {**rows[1], "md5": "b"}]
+    advice = dupes.suggest(library, settings, near)
+    assert advice["close"] is True and advice["file_id"] == ids[2]
+    far = [{**near[0], "dpi": 100}, {**near[1], "dpi": 200}]
+    assert dupes.suggest(library, settings, far)["close"] is False
+    # five points is not close, four is (sharpness is worth 50: a tenth less is 5)
+    even = [{**rows[0], "md5": "a", "dpi": 200}, {**rows[1], "md5": "b", "dpi": 180}]
+    assert dupes.suggest(library, settings, even)["close"] is False
+    assert dupes.suggest(library, settings, [even[0], {**even[1], "dpi": 184}])["close"] is True
 
 
 def test_a_main_file_with_a_spare_version_is_a_pair_to_look_at(env):
