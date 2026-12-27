@@ -24,6 +24,12 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **Which duplicate to keep is now a score out of 100** (the Duplicates page, and the question of `import` and `move`): sharpness 50 points, format 20, size 15, pages 15.
+  The size counted for nothing before, one page more beat a far sharper file, and a CBZ always beat a bigger CBR. Now a clearly sharper file wins, a CBZ or CBR beats
+  a PDF of about the same sharpness however big it is, and between a CBZ and a CBR the bigger one wins. A damaged file, or one that clearly lacks pages, is never suggested.
+  Each file shows its points on the page, with the reason and a warning when it is a close call. Run `bdnex check --quality` once so that old files have a sharpness to compare.
+- **"Settle identical copies" never keeps a file that is gone.** When one of two identical copies was no longer on the disk, it could be the one kept, and the real copy went to
+  the trash. A group with none of its files on the disk (a drive that is not mounted) is now left alone.
 - **`bdnex[all]` and `install.sh` now include the language model's packages** (`text-model`). They were left out, so installing that way turned the model off without a word.
   The model (about 80 MB) is downloaded once by the first command that matches files; `match.text_model: ""` turns it off.
 - **The language model works again on a new install.** The `text-model` extra took tokenizers 1.0 (out since 15 December), which bdnex cannot use: the matcher

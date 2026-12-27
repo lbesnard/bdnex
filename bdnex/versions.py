@@ -4,12 +4,16 @@ An album can have several files: the same book as CBZ and CBR, a scan and a digi
 the main file; the others are *spare versions* (placed in ``duplicates.versions_dir``). When a second
 file for an album turns up, :func:`compare` lays the two side by side and says what they share, so the
 user can choose with the facts in front of them.
+
+Which one is suggested is a **score out of 100** (:func:`scores`, the one place that weighs files). A file that is gone, damaged or clearly
+shorter than the others is out, whatever its other merits. The rest get points for sharpness, format, size and pages, each measured against the
+best file of the group, so a score means something only beside the others of its group.
 """
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 from bdnex.formatting import human_size
@@ -33,6 +37,7 @@ class FileFacts:
     cover: Optional[int]  # 64-bit cover hash
     spare: bool = False
     dpi: Optional[int] = None  # how sharp it is (`bdnex/quality.py`): a PDF's real dpi, a CBZ / CBR's estimate
+    missing: bool = False  # not on the disk any more: never the one to keep
 
     @property
     def name(self) -> str:
@@ -59,30 +64,110 @@ class Comparison:
     reason: str
 
 
-def _rank(facts: FileFacts, prefer: list[str], sharpness: bool = False) -> tuple:
-    """Higher is better: a readable file, then more pages, then (``sharpness``) a sharper one by tier (a few dpi more is no difference), then the
-    preferred format. Sharpness counts only when every file was measured: a file nobody measured yet (an old library) never loses to one that was."""
-    order = prefer.index(facts.format) if facts.format in prefer else len(prefer)
-    return (not facts.corrupted, facts.pages or 0, _tier_index(facts) if sharpness else 0, -order)
+# What each thing is worth. Two orders are on purpose: sharpness can beat the format, and size alone never can (15 < 19): a big PDF is often just badly packed.
+WEIGHTS = {"sharpness": 50, "format": 20, "size": 15, "pages": 15}
+ENOUGH_DPI = 300  # print quality: more pixels than that are not a better read
+CLOSE = 5  # points: under this the files are about as good as each other, and a person should look
 
 
-def _why(better: FileFacts, worse: FileFacts, prefer: list[str], worse_is: str) -> str:
-    """Why ``better`` beats ``worse`` (``worse_is`` says which one that is: "existing" or "new")."""
-    if better.corrupted != worse.corrupted:
-        return f"the {worse_is} file is damaged"
-    if (better.pages or 0) != (worse.pages or 0):
-        return f"{better.pages} pages against {worse.pages}"
-    if better.dpi and worse.dpi and _tier_index(better) != _tier_index(worse):
-        return f"sharper: {quality_text(better)} against {quality_text(worse)}"
-    if better.format != worse.format:
-        return f"{better.format} is preferred to {worse.format} (duplicates.prefer)"
-    return "nothing tells them apart"
+@dataclass
+class Score:
+    """What a file is worth beside the others of its group. ``total`` is ``None`` for a file that is out, and ``out`` says why."""
+
+    total: Optional[int] = None
+    out: str = ""
+    parts: dict[str, float] = field(default_factory=dict)  # points per name of WEIGHTS; one that is not known for every file is left out for all
 
 
-def _tier_index(facts: FileFacts) -> int:
-    from bdnex import quality
+def _missing_pages_allowed(most: int) -> int:
+    """A page or two is a scanner's page or a blank one; more is a book with a hole in it."""
+    return max(2, most // 20)
 
-    return [name for name, _, _ in quality.TIERS].index(quality.tier_of(facts.dpi)) if facts.dpi else -1
+
+def _format_points(fmt: str, prefer: list[str]) -> int:
+    """All the points for the first of ``prefer``. CBZ and CBR hold the same pictures, so one is worth hardly more than the other; the PDF is a step away."""
+    points = WEIGHTS["format"]
+    for before, name in zip([None, *prefer], prefer):
+        if before is not None:
+            points -= 1 if "pdf" not in (before, name) else WEIGHTS["format"] - 1
+        if name == fmt:
+            return max(points, 0)
+    return 0
+
+
+def scores(files: list[FileFacts], prefer: list[str]) -> list[Score]:
+    """The score of each file against the others, in the same order. Something not known for every file (an old library has no dpi yet) is not
+    counted at all: a file nobody measured never loses to one that was."""
+    found = [Score() for _ in files]
+    running = list(range(len(files)))
+
+    def leave(out: dict[int, str]) -> None:
+        nonlocal running
+        if len(out) < len(running):  # (when they all have the same fault it does not tell them apart)
+            for index, why in out.items():
+                found[index].out = why
+            running = [i for i in running if i not in out]
+
+    leave({i: "not on the disk" for i in running if files[i].missing})
+    leave({i: "damaged" for i in running if files[i].corrupted})
+    most = max((files[i].pages or 0 for i in running), default=0)
+    allowed = _missing_pages_allowed(most)
+    leave({i: f"only {files[i].pages} of {most} pages" for i in running if files[i].pages and most - files[i].pages > allowed})
+
+    group = [files[i] for i in running]
+    sharpest = min(max((f.dpi or 0 for f in group), default=0), ENOUGH_DPI)
+    biggest = max((f.size or 0 for f in group), default=0)
+    for i in running:
+        facts, parts = files[i], found[i].parts
+        if all(f.dpi for f in group):
+            parts["sharpness"] = WEIGHTS["sharpness"] * min(facts.dpi, ENOUGH_DPI) / sharpest
+        parts["format"] = _format_points(facts.format, prefer)
+        if all(f.size for f in group):
+            parts["size"] = WEIGHTS["size"] * facts.size / biggest
+        if all(f.pages for f in group):
+            parts["pages"] = WEIGHTS["pages"] * (1 - (most - facts.pages) / (allowed + 1))
+        found[i].total = round(100 * sum(parts.values()) / sum(WEIGHTS[name] for name in parts))
+    return found
+
+
+def _order(facts: FileFacts, score: Score) -> tuple:
+    """Higher is better. On a tie the main file stays the main file."""
+    return (score.total is not None, score.total or 0, not facts.spare)
+
+
+def best_of(files: list[FileFacts], prefer: list[str]) -> tuple[int, str, list[Score]]:
+    """``(index of the file to keep, why, every score)``. The first of ``files`` wins a tie."""
+    found = scores(files, prefer)
+    ranked = sorted(range(len(files)), key=lambda i: _order(files[i], found[i]), reverse=True)  # (stable: the first stays first)
+    if len(files) < 2:
+        return 0, "the only file", found
+    best, second = ranked[:2]
+    return best, _why(files[best], files[second], found[best], found[second], "other"), found
+
+
+def _why(better: FileFacts, worse: FileFacts, mine: Score, theirs: Score, worse_is: str) -> str:
+    """Why ``better`` beats ``worse`` (``worse_is`` says which one that is: "existing", "new" or "other"): what gained it the most points, first."""
+    if theirs.total is None:
+        if worse.missing and not better.missing:
+            return f"the {worse_is} file is not on the disk"
+        if worse.corrupted and not better.corrupted:
+            return f"the {worse_is} file is damaged"
+        return f"{better.pages} pages against {worse.pages}" if better.pages else f"the {worse_is} file is {theirs.out}"
+    if better.md5 and better.md5 == worse.md5 and mine.total == theirs.total:
+        return "the same bytes: nothing tells them apart"
+    said = {"sharpness": lambda: f"sharper: {quality_text(better)} against {quality_text(worse)}",
+            "format": lambda: f"{better.format} is preferred to {worse.format} (duplicates.prefer)",
+            "size": lambda: f"larger: {human_size(better.size)} against {human_size(worse.size)}",
+            "pages": lambda: f"{better.pages} pages against {worse.pages}"}
+    gains = sorted(((mine.parts[name] - theirs.parts[name], name) for name in mine.parts), reverse=True)
+    reasons = [said[name]() for gain, name in gains if gain >= 1][:2]
+    if mine.total == theirs.total:
+        text = "nothing tells them apart" if mine.parts == theirs.parts else f"as good as each other ({mine.total} points each)"
+    else:
+        text = f"{mine.total} points against {theirs.total}" + (f": {', '.join(reasons)}" if reasons else "")
+    if "sharpness" not in mine.parts:
+        text += "; sharpness not compared (not measured for every file)"
+    return text
 
 
 def quality_text(facts: FileFacts) -> str:
@@ -107,12 +192,14 @@ def relation(a: FileFacts, b: FileFacts) -> str:
 def compare(existing: list[FileFacts], new: FileFacts, prefer: list[str]) -> Comparison:
     """``new`` against the files already there. The suggestion keeps the existing best file unless the
     new one is better (never on a tie: the library is left as it is)."""
-    sharp = all(f.dpi for f in (*existing, new))
-    best = max(existing, key=lambda f: _rank(f, prefer, sharp))
+    files = [*existing, new]
+    found = scores(files, prefer)
+    at = max(range(len(existing)), key=lambda i: _order(files[i], found[i]))
+    best, best_score, new_score = existing[at], found[at], found[-1]
     kind = relation(best, new)
-    if _rank(new, prefer, sharp) > _rank(best, prefer, sharp):
-        return Comparison(new, existing, kind, KEEP_NEW, _why(new, best, prefer, "existing"))
-    return Comparison(new, existing, kind, KEEP_EXISTING, _why(best, new, prefer, "new"))
+    if _order(new, new_score)[:2] > _order(best, best_score)[:2]:
+        return Comparison(new, existing, kind, KEEP_NEW, _why(new, best, new_score, best_score, "existing"))
+    return Comparison(new, existing, kind, KEEP_EXISTING, _why(best, new, best_score, new_score, "new"))
 
 
 def table(comparison: Comparison, root: Optional[str] = None) -> str:
