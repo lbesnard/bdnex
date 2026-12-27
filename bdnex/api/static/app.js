@@ -576,6 +576,7 @@ const VIEWS = {
     render(...out, fixArea);
   } },
 
+  ai: { name: "AI", icon: "✦", async draw() { await drawAi(); } },
   tasks: { name: "Tasks", icon: "▶", async draw(jobId) {
     const mine = ++drawToken;
     const history = await api("/api/jobs");
@@ -674,7 +675,8 @@ const VIEWS = {
       const kinds = choose(["", "all formats"], ["cbz,cbr", "CBZ and CBR files"], ["cbr", "CBR files only"], ["cbz", "CBZ files only"]);
       const lately = choose(["", "whatever was read before"], ["1d", "skip the files read in the last day"], ["7d", "skip the files read in the last 7 days"], ["12h", "skip the files read in the last 12 hours"]);
       const oldDir = el("input", { type: "text", placeholder: "the folder the files used to be in" }), newDir = el("input", { type: "text", placeholder: "the folder they are in now" });
-      const again = el("label", { class: "tick" }, el("input", { type: "checkbox" }), " measure again the files that have a number already");
+      const again = el("label", { class: "tick" }, el("input", { type: "checkbox" }), j.command === "review-ai" ? " also the files it was already asked about (they are paid for again)" : " measure again the files that have a number already");
+      const aiDry = el("label", { class: "tick" }, el("input", { type: "checkbox" }), " dry run: ask the AI and show what it would do, change no match (it is paid for)");
       const komga = j.command.startsWith("komga");
       const only = komga ? choose(["", "books and series"], ["books", "books only"], ["series", "series only"]) : null;
       const withReview = j.command === "komga-push" ? el("label", { class: "tick" }, el("input", { type: "checkbox" }), " also the files whose match waits for a review") : null;
@@ -692,9 +694,12 @@ const VIEWS = {
                             ...(has("update") ? { all: everything.querySelector("input").checked, check_formats: kinds.value ? kinds.value.split(",") : [], not_read_for: lately.value } : {}),
                             ...(has("relocate") ? { old: oldDir.value, new: newDir.value } : {}),
                             ...(has("again") ? { again: again.querySelector("input").checked } : {}),
+                            ...(has("dry_run") ? { dry_run: aiDry.querySelector("input").checked } : {}),
                             ...(erase && erase.querySelector("input").checked ? { erase_originals: true } : {}), ...(only && only.value ? { only: only.value } : {}), ...(withReview ? { with_review: withReview.querySelector("input").checked } : {}) });
       const scary = j.asks || j.command === "trash-empty";
       const scope = onFiles ? el("p", { class: "hint" }, "On ", el("b", {}, scopeText())) : null;
+      if (j.command === "review-ai") extras.unshift(el("p", { class: "hint" }, "Only the files you have not confirmed: no album, red or orange. The preview counts them and says about what it costs, and sends nothing. To choose more, or for its settings: the ",
+        el("a", { href: "#/ai" }, "AI page"), "."), aiDry);
       const preview = j.preview ? el("button", { onclick: () => run(j.command, { ...opts(), preview: true }) }, j.writes ? "Preview" : "Run") : null;
       const real = j.writes ? el("button", { class: "danger", disabled: !available.allow_changes,
         onclick: async () => (await askYes(scary ? `“${j.label}” cannot be taken back. Go on?` : `Run “${j.label}”${onFiles ? " on " + scopeText() : ""} for real? It changes your files or your library.`, "Run for real", true)) && run(j.command, { ...opts(), preview: false }) }, "Run for real") : null;
@@ -817,46 +822,135 @@ const VIEWS = {
     const mine = ++drawToken;
     const data = await api("/api/settings");
     if (mine !== drawToken) return;
-    const edit = canChange();
-    // one control per option; `value()` is what it holds now, in the type the server wants
-    const control = o => {
-      let input, value;
-      const editable = o.editable && edit;
-      if (o.kind === "choice") {
-        input = el("select", { disabled: !editable }, o.choices.map(c => el("option", { value: JSON.stringify(c) }, String(c))));
-        input.value = JSON.stringify(o.value); value = () => JSON.parse(input.value);
-      } else if (o.kind === "bool") {
-        input = el("input", { type: "checkbox", disabled: !editable }); input.checked = !!o.value; value = () => input.checked;
-      } else if (o.kind === "int" || o.kind === "float") {
-        input = el("input", { type: "number", step: o.kind === "int" ? 1 : "any", min: o.min, max: o.max, disabled: !editable, value: o.value ?? "" });
-        value = () => input.value === "" ? null : Number(input.value);
-      } else {
-        input = el("input", { type: "text", disabled: !editable, value: o.value ?? "" }); value = () => input.value === "" && o.nullable ? null : input.value;
-      }
-      const shown = JSON.stringify(o.default);
-      const wrap = el("div", { class: "opt" }, el("label", { class: "optname" }, el("code", {}, o.key), o.yours ? el("span", { class: "tag" }, "set by you") : null, o.restart ? el("span", { class: "tag warn" }, "restart") : null),
-        o.kind === "bool" ? el("label", { class: "tick" }, input, " on") : input,
-        el("small", { class: "hint" }, rich(o.help), shown !== undefined && shown !== "null" ? ` (default: ${shown.replace(/^"|"$/g, "")})` : ""));
-      return { wrap, key: o.key, changed: () => editable && JSON.stringify(value()) !== JSON.stringify(o.value), value };
-    };
-    const sections = data.sections.map((section, n) => {
-      const controls = section.options.map(control), out = el("pre", { class: "log", hidden: true });
-      const send = async preview => {
-        const changes = Object.fromEntries(controls.filter(c => c.changed()).map(c => [c.key, c.value()]));
-        out.hidden = false;
-        if (!Object.keys(changes).length) { out.textContent = "Nothing changed."; return; }
-        try {
-          const r = await api("/api/settings", { method: "POST", body: { changes, preview } });
-          out.textContent = r.changes.join("\n") + (preview ? "\n\nNot saved yet." : "\n\nSaved." + (r.restart.length ? ` Restart the server for ${r.restart.join(", ")}.` : " It applies now.") + " The previous file is kept as a .bak.");
-        } catch (e) { out.textContent = e.message; }
-      };
-      return el("details", { class: "panel optsec", open: n === 0 }, el("summary", {}, section.name),
-        controls.map(c => c.wrap), out,
-        edit && section.options.some(o => o.editable) ? el("div", { class: "row" }, el("button", { onclick: () => send(true) }, "Check the changes"), el("button", { class: "primary", onclick: () => send(false) }, "Save")) : null);
-    });
+    const edit = canChange(), sections = data.sections.map((section, n) => optionSection(section, n === 0, null, data.ai));
     render(...header("Settings", edit ? `Your configuration file (${data.path}). A change is checked as a whole before it is written; secrets and folders are edited in the file.` : "Shown from your configuration file. Changes need `api.allow_changes`."), ...sections);
   } },
 };
+
+// one panel of the Settings page: its options, each with a control, and its own Save (the AI page shows the `ai` one too). `saved()`: after a real change;
+// `about`: what the server says of the AI, whose actions are a list of boxes, each with the words it sends
+function optionSection(section, open, saved, about) {
+  const edit = canChange(), actions = section.name === "ai" && about ? Object.fromEntries(about.actions.map(a => [a.key, a])) : {};
+  // one control per option; `value()` is what it holds now, in the type the server wants
+  const control = o => {
+    let input, value;
+    const editable = o.editable && edit;
+    if (o.kind === "choice") {
+      input = el("select", { disabled: !editable }, o.choices.map(c => el("option", { value: JSON.stringify(c) }, String(c))));
+      input.value = JSON.stringify(o.value); value = () => JSON.parse(input.value);
+    } else if (o.kind === "bool") {
+      input = el("input", { type: "checkbox", disabled: !editable }); input.checked = !!o.value; value = () => input.checked;
+    } else if (o.kind === "int" || o.kind === "float") {
+      input = el("input", { type: "number", step: o.kind === "int" ? 1 : "any", min: o.min, max: o.max, disabled: !editable, value: o.value ?? "" });
+      value = () => input.value === "" ? null : Number(input.value);
+    } else if (o.kind === "key") {  // it goes in and never comes out: the page only knows that there is one
+      input = el("input", { type: "password", autocomplete: "new-password", disabled: !editable, placeholder: o.set ? "a key is saved: type another to replace it" : "no key saved" });
+      const remove = el("input", { type: "checkbox", disabled: !editable }), drop = el("label", { class: "tick", hidden: !o.set }, remove, " remove the saved key");
+      const typed = () => input.value.trim();
+      return { key: o.key, value: () => typed() || null, changed: () => editable && (typed() !== "" || remove.checked),
+        saved: () => { o.set = typed() !== ""; input.value = ""; remove.checked = false; drop.hidden = !o.set; input.placeholder = o.set ? "a key is saved: type another to replace it" : "no key saved"; },
+        wrap: el("div", { class: "opt" }, el("label", { class: "optname" }, el("code", {}, o.key), o.set ? el("span", { class: "tag" }, "set by you") : null), input, drop, el("small", { class: "hint" }, rich(o.help))) };
+    } else if (o.long) {
+      input = el("textarea", { rows: 3, maxlength: 1000, disabled: !editable }); input.value = o.value ?? ""; value = () => input.value.trim();
+    } else {
+      input = el("input", { type: "text", disabled: !editable, value: o.value ?? "" }); value = () => input.value === "" && o.nullable ? null : input.value;
+    }
+    const shown = JSON.stringify(o.default), action = actions[o.key];
+    if (action) {
+      const words = el("pre", { class: "log ai-words", hidden: true }, action.prompt);
+      const show = el("button", { type: "button", "aria-expanded": "false", onclick: () => { words.hidden = !words.hidden; show.textContent = words.hidden ? "Show prompt" : "Hide prompt"; show.setAttribute("aria-expanded", String(!words.hidden)); } }, "Show prompt");
+      return { action: true, key: o.key, value, changed: () => editable && value() !== o.value, wrap: el("div", { class: "opt" }, el("div", { class: "ai-action" },
+        el("label", { class: "tick" }, input, el("span", {}, " " + action.what.charAt(0).toUpperCase() + action.what.slice(1) + " ", el("small", { class: "hint" }, `${o.key}, ${o.default ? "on" : "off"} by default`))), show), words) };
+    }
+    const wrap = el("div", { class: "opt" }, el("label", { class: "optname" }, el("code", {}, o.key), o.yours ? el("span", { class: "tag" }, "set by you") : null, o.restart ? el("span", { class: "tag warn" }, "restart") : null),
+      o.kind === "bool" ? el("label", { class: "tick" }, input, " on") : input,
+      el("small", { class: "hint" }, rich(o.help), shown !== undefined && shown !== "null" ? ` (default: ${shown.replace(/^"|"$/g, "")})` : ""));
+    return { wrap, key: o.key, changed: () => editable && JSON.stringify(value()) !== JSON.stringify(o.value), value };
+  };
+  const controls = section.options.map(control), out = el("pre", { class: "log", hidden: true });
+  const send = async preview => {
+    const changes = Object.fromEntries(controls.filter(c => c.changed()).map(c => [c.key, c.value()]));
+    out.hidden = false;
+    if (!Object.keys(changes).length) { out.textContent = "Nothing changed."; return; }
+    try {
+      const r = await api("/api/settings", { method: "POST", body: { changes, preview } });
+      if (!preview) for (const c of controls) if (c.saved && c.key in changes) c.saved();
+      if (!preview && saved) saved();
+      out.textContent = r.changes.join("\n") + (preview ? "\n\nNot saved yet." : "\n\nSaved." + (r.restart.length ? ` Restart the server for ${r.restart.join(", ")}.` : " It applies now.") + " The previous file is kept as a .bak.");
+    } catch (e) { out.textContent = e.message; }
+  };
+  return el("details", { class: "panel optsec", open }, el("summary", {}, section.name === "ai" ? "AI: who is asked, and what it may do" : section.name),
+    section.name === "ai" && location.hash.startsWith("#/settings") ? el("p", { class: "hint" }, "What it does, the words it is given and how to start it: the ", el("a", { href: "#/ai" }, "AI page"), ".") : null,
+    controls.filter(c => !c.action).map(c => c.wrap),
+    controls.some(c => c.action) ? [el("h3", {}, "What the AI may do"), el("p", { class: "hint" }, "Untick what you don't want. The prompt is what the AI is told before the names: it is fixed, except for the hints above, and it shows the saved settings."), ...controls.filter(c => c.action).map(c => c.wrap)] : null, out,
+    edit && section.options.some(o => o.editable) ? el("div", { class: "row" }, el("button", { onclick: () => send(true) }, "Check the changes"), el("button", { class: "primary", onclick: () => send(false) }, "Save")) : null);
+}
+
+// ------------------------------------------------------------------ the AI page: what it does, a run to start, its switches
+const splitTerms = text => (text.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g) || []).map(t => t.replace(/"([^"]*)"|'([^']*)'/g, (m, a, b) => a ?? b));
+const AI_KINDS = [["none", "ai.find_missing", "with no album", "find it"], ["red", "ai.change_doubtful", "red: a doubtful match", "correct it, or say it is right"],
+  ["orange", "ai.check_medium", "orange: a medium match", "correct it, say it is right, or turn it red"], ["cyan", "ai.doubt_strong", "cyan: auto matched", "only turn it red when it looks wrong"]];
+
+async function drawAi() {
+  const mine = ++drawToken;
+  const data = await api("/api/settings");
+  if (mine !== drawToken) return;
+  const section = data.sections.find(s => s.name === "ai"), about = data.ai, on = key => section.options.find(o => o.key === key).value;
+  const ready = about.provider !== "none" && !!about.key_place, off = about.provider === "none";
+  const state = off ? "Off: choose who is asked (Claude or OpenAI) in the settings below." :
+    ready ? `Ready: ${about.provider} is asked, with the key in ${about.key_place}.` : `Not ready: type your API key for ${about.provider} in the settings below.`;
+  const kinds = AI_KINDS.map(([kind, key, name, does]) => {
+    const box = el("input", { type: "checkbox", disabled: !on(key) });
+    box.checked = !!on(key);
+    return { kind, box, row: el("label", { class: "tick ai-choice" }, box, el("span", {}, " " + name + " ", el("small", { class: "hint" }, on(key) ? "(it may " + does + ")" : "(not allowed in the settings below)"))) };
+  });
+  const mode = (value, name, text, checked) => {
+    const box = el("input", { type: "radio", name: "ai-mode", value }); box.checked = checked;
+    return { box, row: el("label", { class: "tick ai-choice" }, box, el("span", {}, " ", el("b", {}, name), " ", text)) };
+  };
+  const keep = about.kept ? mode("apply", `Apply the dry run (${about.kept} file${about.kept > 1 ? "s" : ""})`, "do what the dry run said: linked in cyan, for you to confirm. The AI is not asked again, nothing is paid. To apply only some, search for them above.", false) : null;
+  const count = mode("count", "Only count", "how many files, and about what it costs. Nothing is sent, nothing is paid.", !ready);
+  const dry = mode("dry", "Dry run", "the AI is asked, and you see what it would do with each file. No match is changed. It is paid for, and its answers are kept, to apply later without paying again.", ready);
+  const real = mode("real", "For real", "the same, and what it finds is linked, in cyan, for you to confirm.", false);
+  const search = el("input", { type: "text", placeholder: "the whole collection (or a search: series:nains)", "aria-label": "Which files" });
+  const again = el("input", { type: "checkbox" });
+  const start = el("button", { class: "primary", onclick: async () => {
+    const chosen = kinds.filter(k => k.box.checked).map(k => k.kind);
+    if (!chosen.length) { alert("Tick at least one kind of files."); return; }
+    const options = { query: splitTerms(search.value), kinds: chosen, again: again.checked, preview: count.box.checked, dry_run: dry.box.checked, apply: !!keep && keep.box.checked };
+    const where = search.value.trim() ? `the files of “${search.value.trim()}”` : "your whole collection";
+    if (options.apply) { if (!(await askYes(`Do what the dry run said, on ${where}? What it chose is linked in cyan.`, "Apply it"))) return; }
+    else if (!count.box.checked && !(await askYes(`Ask ${about.provider} about ${where}? Names of files and albums are sent to it${on("ai.read_picture") ? ", and a small picture of the first page when nothing else finds the album" : ", no picture"}, and it costs up to $${on("ai.max_cost")}. ` +
+      (dry.box.checked ? "No match is changed." : "What it finds is linked in cyan."), dry.box.checked ? "Start the dry run" : "Start for real", !dry.box.checked))) return;
+    startJob("review-ai", options);
+  } }, "Start");
+  const refresh = () => { start.disabled = off || (!count.box.checked && ((!ready && !(keep && keep.box.checked)) || !canChange())); };
+  for (const m of [count, dry, keep, real].filter(Boolean)) m.box.addEventListener("change", refresh);
+  refresh();
+  render(...header("AI", "It searches for you: finds the album of the files that have none, and corrects the doubtful ones."),
+    el("div", { class: "panel ai-about" }, el("p", { class: ready ? "" : "hint warn" }, el("b", {}, state)),
+      on("ai.after_import") ? el("p", {}, el("b", {}, "It runs when you start it, and after each automatic import, "), "on the files that import brought and it was never asked about.") :
+        el("p", {}, el("b", {}, "It runs only when you start it. "), "Tick ", el("code", {}, "ai.after_import"), " in the settings below to let it look at the new files after each automatic import."),
+      el("p", {}, el("b", {}, "A file ends cyan or red, "), "as after an automatic import: cyan when it found or confirmed the album, red when it could not. Green is only yours. It never confirms or unlinks a file, never changes a comic, and never decides a duplicate."),
+      el("p", {}, el("b", {}, "It never looks at "), "the files you confirmed, nor again at the ones it was already asked about.")),
+    el("div", { class: "panel ai-about" }, el("h2", {}, "How it looks for an album"),
+      el("p", {}, "It only uses Bédéthèque: it chooses among the albums of the list bdnex downloaded, and has no access to the web. It reads names, and bdnex compares the covers here, on your computer."),
+      el("ol", {}, el("li", {}, "The AI reads the name of the file and of the 10 likeliest albums, and says how likely each is, from 0 to 100."),
+        el("li", {}, "bdnex compares the covers of the likeliest ones with the first page of the file, one by one. A cover that agrees, clearly better than the others: the file is linked."),
+        el("li", {}, "Else the AI searches again, up to 30 albums in all: a simpler title, the series alone (then the volume in it), or the one-shots alone."),
+        el("li", {}, "When the names find nothing, bdnex tries to read the title on the first page (OCR, on your computer). Last, and only if you allow it, the AI looks at a small picture of that page to read it. No cover agrees in the end: the file is red, for you."))),
+    el("div", { class: "panel ai-run" }, el("h2", {}, "Start a run"),
+      el("h3", {}, "1 · Which files?"), el("div", { class: "row" }, search), kinds.map(k => k.row),
+      el("label", { class: "tick ai-choice" }, again, " also the ones it was already asked about (they are paid for again)"),
+      el("h3", {}, "2 · What should it do?"), count.row, dry.row, keep && keep.row, real.row,
+      canChange() ? null : el("p", { class: "hint warn" }, rich("Read-only server: only counting. Set `api.allow_changes: true` for the rest.")),
+      el("div", { class: "row" }, start)),
+    el("div", { class: "panel ai-about" }, el("h2", {}, "Help it improve"),
+      el("p", {}, "bdnex notes what the AI decided on each file, and why. Your review is the answer: a file you confirm was right, one you give another album was wrong. There is nothing else to fill in."),
+      el("p", {}, "This makes one file of it, the mistakes first, to improve the search with. It holds the names of files and of albums; no path, no picture, no key."),
+      el("div", { class: "row" }, el("button", { onclick: () => el("a", { href: "/api/ai/export", download: "bdnex-ai-export.json" }).click() }, "Export for improvement"))),
+    optionSection(section, true, () => setTimeout(() => location.hash.startsWith("#/ai") && drawAi(), 900), about));
+}
 
 // ------------------------------------------------------------------ dialogs and jobs
 // ------------------------------------------------------------------ the metadata editor

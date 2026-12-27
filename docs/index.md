@@ -74,6 +74,7 @@ changelog
 roadmap
 dev/plugins
 dev/library
+dev/ai-tests
 ```
 
 bdnex is free software under the GNU Affero General Public License, version 3 or later (see `LICENSE` in the repository).

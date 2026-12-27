@@ -48,6 +48,7 @@ const ACTIONS = [
   { command: "editions", icon: "◫", label: "Choose the edition by the cover (automatic)", help: "`bdnex check --editions --fix`: for the files whose album has several editions (the original and its reprints), the edition the file's cover looks like. The preview lists what would be chosen; a real run downloads the covers of the editions that are not on disk (a plain request each) and records the ones that clearly stand out. A file that already has an edition, or whose cover looks like none of them clearly, is left alone." },
   { command: "editions-recheck", icon: "◫", label: "Recheck the editions by the cover", help: "`bdnex check --editions --recheck --fix`: as above, and also the files that already have an edition: it is changed when another edition's cover is clearly closer to the file's. An edition you picked yourself is left alone (bdnex remembers your picks from this version on, so read the preview the first time). No comic file is changed, and Undo takes it back." },
   { command: "matches", icon: "≟", label: "Check the matches against their album pages", help: "`bdnex check --matches`: weighs each file's tags, volume, year, authors and folder against its album. The preview lists the ones that look wrong; a real run flags them for the Review page (and settles what `bdnex check --fix` settles). No comic file is changed." },
+  { command: "review-ai", icon: "✦", label: "Let the AI review the matches", help: "`bdnex review --ai`: the AI of the `ai` settings searches the album of the files you have not confirmed, within what those settings allow. What it links is cyan, for you to confirm. The preview says how many files and about what it costs, and sends nothing; a real run sends names of files and albums to the provider, and a picture only if `ai.read_picture` is on." },
   { command: "quality", icon: "◎", label: "Measure how sharp the files are", help: "`bdnex check --quality`: the dpi of the files that have none yet. It reads the files and stores a number; no comic file is changed.", noPreview: true },
   { command: "reparse", icon: "↻", label: "Update the albums from their stored pages", help: "`bdnex import --reparse`: reads the saved album pages again (no download)." },
   { command: "update", icon: "⟲", label: "Read the changed files again", help: "`bdnex update`: files that another tool changed (size, checksum, pages, damage)." },
@@ -73,10 +74,12 @@ function actionDialog(action, ids, what, truncated) {
   const writes = !action.command.endsWith("show");
   const asking = ["write", "move", "convert"].includes(action.command) ? el("input", { type: "checkbox" }) : null;
   const erase = ["write", "move", "convert", "repair"].includes(action.command) ? el("input", { type: "checkbox" }) : null;  // delete each original at once, not to the trash
+  const dryRun = action.command === "review-ai" ? el("input", { type: "checkbox" }) : null;  // the AI is asked and its answers shown; no match changes
   const asIs = action.asIs ? el("input", { type: "checkbox" }) : null;  // `move --as-is`: only the place changes
   const run = preview => {
     // By default nothing is asked: a run of 58 files must not wait on 58 questions. The tick brings the questions back.
     const options = { query: ["fileid:" + ids.join(",")], preview, interactive: !!(asking && asking.checked), delete_originals: true };
+    if (dryRun && dryRun.checked) options.dry_run = true;
     if (asIs && asIs.checked) options.as_is = true;
     if (erase && erase.checked) options.erase_originals = true;
     if (formats) options.formats = formats.value.split(",");
@@ -99,6 +102,7 @@ function actionDialog(action, ids, what, truncated) {
         el("label", { class: "tick" }, asking, " Ask me about each file instead")) : null,
       erase ? el("p", { class: "hint" }, el("label", { class: "tick" }, erase, " Delete each original as soon as its new file has been checked, instead of sending it to the trash. The trash otherwise keeps every original until you empty it, so the disk holds both; this frees the room file by file. There is no taking it back.")) : null,
       asIs ? el("p", { class: "hint" }, el("label", { class: "tick" }, asIs, " Only move the files: write no tags, convert nothing, rebuild nothing (a CBR stays a CBR). Quick; for a change of folders.")) : null,
+      dryRun ? el("p", { class: "hint" }, el("label", { class: "tick" }, dryRun, " Dry run: ask the AI and show what it would do, but change no match. It is paid for; its answers are kept, so the real run after it does not pay again.")) : null,
       formats || only || withReview ? el("div", { class: "row" }, formats, only ? el("label", {}, "Send ", only) : null,
         withReview ? el("label", { class: "tick" }, withReview, " also the files whose match waits for a review") : null) : null,
       el("div", { class: "row d-actions" },
@@ -116,7 +120,7 @@ function legendDialog() {
       el("p", { class: "hint" }, "A folder takes the colour of its worst file that is not confirmed yet, and counts everything below it."),
       el("h3", {}, "The dot: how sure the matches are"),
       row(dot("green"), "confirmed: you kept the match, linked the file, or said it has no album online"),
-      row(dot("cyan"), "auto matched: a strong match, nothing against it (or an album you wrote by hand), not confirmed yet"),
+      row(dot("cyan"), "auto matched: a strong match, nothing against it (or an album you wrote by hand, or one the AI chose), not confirmed yet"),
       row(dot("orange"), "a medium match: bdnex was not sure"),
       row(dot("red"), "doubtful, or no album: something contradicts the match, or the file has no album"),
       el("h3", {}, "The numbers"),

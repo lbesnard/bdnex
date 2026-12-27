@@ -82,7 +82,7 @@ def _auto(args, settings, out, prompter) -> int:
     return 0
 
 
-def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bdnex review", description=__doc__,
         epilog="A match is flagged when its cover is not like its album's cover (similarity below `cover.match_percentage`) "
@@ -101,15 +101,51 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
                              "flag; the ones something contradicts are switched to another album whose cover is clearly "
                              "the file's (see --candidates), else unlinked (`bdnex import --skipped --auto=all` decides "
                              "them again); the ones nothing confirms or contradicts are left as they are")
+    parser.add_argument("--ai", action="store_true",
+                        help="ask the language model of the `ai` section of the configuration (Claude or OpenAI) about the files you have not "
+                             "confirmed: it finds or corrects their album by looking at the covers, within what that section allows. What it links is cyan, "
+                             "for you to confirm; only names of files and albums are sent to the provider, no picture unless ai.read_picture is on; -n says how many files and about what it costs")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="with --ai: ask the AI for real (it costs as much) and say what it would do with each file, but change no match; its answers are kept, "
+                             "so the real run after it does what was shown and pays for nothing twice")
+    parser.add_argument("--apply", action="store_true",
+                        help="with --ai: do what the last dry runs said, and nothing else: the AI is not asked, nothing is paid")
+    parser.add_argument("--only", action="append", choices=("none", "red", "orange", "cyan"), default=[], metavar="COLOUR",
+                        help="with --ai: only the files with no album (none), the doubtful (red), the medium (orange) or the auto matched ones (cyan); give it several times for several")
+    parser.add_argument("--export", metavar="FILE",
+                        help="with --ai: write in FILE (a new one) what the AI decided on each file and what you made of it since (confirmed, another album, unlinked), to improve its "
+                             "search; it holds names of files and of albums, no path, no picture and no key; nothing is asked or paid")
+    parser.add_argument("--again", action="store_true", help="with --ai: also the files it was already asked about")
     add_candidate_options(parser)
     parser.add_argument("-y", "--yes", action="store_true", help="with --auto: do not ask for confirmation before unlinking or switching")
-    add_pretend(parser, "be settled (with --auto)")
+    add_pretend(parser, "be settled (with --auto) or asked about (with --ai)")
     add_verbosity(parser)
-    args = parser.parse_args(argv)
+    return parser
+
+
+def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
+    return execute(build_parser().parse_args(argv), out, prompter)
+
+
+def execute(args: argparse.Namespace, out=sys.stdout, prompter=None) -> int:
+    if not args.ai and (args.dry_run or args.apply or args.only or args.again or args.export):  # `review --auto --dry-run` must not settle anything for somebody who thinks it only looks
+        print("--dry-run, --apply, --only, --again and --export go with --ai (with --auto, -n shows what would be settled).", file=sys.stderr)
+        return 2
+    if args.apply and (args.dry_run or args.again):
+        print("--apply does what a dry run said: it does not go with --dry-run or --again.", file=sys.stderr)
+        return 2
     setup_logging(args.verbose)
     settings = context.settings()
     if settings is None:
         return 1
+    if args.ai and args.export:
+        from bdnex.ui.review_ai import export_to
+
+        return export_to(settings, args.export, out)
+    if args.ai:
+        from bdnex.ui.review_ai import run_ai
+
+        return run_ai(args, settings, out)
     if args.auto:
         return _auto(args, settings, out, prompter)
 

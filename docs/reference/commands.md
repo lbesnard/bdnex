@@ -72,8 +72,8 @@ usage: bdnex import [-h] [-m] [-f] [--skipped] [--sources] [-s TERM] [--as-is]
                     [--unattended] [--force] [--auto [=all]] [--no-auto] [--reparse]
                     [-n] [-W] [--move | --copy | --no-move] [--album ADDRESS|NUMBER]
                     [--keep-both] [--database-only] [--park] [--clear-sources]
-                    [--settled SECONDS] [--cover-check | --no-cover-check] [--series |
-                    --no-series] [--workers N] [-v] [--log-file PATH]
+                    [--settled SECONDS] [--cover-check | --no-cover-check]
+                    [--series | --no-series] [--workers N] [-v] [--log-file PATH]
                     [paths ...]
 
 ``bdnex import``: match files to Bédéthèque albums and record them in the library.
@@ -91,7 +91,8 @@ options:
   --sources             the folders of `import.sources` in the configuration: what is
                         new in them is copied or moved into the collection, each
                         source in its own mode. Added to the paths, if any
-  -s, --select TERM     work on the files already in the library that match this
+  -s TERM, --select TERM
+                        work on the files already in the library that match this
                         `bdnex ls --files` term (repeatable, all must match):
                         `--select tagged:false`, `--select 'author:uderzo'`. Added to
                         the paths, if any
@@ -241,8 +242,9 @@ Examples:
 Go through the doubtful matches: one by one with both covers, or settled by rule with --auto.
 
 ```text
-usage: bdnex review [-h] [--list] [--json] [--auto] [--candidates N] [--no-cover] [-y]
-                    [-n] [-v] [--log-file PATH]
+usage: bdnex review [-h] [--list] [--json] [--auto] [--ai] [--dry-run] [--apply]
+                    [--only COLOUR] [--export FILE] [--again] [--candidates N]
+                    [--no-cover] [-y] [-n] [-v] [--log-file PATH]
                     [query ...]
 
 ``bdnex review``: the flagged matches, one file at a time in the terminal, both covers
@@ -265,6 +267,27 @@ options:
                    the file's (see --candidates), else unlinked (`bdnex import
                    --skipped --auto=all` decides them again); the ones nothing
                    confirms or contradicts are left as they are
+  --ai             ask the language model of the `ai` section of the configuration
+                   (Claude or OpenAI) about the files you have not confirmed: it finds
+                   or corrects their album by looking at the covers, within what that
+                   section allows. What it links is cyan, for you to confirm; only
+                   names of files and albums are sent to the provider, no picture
+                   unless ai.read_picture is on; -n says how many files and about what
+                   it costs
+  --dry-run        with --ai: ask the AI for real (it costs as much) and say what it
+                   would do with each file, but change no match; its answers are kept,
+                   so the real run after it does what was shown and pays for nothing
+                   twice
+  --apply          with --ai: do what the last dry runs said, and nothing else: the AI
+                   is not asked, nothing is paid
+  --only COLOUR    with --ai: only the files with no album (none), the doubtful (red),
+                   the medium (orange) or the auto matched ones (cyan); give it
+                   several times for several
+  --export FILE    with --ai: write in FILE (a new one) what the AI decided on each
+                   file and what you made of it since (confirmed, another album,
+                   unlinked), to improve its search; it holds names of files and of
+                   albums, no path, no picture and no key; nothing is asked or paid
+  --again          with --ai: also the files it was already asked about
   --candidates N   for each contradicted file, compare the covers of its N best other
                    candidates (the saved cover when there is one, else one request
                    each; needs OpenCV) and propose the album whose cover is clearly
@@ -273,7 +296,8 @@ options:
                    compared, nor the candidates')
   -y, --yes        with --auto: do not ask for confirmation before unlinking or
                    switching
-  -n, --pretend    show what would be settled (with --auto); change nothing
+  -n, --pretend    show what would be settled (with --auto) or asked about (with
+                   --ai); change nothing
   -v, --verbose    more detail: -v what is decided and why (every file), -vv how
                    (reads, cache, requests, threads), -vvv everything, libraries and
                    SQL included
@@ -289,12 +313,18 @@ another album, or leave it for later. `bdnex candidates` lists the other albums 
 could be.
 
 Examples:
-  bdnex review                      the flagged matches one file at a time, both covers side by side
-  bdnex review series:nains         one at a time, only the files of one series
-  bdnex review --list series:nains  only list the flagged files of one series
-  bdnex review --list               only list the flagged files and why; ask nothing
-  bdnex review --auto -n            preview the rule: how many are confirmed, switched, unlinked; changes nothing
-  bdnex review --auto               settle the doubtful matches by rule (asks once before changing anything)
+  bdnex review                              the flagged matches one file at a time, both covers side by side
+  bdnex review series:nains                 one at a time, only the files of one series
+  bdnex review --list series:nains          only list the flagged files of one series
+  bdnex review --list                       only list the flagged files and why; ask nothing
+  bdnex review --auto -n                    preview the rule: how many are confirmed, switched, unlinked; changes nothing
+  bdnex review --ai -n                      how many files the AI of the `ai` section would look at, and about what it costs; nothing is sent
+  bdnex review --ai --dry-run series:nains  ask it about one series and see what it would link, file by file; no match is changed
+  bdnex review --ai --apply                 do what the dry run said; the AI is not asked again, nothing is paid
+  bdnex review --ai --only none             only the files that have no album
+  bdnex review --ai                         let it look at them: what it links is cyan, for you to confirm
+  bdnex review --ai --export ai.json        what it decided on each file and what you made of it since, in one file, to improve its search
+  bdnex review --auto                       settle the doubtful matches by rule (asks once before changing anything)
 ```
 
 ## Look at the library

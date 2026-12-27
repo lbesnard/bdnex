@@ -66,6 +66,13 @@ def _terms(options: dict) -> list[str]:
     return terms
 
 
+def _ai_kinds(options: dict) -> list[str]:
+    kinds = options.get("kinds") or []
+    if not set(kinds) <= {"none", "red", "orange", "cyan"}:
+        raise JobError("`kinds`: none, red, orange or cyan")
+    return list(kinds)
+
+
 def _paths(options: dict, settings) -> list[str]:
     """Folders and files given by the page: only inside the collection or a source."""
     allowed = [str(settings.collection_path and os.path.abspath(os.path.expanduser(settings.collection_path)))]
@@ -308,6 +315,10 @@ SPECS: dict[str, Spec] = {
     # what `check --fix` settles)
     "matches": Spec("Check the matches against their album pages", True,
                     _simple("check_cmd", lambda o, s: {"matches": True, "fix": not _preview(o), "query": _terms(o)}), fields=("query",)),
+    # a language model looks at the files nobody confirmed, within the switches of the `ai` section: what it links is cyan (it reads the page of an album it links)
+    "review-ai": Spec("Let the AI review the matches", True,
+                      _simple("review_cmd", lambda o, s: {"ai": True, "pretend": _preview(o), "dry_run": bool(o.get("dry_run")) and not _preview(o), "apply": bool(o.get("apply")), "only": _ai_kinds(o), "again": bool(o.get("again")), "query": _terms(o)}),
+                      fields=("query", "again", "dry_run"), lane="site"),
     "quality": Spec("Measure how sharp the files are (dpi)", True,
                     _simple("check_cmd", lambda o, s: {"quality": True, "again": bool(o.get("again")), "query": _terms(o)}),
                     fields=("query", "again"), preview=False),
@@ -494,6 +505,7 @@ CLEAN_EVERY = 24 * 3600  # how often runs older than `api.keep_tasks_days` are r
 class JobManager:
     def __init__(self, settings, store: Optional[Path] = None):
         self.settings = settings
+        self.after: dict[str, Callable[[Job], None]] = {}  # command -> what to do when one of its runs is over (not when it was cancelled)
         self.jobs: dict[int, Job] = {}
         self._lock = threading.Lock()      # protects the logs and the table of jobs
         self._running = {lane: threading.Lock() for lane in LANES}   # one job at a time in each lane (two queues that do not wait for each other)
@@ -695,6 +707,11 @@ class JobManager:
                     code = stop.code if isinstance(stop.code, int) else 2
             job.exit_code = code or 0
             status = "done" if not job.exit_code else "failed"
+            if job.command in self.after:  # (what it queues waits for this job's end: they share a lane)
+                try:
+                    self.after[job.command](job)
+                except Exception:  # the job itself went well
+                    logger.exception("what follows the task #%s could not be started", job.id)
         except KeyboardInterrupt:
             status = "cancelled"
         except Exception as err:  # the job failed; the page shows why

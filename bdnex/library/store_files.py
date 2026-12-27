@@ -130,6 +130,9 @@ class FilesStore:
                               "edition = CASE WHEN album_id IS ? THEN edition ELSE NULL END, "
                               "cover_score = CASE WHEN ? IS NULL OR album_id IS ? THEN cover_score ELSE NULL END WHERE path = ?",
                               (album_id, album_id, album_id, album_id, stored))
+            if before is not None and before["album_id"] != album_id:  # what a language model said was about the album it had
+                self.conn.execute("DELETE FROM file_attrs WHERE (key = 'ai_matched' OR (key = 'ai_asked' AND ? IS NOT NULL)) AND file_id = (SELECT id FROM files WHERE path = ?)",
+                                  (album_id, stored))  # (you unlinked what it chose: it would only say the same again, so it is not asked again)
             if before is not None and before["album_id"] is not None and before["album_id"] != album_id:
                 self.settle_spare(before["album_id"])  # the file left its album: if it was the main one, a spare version takes its place
 
@@ -179,6 +182,13 @@ class FilesStore:
 
 
     # ------------------------------------------- files without an album, moved files
+    def files_since(self, when: float) -> list[int]:
+        """The numbers of the files recorded, or decided about by an import, since ``when`` (seconds, as ``time.time()``). (Both: a skipped file put in the holding folder is a
+        new row, while its log line keeps the path it had in the import folder.)"""
+        return [row[0] for row in self.conn.execute(
+            "SELECT id FROM files WHERE checked >= datetime(?1, 'unixepoch') UNION "
+            "SELECT f.id FROM import_log l JOIN files f ON f.path = l.path WHERE l.at >= datetime(?1, 'unixepoch') ORDER BY 1", (int(when),))]
+
     def unmatched(self, terms: Iterable[str] = ()) -> list[dict[str, Any]]:
         """Files with no album: registered but not linked, or skipped / failed at the last import.
 

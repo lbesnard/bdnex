@@ -22,19 +22,19 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from bdnex.api import albums_api, bdgest_api, browse_api, dupes_api, edition_api, files_api, imports_api, jobs_api, komga_api, link_api, suggest_api, opds_api, paths_api, people_api, review_api, series_api, session_api, settings_api, status_api, wish_api
+from bdnex.api import ai_api, albums_api, bdgest_api, browse_api, dupes_api, edition_api, files_api, imports_api, jobs_api, komga_api, link_api, suggest_api, opds_api, paths_api, people_api, review_api, series_api, session_api, settings_api, status_api, wish_api
 from bdnex.api.backup_keeper import BackupKeeper
 from bdnex.api.context import MAX_BODY, STATIC, Context, bare_name
 from bdnex.api.history import History
 from bdnex.api.jobs import JobManager
 from bdnex.api.plan_keeper import PlanKeeper
-from bdnex.api.watch import Watcher
+from bdnex.api.watch import Watcher, ai_after_import
 from bdnex.config import Settings
 from bdnex.formatting import mebibytes, process_bytes, process_memory
 
 GROWTH_LOGGED = 20 << 20  # bytes: a request after which the server holds this much more than at the last one is logged even if it is a picture
 SLOW_REQUEST = 3.0  # seconds: a request slower than this is logged as a warning
-ROUTES = (session_api, status_api, settings_api, albums_api, files_api, edition_api, series_api, people_api, komga_api, paths_api, link_api, imports_api, wish_api, bdgest_api, review_api, browse_api, dupes_api, opds_api, jobs_api, suggest_api)
+ROUTES = (session_api, status_api, settings_api, ai_api, albums_api, files_api, edition_api, series_api, people_api, komga_api, paths_api, link_api, imports_api, wish_api, bdgest_api, review_api, browse_api, dupes_api, opds_api, jobs_api, suggest_api)
 
 
 def create_app(settings: Settings, token: Optional[str] = None, allow_changes: Optional[bool] = None,
@@ -57,6 +57,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     jobs = JobManager(settings)
     history = History(Path(str(settings.library_path) + ".changes.jsonl"))
     watcher = Watcher(settings, jobs)
+    jobs.after["watch"] = lambda job: ai_after_import(settings, jobs, job)
     app = FastAPI(
         title="bdnex", version=__version__, docs_url=None, redoc_url=None, openapi_url=None,  # served below, behind the login
         description="Read-only view of your bdnex library. The `q` parameter takes the same terms as "

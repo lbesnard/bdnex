@@ -39,6 +39,12 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex review --list series:nains", "only list the flagged files of one series"),
         ("bdnex review --list", "only list the flagged files and why; ask nothing"),
         ("bdnex review --auto -n", "preview the rule: how many are confirmed, switched, unlinked; changes nothing"),
+        ("bdnex review --ai -n", "how many files the AI of the `ai` section would look at, and about what it costs; nothing is sent"),
+        ("bdnex review --ai --dry-run series:nains", "ask it about one series and see what it would link, file by file; no match is changed"),
+        ("bdnex review --ai --apply", "do what the dry run said; the AI is not asked again, nothing is paid"),
+        ("bdnex review --ai --only none", "only the files that have no album"),
+        ("bdnex review --ai", "let it look at them: what it links is cyan, for you to confirm"),
+        ("bdnex review --ai --export ai.json", "what it decided on each file and what you made of it since, in one file, to improve its search"),
         ("bdnex review --auto", "settle the doubtful matches by rule (asks once before changing anything)"),
     ],
     "ls": [

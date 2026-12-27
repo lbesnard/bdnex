@@ -222,6 +222,10 @@ def format_scalar(value: Any) -> str:
         return "true" if value else "false"
     if isinstance(value, (int, float)):
         return repr(value)
+    if "\n" in str(value):  # an option is one line of the file: YAML would write this one over several
+        import json
+
+        return json.dumps(str(value), ensure_ascii=False)
     return yaml.safe_dump(str(value), allow_unicode=True, default_flow_style=True, width=10 ** 6).split("\n...")[0].strip()
 
 

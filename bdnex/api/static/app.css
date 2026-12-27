@@ -179,9 +179,10 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 /* file actions, settings */
 .acts summary { cursor: pointer; color: var(--accent); } .acts .menu { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; min-width: 170px; }
 .acts .menu button { text-align: left; padding: 5px 10px; }
-.optsec { margin-bottom: 10px; } .optsec summary { font-weight: 600; cursor: pointer; text-transform: capitalize; }
+.optsec { margin-bottom: 10px; } .optsec summary { font-weight: 600; cursor: pointer; } .optsec summary::first-letter { text-transform: capitalize; }
+.ai-about, .ai-run { margin-bottom: 10px; } .ai-run h2, .ai-about h2 { margin-top: 0; } .ai-about p { margin: 6px 0; } .ai-choice { display: flex; align-items: baseline; gap: 6px; margin: 6px 0; } .ai-action { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; } .ai-action label { flex: 1 1 260px; } .ai-words { white-space: pre-wrap; }
 .opt { display: flex; flex-direction: column; gap: 3px; padding: 9px 0; border-top: 1px solid var(--line); } .optname { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.opt input[type=text], .opt input[type=number], .opt select { max-width: 420px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--text); font: inherit; flex: none; }
+.opt input[type=text], .opt input[type=password], .opt textarea, .opt input[type=number], .opt select { max-width: 420px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--text); font: inherit; flex: none; }
 
 /* the library browser (library.js) */
 .lib { display: grid; grid-template-columns: minmax(250px, 320px) 1fr; gap: 14px; align-items: start; }

@@ -181,3 +181,48 @@ def test_an_option_that_is_true_false_or_auto_is_a_choice(env, conf):
     assert check["kind"] == "choice" and set(map(str, check["choices"])) == {"True", "False", "auto"}
     assert change(web, preview=False, **{"cover.check": "auto"}).status_code == 200
     assert change(web, preview=False, **{"cover.check": "sometimes"}).status_code == 400
+
+
+KEY = "sk-ant-very-secret"
+
+
+def test_the_ai_key_goes_in_and_never_comes_out(env, conf, monkeypatch):
+    for name in ("BDNEX_AI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    settings, book, album = env
+    web = client(settings, allow_changes=True)
+    assert option(web, "ai.api_key")["kind"] == "key" and option(web, "ai.api_key")["set"] is False and web.get("/api/settings").json()["ai"]["key_place"] == ""
+    shown = change(web, **{"ai.api_key": KEY})
+    assert shown.json()["changes"] == ["ai.api_key: a new key"] and KEY not in conf.read_text()
+    saved = change(web, preview=False, **{"ai.api_key": f" {KEY} ", "ai.provider": "claude"})
+    assert saved.status_code == 200 and yaml.safe_load(conf.read_text())["ai"] == {"api_key": KEY, "provider": "claude"} and settings.ai.api_key == KEY
+    listed = web.get("/api/settings")
+    assert option(web, "ai.api_key")["set"] is True and listed.json()["ai"]["key_place"] == "your configuration file"
+    assert all(KEY not in answer.text for answer in (shown, saved, listed, web.get("/api/history")))
+    for bad in ("two words", "a\nb", "é", 5, ["x"], "x" * 501):
+        refused = change(web, preview=False, **{"ai.api_key": bad})
+        assert refused.status_code == 400 and "not a key" in refused.json()["detail"] and str(bad) not in refused.json()["detail"]
+    assert change(web, preview=False, **{"ai.api_key": None}).json()["changes"] == ["ai.api_key: removed"]
+    assert settings.ai.api_key is None and option(web, "ai.api_key")["set"] is False
+    assert KEY not in "".join(p.read_text(errors="ignore") for p in conf.parent.glob("*.changes.jsonl"))
+
+
+def test_only_the_ai_key_can_be_typed_on_the_page(env, conf):
+    web = client(env[0], allow_changes=True)
+    for key in ("api.token", "api.password", "komga.api_key", "fetch.endpoint"):
+        assert option(web, key) is None and change(web, preview=False, **{key: "x"}).status_code == 400
+
+
+def test_the_page_shows_the_words_the_ai_is_given_and_hints_of_several_lines_are_kept(env, conf):
+    from bdnex.importer import ai
+
+    settings, web = env[0], client(env[0], allow_changes=True)
+    actions = {a["key"]: a["prompt"] for a in web.get("/api/settings").json()["ai"]["actions"]}
+    assert set(actions) == {f"ai.{key}" for key, _ in ai.ACTIONS} and actions["ai.find_missing"].startswith(ai.CHOOSE) and actions["ai.doubt_strong"] == ai.CHECK
+    assert actions["ai.read_picture"] == ai.READ and ai.WAYS["series"] in actions["ai.search_series"] and ai.WAYS["series"] in actions["ai.find_missing"]
+    hints = 'An "Intégrale" is never # a volume.\nSecond: line'
+    assert option(web, "ai.hints")["long"] is True
+    for text in (hints, "one"):  # written, then written over
+        assert change(web, preview=False, **{"ai.hints": text}).status_code == 200
+        assert yaml.safe_load(conf.read_text())["ai"]["hints"] == text == settings.ai.hints
+    assert change(web, preview=False, **{"ai.hints": "x" * 1001}).status_code == 400

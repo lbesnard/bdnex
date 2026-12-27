@@ -342,7 +342,7 @@ class Bedetheque:
             if cached is not None:
                 return cached
         content = self._download(kind, url)
-        if store:
+        if store and not self.library.readonly:  # (a library opened to be read only keeps nothing: the page is still of use to the caller)
             self.library.cache_put(SOURCE, kind, url, content)
         return content
 
@@ -854,6 +854,17 @@ class Bedetheque:
                     groups.setdefault(series.source_id, []).append(cand)
             self._by_series = groups
         return self._by_series.get(key, [])
+
+    def albums_in(self, series: Candidate, pages: bool = True) -> list[Candidate]:
+        """The albums of a series of the letter index: from the album list when the addresses agree, else (``pages``) from the series' own page, which is
+        read once and kept."""
+        found = self.SERIES_PAGE.match(series.url)
+        slug = re.sub(r"__\d+$", "", found.group(2)).replace("-", " ").lower() if found else ""
+        albums = self.albums_of_series(f"slug:{slug}") if slug else []
+        if albums or not pages:
+            return albums
+        listed = self.series_by_address(series.url)
+        return listed[2] if listed else []
 
     def _numeric_titles(self) -> dict[tuple[str, ...], list[int]]:
         """Albums whose title is made only of small numbers (``14-18``, ``666``): numbers -> positions in the index.

@@ -77,7 +77,7 @@ is never the only sign:
 | | colour | meaning |
 |---|---|---|
 | `●` | {green}`green` | **confirmed**: you decided (kept the match, linked it, or said there is no album online) |
-| `○` | {cyan}`cyan` | **auto matched** (a strong match: the import's score is at least `match.strong_threshold`, nothing against it) or **manual** (you chose the album), not confirmed yet |
+| `○` | {cyan}`cyan` | **auto matched** (a strong match: the import's score is at least `match.strong_threshold`, nothing against it), **manual** (you chose the album) or **AI matched** ([the AI](#let-an-ai-do-the-first-look) chose or kept it), not confirmed yet |
 | `◐` | {orange}`orange` | **medium match**: applied with a lower score, not confirmed yet |
 | `✖` | {red}`red` | **doubtful** (flagged: something is against the match) or **no album**, not confirmed: look here first |
 
@@ -153,3 +153,119 @@ line says how many it could be. Each file is printed as `[n/total]` as soon as i
 needs OpenCV, and, for an album whose page was not read, looks at the address the site uses for covers, which can be
 wrong (that candidate is then not compared). A cover that is *very* like the file's settles most questions of a reissue
 against an original; a low similarity alone proves nothing (scans are cropped and compressed).
+
+## Let an AI do the first look
+
+`bdnex review --ai` lets a language model (Claude or OpenAI) do the search you do by hand when a match fails. It finds the album of the files that have
+none and corrects the doubtful ones. It reads names; bdnex compares the covers itself, on your computer.
+
+1. The model reads the name of the file and of the 10 likeliest albums, and gives each a score from 0 to 100.
+2. bdnex compares the covers of the likeliest ones with the first page of the file, one by one. The file is linked when a cover agrees and is clearly ahead of the
+   others (the rule of the import: `match.cover_vote_import_min`, 15 points ahead). An album the AI is at least 90% sure of needs a cover only 30% alike, with the same lead. When none of them agrees, the covers of **all the editions** of these albums are compared
+   too, the likeliest album first, until one is the file's: a reprint often has another cover. The editions are on the album's page: when it was never read, that needs `ai.open_pages`.
+   Before it gives up on the names, bdnex also compares the covers of the next best albums, up to 5, that the AI found unlikely without ruling them out.
+3. Else the list is searched again, up to 30 albums in all: a simpler title, the name of the series alone (then the volume in it), or the one-shots alone.
+4. When the names find nothing, bdnex tries to read the title on the first page (OCR), on your computer: good with plain letters, weak with drawn or slanted ones. A language
+   file of 1 MB is downloaded once for it, beside the library.
+5. Last, and only with `ai.read_picture: true`, the model is sent that page as a small picture, to read the series, the volume and the title. The covers still decide.
+
+Only Bédéthèque is used: the model chooses among the albums of your album list and has no access to the web. A reprint with another cover stays for you.
+
+**A file ends cyan or red, as after an automatic import**: cyan ("AI matched") when it found
+or confirmed the album, red when it could not (an orange match it cannot confirm turns red). Only you make a file green.
+
+```yaml
+ai:
+  provider: claude        # or openai
+  max_cost: 2             # dollars one run may spend
+```
+
+On the web page, the **AI** page has all of it: what it does, the settings and the key, which files to look at, and the ways to run (only count, dry run, apply the dry run, for real).
+
+The key is typed there (it is kept in your configuration file, and the page never shows it back), or set in the variable
+`BDNEX_AI_API_KEY`, which wins (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` are used when there is no other). Type it on the page only at home or over HTTPS: over plain HTTP it can
+be read on the way, like your login.
+
+**It runs when you start it**, and, with `ai.after_import: true`, after each automatic import of `bdnex serve` (the folder watch, or **Import now**): then only on the files that
+import brought, each asked about once. That spends money by itself, up to `ai.max_cost` each time. A file still in an import folder is left to the import.
+
+A run you start takes your whole collection, or what you searched or ticked, and of those only the files you
+have not confirmed that have no album, or are red or orange.
+
+Then try it on a small part of the library first:
+
+```bash
+bdnex review --ai -n path:Nains          # sends nothing: how many files, and about what it costs
+bdnex review --ai --dry-run path:Nains   # asks the AI, and says what it would do with each file; no match is changed
+bdnex review --ai --apply path:Nains     # does what the dry run said; the AI is not asked, nothing is paid
+bdnex review --ai path:Nains             # asks and links at once (what a dry run already asked is not paid for again)
+bdnex review --ai --export ai.json       # what it decided on each file and what you made of it since
+bdnex ls -s colour:cyan             # what is left for you to confirm
+```
+
+`--only none`, `red`, `orange` or `cyan` keeps to one kind of files (several times for several). The answers of a dry run are kept in `<library>.ai-answers.jsonl`; they hold as long
+as the file, its album, the model and your hints stay the same.
+
+For ticked files it is also in the Library's **Actions** (**Let the AI review the matches**).
+
+**To improve its search**, bdnex notes each decision of the AI and why (the albums it looked at with their scores, its searches, what was read on the page) in
+`<library>.ai-history.sqlite`, a small file beside the library that you can delete at any time. `bdnex review --ai --export FILE`, or **Export for improvement** on the AI page, puts
+beside each decision what **you** made of the file since. Your review is the answer: there is nothing else to fill in.
+
+| In the export | It means |
+|---|---|
+| `wrong` | you gave the file another album than the AI's, took it away, or confirmed a cyan match it doubted |
+| `missed` | the AI found nothing, and you found the album (`it_was_shown`: it was among the albums the AI looked at) |
+| `right` | you confirmed the album the AI found |
+| `no album` | the AI found nothing, and you left the file without an album |
+| `not reviewed` | you did not look at the file yet |
+
+The file holds the names of files (with their folder's name) and of albums; no path, no picture and no key. Those names say what is in your collection: do not put it in a public place.
+
+### What it may do
+
+Each action has its own switch, in the `ai` section of the configuration and on the **AI** and **Settings** pages:
+
+| Switch | Default | The AI may |
+|---|---|---|
+| `ai.find_missing` | on | find the album of a file that has none |
+| `ai.change_doubtful` | on | link a doubtful (red) file to another album, or say the album it has is right |
+| `ai.check_medium` | on | the same with a medium (orange) match; the ones it cannot confirm turn red |
+| `ai.doubt_strong` | **off** | look at the auto matched (cyan) files too, and turn red the ones whose name says another album; their album stays |
+| `ai.search_again` | on | search the album list again with a simpler title |
+| `ai.search_series` | on | search by the name of the series alone, then find the file among its albums (the series' page is read when the list does not say) |
+| `ai.search_oneshot` | on | search the one-shots alone, by title (a name that says OS, or has no volume) |
+| `ai.open_pages` | on | have bdnex open an album's page when the cover of a likely album is missing, or its editions are not known |
+| `ai.read_ocr` | on | (nothing is sent) read the title on the first page on your computer, when the names find nothing |
+| `ai.read_picture` | **off** | as a last resort, look at a small picture of the first page to read its title |
+
+What it never does, whatever the switches: confirm a file, look at one you confirmed, unlink one, change, move or delete a comic file, or decide a
+duplicate (an album that already has a file is left to you). An album of another volume than the file's name says is never taken.
+
+- **The words it is given**: each switch has a **Show prompt** button on the page. They are fixed; your own advice goes in `ai.hints` ("an Intégrale is never a single volume") and is added at the end.
+  Hints cannot make it do more than the switches allow, but bad ones can make it choose worse: measure them as below.
+- **Privacy**: the names of the files (with their folder) and of albums are sent to the provider. No picture, unless you turn `ai.read_picture` on: then the first page of the files that nothing else finds, made small.
+- **Cost**: a run stops at `ai.max_cost`, counted from the tokens the provider reports. A model bdnex does not know the price of counts as a dear one. A file is asked about once;
+  `--again` asks about it again.
+- The page of each album it links is read from the site, with the usual pauses.
+
+### Measure it before you trust it
+
+On a library in use, follow [Testing the AI on a real library](../dev/ai-tests.md): a copy of the library, and everything else read-only.
+
+`tools/eval_reviewer.py` (in the repository, not a `bdnex` command) asks the same questions on files **you confirmed**, which are the answer key. It changes
+nothing in the library or the files.
+
+```bash
+uv run python tools/eval_reviewer.py prepare ~/reviewer-test                   # free: covers, searches and OCR are measured here
+uv run python tools/eval_reviewer.py ask ~/reviewer-test                       # paid: says about how much, and asks first
+uv run python tools/eval_reviewer.py report ~/reviewer-test                    # what each step does, and each model asked
+```
+
+- `all` in place of a step does the three (without a key, the free ones only).
+- `prepare` takes 300 confirmed files and requests the covers it needs that are not saved yet, with the usual pauses.
+- `ask` uses `claude-haiku-5-5`; the tool's help names the other models (`--model gpt-6-luna` for OpenAI). It stops at 5 dollars, and `--no-pictures` sends no first page.
+- With `ai.hints` set, `ask` uses them and keeps those answers apart, so the report shows the model with and without your hints.
+- The number to look at is *wrongly confirmed*: a file left to you costs a click, a wrong album costs more.
+- `report` also writes `send-me.json`, to share the result: names of files and albums, no path, no picture, no key.
+- Duplicates are not measured: the files you confirmed do not say which copy you would keep.

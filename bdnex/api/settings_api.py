@@ -16,6 +16,8 @@ from bdnex.config_template import _help_of, packaged, set_value
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from bdnex.api.context import Context
+from bdnex.importer import ai
+from bdnex.ui.review_ai import Kept
 from bdnex.config import user_config_path
 
 
@@ -24,6 +26,8 @@ class SettingsChange(BaseModel):
     preview: bool = True
 
 HIDDEN = SECRET_KEYS  # secrets: never sent to the page
+# a secret that can be typed on the page all the same: it goes in, and only "there is one" comes out. (The others open this server or are sent to an address you write: file only.)
+WRITE_ONLY = {"ai.api_key"}
 # where the volumes are, and where the Komga login is sent: set in the file, not from the page (a changed `komga.url` would send the key to another host)
 FIXED = {"collection_path", "library", "komga.url"}
 
@@ -81,6 +85,11 @@ def describe(settings: Settings, text: str) -> list[dict[str, Any]]:
         listed = []
         for section, name, line, field in options:
             key = f"{section}.{name}" if section else name
+            if key in WRITE_ONLY:
+                help_ = _help_of(line)
+                listed.append({"key": key, "kind": "key", "choices": [], "nullable": True, "value": None, "default": None, "set": bool(_value(settings, section, name)),
+                               "help": help_[0].lstrip("# ").strip() if help_ else "", "yours": name in (mine.get(section) or {}), "editable": True, "restart": False})
+                continue
             if key in HIDDEN or field is None:
                 continue
             kind, choices, nullable = _kind(field.annotation)
@@ -90,7 +99,7 @@ def describe(settings: Settings, text: str) -> list[dict[str, Any]]:
             if key == "komga.url" and isinstance(current, str):
                 current = hide_userinfo(current)  # http://user:password@host
             listed.append({
-                "key": key, "kind": kind, "choices": choices, "nullable": nullable, **_limits(field),
+                "key": key, "kind": kind, "choices": choices, "nullable": nullable, **_limits(field), "long": any(hasattr(item, "max_length") for item in field.metadata),
                 "value": current if kind != "complex" else None,
                 "default": default if kind != "complex" else None,
                 "help": help_[0].lstrip("# ").strip() if help_ else "",
@@ -106,6 +115,13 @@ def describe(settings: Settings, text: str) -> list[dict[str, Any]]:
 
 def _coerce(option: dict[str, Any], value: Any) -> Any:
     kind = option["kind"]
+    if kind == "key":
+        value = value.strip() if isinstance(value, str) else value
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str) or len(value) > 500 or not all("!" <= letter <= "~" for letter in value):
+            raise ValueError(f"{option['key']}: this is not a key (letters, digits and signs, no space)")  # (never the value itself)
+        return value
     if value is None or (isinstance(value, str) and value == "" and kind != "text"):
         if option["nullable"] or value is None:
             return None
@@ -154,6 +170,9 @@ def change(settings: Settings, path: Path, changes: dict[str, Any], apply: bool)
             if bound in option and value is not None and not test(value, option[bound]):
                 raise ValueError(f"{key}: must be {'at least' if bound == 'min' else 'at most'} {option[bound]}")
         text = set_value(text, key, value)
+        if option["kind"] == "key":
+            lines.append(f"{key}: " + ("a new key" if value else "removed"))
+            continue
         lines.append(f"{key}: {option['value']!r} -> {value!r}")  # (the page's value is already masked)
     try:
         new_settings, _, _ = build_settings(yaml.safe_load(text) or {})
@@ -175,7 +194,10 @@ def router(ctx: Context) -> APIRouter:
     def settings_list():
         path = user_config_path()
         text = path.read_text(encoding="utf-8") if path.exists() else ""
-        return {"path": str(path), "allow_changes": allow_changes, "sections": describe(settings, text)}
+        prompts = ai.prompts(settings)
+        return {"path": str(path), "allow_changes": allow_changes, "sections": describe(settings, text),
+                "ai": {"provider": settings.ai.provider, "key_place": ai.key_place(settings), "kept": len(Kept(settings).all), 
+                       "actions": [{"key": f"ai.{key}", "what": what, "prompt": prompts[key]} for key, what in ai.ACTIONS]}}
 
     @router.post("/api/settings", dependencies=guarded,
               summary="**Change (unless a preview):** set options in your configuration file, checked as a whole before it is written")

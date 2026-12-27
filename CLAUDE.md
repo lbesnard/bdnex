@@ -115,6 +115,12 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
   `match.strong_threshold`, `files.review`); a folder takes its worst unconfirmed file. Two columns, not one: **Link** (bdnex's: how it was
   linked) and **Review** (yours). An unlink never confirms. A series / one-shot choice by hand is `Library.assign_series` / `make_oneshot`
   and is stored in the album's edits so a re-import keeps it.
+- **The AI** (`importer/ai.py`: providers Claude and OpenAI through `net.post_json`, the `ACTIONS` table, one switch each in the `ai` section;
+  `ui/review_ai.py`: `review --ai`): what it links is marked `ai_matched` and is **cyan**. It never sets `checked` (green is the user's, and the answer key of the
+  eval tools), never unlinks, touches a file or decides a duplicate; what it cannot confirm is red (never orange). `ai.after_import` queues it after a `watch` job (`watch.ai_after_import`), for that run's files only. It reads **names only**: the covers are compared here (`ai.winner`, the rule of the import's cover vote) and no album is linked without that; `ocr.py` reads the title on this
+  computer, and one small first page is sent only with `ai.read_picture` (off). Test it on a real library as in `docs/dev/ai-tests.md`, never otherwise. A new action = a row in `ACTIONS`, a config switch, a test that it is off when the switch is.
+  Each decision is noted in `<library>.ai-history.sqlite` (`library/ai_history.py`, a file of its own: never in the library); `export` puts the user's review beside it (`GET /api/ai/export`,
+  `review --ai --export`), so a mistake is read there and replayed, never guessed.
 - Aliases (`aliases: ["NAME = COMMAND  # WHY"]`, `commands.expand_alias`) are a shorter way to type a bdnex command, nothing else: never
   let one run a shell command. Every command needs rows in `ui/examples.py`.
 
@@ -136,7 +142,7 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
   through those four methods, not `inquirer.*`, and works with `fragments=None`.
 - **Login** (`auth.py`): form + session cookie for browsers, HTTP Basic / bearer token for scripts, `Throttle` after 5 wrong guesses. The
   page's own requests carry `X-Bdnex-Page` so a 401 never opens the browser's Basic box. **Settings page**: the form is built from the
-  packaged defaults and the pydantic model; a change goes through `config_template.set_value`; a secret goes in `HIDDEN`.
+  packaged defaults and the pydantic model; a change goes through `config_template.set_value`; a secret goes in `HIDDEN` (`WRITE_ONLY`: it can be typed there, and never comes back out).
 - **Folder watch** (`watch.py`, started by the app's startup event, never by a test client) runs `import --sources --unattended`:
   no prompter, strong matches applied, the rest skipped. Anything that must ask must not run from the watcher.
 - **Look at it for real** (see the `check-web-page` skill). Never claim a page works from the code alone.

@@ -27,10 +27,12 @@ NONE = "(none)"
 
 # -- the two ideas a file has: how it was linked (bdnex's) and whether you confirmed it (yours), and the colour they make
 CONFIRMED_SQL = "EXISTS (SELECT 1 FROM file_attrs x WHERE x.file_id = f.id AND x.key = 'checked' AND x.value != 'unlink')"  # (an unlink is not a confirmation)
+AI_SQL = "EXISTS (SELECT 1 FROM file_attrs x WHERE x.file_id = f.id AND x.key = 'ai_matched')"  # (the mark goes when the file gets another album: `set_file_album`)
 SCORE_SQL = "(SELECT score FROM import_log il WHERE il.path = f.path ORDER BY il.id DESC LIMIT 1)"
 LINKS = (("auto matched", "a strong match with nothing against it"), ("medium match", "applied, but the score is not strong"),
          ("doubtful", "the match is flagged: something is against it"), ("no album", "linked to no album"),
-         ("manual", "you chose it: an album written by hand, or given by its address or number (no score)"))
+         ("manual", "you chose it: an album written by hand, or given by its address or number (no score)"),
+         ("AI matched", "a language model chose it (`review --ai`): to confirm"))
 COLOURS = (("green", "confirmed: you decided (kept, linked, or no album online)"), ("cyan", "auto matched, not confirmed yet"),
            ("orange", "medium match, not confirmed yet"), ("red", "doubtful, or no album, not confirmed: look here first"))
 REVIEWS = (("confirmed", "you decided"), ("not confirmed", "not yet"), ("no album online", "confirmed with no album: nothing exists online for it"))
@@ -104,7 +106,7 @@ OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM 
              "Komga to update": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.komga_at IS NULL OR {LATEST_CHANGE} > f.komga_at))"}
 JOINS = "FROM files f LEFT JOIN albums a ON a.id = f.album_id LEFT JOIN series s ON s.id = a.series_id"
 GROUPS = ("Colour", "Link", "Review", "Favorite", "Read", "Other", "Added", "Rating", "Quality", "Kind", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
-COLOUR_OF = {"auto matched": "cyan", "manual": "cyan", "medium match": "orange", "doubtful": "red", "no album": "red"}  # for a file not confirmed
+COLOUR_OF = {"auto matched": "cyan", "manual": "cyan", "AI matched": "cyan", "medium match": "orange", "doubtful": "red", "no album": "red"}  # for a file not confirmed
 
 
 def favorite_ids(library, file_ids: list[int]) -> set[int]:
@@ -123,9 +125,14 @@ def strong_of(settings) -> float:
 
 def link_sql(strong: float) -> str:
     """How the file was linked: ``no album``, ``doubtful`` (flagged), ``manual`` (an album you wrote by hand, or one you chose by its address or number: the
-    import recorded no score; it is most of a library that was matched with ``--album``), ``auto matched`` (the import's score is strong) or ``medium match``."""
+    import recorded no score; it is most of a library that was matched with ``--album``), ``AI matched`` (a language model chose or kept it), ``auto matched`` (the import's score is strong) or ``medium match``."""
     return (f"(CASE WHEN f.album_id IS NULL THEN 'no album' WHEN a.source = 'manual' THEN 'manual' WHEN f.review IS NOT NULL THEN 'doubtful' "
-            f"WHEN {SCORE_SQL} IS NULL THEN 'manual' WHEN {SCORE_SQL} >= {float(strong)} THEN 'auto matched' ELSE 'medium match' END)")
+            f"WHEN {AI_SQL} THEN 'AI matched' WHEN {SCORE_SQL} IS NULL THEN 'manual' WHEN {SCORE_SQL} >= {float(strong)} THEN 'auto matched' ELSE 'medium match' END)")
+
+
+def links(library, strong: float) -> dict[str, str]:
+    """``{path: how it is linked}`` for every file of the library (one query)."""
+    return {library._resolve(r[0]): r[1] for r in library.conn.execute(f"SELECT f.path, {link_sql(strong)} {JOINS}")}
 
 
 def settled_by_you(library, file_ids: list[int], strong: float) -> set[int]:
@@ -140,7 +147,7 @@ def settled_by_you(library, file_ids: list[int], strong: float) -> set[int]:
 
 def level_sql(strong: float) -> str:
     """The colour of a file: green when you confirmed it, else by how it was linked (cyan auto matched or manual, orange medium, red doubtful or no album)."""
-    return (f"(CASE WHEN {CONFIRMED_SQL} THEN 'green' WHEN {link_sql(strong)} IN ('auto matched', 'manual') THEN 'cyan' "
+    return (f"(CASE WHEN {CONFIRMED_SQL} THEN 'green' WHEN {link_sql(strong)} IN ('auto matched', 'manual', 'AI matched') THEN 'cyan' "
             f"WHEN {link_sql(strong)} = 'medium match' THEN 'orange' ELSE 'red' END)")
 
 
