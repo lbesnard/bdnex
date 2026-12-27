@@ -1,7 +1,9 @@
-"""A language model that looks at covers, as you do: which of these albums is this file? Is this the right album?
+"""A language model that reads names, as you do when a match fails: which of these albums could this file be, and what else to search?
 
-Two providers, Claude and OpenAI, asked through ``bdnex/net.py`` with one key each and nothing to install. A question is a few pictures (the file's
-first page, the covers of the albums) and a few lines of text; the answer is a small JSON object whose form the provider enforces.
+Two providers, Claude and OpenAI, asked through ``bdnex/net.py`` with one key each and nothing to install. A question is a few lines of text (the name of the file, the
+names of the albums); the answer is a small JSON object whose form the provider enforces. The covers are compared here, by bdnex itself (``covers.sift_similarity``),
+and a file is linked only when that comparison agrees. No picture is sent, unless ``ai.read_picture`` is on: then the first page of a file that nothing else found, made small, to
+have its title read.
 
 What the model may do is the table :data:`ACTIONS`: one switch each in the ``ai`` section of the configuration, so also on the Settings page. What it can
 **never** do has no switch, because there is no code for it: confirm a file (green is yours), unlink one, change or delete a comic file, decide a duplicate.
@@ -11,10 +13,11 @@ What it links is cyan. The command is ``bdnex review --ai`` (``ui/review_ai.py``
 from __future__ import annotations
 
 import base64
+import itertools
 import json
 import logging
-import math
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
@@ -29,10 +32,16 @@ MATCHED, ASKED = "ai_matched", "ai_asked"  # the marks of a file: the model that
 ACTIONS = (  # (the switch in the `ai` section, what it lets the model do)
     ("find_missing", "find the album of a file that has none"),
     ("change_doubtful", "link a doubtful (red) file to another album, or say the album it has is right"),
-    ("check_medium", "the same with a medium (orange) match, which turns red when it cannot confirm it"),
-    ("search_again", "search the album list again with a title it reworded"),
+    ("check_medium", "correct or confirm a medium (orange) match, which turns red when it cannot"),
     ("doubt_strong", "turn an auto matched (cyan) file red when its album looks wrong"),
+    ("search_again", "search the album list again with a simpler title"),
+    ("search_series", "search by the name of the series alone, then find the file among its albums"),
+    ("search_oneshot", "search the one-shots alone, by title"),
+    ("open_pages", "have bdnex open an album's page on Bédéthèque when the cover of a likely album is missing"),
+    ("read_ocr", "read the title on the first page, on this computer (OCR), when the names find nothing"),
+    ("read_picture", "as a last resort, look at a small picture of the first page to read its title: the only picture that is ever sent"),
 )
+SEARCHES = {"any": "search_again", "series": "search_series", "oneshot": "search_oneshot"}  # how the list is searched again -> the switch it needs
 
 KEY_ENV = "BDNEX_AI_API_KEY"
 PROVIDER_KEY_ENV = {"claude": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
@@ -42,31 +51,71 @@ PRICES = {  # dollars per million tokens (in, out), read on 2026-12-27: platform
     "gpt-6-luna": (0.10, 0.50), "gpt-6.1-terra": (1.0, 5.0), "gpt-6.2-sol": (2.0, 10.0), "gpt-6.3-astra": (8.0, 40.0)}
 UNKNOWN_PRICE = (10.0, 50.0)  # a model that is not in the table counts as a dear one: the limit then stops too early, never too late
 
-WIDTH = 600  # pixels of the pictures that are sent
-CANDIDATES = 6  # albums to choose among
+CANDIDATES = 10  # albums shown in one question
+QUESTIONS = 3  # at most, by the names: the matcher's albums, then two searches, so 30 albums
+WIDTH = 800  # pixels of the page that is sent to be read: a volume number is lost under that
+LIKELY, COMPARED = 30, 5  # the albums whose cover is compared with the file's: from this score, and at most so many a question
 MAX_TOKENS = 4000  # of an answer, its thinking included
 GUESSED_OUTPUT = 400  # tokens of an answer, for the estimates
 TIMEOUT = 120
 TRIES = 3
 
-CHECK = """You check a library of French comics (bandes dessinées). The first picture is the first page of a file, the second the cover of the album \
-the file is linked to. Is the file that album?
-"same": the same album. A reprint may have another cover: say "same" then only if the title and volume you can read agree.
-"different": another album, another volume of the series included. Volumes of a series share a layout: read the title and the number.
-"unsure": you cannot tell. A person will look: a wrong "same" costs more than an "unsure"."""
+CHECK = """You check a library of French comics (bandes dessinées). You are given the name of a file, with its folder, the Bédéthèque album it is linked to, and \
+how alike their covers are, as bdnex measured it: from 0 to 100, the right album is most often above 40 and another one near 0. You see no picture. Is the file that album?
+"same": the names agree (series, volume, title).
+"different": the name of the file says another series, another volume or another title. A low cover alone does not: a reprint has another cover.
+"unsure": you cannot tell. A person will look."""
 
-CHOOSE = """You match the files of a library of French comics (bandes dessinées) with albums. The first picture is the first page of a file; the \
-others are the covers of numbered candidate albums. Which one is the file?
-Answer with its number only when the cover, or the title and volume you can read, says so. Volumes of a series share a layout: read the title and \
-the number. Answer 0 when none of them is it or you cannot tell: a person will look, and a wrong album costs more than a 0.
-With a 0 you may give in "search" the words to look the album up by: series, volume number, title, as printed on the file's page. Else leave it empty."""
+CHOOSE = """You match the files of a library of French comics (bandes dessinées) with their album on Bédéthèque (bedetheque.com), the only source used here. You \
+are given the name of a file, with its folder, and numbered albums of the Bédéthèque list. You see no picture: bdnex compares the covers of the albums you find \
+likeliest with the first page of the file, and links the file only when a cover agrees.
+In "scores", give each album a score from 0 to 100: how likely it is that the file is this album, from the series, the volume number, the title, the authors and the \
+year. 30 or more means that its cover is worth comparing. The name of a file may also hold a publisher, a scanner's name or an abbreviation of the series.
+Albums already compared are listed with how alike the covers are, from 0 to 100: the right album is most often above 40, another one near 0.
+Judge only the albums you are shown: never name one from memory or from another site."""
 
-PROMPTS = (("When it finds the album of a file, or corrects it", CHOOSE), ("When it checks an auto matched (cyan) file", CHECK))  # as the Settings page shows them
+SEARCH = """When no album is likely, or the covers did not agree, have the Bédéthèque list searched again: the words in "search", the way in "kind". Do not repeat a \
+search already made."""
+WAYS = {
+    "any": """- "any": a simpler title. Leave out the authors, the publisher, the year, the edition and what the scanner added.""",
+    "series": """- "series": the file is a volume of a series. Only the name of the series in "search", without the album's own title, and the number of the volume in \
+"volume" (0 when you cannot tell).""",
+    "oneshot": """- "oneshot": the file is a book on its own (its name may say OS or one shot). Only its title in "search".""",
+}
+NO_SEARCH = """Leave "search" empty and "volume" at 0."""
 
+READ = """The picture is the first page of a French comic (bande dessinée). Read what is printed on it: the name of the series, the volume number and the title of the \
+album. Copy only what you can read, in its own spelling. Leave a text empty, or the volume at 0, when it is not printed or not readable: never guess from the drawing or from memory."""
+
+READ_SCHEMA = {"type": "object", "properties": {"series": {"type": "string"}, "volume": {"type": "integer"}, "title": {"type": "string"}},
+               "required": ["series", "volume", "title"], "additionalProperties": False}
 CHECK_SCHEMA = {"type": "object", "properties": {"answer": {"type": "string", "enum": ["same", "different", "unsure"]}},
                 "required": ["answer"], "additionalProperties": False}
-CHOOSE_SCHEMA = {"type": "object", "properties": {"choice": {"type": "integer"}, "search": {"type": "string"}},
-                 "required": ["choice", "search"], "additionalProperties": False}
+CHOOSE_SCHEMA = {"type": "object", "properties": {
+    "scores": {"type": "array", "items": {"type": "object", "properties": {"album": {"type": "integer"}, "score": {"type": "integer"}},
+                                          "required": ["album", "score"], "additionalProperties": False}},
+    "search": {"type": "string"}, "kind": {"type": "string", "enum": list(SEARCHES)}, "volume": {"type": "integer"}},
+    "required": ["scores", "search", "kind", "volume"], "additionalProperties": False}
+
+
+def ways_allowed(settings) -> list[str]:
+    return [way for way, switch in SEARCHES.items() if getattr(settings.ai, switch)]
+
+
+def choose_words(settings) -> str:
+    """The instructions to find an album: the fixed ones, and a line for each kind of search that is allowed."""
+    ways = [WAYS[way] for way in ways_allowed(settings)]
+    return "\n".join([CHOOSE, SEARCH, *ways, 'Else leave "search" empty.'] if ways else [CHOOSE, NO_SEARCH])
+
+
+def prompts(settings) -> dict[str, str]:
+    """The words sent for each action, as they are now (the hints included), for the page: a search is a part of the first ones."""
+    model = Model("", "", "", hints=settings.ai.hints)
+    find, check = model.instructions(choose_words(settings)), model.instructions(CHECK)
+    out = dict.fromkeys(("find_missing", "change_doubtful", "check_medium"), find) | {"doubt_strong": check, "open_pages": "(nothing is sent to the AI for this: bdnex opens the page and compares the cover by itself)",
+                                                                                                                "read_ocr": "(nothing more is sent than the words read, "
+                                                                                                                            "with the next question)", "read_picture": model.instructions(READ)}
+    return out | {switch: f"(added to the words that find an album, when this is on)\n\n{SEARCH}\n{WAYS[way]}" for way, switch in SEARCHES.items()}
 
 
 class AiError(RuntimeError):
@@ -76,53 +125,47 @@ class AiError(RuntimeError):
 # ------------------------------------------------------------------------------------------------------------------ the question
 @dataclass
 class Choice:
-    """An album the model may choose. ``picture``: its cover made small, ``b""`` when there is none."""
+    """An album the model may find likely."""
 
     id: str
     name: str
-    picture: bytes
     url: str = ""
     volume: Optional[int] = None
     title_number: bool = False
+    candidate: Any = field(default=None, repr=False)
+    score: int = 0  # how likely the model finds it (0-100)
+    cover: Optional[float] = None  # how alike its cover and the file's first page are, once compared
 
 
-def small(picture: Optional[bytes]) -> bytes:
-    """The picture as it is sent: at most :data:`WIDTH` pixels wide, ``b""`` when it cannot be read."""
-    from bdnex import pictures
-
-    made = pictures.for_reading(picture, WIDTH) if picture else None
-    return made[0] if made else b""
+def check_content(name: str, says: str, cover: Optional[float]) -> str:
+    return f"The file: {name}\nThe album: {says}\nTheir covers: " + ("not compared" if cover is None else f"{cover:.0f} out of 100 alike")
 
 
-def check_content(name: str, page: bytes, says: str, cover: bytes) -> list:
-    return [f"The file: {name}", page, f"The album: {says}", cover]
+def choose_content(name: str, choices: list[Choice], before: list[Choice] = (), searches: list[str] = (), read: str = "") -> str:
+    lines = [f"The file: {name}"]
+    lines += [f"Read on its first page (some letters may be wrong, and not all of it is the title): {read}"] if read else []
+    compared = [f"- {c.name}: {c.cover:.0f}" for c in before if c.cover is not None]
+    lines += ["Covers already compared:", *compared] if compared else []
+    lines += ["Searches already made: " + "; ".join(searches)] if searches else []
+    lines += ["The albums:", *(f"{number}. {choice.name}" for number, choice in enumerate(choices, start=1))] if choices else ["No album was found: search with other words."]
+    return "\n".join(lines)
 
 
-def choose_content(name: str, page: bytes, choices: list[Choice]) -> list:
-    content: list = [f"The file: {name}", page]
-    for number, choice in enumerate(choices, start=1):
-        content += [f"Album {number}: {choice.name}" + ("" if choice.picture else " (its cover is not known)"), choice.picture]
-    return content
+def _number(value) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
-def picked(answer: Optional[dict], choices: list) -> Any:
-    """The choice an answer names, ``None`` for none (a number that is not in the list is none)."""
-    number = (answer or {}).get("choice", 0)
-    return choices[number - 1] if isinstance(number, int) and 1 <= number <= len(choices) else None
+def give_scores(answer: dict, choices: list[Choice]) -> None:
+    """Put the scores of an answer on the albums it was shown (a number that is not in the list is no album, an album it does not name stays at 0)."""
+    for said in answer.get("scores") or []:
+        number = _number(said.get("album")) if isinstance(said, dict) else 0
+        if 1 <= number <= len(choices):
+            choices[number - 1].score = max(0, min(100, _number(said.get("score"))))
 
 
-def tokens_of(content: list, instructions: str) -> int:
-    """About how many tokens a question is: one per 28 x 28 pixels of a picture, one per 3 letters of text."""
-    from bdnex.importer import covers
-
-    total = 200 + len(instructions) // 3
-    for part in content:
-        if isinstance(part, str):
-            total += len(part) // 3
-        elif part:
-            width, height = covers.image_size(part) or (WIDTH, WIDTH * 3 // 2)
-            total += math.ceil(width / 28) * math.ceil(height / 28)
-    return total
+def tokens_of(content: str, instructions: str) -> int:
+    """About how many tokens a question is: one per 3 letters, and the form of the answer."""
+    return 200 + (len(content) + len(instructions)) // 3
 
 
 # ------------------------------------------------------------------------------------------------------------------- the models
@@ -130,11 +173,11 @@ def _media(picture: bytes) -> str:
     return "image/png" if picture.startswith(b"\x89PNG") else "image/gif" if picture.startswith(b"GIF8") else "image/jpeg"
 
 
-def _claude_request(model: str, key: str, instructions: str, schema: dict, content: list) -> tuple[str, dict, dict]:
-    parts = [{"type": "text", "text": p} if isinstance(p, str) else
-             {"type": "image", "source": {"type": "base64", "media_type": _media(p), "data": base64.standard_b64encode(p).decode()}} for p in content if p]
+def _claude_request(model: str, key: str, instructions: str, schema: dict, content: str | bytes) -> tuple[str, dict, dict]:
+    if isinstance(content, bytes):
+        content = [{"type": "image", "source": {"type": "base64", "media_type": _media(content), "data": base64.standard_b64encode(content).decode()}}]
     return "https://api.anthropic.com/v1/messages", {"x-api-key": key, "anthropic-version": "2023-06-01"}, {
-        "model": model, "max_tokens": MAX_TOKENS, "system": instructions, "messages": [{"role": "user", "content": parts}],
+        "model": model, "max_tokens": MAX_TOKENS, "system": instructions, "messages": [{"role": "user", "content": content}],
         "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": schema}}}
 
 
@@ -145,11 +188,12 @@ def _claude_answer(reply: dict) -> tuple[Optional[str], str]:
     return (texts[-1], "") if texts else (None, "empty answer")
 
 
-def _openai_request(model: str, key: str, instructions: str, schema: dict, content: list) -> tuple[str, dict, dict]:
-    parts = [{"type": "input_text", "text": p} if isinstance(p, str) else
-             {"type": "input_image", "detail": "high", "image_url": f"data:{_media(p)};base64,{base64.standard_b64encode(p).decode()}"} for p in content if p]
+def _openai_request(model: str, key: str, instructions: str, schema: dict, content: str | bytes) -> tuple[str, dict, dict]:
+    if isinstance(content, bytes):
+        address = f"data:{_media(content)};base64,{base64.standard_b64encode(content).decode()}"
+        content = [{"role": "user", "content": [{"type": "input_image", "detail": "high", "image_url": address}]}]
     return "https://api.openai.com/v1/responses", {"Authorization": f"Bearer {key}"}, {
-        "model": model, "max_output_tokens": MAX_TOKENS, "instructions": instructions, "input": [{"role": "user", "content": parts}], "store": False,
+        "model": model, "max_output_tokens": MAX_TOKENS, "instructions": instructions, "input": content, "store": False,
         "reasoning": {"effort": "low"}, "text": {"format": {"type": "json_schema", "name": "answer", "strict": True, "schema": schema}}}
 
 
@@ -188,12 +232,14 @@ def _is_of_the_other(key: str, provider: str) -> bool:
     return key.startswith("sk-ant-") if provider == "openai" else key.startswith("sk-") and not key.startswith("sk-ant-")
 
 
-def _message_of(response) -> str:
+def _message_of(response, key: str) -> str:
+    """What the provider says is wrong. It may quote the key back (OpenAI does, in part), and this goes in logs and tasks: no key is left in it."""
     try:
         said = response.json()["error"]["message"]
     except (ValueError, KeyError, TypeError):
         said = ""
-    return str(said)[:300]
+    said = str(said).replace(key, "<key>") if key else str(said)
+    return re.sub(r"\bsk-[^\s\"',;]+", "<key>", said)[:300]
 
 
 @dataclass
@@ -220,8 +266,8 @@ class Model:
     def cost(self, tokens_in: int, tokens_out: int) -> float:
         return (tokens_in * self.prices[0] + tokens_out * self.prices[1]) / 1e6
 
-    def ask(self, instructions: str, schema: dict, content: list) -> dict:
-        """``{"answer": the object or None, "why": why there is none, "in": tokens, "out": tokens}``. Raises :class:`AiError` when it is no use to go on."""
+    def ask(self, instructions: str, schema: dict, content: str | bytes) -> dict:
+        """``content``: the text of the question, or a picture. ``{"answer": the object or None, "why": why there is none, "in": tokens, "out": tokens}``. Raises :class:`AiError` when it is no use to go on."""
         make, read = PROVIDERS[self.provider]
         url, headers, payload = make(self.name, self.key, self.instructions(instructions), schema, content)
         reply = self._send(url, headers, payload)
@@ -245,7 +291,7 @@ class Model:
             try:
                 response = self.post(url, payload, headers=headers, timeout=TIMEOUT)
             except requests.RequestException as err:
-                said = str(err) or type(err).__name__
+                said = (str(err) or type(err).__name__).replace(self.key or "\0", "<key>")
                 continue
             if response.status_code == 200:
                 try:
@@ -253,7 +299,7 @@ class Model:
                 except ValueError:
                     said = "the answer is not JSON"
                     continue
-            said = f"{response.status_code} {_message_of(response)}".strip()
+            said = f"{response.status_code} {_message_of(response, self.key)}".strip()
             if response.status_code in (401, 403):
                 raise AiError(f"{self.provider} refused the API key ({said}).")
             if response.status_code not in (408, 409, 429) and response.status_code < 500:
@@ -274,7 +320,7 @@ def model_for(settings, need_key: bool = True) -> Model:
     return Model(provider, settings.ai.model.strip() or SMALL[provider], key, hints=settings.ai.hints)
 
 
-# ------------------------------------------------------------------------------------------------------------- what it is shown
+# ------------------------------------------------------------------------------------------------------- the albums and their covers
 def cover_of(library, source, settings, source_id: str, candidate=None, download: bool = True) -> Optional[bytes]:
     """The cover of an album: the saved one, else requested (a plain cover request at the address known or guessed; the page is never read for it)."""
     from bdnex.importer import candidates, covers
@@ -294,53 +340,288 @@ def cover_of(library, source, settings, source_id: str, candidate=None, download
         return None
 
 
-def choices_for(library, source, settings, name: str, limit: int = CANDIDATES, seen: frozenset = frozenset(), download: bool = True) -> list[Choice]:
-    """The albums the matcher finds for a file name (or a title the model reworded), less the ones already ``seen``, with their covers."""
-    from bdnex.importer import matching
-
-    found = [m for m in matching.find_matches(source, name, limit=limit + len(seen)) if m.candidate.source_id not in seen]
-    return [Choice(m.candidate.source_id, m.candidate.name, small(cover_of(library, source, settings, m.candidate.source_id, m.candidate, download)),
-                   m.candidate.url, m.candidate.volume, m.title_number) for m in found[:limit]]
-
-
 def as_a_file(words: str) -> str:
     """Words to search as the matcher takes them, a file name: a `/` would make a folder of the first ones, and what follows the last dot is dropped."""
     return words.replace("/", " ").replace("\\", " ") + ".cbz"
 
 
 def another_volume(path: str, choice: Choice) -> bool:
-    """The file's name says another volume than the album's: covers of one series look alike, so the model's word is not enough against it."""
+    """The file's name says another volume than the album's: covers of one series look alike, so neither the model's word nor the cover is enough against it.
+    A number of four figures or more (``scan_0042``) is a scanner's count, not a volume."""
     from bdnex.importer import matching
 
     wanted = matching.volumes_for(path)
-    return bool(wanted) and choice.volume is not None and choice.volume not in wanted and not choice.title_number
+    if not wanted or choice.volume is None or choice.volume in wanted or choice.title_number:
+        return False
+    numbers = re.findall(r"\d+", matching.query_from_filename(path))
+    return matching.explicit_volume(path) is not None or any(len(number) < 4 for number in numbers)
+
+
+@dataclass
+class Wanted:
+    """A search the model asks for."""
+
+    way: str  # a key of SEARCHES
+    words: str
+    volume: int = 0
+
+
+def wanted_search(answer: dict, settings) -> Optional[Wanted]:
+    words, way = str(answer.get("search") or "").strip()[:200], answer.get("kind") or "any"
+    return Wanted(way, words, _number(answer.get("volume"))) if words and way in ways_allowed(settings) else None
+
+
+ONE_SHOT = re.compile(r"\b(?:os|one[ ]?shot)\b", re.I)
+
+
+class Finder:
+    """Where the albums a model chooses among come from: the matcher first, then what a person does when it fails: the series alone, the one-shots alone, a
+    simpler title. All of it is in the album list. ``pages``: a page of the site may be read when that is not enough (a series' albums, the cover of a likely album)."""
+
+    def __init__(self, library, source, settings, pages: bool = True, without: str = ""):
+        self.library, self.source, self.settings, self.pages, self.without = library, source, settings, pages, without
+        self._albums = None
+        self._language: Any = False  # the folder of the OCR language file: not looked for yet
+
+    @property
+    def albums(self):
+        if self._albums is None and hasattr(self.source, "catalogue"):
+            from bdnex.importer.album_search import AlbumList
+
+            self._albums = AlbumList(self.source)
+        return self._albums
+
+    def choices(self, found: list, seen: set) -> list[Choice]:
+        """The first albums of ``found`` (``(candidate, its number is in its title)``) that were not shown yet."""
+        fresh = {c.source_id: (c, number) for c, number in reversed(found) if c.source_id not in seen and c.source_id != self.without}
+        order = [i for i in dict.fromkeys(c.source_id for c, _ in found) if i in fresh][:CANDIDATES]
+        return [Choice(i, self.name_of(c), c.url, c.volume, number, c) for i, (c, number) in ((i, fresh[i]) for i in order)]
+
+    def name_of(self, candidate) -> str:
+        """An album as the model reads it: ``Nains, tome 1: Redwin de la Forge (2015, Soleil)``; the year and the publisher only when its page was read."""
+        info = self.source.partial_info(candidate)
+        name = f"{info.series.name}, tome {info.volume}: {info.title}" if info.series is not None else f"{info.title} (no volume number)"
+        facts = getattr(self.source, "facts_of", lambda c: None)(candidate) or {}
+        more = ", ".join(str(facts[key]) for key in ("year", "publisher") if facts.get(key))
+        return name + (f" ({more})" if more else "")
+
+    def matched(self, path: str) -> list:
+        from bdnex.importer import matching
+
+        return [(m.candidate, m.title_number) for m in matching.find_matches(self.source, path, limit=CANDIDATES + 1)]
+
+    def again(self, path: str, wanted: Optional[Wanted]) -> list:
+        """What the search the model asks for finds, and what the file's own name does as a series or as a one-shot: the best of each first."""
+        from bdnex.importer import matching
+
+        allowed, volumes = ways_allowed(self.settings), matching.volumes_for(path)
+        lists = []
+        if wanted:
+            volumes = volumes or ([wanted.volume] if wanted.volume > 0 else [])
+            lists.append(self.series(wanted.words, path, volumes) if wanted.way == "series" else self.oneshots(wanted.words) if wanted.way == "oneshot"
+                         else self.matched(as_a_file(wanted.words)))
+        if "series" in allowed:
+            lists += [self.series(name, path, volumes) for name in series_names(path)]
+        title = matching.query_from_filename(path)
+        if "oneshot" in allowed and (ONE_SHOT.search(title) or not volumes):
+            lists.append(self.oneshots(ONE_SHOT.sub(" ", title)))
+        return [one for row in itertools.zip_longest(*lists) for one in row if one is not None]
+
+    def printed(self, series: str, volume: int, title: str) -> list:
+        """What the words printed on the page find: the volume of the series, the album of that name, the one-shot of that title."""
+        words = " ".join(part for part in (series, str(volume) if volume > 0 else "", title) if part)
+        lists = [self.series(series, as_a_file(words), [volume] if volume > 0 else []) if series else [], self.matched(as_a_file(words)), self.oneshots(title or series)]
+        return [one for row in itertools.zip_longest(*lists) for one in row if one is not None]
+
+    def ocr(self, page: bytes) -> str:
+        from bdnex.importer import ocr
+
+        if self._language is False:
+            self._language = ocr.language_folder(self.settings)
+        return ocr.read(page, self._language) if self._language else ""
+
+    def series(self, name: str, path: str, volumes: list[int]) -> list:
+        """The albums of the series called ``name`` (the two nearest names): the volumes asked for when there are, else those whose name is nearest the file's."""
+        from rapidfuzz import fuzz
+
+        from bdnex.importer import matching
+        from bdnex.importer.source import display_name
+        from bdnex.library.query import fold
+
+        if self.albums is None or not hasattr(self.source, "albums_in"):
+            return []
+        out = []
+        for series, _ in self.albums.search_series(name, 2)[0]:
+            try:
+                albums = self.source.albums_in(series, pages=self.pages)
+            except (*self.source.fetch_errors, OSError) as err:
+                logger.debug(f"the albums of {series.url} are not known ({err})")
+                continue
+            title = fold(matching.query_from_filename(path))
+            albums = sorted(albums, key=lambda c: -fuzz.token_set_ratio(title, fold(display_name(c))))
+            out.append([c for c in albums if c.volume in volumes] or albums)
+        return [(c, False) for row in itertools.zip_longest(*out) for c in row if c is not None]
+
+    def oneshots(self, title: str) -> list:
+        """The albums that are in no series whose name looks like ``title``."""
+        if self.albums is None:
+            return []
+        return [(c, False) for c, _ in self.albums.search(" ".join(title.split()), 60)[0] if self.source.partial_info(c).series is None]
+
+    def cover(self, choice: Choice) -> Optional[bytes]:
+        """The cover of a likely album. Its guessed address is wrong for one album in five: the album's page says the real one."""
+        data = cover_of(self.library, self.source, self.settings, choice.id, choice.candidate)
+        if data is not None or not (self.pages and self.settings.ai.open_pages and hasattr(self.source, "cover_url_of")):
+            return data
+        from bdnex.importer import covers
+
+        try:
+            url = self.source.cover_url_of(choice.candidate)
+            data = self.source.fetch_cover(url) if url else None
+            covers.check_cover_image(data)
+            return data
+        except (covers.CoverError, *self.source.fetch_errors) as err:
+            logger.debug(f"no cover on the page of {choice.url} ({err})")
+            return None
+
+    def compare(self, choice: Choice, page: bytes) -> None:
+        """Put on ``choice`` how alike its cover and the file's first page are, by bdnex's own comparison (``None`` stays: it could not be told)."""
+        choice.cover = alike(page, self.cover(choice))
+
+
+def alike(page: bytes, cover: Optional[bytes]) -> Optional[float]:
+    from bdnex.importer import covers
+
+    if not cover:
+        return None
+    try:
+        return covers.sift_similarity(page, cover)
+    except covers.CoverUnavailable:
+        raise AiError("covers cannot be compared here (OpenCV does not load), and nothing is linked without that.") from None
+    except covers.CoverError as err:
+        logger.debug(f"cover not compared ({err})")
+        return None
+
+
+def series_names(path: str) -> list[str]:
+    """What may be the name of the series in a file's name, its own title left out: the words before the volume, those before the first ` - `, the folder."""
+    from bdnex.importer import matching
+
+    stem = os.path.splitext(os.path.basename(path))[0]
+    lead = " ".join(itertools.takewhile(lambda word: not re.fullmatch(r"\d{1,3}", word), matching.query_from_filename(path).split()))
+    parts = re.split(r"\s+-\s+|_-_", stem, maxsplit=1)
+    folder = os.path.basename(os.path.dirname(path))
+    names = [lead, matching.query_from_filename(parts[0] + ".x") if len(parts) > 1 else "", matching.query_from_filename(folder + ".x") if folder else ""]
+    return list(dict.fromkeys(name for name in (" ".join(ONE_SHOT.sub(" ", n).split()) for n in names) if len(name) >= 2))
 
 
 @dataclass
 class Decision:
     choice: Optional[Choice]  # the album it says the file is (``None``: none, or it cannot tell)
     why: str = ""
+    shown: list[Choice] = field(default_factory=list)  # the albums looked at, with their scores
+    searches: list[str] = field(default_factory=list)
+    read: str = ""  # what was read on the page
 
 
-def choose(model: Model, library, source, settings, path: str, page: bytes) -> Decision:
-    """Which album is the file at ``path`` (``page``: its first page, made small)? One question, and a second one after a search of the model's own."""
-    name = os.path.join(os.path.basename(os.path.dirname(path)), os.path.basename(path))
-    choices = choices_for(library, source, settings, path)
-    words = ""
-    if choices:
-        reply = model.ask(CHOOSE, CHOOSE_SCHEMA, choose_content(name, page, choices))
-        chosen, words = picked(reply["answer"], choices), str((reply["answer"] or {}).get("search") or "").strip()
-        if chosen is None and not words:
-            return Decision(None, reply["why"] or "none of the albums found is it, or it cannot tell")
-    else:
-        chosen = None
-    if chosen is None and words and settings.ai.search_again:
-        more = choices_for(library, source, settings, as_a_file(words[:200]), seen=frozenset(c.id for c in choices))
-        if more:
-            reply = model.ask(CHOOSE, CHOOSE_SCHEMA, choose_content(name, page, more))
-            chosen = picked(reply["answer"], more)
-    if chosen is None:
-        return Decision(None, f"not found, also as \u201c{words[:80]}\u201d" if words and settings.ai.search_again else "no album found")
-    if another_volume(path, chosen):
-        return Decision(None, f"it chose tome {chosen.volume} ({chosen.name}), the file's name says another")
-    return Decision(chosen)
+def winner(shown: list[Choice], enough: float) -> Optional[Choice]:
+    """The album whose cover is the file's, by the rule of the import's own cover vote: alike enough, and clearly more than any other. An album that could not be compared
+    and is likelier by its name could be the right one: nobody wins then."""
+    from bdnex.importer.session_vote import LEAD
+
+    ranked = sorted((c for c in shown if c.cover is not None), key=lambda c: -c.cover)
+    if not ranked or ranked[0].cover < enough or (len(ranked) > 1 and ranked[0].cover - ranked[1].cover < LEAD):
+        return None
+    return None if any(c.cover is None and c.score >= LIKELY and c.score > ranked[0].score for c in shown) else ranked[0]
+
+
+def read_picture(model: Model, page: bytes) -> dict:
+    """What the model reads on the first page, made small: ``{"series", "volume", "title"}``, ``{}`` when there is nothing."""
+    from bdnex import pictures
+
+    small = pictures.for_reading(page, WIDTH)
+    answer = (model.ask(READ, READ_SCHEMA, small[0])["answer"] if small else None) or {}
+    read = {"series": str(answer.get("series") or "").strip()[:100], "volume": max(0, _number(answer.get("volume"))), "title": str(answer.get("title") or "").strip()[:100]}
+    return read if read["series"] or read["title"] else {}
+
+
+class _Hunt:
+    """The search for the album of one file: what was shown, compared and searched so far."""
+
+    def __init__(self, model: Model, finder: Finder, path: str, page: bytes):
+        self.model, self.finder, self.path, self.page = model, finder, path, page
+        self.name = os.path.join(os.path.basename(os.path.dirname(path)), os.path.basename(path))
+        self.shown: list[Choice] = []
+        self.searches: list[str] = []
+        self.wanted: Optional[Wanted] = None
+        self.read = ""  # what was read on the page
+
+    def fresh(self, found: list) -> list[Choice]:
+        return self.finder.choices(found, {c.id for c in self.shown})
+
+    def again(self) -> list[Choice]:
+        """The albums of the search that was asked for, and of the file's own name."""
+        if self.wanted:
+            self.searches.append(self.wanted.words)
+        return self.fresh(self.finder.again(self.path, self.wanted))
+
+    def ask(self, batch: list[Choice]) -> Optional[Decision]:
+        """One question about the albums of ``batch``, then the covers of the likely ones. ``None``: go on."""
+        settings = self.finder.settings
+        reply = self.model.ask(choose_words(settings), CHOOSE_SCHEMA, choose_content(self.name, batch, self.shown, self.searches, self.read))
+        if reply["answer"] is None:
+            return Decision(None, reply["why"] or "no answer")
+        give_scores(reply["answer"], batch)
+        for choice in batch:
+            if another_volume(self.path, choice):  # the file's name says another: covers of one series look alike, so it is not even compared
+                choice.score = 0
+        self.shown += batch
+        for choice in sorted((c for c in batch if c.score >= LIKELY), key=lambda c: -c.score)[:COMPARED]:
+            self.finder.compare(choice, self.page)
+        found = winner(self.shown, settings.match.cover_vote_import_min)
+        self.wanted = wanted_search(reply["answer"], settings)
+        return Decision(found) if found else None
+
+    def nothing(self) -> Decision:
+        likely = ", ".join(f"{c.name} {c.score}% likely, cover " + ("not compared" if c.cover is None else f"{c.cover:.0f}% alike")
+                           for c in sorted(self.shown, key=lambda c: (-c.score, -(c.cover or 0)))[:3] if c.score)
+        return Decision(None, (f"no cover agrees among the {len(self.shown)} albums looked at" if self.shown else "no album found") + (f"; the likeliest: {likely}" if likely else "")
+                        + ("; also searched " + ", ".join(f"\u201c{words[:60]}\u201d" for words in self.searches) if self.searches else ""))
+
+
+def choose(model: Model, finder: Finder, path: str, page: bytes) -> Decision:
+    """Which album is the file at ``path`` (``page``: its first page)? The model says which of the matcher's albums are likely by their names, their covers are compared one by one,
+    and while none is the file's the list is searched again; when the names find nothing, with the words read on the page: here (OCR), then by the model, each when it is allowed."""
+    hunt = _Hunt(model, finder, path, page)
+    decision = _hunt(hunt)
+    decision.shown, decision.searches, decision.read = hunt.shown, hunt.searches, hunt.read
+    return decision
+
+
+def _hunt(hunt: _Hunt) -> Decision:
+    model, finder, path, page, settings = hunt.model, hunt.finder, hunt.path, hunt.page, hunt.finder.settings
+    for question in range(QUESTIONS):
+        batch = (hunt.fresh(finder.matched(path)) if not question else []) or hunt.again()
+        if not batch and (question or not ways_allowed(settings)):  # (nothing for its name: it is still asked what to search, once)
+            break
+        done = hunt.ask(batch)
+        if done:
+            return done
+        if question and hunt.wanted is None:
+            break
+    for allowed, reader in ((settings.ai.read_ocr, lambda: {"title": finder.ocr(page)}), (settings.ai.read_picture, lambda: read_picture(model, page))):
+        read = {"series": "", "volume": 0, "title": "", **reader()} if allowed else {}
+        words = " ".join(str(part) for part in read.values() if part)
+        if not words or words == hunt.read:
+            continue
+        hunt.read, hunt.wanted = words, None
+        batch = hunt.fresh(finder.printed(**read))
+        if not batch and not ways_allowed(settings):
+            continue
+        done = hunt.ask(batch)
+        if not done and hunt.wanted:  # (what was read, put right by the model: `LESNAINS` is `Les Nains`)
+            batch = hunt.again()
+            done = hunt.ask(batch) if batch else None
+        if done:
+            return done
+    return hunt.nothing()

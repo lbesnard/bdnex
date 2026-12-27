@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip("cv2")
 
-from bdnex.importer import ai
+from bdnex.importer import ai, ocr
 from bdnex.importer.bedetheque import parser
 from bdnex.importer.bedetheque.bedetheque import Bedetheque
 from bdnex.importer.source import Candidate
@@ -46,6 +46,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(Bedetheque, "fetch_cover", lambda self, url: cover_of(re.search(r"(\d+)\.jpg", url).group(1)))
     from bdnex.importer import covers
 
+    monkeypatch.setattr(ocr, "language_folder", lambda settings, download=True: None)  # (else its file is downloaded)
     with Library.for_settings(settings) as library:
         Bedetheque(library, fetch=FakeWeb(), delay=(0, 0), sitemap_delay=(0, 0), sleep=lambda s: None).update_sitemaps()
         albums = {}
@@ -67,6 +68,11 @@ def world(tmp_path, monkeypatch):
     return types.SimpleNamespace(settings=settings, confirm=confirm, work=tmp_path / "work", albums=albums)
 
 
+def said(album=0, search="", kind="any", volume=0, score=90):
+    """An answer: album number ``album`` (0: none) is likely."""
+    return {"scores": [{"album": album, "score": score}] if album else [], "search": search, "kind": kind, "volume": volume}
+
+
 class FakeModel(ai.Model):
     """Answers with what ``reply(instructions, texts)`` returns, and keeps what it was asked. 1000 tokens in, 100 out."""
 
@@ -76,7 +82,7 @@ class FakeModel(ai.Model):
 
     def ask(self, instructions, schema, content):
         self.asked.append(content)
-        return {"answer": None if self.why else self.reply(instructions, [p for p in content if isinstance(p, str)]), "why": self.why, "in": 1000, "out": 100}
+        return {"answer": None if self.why else self.reply(instructions, content.splitlines() if isinstance(content, str) else [content]), "why": self.why, "in": 1000, "out": 100}
 
 
 def test_the_cover_rule_only_ever_says_same():
@@ -138,11 +144,10 @@ def test_the_right_album_is_taken_out_of_every_second_unsure_file(world):
             assert item["right"] == "250004" and item["without"] == ""
 
 
-def test_a_candidate_without_cover_leaves_the_file_out(world, monkeypatch):
-    """The right album always has its cover: next to one that has none, the model could guess."""
+def test_a_candidate_without_cover_is_kept_and_no_rule_decides_then(world):
     world.confirm("authority hom.cbz", "250004", page=jpeg(art(50)))
-    test = tool.prepare(world.work, 10, False, world.settings)
-    assert not test["choose"] and test["left_out"] == {"a candidate's cover is missing": 1}
+    item, = tool.prepare(world.work, 10, False, world.settings)["choose"]
+    assert any(c["cover"] is None for c in item["candidates"]) and tool.rule_choose(item["candidates"], 40, 15) == ""
 
 
 def made(world, check=(), choose=()):
@@ -154,18 +159,19 @@ def made(world, check=(), choose=()):
             "choose": [{"key": f"choose-{n}", "name": name, "page": "p.jpg", "right": right, "without": without,
                         "candidates": [{"id": i, "name": f"album {i}", "picture": "p.jpg", "cover": cover} for i, cover in found]}
                        for n, (name, right, without, found) in enumerate(choose)],
-            "left_out": {}, "vote": [40, 15]}
+            "left_out": {}, "vote": [40, 15], "files": []}
     (world.work / "test.json").write_text(json.dumps(test))
     return test
 
 
 def test_the_model_is_only_asked_what_the_rules_leave(world):
     made(world, [("right", 80), ("right", 20), ("neighbour", 5)], [("a", "1", "", [("1", 70), ("2", 3)]), ("b", "1", "", [("1", 20), ("2", 3)])])
-    client = FakeModel(lambda how, texts: {"answer": "same"} if how == ai.CHECK else {"choice": 1, "search": ""})
+    client = FakeModel(lambda how, texts: {"answer": "same"} if how == ai.CHECK else said())
     tool.ask(world.work, "claude-haiku-5-5", 5, 45, 2, True, client, world.settings)
-    assert set(tool.Answers(world.work / "answers-claude-haiku-5-5.jsonl").all) == {"check-1-right", "check-2-neighbour", "choose-1"}
+    assert set(tool.Answers(world.work / "answers-claude-haiku-5-5.jsonl").all) == {"check-1-right", "check-2-neighbour", "choose-1", "choose-1-whole"}
+    asked = len(client.asked)
     tool.ask(world.work, "claude-haiku-5-5", 5, 45, 2, True, client, world.settings)
-    assert len(client.asked) == 3  # what was answered (and paid) is not asked twice
+    assert len(client.asked) == asked  # what was answered (and paid) is not asked twice
 
 
 def test_the_cost_limit_stops_the_questions(world, capsys):
@@ -185,32 +191,109 @@ def test_no_is_no(world, monkeypatch):
 
 def test_a_refusal_is_left_to_a_person(world):
     made(world, [("neighbour", 0)], [("a", "1", "", [("1", 0)])])
-    tool.ask(world.work, "claude-haiku-5-5", 5, 45, 1, True, FakeModel(lambda how, texts: {"answer": "same", "choice": 1, "search": "x"}, why="refusal"), world.settings)
+    tool.ask(world.work, "claude-haiku-5-5", 5, 45, 1, True, FakeModel(lambda how, texts: {"answer": "same", **said(1)}, why="refusal"), world.settings)
     answers = tool.Answers(world.work / "answers-claude-haiku-5-5.jsonl").all
     test = json.loads((world.work / "test.json").read_text())
     assert [said for _, _, said in tool.decide_check(test, answers, 45)] == ["unsure"]
-    assert [(who, said) for _, who, said in tool.decide_choose(test, answers, {})] == [("", "")]
+    assert [(who, said) for _, who, said in tool.decide_choose(test, answers)] == [("", "")]
 
 
 def test_a_number_outside_the_list_is_no_album():
-    found = [{"id": "7"}, {"id": "8"}]
-    assert [tool.picked({"choice": n}, found) for n in (-1, 0, 1, 2, 3)] == ["", "", "7", "8", ""] and tool.picked(None, found) == ""
+    shown = [ai.Choice("7", "a"), ai.Choice("8", "b")]
+    ai.give_scores({"scores": [{"album": n, "score": 90} for n in (-1, 0, 2, 3)] + ["x", {"album": True, "score": 5}]}, shown)
+    assert [c.score for c in shown] == [0, 90]
+    ai.give_scores({"scores": [{"album": 1, "score": 400}, {"album": 2, "score": -3}]}, shown)
+    assert [c.score for c in shown] == [100, 0]
 
 
 @pytest.mark.parametrize("without, wanted", [("", "245127"), ("245127", "")])
 def test_the_model_can_search_again_with_a_better_title(world, without, wanted):
-    """The first list has only a wrong album; the title read on the page finds the right one, unless it was taken out."""
+    """The first list has only wrong albums; another title finds the right one, unless it was taken out."""
     made(world, (), [("scan 0042", "" if without else "245127", without, [("250013", 0)])])
+    (world.work / "pictures" / "p.jpg").write_bytes(cover_of("245127"))
 
     def reply(how, texts):
-        at = next((n for n, text in enumerate(texts) if "redwin" in text.lower()), 0)
-        return {"choice": at, "search": "" if at else "Nains 1 Redwin de la Forge"}
+        at = next((int(text.split(".")[0]) for text in texts if "redwin" in text.lower() and text[0].isdigit()), 0)
+        return said(at, "" if at else "Nains 1 Redwin de la Forge")
+
+    tool.ask(world.work, "claude-haiku-5-5", 5, 45, 1, True, FakeModel(reply), world.settings, pictures=False)
+    test = json.loads((world.work / "test.json").read_text())
+    (_, who, choice), = tool.decide_choose(test, tool.Answers(world.work / "answers-claude-haiku-5-5.jsonl").all)
+    assert choice == wanted and who == ("search" if wanted else "")
+
+
+def test_each_step_is_measured_on_its_own_and_one_file_can_be_sent(world, monkeypatch, capsys):
+    """A file whose name says nothing: only the picture finds it. The file to send holds no path, no picture and no key."""
+    path = world.confirm("zzkqw.cbz", "245127")
+    monkeypatch.setattr(ocr, "language_folder", lambda settings, download=True: "/lang")
+    monkeypatch.setattr(ocr, "read", lambda page, folder: "Homecoming Authority")
+    test = tool.prepare(world.work, 10, True, world.settings)
+    file, = test["files"]
+    assert (file["matcher"], file["again"], file["read"], file["ocr"]) == (None, None, "Homecoming Authority", None)
+
+    def reply(how, texts):
+        if how == ai.READ:
+            return {"series": "Nains", "volume": 1, "title": "Redwin de la Forge"}
+        return said(next((int(t.split(".")[0]) for t in texts if "redwin" in t.lower() and t[0].isdigit()), 0))
 
     tool.ask(world.work, "claude-haiku-5-5", 5, 45, 1, True, FakeModel(reply), world.settings)
-    test = json.loads((world.work / "test.json").read_text())
-    again = json.loads((world.work / "again-claude-haiku-5-5.json").read_text())
-    (_, who, choice), = tool.decide_choose(test, tool.Answers(world.work / "answers-claude-haiku-5-5.jsonl").all, again)
-    assert choice == wanted and who == ("search" if wanted else "")
+    answers = tool.Answers(world.work / "answers-claude-haiku-5-5.jsonl").all
+    assert answers["choose-1"]["choice"] == "" and answers["choose-1-whole"]["choice"] == "245127" and answers["file-1"]["found"] == 1
+    capsys.readouterr()
+    tool.report(world.work, 45)
+    text = capsys.readouterr().out
+    assert "OCR alone, without the name        0/1 (0%)" in text and "found with it alone 1/1 (100%), volume right 1/1" in text
+    assert "with OCR and the picture: right 1/1 (100%), wrong 0/1" in text
+    sent = (world.work / "send-me.json").read_text()
+    assert "zzkqw" in sent and os.path.dirname(path) not in sent and ".jpg" not in sent and "Is the right album among" in json.loads(sent)["report"]
+
+
+def test_a_key_is_never_in_the_file_to_send(world, monkeypatch):
+    made(world, [("right", 80)])
+    monkeypatch.setenv("OPENAI_API_KEY", "sekret-key")
+    tool.report(world.work, 45)
+    assert "sekret-key" not in (world.work / "send-me.json").read_text()
+    (world.work / "send-me.json").unlink()
+    with pytest.raises(SystemExit):
+        tool.upload_file(world.work, "sekret-key")
+    assert not (world.work / "send-me.json").exists()
+
+
+def test_the_red_files_stay_the_same_and_nothing_is_paid_twice(world, capsys):
+    os.makedirs(os.path.join(world.settings.collection_path, "_unsorted"))
+    add = {}
+    for name, right, linked in (("_unsorted/Nains redwin.cbz", "245127", None), ("_unsorted/zzkqw.cbz", "250013", None), ("Nains ordo.cbz", "253769", "250011"), ("Authority | x.cbz", "250013", "250004")):
+        add[name] = path = world.confirm(name, right)
+        with Library.for_settings(world.settings) as library:
+            library.remove_attr("file", library.get_file(path)["id"], "checked")
+            library.set_file_album(path, world.albums[linked] if linked else None)
+            library.flag_review(path, "its cover differs") if linked else library.log_import(path, "skipped", 40)
+    world.confirm(SURE, "245127")  # confirmed: never in it
+    before = hashlib.sha256(open(world.settings.library_path, "rb").read()).hexdigest()
+
+    def reply(how, texts):
+        if how == ai.READ:
+            return {"series": "", "volume": 0, "title": ""}
+        word = next((w for w in ("redwin", "ordo") if w in texts[0].lower()), "nothing")
+        return said(next((int(t.split(".")[0]) for t in texts if word in t.lower() and t[0].isdigit()), 0))
+
+    def run(reply, wanted=(1, 5)):
+        client = FakeModel(reply)
+        tool.red(world.work, "claude-haiku-5-5", 5, wanted, "", True, model=client, settings=world.settings)
+        return client.asked
+
+    assert run(reply, (5, 5)) and len(json.loads((world.work / "red-files.json").read_text())) == 4
+    first = (world.work / "red-run-1.md").read_text()
+    assert first.index("## auto import") < first.index("Nains redwin.cbz") < first.index("## elsewhere") < first.index("Nains ordo.cbz")
+    assert "Redwin-de-la-Forge-245127.html) | 90% likely, cover 100%" in first and "Destination" in first and "Authority \\| x.cbz" in first
+    assert run(reply, (1, 1)) == [] and "| new |" not in (world.work / "red-run-2.md").read_text()  # the same four, nothing to pay
+    for path in world.work.glob("red-answers-*"):
+        path.unlink()
+    run(lambda how, texts: {"series": "", "volume": 0, "title": ""} if how == ai.READ else said())
+    assert (world.work / "red-run-3.md").read_text().count("| lost |") == 2 and "sekret" not in capsys.readouterr().out
+    assert hashlib.sha256(open(world.settings.library_path, "rb").read()).hexdigest() == before
+    row = json.loads((world.work / "red-run-1.json").read_text())["files"][0]
+    assert not any(world.settings.collection_path in str(value) for value in row.values())
 
 
 def test_the_report_counts_right_wrong_and_left(world, capsys):
@@ -218,9 +301,8 @@ def test_the_report_counts_right_wrong_and_left(world, capsys):
          [("a", "1", "", [("1", 0), ("2", 0)]), ("b", "", "1", [("2", 0)]), ("c", "1", "", [("1", 0)])])
     answers = tool.Answers(world.work / "answers-claude-haiku-5-5.jsonl")
     for key, answer in {"check-1-right": {"answer": "same"}, "check-2-right": {"answer": "different"}, "check-4-neighbour": {"answer": "same"},
-                        "check-5-neighbour": {"answer": "unsure"}, "choose-0": {"choice": 1, "search": ""}, "choose-1": {"choice": 1, "search": ""},
-                        "choose-2": {"choice": 0, "search": ""}}.items():
-        answers.add({"key": key, "answer": answer, "why": "", "in": 1000, "out": 100})
+                        "check-5-neighbour": {"answer": "unsure"}, "choose-0": "1", "choose-1": "2", "choose-2": ""}.items():
+        answers.add({"key": key, "answer" if isinstance(answer, dict) else "choice": answer, "why": "", "in": 1000, "out": 100})
     tool.report(world.work, 45)
     said = capsys.readouterr().out
     right, neighbour = (next(line for line in said.splitlines() if line.startswith(f"  {what}")) for what in ("the right album  ", "another volume"))

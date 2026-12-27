@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 SWITCH = {"no album": "find_missing", "doubtful": "change_doubtful", "medium match": "check_medium", "auto matched": "doubt_strong"}  # link -> the action it needs
 KINDS = {"none": "no album", "red": "doubtful", "orange": "medium match", "cyan": "auto matched"}  # `--only`
-TOKENS = {"choose": 5500, "check": 2000}  # about what a question is, for the preview (which reads no file)
+TOKENS = {"choose": 3000, "check": 500, "picture": 2500}  # about what a question is, for the preview (which reads no file): a file often needs a second question
 
 
 def files_to_ask(library, settings, terms: list[str], again: bool = False, only: list[str] = ()) -> list[tuple[str, str]]:
@@ -49,8 +49,9 @@ def files_to_ask(library, settings, terms: list[str], again: bool = False, only:
     return sorted(((path, link) for path, link in found if link in wanted and getattr(settings.ai, SWITCH[link])), key=lambda f: (order[f[1]], f[0]))
 
 
-def _estimate(model: ai.Model, files: list[tuple[str, str]]) -> float:
-    return sum(model.cost(TOKENS["check" if link == "auto matched" else "choose"], ai.GUESSED_OUTPUT) for _, link in files)
+def _estimate(model: ai.Model, files: list[tuple[str, str]], pictures: bool = False) -> float:
+    choose = TOKENS["choose"] + (TOKENS["picture"] if pictures else 0)
+    return sum(model.cost(TOKENS["check"] if link == "auto matched" else choose, ai.GUESSED_OUTPUT) for _, link in files)
 
 
 def _mark(library, path: str, key: str, value: str) -> None:
@@ -87,7 +88,7 @@ class Kept:
             file = [now.st_size, now.st_mtime_ns]
         except OSError:
             file = []
-        return hashlib.sha1(json.dumps([model.provider, model.name, model.hints.strip(), settings.ai.search_again, link, row.get("album_id"), file]).encode()).hexdigest()
+        return hashlib.sha1(json.dumps([model.provider, model.name, model.hints.strip(), [getattr(settings.ai, k) for k in (*ai.SEARCHES.values(), "open_pages", "read_ocr", "read_picture")], link, row.get("album_id"), file]).encode()).hexdigest()
 
     def get(self, path: str, question: str) -> dict | None:
         entry = self.all.get(path)
@@ -105,22 +106,23 @@ class Kept:
                 out.writelines(json.dumps(entry, ensure_ascii=False) + "\n" for entry in self.all.values())
 
 
-def _ask(model: ai.Model, library, source, settings, path: str, link: str, row: dict) -> dict:
+def _ask(model: ai.Model, finder: ai.Finder, path: str, link: str, row: dict) -> dict:
     """What the model says of one file; nothing is applied. ``unread``: it was not asked, ``wrong``: a cyan file's album is not it, ``choice``: the album it chose."""
-    page = ai.small(covers.front_cover(path, row.get("format") or os.path.splitext(path)[1].lstrip(".").lower()))
+    library, source, settings = finder.library, finder.source, finder.settings
+    page = covers.front_cover(path, row.get("format") or os.path.splitext(path)[1].lstrip(".").lower())
     if not page:
         return {"unread": True, "why": "its first page cannot be read"}
     if link == "auto matched":
         album = library.get_album(row["album_id"]) if row.get("album_id") is not None else None
-        cover = ai.small(ai.cover_of(library, source, settings, album["source_id"])) if album and album["source"] == source.name else b""
-        if not cover:
-            return {"unread": True, "why": "the cover of its album is not saved"}
+        if album is None:
+            return {"unread": True, "why": "it has no album any more"}
+        cover = ai.cover_of(library, source, settings, album["source_id"]) if album["source"] == source.name else None
         says = ", ".join(str(v) for v in (label(album), album.get("publisher"), album.get("year")) if v)
-        reply = model.ask(ai.CHECK, ai.CHECK_SCHEMA, ai.check_content(os.path.basename(path), page, says, cover))
+        reply = model.ask(ai.CHECK, ai.CHECK_SCHEMA, ai.check_content(os.path.join(os.path.basename(os.path.dirname(path)), os.path.basename(path)), says, ai.alike(page, cover)))
         return {"wrong": (reply["answer"] or {}).get("answer") == "different"}
-    decision = ai.choose(model, library, source, settings, path, page)
+    decision = ai.choose(model, finder, path, page)
     chosen = decision.choice
-    return {"why": decision.why, "choice": chosen and {"id": chosen.id, "name": chosen.name, "url": chosen.url}}
+    return {"why": decision.why, "choice": chosen and {"id": chosen.id, "name": chosen.name, "url": chosen.url, "score": chosen.score, "cover": round(chosen.cover)}}
 
 
 def _apply(library, source, path: str, link: str, row: dict, answer: dict, name: str, taken: dict | None) -> tuple[str, str]:
@@ -147,13 +149,14 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
         return "doubted", f"{label(album)} is not confirmed: {why}"
     if choice is None:
         return unsure("left", answer["why"])
+    likely = f" ({choice['score']}% likely, cover {choice['cover']}% alike)"
     chosen = library.find_album(source.name, choice["id"])
     if album is not None and chosen == row["album_id"]:
         if not dry:
             with stopping.finish_first(), library.change():
                 library.clear_review(path)
                 _mark(library, path, ai.MATCHED, name)
-        return "kept", label(album)
+        return "kept", label(album) + likely
     if chosen is not None and any(f["path"] != os.path.abspath(path) for f in library.files_for_album(chosen)):
         return unsure("duplicate", f"{label(library.get_album(chosen))} already has a file: link it yourself if it is another copy")
     before = f" (now {label(album)})" if album is not None else ""
@@ -161,7 +164,7 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
         if choice["id"] in taken:
             return unsure("duplicate", f"{choice['name']} would already go to {os.path.basename(taken[choice['id']])}")
         taken[choice["id"]] = path
-        return "linked", (label(library.get_album(chosen)) if chosen is not None else choice["name"]) + before
+        return "linked", (label(library.get_album(chosen)) if chosen is not None else choice["name"]) + likely + before
     with stopping.finish_first():
         rematch(path, choice["url"])
         now = library.get_file(path) or {}
@@ -171,7 +174,7 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
         with library.change():
             library.clear_review(path)  # (the import may flag it for a cover that differs: the model saw that cover, and you will look at it in cyan)
             _mark(library, path, ai.MATCHED, name)
-    return "linked", label(linked) + before.replace("(now", "(it was")
+    return "linked", label(linked) + likely + before.replace("(now", "(it was")
 
 
 OUTCOMES = (  # (name, colour, what was done, what a dry run says)
@@ -211,7 +214,7 @@ def run_ai(args, settings, out=sys.stdout, model=None) -> int:
         kinds = {link: sum(1 for _, other in files if other == link) for link in SWITCH}
         print(f"{color.role(str(len(files)), 'count', on)} file(s) for {model.name}"
               + (" (" + ", ".join(f"{number} {link}" for link, number in kinds.items() if number) + ")" if files else "")
-              + f": about ${_estimate(model, waiting):.2f}, and it stops at ${settings.ai.max_cost:.2f} (`ai.max_cost`).", file=out)
+              + f": about ${_estimate(model, waiting, settings.ai.read_picture):.2f}, and it stops at ${settings.ai.max_cost:.2f} (`ai.max_cost`).", file=out)
         if answers:
             print(f"{len(answers)} of them were answered in a dry run: they are not asked about, nor paid for, again.", file=out)
         off = [f"{key} ({what})" for key, what in ai.ACTIONS if not getattr(settings.ai, key)]
@@ -222,12 +225,14 @@ def run_ai(args, settings, out=sys.stdout, model=None) -> int:
         if dry:
             print("Dry run: the AI is asked for real, and no match is changed.", file=out)
         if waiting:
-            print(f"The names and first pages of these files, and album covers, are sent to {model.provider}.", file=out)
+            print(f"The names of these files (with their folder) and of albums are sent to {model.provider}. " + ("The first page of a file that nothing else finds is sent too, made small (`ai.read_picture`)."
+                  if settings.ai.read_picture else "No picture is."), file=out)
         source = create_source(settings.source, library, settings)
         if not source.is_ready():
             print("The album list is not downloaded yet: run `bdnex init` first.", file=sys.stderr)
             return 1
         source.warm()
+        finder = ai.Finder(library, source, settings)
         stopped, used, taken = "", [], {} if dry else None
         try:
             for number, (path, link) in enumerate(files, start=1):
@@ -237,7 +242,7 @@ def run_ai(args, settings, out=sys.stdout, model=None) -> int:
                     break
                 row = library.get_file(path) or {}
                 if answer is None:
-                    answer = _ask(model, library, source, settings, path, link, row)
+                    answer = _ask(model, finder, path, link, row)
                     if dry and not answer.get("unread"):
                         kept.add(path, questions[path], answer)
                 outcome, said = _apply(library, source, path, link, row, answer, model.name, taken)

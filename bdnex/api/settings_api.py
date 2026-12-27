@@ -194,8 +194,10 @@ def router(ctx: Context) -> APIRouter:
     def settings_list():
         path = user_config_path()
         text = path.read_text(encoding="utf-8") if path.exists() else ""
+        prompts = ai.prompts(settings)
         return {"path": str(path), "allow_changes": allow_changes, "sections": describe(settings, text),
-                "ai": {"provider": settings.ai.provider, "key_place": ai.key_place(settings), "kept": len(Kept(settings).all), "prompts": [{"when": when, "text": words} for when, words in ai.PROMPTS]}}
+                "ai": {"provider": settings.ai.provider, "key_place": ai.key_place(settings), "kept": len(Kept(settings).all), 
+                       "actions": [{"key": f"ai.{key}", "what": what, "prompt": prompts[key]} for key, what in ai.ACTIONS]}}
 
     @router.post("/api/settings", dependencies=guarded,
               summary="**Change (unless a preview):** set options in your configuration file, checked as a whole before it is written")

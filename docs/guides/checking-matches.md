@@ -156,9 +156,20 @@ against an original; a low similarity alone proves nothing (scans are cropped an
 
 ## Let an AI do the first look
 
-`bdnex review --ai` shows a language model (Claude or OpenAI) what you would look at: the first page of a file and the covers of the albums it could be.
-It finds the album of the files that have none and corrects the doubtful ones; when no album found is the file, it may search the list again with a
-title it reworded, as you would. **A file ends cyan or red, as after an automatic import**: cyan ("AI matched") when it found
+`bdnex review --ai` lets a language model (Claude or OpenAI) do the search you do by hand when a match fails. It finds the album of the files that have
+none and corrects the doubtful ones. It reads names; bdnex compares the covers itself, on your computer.
+
+1. The model reads the name of the file and of the 10 likeliest albums, and gives each a score from 0 to 100.
+2. bdnex compares the covers of the likeliest ones with the first page of the file, one by one. The file is linked when a cover agrees and is clearly ahead of the
+   others (the rule of the import: `match.cover_vote_import_min`, 15 points ahead).
+3. Else the list is searched again, up to 30 albums in all: a simpler title, the name of the series alone (then the volume in it), or the one-shots alone.
+4. When the names find nothing, bdnex tries to read the title on the first page (OCR), on your computer: good with plain letters, weak with drawn or slanted ones. A language
+   file of 1 MB is downloaded once for it, beside the library.
+5. Last, and only with `ai.read_picture: true`, the model is sent that page as a small picture, to read the series, the volume and the title. The covers still decide.
+
+Only Bédéthèque is used: the model chooses among the albums of your album list and has no access to the web. A reprint with another cover stays for you.
+
+**A file ends cyan or red, as after an automatic import**: cyan ("AI matched") when it found
 or confirmed the album, red when it could not (an orange match it cannot confirm turns red). Only you make a file green.
 
 ```yaml
@@ -203,33 +214,41 @@ Each action has its own switch, in the `ai` section of the configuration and on 
 | `ai.find_missing` | on | find the album of a file that has none |
 | `ai.change_doubtful` | on | link a doubtful (red) file to another album, or say the album it has is right |
 | `ai.check_medium` | on | the same with a medium (orange) match; the ones it cannot confirm turn red |
-| `ai.search_again` | on | search the album list again with a title it reworded (a second question for that file) |
-| `ai.doubt_strong` | **off** | look at the auto matched (cyan) files too, and turn red the ones whose cover looks wrong; their album stays |
+| `ai.doubt_strong` | **off** | look at the auto matched (cyan) files too, and turn red the ones whose name says another album; their album stays |
+| `ai.search_again` | on | search the album list again with a simpler title |
+| `ai.search_series` | on | search by the name of the series alone, then find the file among its albums (the series' page is read when the list does not say) |
+| `ai.search_oneshot` | on | search the one-shots alone, by title (a name that says OS, or has no volume) |
+| `ai.open_pages` | on | have bdnex open an album's page when the cover of a likely album is missing |
+| `ai.read_ocr` | on | (nothing is sent) read the title on the first page on your computer, when the names find nothing |
+| `ai.read_picture` | **off** | as a last resort, look at a small picture of the first page to read its title |
 
 What it never does, whatever the switches: confirm a file, look at one you confirmed, unlink one, change, move or delete a comic file, or decide a
-duplicate (an album that already has a file is left to you). When the file's name says another volume than the album the AI chose, the name wins and the
-file is left as it was.
+duplicate (an album that already has a file is left to you). An album of another volume than the file's name says is never taken.
 
-- **The words it is given** are shown on the AI page. They are fixed; your own advice goes in `ai.hints` ("an Intégrale is never a single volume") and is added at the end.
+- **The words it is given**: each switch has a **Show prompt** button on the page. They are fixed; your own advice goes in `ai.hints` ("an Intégrale is never a single volume") and is added at the end.
   Hints cannot make it do more than the switches allow, but bad ones can make it choose worse: measure them as below.
-- **Privacy**: the names of the files (with their folder), their first page and the album covers are sent to the provider, made smaller. Never a whole comic.
+- **Privacy**: the names of the files (with their folder) and of albums are sent to the provider. No picture, unless you turn `ai.read_picture` on: then the first page of the files that nothing else finds, made small.
 - **Cost**: a run stops at `ai.max_cost`, counted from the tokens the provider reports. A model bdnex does not know the price of counts as a dear one. A file is asked about once;
   `--again` asks about it again.
 - The page of each album it links is read from the site, with the usual pauses.
 
 ### Measure it before you trust it
 
+On a library in use, follow [Testing the AI on a real library](../dev/ai-tests.md): a copy of the library, and everything else read-only.
+
 `tools/eval_reviewer.py` (in the repository, not a `bdnex` command) asks the same questions on files **you confirmed**, which are the answer key. It changes
 nothing in the library or the files.
 
 ```bash
-uv run python tools/eval_reviewer.py prepare ~/reviewer-test                   # free: makes the test
+uv run python tools/eval_reviewer.py prepare ~/reviewer-test                   # free: covers, searches and OCR are measured here
 uv run python tools/eval_reviewer.py ask ~/reviewer-test                       # paid: says about how much, and asks first
-uv run python tools/eval_reviewer.py report ~/reviewer-test                    # what the cover rules do alone, and each model asked
+uv run python tools/eval_reviewer.py report ~/reviewer-test                    # what each step does, and each model asked
 ```
 
+- `all` in place of a step does the three (without a key, the free ones only).
 - `prepare` takes 300 confirmed files and requests the covers it needs that are not saved yet, with the usual pauses.
-- `ask` uses `claude-haiku-5-5`; the tool's help names the other models (`gpt-6-luna` for OpenAI). It needs `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and stops at 5 dollars.
+- `ask` uses `claude-haiku-5-5`; the tool's help names the other models (`--model gpt-6-luna` for OpenAI). It stops at 5 dollars, and `--no-pictures` sends no first page.
 - With `ai.hints` set, `ask` uses them and keeps those answers apart, so the report shows the model with and without your hints.
 - The number to look at is *wrongly confirmed*: a file left to you costs a click, a wrong album costs more.
+- `report` also writes `send-me.json`, to share the result: names of files and albums, no path, no picture, no key.
 - Duplicates are not measured: the files you confirmed do not say which copy you would keep.

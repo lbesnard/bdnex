@@ -28,6 +28,7 @@ OWN_FILES = {
     "importer/session_covers.py": (1, "a cover that was fetched and is not wanted"),
     "importer/pipeline.py": (4, "the worker processes' own notes"),
     "importer/textmodel.py": (2, "the download of the language model"),
+    "importer/ocr.py": (1, "the language file that reads titles"),
     "library/backup.py": (6, "the backups of the library"),
     "library/database.py": (3, "the copy of the library made before an upgrade"),
     "ui/edit_cmd.py": (1, "the temporary file of the editor"),

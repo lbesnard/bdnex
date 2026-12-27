@@ -54,7 +54,7 @@ duplicates:
 quality:
   page_height_in: 11.7                   # inches of page height a CBZ / CBR picture stands for, to estimate its dpi (11.7 = A4); a PDF knows its own
 
-ai:                                     # let a language model review the matches (`bdnex review --ai`): what it links is cyan, for you to confirm. File names, first pages and album covers are sent to the provider, never a whole comic
+ai:                                     # let a language model review the matches (`bdnex review --ai`): what it links is cyan, for you to confirm. Only names are sent to the provider, no picture unless read_picture is on: bdnex compares the covers itself
   provider: none                        # who is asked: none (off) | claude | openai
   model: ""                             # empty: the small one (claude-haiku-5-5, gpt-6-luna); or another model of the provider, by its exact name
   api_key: null                         # the provider's API key (it can be typed on the Settings page, which never shows it): or set BDNEX_AI_API_KEY, which wins
@@ -64,8 +64,13 @@ ai:                                     # let a language model review the matche
   find_missing: true                    # the AI may: find the album of a file that has none
   change_doubtful: true                 # the AI may: link a doubtful (red) file to another album, or say the album it has is right
   check_medium: true                    # the AI may: do the same with a medium (orange) match; the ones it cannot confirm turn red
-  search_again: true                    # the AI may: search the album list again with a title it reworded, when no candidate is the file
   doubt_strong: false                   # the AI may: look at the auto matched (cyan) files too and turn the ones that look wrong red; it changes no link of theirs
+  search_again: true                    # the AI may: search the album list again with a simpler title, when no album is likely enough
+  search_series: true                   # the AI may: search by the name of the series alone, then find the file among its albums
+  search_oneshot: true                  # the AI may: search the one-shots alone, by title (a name that says OS, or has no volume)
+  open_pages: true                      # the AI may: have bdnex open an album's page on Bédéthèque when the cover of a likely album is missing
+  read_ocr: true                        # when the names find nothing: read the title on the first page, on this computer (OCR; a language file of 1 MB is downloaded once)
+  read_picture: false                   # the AI may, as a last resort: look at a small picture of the first page to read its title. The only picture that is ever sent
 
 trash:
   dir: .bdnex-trash                      # replaced files wait here, inside `collection_path`

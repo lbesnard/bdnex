@@ -81,7 +81,9 @@ def test_the_usage_text_lists_every_command(capsys):
 
 def test_every_flag_the_docs_mention_exists(helps):
     known = set(re.findall(r"(?<![\w-])--[a-z][a-z0-9-]+", "\n".join(helps.values())))
-    foreign = {"--extra", "--cov", "--help", "--no-project", "--python", "--build-arg", "--build", "--timestamps"}  # other tools' flags
+    foreign = {"--extra", "--cov", "--help", "--no-project", "--python", "--build-arg", "--build", "--timestamps",  # other tools' flags
+               "--rm", "--read-only", "--tmpfs", "--entrypoint", "--env-file", "--user", "--network"}  # docker run, in docs/dev/ai-tests.md
+    known |= set(re.findall(r'add_argument\("(--[a-z-]+)"', read("tools/eval_reviewer.py")))
     mentioned = set(re.findall(r"(?<![\w-])--[a-z][a-z0-9-]+", all_docs()))
     assert sorted(mentioned - known - foreign) == []
 

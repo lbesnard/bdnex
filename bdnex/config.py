@@ -173,8 +173,13 @@ class Ai(_Section):
     find_missing: bool = True
     change_doubtful: bool = True
     check_medium: bool = True
-    search_again: bool = True
     doubt_strong: bool = False
+    search_again: bool = True
+    search_series: bool = True
+    search_oneshot: bool = True
+    open_pages: bool = True
+    read_ocr: bool = True
+    read_picture: bool = False
 
 
 class Trash(_Section):

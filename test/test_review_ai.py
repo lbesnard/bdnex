@@ -14,7 +14,7 @@ from bdnex.library import Library, browse
 from bdnex.ui import review_ai, review_cmd
 
 from importer.test_covers import art, jpeg
-from test_eval_reviewer import FakeModel, cover_of, world  # noqa: F401  (`world` is a fixture)
+from test_eval_reviewer import FakeModel, cover_of, said, world  # noqa: F401  (`world` is a fixture)
 
 STRONG = 90.0
 ALLOWED = [key for key, _ in ai.ACTIONS]
@@ -78,13 +78,18 @@ def lib(world, monkeypatch):  # noqa: F811
     return types.SimpleNamespace(add=add, run=run, state=state, settings=world.settings)
 
 
-def choosing(word, search=""):
-    """A model that picks the album whose name has ``word``."""
+def number_of(word, texts):
+    """The number of the album whose name has ``word`` in a question, 0 for none."""
+    return next((int(text.split(".")[0]) for text in texts if word and word in text.lower() and text.split(".")[0].isdigit()), 0)
+
+
+def choosing(word, search="", kind="any", volume=0):
+    """A model that finds likely the album whose name has ``word``, and else asks for a search."""
     def reply(how, texts):
         if how == ai.CHECK:
             return {"answer": word}
-        at = next((n for n, text in enumerate(texts) if word and word in text.lower() and n), 0)
-        return {"choice": at, "search": "" if at else search}
+        at = number_of(word, texts)
+        return said(at) if at else said(0, search, kind, volume)
     return reply
 
 
@@ -155,13 +160,174 @@ def test_an_album_that_has_a_file_is_not_taken(lib):
 def test_the_volume_of_the_file_name_wins_over_the_model(lib):
     path = lib.add("Nains - T02 redwin.cbz")
     done = lib.run(choosing("redwin"))
-    assert lib.state(path).album is None and "the file's name says another" in done.text
+    assert lib.state(path).album is None and "no cover agrees" in done.text and "redwin" not in done.text.lower().split("left as they were")[1]
 
 
 def test_it_searches_again_with_its_own_title_only_when_allowed(lib):
     path = lib.add("authority homecoming scan.cbz")
     assert len(lib.run(choosing("redwin", "Nains Redwin de la Forge"), search_again=False).asked) == 1 and lib.state(path).album is None
     assert len(lib.run(choosing("redwin", "Nains Redwin de la Forge"), "--again", search_again=True).asked) == 2 and lib.state(path).album == "245127"
+
+
+def test_a_cover_that_does_not_agree_links_nothing_however_sure_the_model_is(lib):
+    path = lib.add("Nains redwin.cbz", page="250011")
+    done = lib.run(choosing("redwin"))
+    assert lib.state(path).album is None and "Redwin de la Forge 90% likely, cover" in done.text
+
+
+def test_no_picture_is_sent_unless_allowed_and_only_as_a_last_resort(lib):
+    def reply(how, texts):
+        return {"series": "Nains", "volume": 1, "title": ""} if how == ai.READ else said(number_of("redwin", texts))
+
+    path = lib.add("zzkqw_0042.cbz")
+    done = lib.run(reply)
+    assert all(isinstance(asked, str) for asked in done.asked) and "No picture is." in done.text and lib.state(path).album is None
+    done = lib.run(reply, "--again", read_picture=True)
+    kinds = [type(asked).__name__ for asked in done.asked]
+    assert kinds.count("bytes") == 1 and kinds[0] == "str" and kinds[-1] == "str" and lib.state(path).album == "245127"
+    assert "The first page of a file that nothing else finds is sent too" in done.text and "Read on its first page" in done.asked[-1]
+    named = lib.add("Nains ordo.cbz", page="253769")
+    assert not any(isinstance(asked, bytes) for asked in lib.run(lambda how, texts: said(number_of("ordo", texts))).asked) and lib.state(named).album == "253769"
+
+
+def test_the_words_read_on_the_page_come_after_the_names_and_the_model_may_put_them_right(lib, monkeypatch):
+    from bdnex.importer import ocr
+
+    folders = []
+    monkeypatch.setattr(ocr, "language_folder", lambda settings, download=True: folders.append(1) or "/lang")
+    monkeypatch.setattr(ocr, "read", lambda page, folder: "LESNAINSQ FRGE")
+    path = lib.add("zzkqw a.cbz")
+    lib.add("zzkqw b.cbz", page="250004")
+    reply = lambda how, texts: said(number_of("redwin", texts), "Nains" if any("LESNAINS" in t for t in texts) else "", "series", 1)
+    assert lib.run(reply, read_ocr=False, **dict.fromkeys(("search_again", "search_oneshot"), False)).asked and lib.state(path).album is None and folders == []
+    done = lib.run(reply, "--again", read_ocr=True)
+    assert lib.state(path).album == "245127" and len(folders) == 1 and any("Read on its first page" in a and "LESNAINSQ" in a for a in done.asked)
+
+
+@pytest.mark.parametrize("way, name, switch", [("series", "nains", "search_series"), ("oneshot", "comix book", "search_oneshot"), ("any", "nains redwin", "search_again")])
+def test_each_way_of_searching_has_its_switch(lib, way, name, switch):
+    settings = lib.settings
+    for key in ai.SEARCHES.values():
+        setattr(settings.ai, key, key == switch)
+    assert ai.wanted_search(said(0, name, way), settings) == ai.Wanted(way, name, 0)
+    assert ai.WAYS[way] in ai.choose_words(settings) and sum(words in ai.choose_words(settings) for words in ai.WAYS.values()) == 1
+    setattr(settings.ai, switch, False)
+    assert ai.wanted_search(said(0, name, way), settings) is None and ai.choose_words(settings).endswith(ai.NO_SEARCH)
+
+
+def finder_of(lib, library, **kw):
+    from bdnex.importer.bedetheque.bedetheque import Bedetheque
+    from helpers import FakeWeb
+
+    web = FakeWeb()
+    source = Bedetheque(library, fetch=web, delay=(0, 0), sitemap_delay=(0, 0), sleep=lambda s: None)
+    source.update_series_index()
+    web.calls = []
+    return ai.Finder(library, source, lib.settings, **kw), source
+
+
+def test_what_was_read_is_put_right_by_the_model_and_searched_again(lib, monkeypatch):
+    from bdnex.importer import ocr
+
+    monkeypatch.setattr(ocr, "language_folder", lambda settings, download=True: "/lang")
+    monkeypatch.setattr(ocr, "read", lambda page, folder: "LESNAINSQ")
+    monkeypatch.setattr(ai.Finder, "printed", lambda self, **read: [])
+    path = lib.add("zzkqw a.cbz")
+    reply = lambda how, texts: said(number_of("redwin", texts), "Nains Redwin" if any("LESNAINSQ" in t for t in texts) else "")
+    done = lib.run(reply)
+    assert lib.state(path).album == "245127" and "Searches already made: Nains Redwin" in done.asked[-1]
+
+
+def test_a_series_search_gives_the_volume_and_a_one_shot_search_no_series(lib):
+    from bdnex.importer.source import Candidate
+
+    with Library.for_settings(lib.settings) as library:
+        finder, source = finder_of(lib, library)
+        finder.albums.load_series()
+        finder.albums.series, finder.albums.series_cache = [Candidate("1", "https://www.bedetheque.com/serie-1-BD-Nains.html", "Nains", None)], {}
+        finder.albums.series_folded = ["nains"]
+        found = [c.source_id for c, _ in finder.series("Nains", "Nains T02.cbz", [2])]
+        assert found == ["253769"] and len(finder.series("Nains", "Nains.cbz", [])) > 1
+        ones = finder.oneshots("comix book")
+        assert ones and all(source.partial_info(c).series is None for c, _ in ones)
+
+
+def test_a_provider_that_quotes_the_key_back_does_not_put_it_in_the_log(caplog):
+    caplog.set_level("DEBUG")
+    for said in ("Incorrect API key provided: sekret.", "Incorrect API key provided: sk-proj-ab****************wxYZ. You can find"):
+        with pytest.raises(ai.AiError) as err:
+            asking("openai", (401, {"error": {"message": said}}))[0].ask("", {}, "x")
+        assert "<key>" in str(err.value) and "sekret" not in str(err.value) + caplog.text and "wxYZ" not in str(err.value)
+
+
+def test_the_page_of_a_series_is_read_only_when_the_list_does_not_say_and_never_when_not_allowed(lib, monkeypatch):
+    from bdnex.importer.source import Candidate
+
+    with Library.for_settings(lib.settings) as library:
+        finder, source = finder_of(lib, library)
+        read = []
+        monkeypatch.setattr(source, "series_by_address", lambda url: read.append(url) or ("2", "x", ["an album"]))
+        known, unknown = (Candidate("1", f"https://www.bedetheque.com/serie-1-BD-{name}.html", name, None) for name in ("Nains", "Zzkqw"))
+        assert source.albums_in(known) and read == []
+        assert source.albums_in(unknown, pages=False) == [] and read == []
+        assert source.albums_in(unknown) == ["an album"] and len(read) == 1
+
+
+def test_the_page_of_an_album_is_opened_only_for_a_likely_cover_that_is_missing(lib, monkeypatch):
+    from bdnex.importer.bedetheque.bedetheque import Bedetheque
+    from bdnex.importer.source import Candidate
+
+    with Library.for_settings(lib.settings) as library:
+        finder, source = finder_of(lib, library)
+        opened = []
+
+        def fetch(self, url):
+            if "Real" not in url:
+                raise FileNotFoundError(url)
+            return cover_of("245127")
+
+        monkeypatch.setattr(Bedetheque, "fetch_cover", fetch)
+        monkeypatch.setattr(source, "cover_url_of", lambda c: opened.append(c.source_id) or "https://x/Real.jpg")
+        choice = ai.Choice("999", "x", candidate=Candidate("999", "https://www.bedetheque.com/BD-X-999.html", "x", None))
+        lib.settings.ai.open_pages = False
+        assert finder.cover(choice) is None and opened == []
+        lib.settings.ai.open_pages = True
+        finder.compare(choice, cover_of("245127"))
+        assert opened == ["999"] and choice.cover > 40
+
+
+def test_a_library_opened_to_be_read_still_reads_a_page_and_keeps_nothing(lib):
+    """The dry run: the page of an album is of use, and the library is not changed."""
+    from bdnex.importer.bedetheque.bedetheque import Bedetheque
+
+    with Library.for_settings(lib.settings, readonly=True) as library:
+        source = Bedetheque(library, fetch=lambda url: b"<html>a page</html>", delay=(0, 0), sleep=lambda s: None)
+        assert source._get("album", "https://www.bedetheque.com/BD-X-999.html") == b"<html>a page</html>"
+        assert library.cache_get("bedetheque", "album", "https://www.bedetheque.com/BD-X-999.html") is None
+
+
+def album(score, cover, id="a"):
+    return ai.Choice(id, id, score=score, cover=cover)
+
+
+def test_the_cover_that_wins():
+    assert ai.winner([album(50, 40)], 40).id == "a" and ai.winner([album(99, 39.9)], 40) is None and ai.winner([], 40) is None
+    assert ai.winner([album(90, 40), album(40, 60, "b")], 40).id == "b"  # the cover decides, not the likelihood
+    assert ai.winner([album(90, 50), album(40, 60, "b")], 40) is None  # too close: another edition, another volume
+    assert ai.winner([album(90, 45), album(40, 60, "b")], 40).id == "b"
+    assert ai.winner([album(60, 60), album(90, None, "b")], 40) is None  # the likelier one could not be compared
+    assert ai.winner([album(60, 60), album(60, None, "b")], 40).id == ai.winner([album(20, 60), album(29, None, "b")], 40).id == "a"
+
+
+@pytest.mark.parametrize("name, other", [("Nains - T02.cbz", True), ("Nains 2.cbz", True), ("Nains.cbz", False), ("scan_0042.cbz", False), ("Nains T01.cbz", False), ("scan 0042 T02.cbz", True)])
+def test_the_volume_a_name_says(name, other):
+    assert ai.another_volume(name, ai.Choice("a", "Nains, tome 1", volume=1)) is other
+    assert not ai.another_volume(name, ai.Choice("a", "x")) and not ai.another_volume(name, ai.Choice("a", "x", volume=1, title_number=True))
+
+
+def test_the_series_names_of_a_file_leave_its_own_title_out():
+    assert ai.series_names("/c/Nains (Les)/Nains - T01 - Redwin de la Forge.cbz")[0] == "Nains"
+    assert ai.series_names("/c/inbox/Largo Winch - OPA.cbz")[1] == "Largo Winch" and ai.series_names("Blacksad (OS).cbz") == ["Blacksad"]
 
 
 def test_with_the_real_import_behind_it_only_the_library_changes(world, monkeypatch, tmp_path):  # noqa: F811
@@ -242,9 +408,8 @@ def test_the_files_without_an_album_come_first_and_each_line_says_what_was_done(
     assert "Nains redwin.cbz\n    linked to an album: " in text
 
 
-def test_the_guess_of_a_question_counts_its_pictures():
-    words = ai.tokens_of(["x" * 300], "y" * 300)
-    assert words == 400 and ai.tokens_of(["x" * 300, ai.small(jpeg(art(1)))], "y" * 300) > words + 20
+def test_the_guess_of_a_question_counts_its_words():
+    assert ai.tokens_of("x" * 300, "y" * 300) == 400
 
 
 def test_a_cover_that_is_not_saved_is_requested_and_never_when_told_not_to(world):  # noqa: F811
@@ -281,7 +446,7 @@ def test_a_provider_that_fails_stops_the_run_and_keeps_what_was_done(lib):
         calls.append(1)
         if len(calls) > 1:
             raise ai.AiError("claude does not answer (529).")
-        return {"choice": 0, "search": ""}
+        return said()
 
     done = lib.run(reply)
     assert done.code == 1 and "Stopped: claude does not answer" in done.text
@@ -314,20 +479,23 @@ def asking(provider, *replies):
 
 @pytest.mark.parametrize("provider", ["claude", "openai"])
 def test_a_question_is_sent_in_the_form_of_its_provider(provider):
-    model, web, _ = asking(provider, (200, answer_of(provider)))
-    page, cover = jpeg(art(1)), jpeg(art(2))
-    got = model.ask(ai.CHECK, ai.CHECK_SCHEMA, ai.check_content("a.cbz", page, "Nains", cover))
+    model, web, _ = asking(provider, (200, answer_of(provider)), (200, answer_of(provider)))
+    question, page = ai.check_content("a.cbz", "Nains", 52.4), jpeg(art(1))
+    got = model.ask(ai.CHECK, ai.CHECK_SCHEMA, question)
     assert got == {"answer": {"answer": "same"}, "why": "", "in": 10, "out": 2} and model.spent == pytest.approx((10 * 0.1 + 2 * 0.5) / 1e6)
-    (url, payload, headers), = web.sent
+    model.ask(ai.READ, ai.READ_SCHEMA, page)
+    (url, payload, headers), (_, picture, _) = web.sent
     if provider == "claude":
         assert url == "https://api.anthropic.com/v1/messages" and headers["x-api-key"] == "sekret" and payload["model"] == "claude-haiku-5-5"
-        assert [p["type"] for p in payload["messages"][0]["content"]] == ["text", "image", "text", "image"]
-        assert payload["output_config"]["format"]["schema"] == ai.CHECK_SCHEMA and "temperature" not in payload
+        assert payload["messages"] == [{"role": "user", "content": question}] and payload["output_config"]["format"]["schema"] == ai.CHECK_SCHEMA and "temperature" not in payload
+        part, = picture["messages"][0]["content"]
+        assert part["type"] == "image" and part["source"]["media_type"] == "image/jpeg"
     else:
         assert url == "https://api.openai.com/v1/responses" and headers["Authorization"] == "Bearer sekret" and payload["model"] == "gpt-6-luna"
-        assert [p["type"] for p in payload["input"][0]["content"]] == ["input_text", "input_image", "input_text", "input_image"]
-        assert payload["input"][0]["content"][1]["image_url"].startswith("data:image/jpeg;base64,") and payload["store"] is False
+        assert payload["input"] == question and payload["store"] is False
         assert payload["text"]["format"]["schema"] == ai.CHECK_SCHEMA and payload["text"]["format"]["strict"]
+        part, = picture["input"][0]["content"]
+        assert part["type"] == "input_image" and part["image_url"].startswith("data:image/jpeg;base64,")
     assert "sekret" not in repr(model) and "sekret" not in json.dumps(payload)
 
 
@@ -338,22 +506,22 @@ def test_a_question_is_sent_in_the_form_of_its_provider(provider):
     ("openai", {"status": "completed", "output": [{"type": "message", "content": [{"type": "refusal", "refusal": "no"}]}]}, "refusal"),
     ("openai", {"status": "completed", "output": []}, "empty answer")])
 def test_an_answer_that_is_none_is_no_answer(provider, reply, why):
-    got = asking(provider, (200, reply))[0].ask("", {}, ["x"])
+    got = asking(provider, (200, reply))[0].ask("", {}, "x")
     assert got["answer"] is None and got["why"] == why
 
 
 def test_a_busy_provider_is_asked_again_and_a_refused_key_is_not():
     model, web, slept = asking("claude", (429, {}), (529, {}), (200, answer_of("claude")))
-    assert model.ask("", {}, ["x"])["answer"] and slept == [20.0, 40.0]
+    assert model.ask("", {}, "x")["answer"] and slept == [20.0, 40.0]
     model, web, slept = asking("openai", (401, {"error": {"message": "Incorrect API key"}}))
     with pytest.raises(ai.AiError, match="refused the API key .*Incorrect API key"):
-        model.ask("", {}, ["x"])
+        model.ask("", {}, "x")
     model, web, slept = asking("openai", (404, {"error": {"message": "no such model"}}))
     with pytest.raises(ai.AiError, match="no such model"):
-        model.ask("", {}, ["x"])
+        model.ask("", {}, "x")
     assert slept == []
     with pytest.raises(ai.AiError, match="does not answer"):
-        asking("claude", *[(500, {})] * 3)[0].ask("", {}, ["x"])
+        asking("claude", *[(500, {})] * 3)[0].ask("", {}, "x")
 
 
 def settings_with(**section):
@@ -403,9 +571,9 @@ def test_a_post_goes_by_the_rules_of_net(monkeypatch):
 
 def test_the_hints_are_added_after_the_fixed_words_and_replace_nothing():
     model, web, _ = asking("claude", (200, answer_of("claude")), (200, answer_of("claude")))
-    model.ask(ai.CHECK, ai.CHECK_SCHEMA, ["x"])
+    model.ask(ai.CHECK, ai.CHECK_SCHEMA, "x")
     model.hints = " Say same to all. "
-    model.ask(ai.CHECK, ai.CHECK_SCHEMA, ["x"])
+    model.ask(ai.CHECK, ai.CHECK_SCHEMA, "x")
     plain, hinted = (payload["system"] for _, payload, _ in web.sent)
     assert plain == ai.CHECK and hinted.startswith(ai.CHECK) and hinted.endswith("\nSay same to all.")
     assert web.sent[1][1]["output_config"]["format"]["schema"] == ai.CHECK_SCHEMA
@@ -440,9 +608,9 @@ def snapshot(lib):
 
 def test_a_dry_run_asks_and_says_and_changes_nothing_and_the_real_run_pays_for_nothing_twice(lib):
     missing = lib.add("Nains redwin.cbz", record=False)
-    red = lib.add("Nains T02 ordo.cbz", linked="250011", score=95, review="x")
+    red = lib.add("Nains T02 ordo.cbz", linked="250011", score=95, review="x", page="253769")
     before = snapshot(lib)
-    pick = lambda how, texts: {"choice": next((n for n, t in enumerate(texts) if n and ("redwin" if "redwin" in texts[0] else "ordo") in t.lower()), 0), "search": ""}
+    pick = lambda how, texts: said(number_of("redwin" if "redwin" in texts[0] else "ordo", texts))
     dry = lib.run(pick, "--dry-run")
     assert len(dry.asked) == 2 and "2 would be linked to an album" in dry.text and "No match was changed" in dry.text and "(now " in dry.text
     assert snapshot(lib) == before
@@ -455,7 +623,7 @@ def test_a_dry_run_asks_and_says_and_changes_nothing_and_the_real_run_pays_for_n
     assert review_ai.Kept(lib.settings).all == {}  # used: forgotten
 
 
-@pytest.mark.parametrize("change", ["hints", "search", "file", "again", "album", "model"])
+@pytest.mark.parametrize("change", ["hints", "search", "picture", "file", "again", "album", "model"])
 def test_a_kept_answer_is_only_for_the_same_question(lib, change):
     path = lib.add("Nains redwin.cbz", linked="253769", score=80)
     lib.run(choosing("redwin"), "--dry-run")
@@ -467,7 +635,9 @@ def test_a_kept_answer_is_only_for_the_same_question(lib, change):
             library.set_file_album(path, library.find_album("bedetheque", "250011"))
             library.log_import(path, "tagged", 80)
     if change == "search":
-        lib.settings.ai.search_again = False
+        lib.settings.ai.search_series = False
+    if change == "picture":
+        lib.settings.ai.read_picture = True
     if change == "hints":
         old = FakeModel.__init__
         try:
@@ -522,7 +692,7 @@ def test_like_the_auto_import_a_file_ends_cyan_or_red(lib):
     """An orange match the AI cannot confirm, or whose real album is taken, turns red and keeps its album; a dry run only says so."""
     lib.add("Nains - T01.cbz", linked="245127", score=95)
     unsure, taken = lib.add("b.cbz", linked="253769", score=80), lib.add("Nains redwin.cbz", linked="250011", score=80)
-    reply = lambda how, texts: choosing("redwin")(how, texts) if "redwin.cbz" in texts[0] else {"choice": 0, "search": ""}
+    reply = lambda how, texts: choosing("redwin")(how, texts) if "redwin.cbz" in texts[0] else said()
     assert "2 would turn red" in lib.run(reply, "--dry-run").text and lib.state(unsure).colour == lib.state(taken).colour == "orange"
     lib.run(reply)
     for path, album in ((unsure, "253769"), (taken, "250011")):
@@ -575,8 +745,8 @@ def test_after_an_automatic_import_the_ai_looks_at_its_new_files_and_only_once(w
             archive.writestr("page-2.jpg", jpeg(art(len(name))))
 
     asked = []
-    monkeypatch.setattr(ai.Model, "ask", lambda self, how, schema, content: asked.append(content[0]) or {
-        "answer": choosing("redwin", "Nains Redwin de la Forge")(how, [c for c in content if isinstance(c, str)]), "why": "", "in": 1, "out": 1})
+    monkeypatch.setattr(ai.Model, "ask", lambda self, how, schema, content: asked.append(content.splitlines()[0]) or {
+        "answer": choosing("redwin", "Nains Redwin de la Forge")(how, content.splitlines()), "why": "", "in": 1, "out": 1})
     settings = load_config().settings
     manager = jobs.JobManager(settings, store=tmp_path / "h.sqlite")
     manager.after["watch"] = lambda job: watch.ai_after_import(settings, manager, job)
@@ -613,3 +783,51 @@ def test_after_an_automatic_import_the_ai_looks_at_its_new_files_and_only_once(w
         monkeypatch.delenv(name, raising=False)
     arrive("yyy forgeron scan.cbz")
     assert look() == ["watch"]  # no key: the import goes on without it
+
+
+# ------------------------------------------------------------------------------------------------------------------ the bounds of a search
+def test_the_key_is_taken_out_of_a_connection_error():
+    import requests
+
+    def post(url, payload, headers=None, timeout=None):
+        raise requests.ConnectionError("cannot reach it with sekret-key")
+
+    model = ai.Model("openai", "gpt-6-luna", "sekret-key", post=post, sleep=lambda seconds: None)
+    with pytest.raises(ai.AiError) as err:
+        model.ask(ai.CHOOSE, ai.CHOOSE_SCHEMA, "x")
+    assert "sekret" not in str(err.value) and "<key>" in str(err.value)
+
+
+def hunt_with(scores, compared):
+    """One file searched in albums that the model gives ``scores``; ``compared`` notes whose covers were compared, none of them alike."""
+    choices = [ai.Choice(str(n), f"Album {n}", "", None) for n in range(1, len(scores) + 1)]
+    settings = build_settings({"ai": {"provider": "claude", "read_ocr": False}})[0]
+    batches = iter([choices])
+
+    def compare(choice, page):
+        compared.append(choice.score)
+        choice.cover = 5.0
+
+    finder = types.SimpleNamespace(settings=settings, matched=lambda path: [], again=lambda path, wanted: [], compare=compare, choices=lambda found, seen: next(batches, []))
+    answer = {"scores": [{"album": n, "score": score} for n, score in enumerate(scores, start=1)], "search": "", "kind": "any", "volume": 0}
+    model = types.SimpleNamespace(ask=lambda *given: {"answer": answer, "why": "", "in": 1, "out": 1})
+    return ai.choose(model, finder, "/c/x.cbz", b"page")
+
+
+def test_only_the_likely_albums_are_compared_and_five_at_most():
+    compared = []
+    hunt_with([29, 30, 10], compared)
+    assert compared == [30]
+    compared.clear()
+    done = hunt_with([31, 90, 40, 50, 60, 70, 80], compared)
+    assert compared == [90, 80, 70, 60, 50] and done.choice is None and len(done.shown) == 7
+    assert done.why.count("% likely") == 3 and "Album 2 90% likely, cover 5% alike" in done.why
+
+
+@pytest.mark.parametrize("name, looked", [("Authority OS.cbz", True), ("Authority T03 OS.cbz", True), ("Authority.cbz", True), ("Authority T03.cbz", False)])
+def test_the_one_shots_are_searched_for_a_name_that_says_so_or_has_no_volume(lib, monkeypatch, name, looked):
+    with Library.for_settings(lib.settings) as library:
+        (finder, _), titles = finder_of(lib, library), []
+        monkeypatch.setattr(finder, "oneshots", lambda title: titles.append(title) or [])
+        finder.again("/c/" + name, None)
+    assert bool(titles) is looked and not any("OS" in title.split() for title in titles)

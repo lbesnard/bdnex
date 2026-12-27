@@ -822,14 +822,15 @@ const VIEWS = {
     const mine = ++drawToken;
     const data = await api("/api/settings");
     if (mine !== drawToken) return;
-    const edit = canChange(), sections = data.sections.map((section, n) => optionSection(section, n === 0));
+    const edit = canChange(), sections = data.sections.map((section, n) => optionSection(section, n === 0, null, data.ai));
     render(...header("Settings", edit ? `Your configuration file (${data.path}). A change is checked as a whole before it is written; secrets and folders are edited in the file.` : "Shown from your configuration file. Changes need `api.allow_changes`."), ...sections);
   } },
 };
 
-// one panel of the Settings page: its options, each with a control, and its own Save (the AI page shows the `ai` one too). `saved()`: after a real change
-function optionSection(section, open, saved) {
-  const edit = canChange();
+// one panel of the Settings page: its options, each with a control, and its own Save (the AI page shows the `ai` one too). `saved()`: after a real change;
+// `about`: what the server says of the AI, whose actions are a list of boxes, each with the words it sends
+function optionSection(section, open, saved, about) {
+  const edit = canChange(), actions = section.name === "ai" && about ? Object.fromEntries(about.actions.map(a => [a.key, a])) : {};
   // one control per option; `value()` is what it holds now, in the type the server wants
   const control = o => {
     let input, value;
@@ -854,7 +855,13 @@ function optionSection(section, open, saved) {
     } else {
       input = el("input", { type: "text", disabled: !editable, value: o.value ?? "" }); value = () => input.value === "" && o.nullable ? null : input.value;
     }
-    const shown = JSON.stringify(o.default);
+    const shown = JSON.stringify(o.default), action = actions[o.key];
+    if (action) {
+      const words = el("pre", { class: "log ai-words", hidden: true }, action.prompt);
+      const show = el("button", { type: "button", "aria-expanded": "false", onclick: () => { words.hidden = !words.hidden; show.textContent = words.hidden ? "Show prompt" : "Hide prompt"; show.setAttribute("aria-expanded", String(!words.hidden)); } }, "Show prompt");
+      return { action: true, key: o.key, value, changed: () => editable && value() !== o.value, wrap: el("div", { class: "opt" }, el("div", { class: "ai-action" },
+        el("label", { class: "tick" }, input, el("span", {}, " " + action.what.charAt(0).toUpperCase() + action.what.slice(1) + " ", el("small", { class: "hint" }, `${o.key}, ${o.default ? "on" : "off"} by default`))), show), words) };
+    }
     const wrap = el("div", { class: "opt" }, el("label", { class: "optname" }, el("code", {}, o.key), o.yours ? el("span", { class: "tag" }, "set by you") : null, o.restart ? el("span", { class: "tag warn" }, "restart") : null),
       o.kind === "bool" ? el("label", { class: "tick" }, input, " on") : input,
       el("small", { class: "hint" }, rich(o.help), shown !== undefined && shown !== "null" ? ` (default: ${shown.replace(/^"|"$/g, "")})` : ""));
@@ -874,7 +881,8 @@ function optionSection(section, open, saved) {
   };
   return el("details", { class: "panel optsec", open }, el("summary", {}, section.name === "ai" ? "AI: who is asked, and what it may do" : section.name),
     section.name === "ai" && location.hash.startsWith("#/settings") ? el("p", { class: "hint" }, "What it does, the words it is given and how to start it: the ", el("a", { href: "#/ai" }, "AI page"), ".") : null,
-    controls.map(c => c.wrap), out,
+    controls.filter(c => !c.action).map(c => c.wrap),
+    controls.some(c => c.action) ? [el("h3", {}, "What the AI may do"), el("p", { class: "hint" }, "Untick what you don't want. The prompt is what the AI is told before the names: it is fixed, except for the hints above, and it shows the saved settings."), ...controls.filter(c => c.action).map(c => c.wrap)] : null, out,
     edit && section.options.some(o => o.editable) ? el("div", { class: "row" }, el("button", { onclick: () => send(true) }, "Check the changes"), el("button", { class: "primary", onclick: () => send(false) }, "Save")) : null);
 }
 
@@ -912,29 +920,32 @@ async function drawAi() {
     const options = { query: splitTerms(search.value), kinds: chosen, again: again.checked, preview: count.box.checked, dry_run: dry.box.checked, apply: !!keep && keep.box.checked };
     const where = search.value.trim() ? `the files of “${search.value.trim()}”` : "your whole collection";
     if (options.apply) { if (!(await askYes(`Do what the dry run said, on ${where}? What it chose is linked in cyan.`, "Apply it"))) return; }
-    else if (!count.box.checked && !(await askYes(`Ask ${about.provider} about ${where}? File names, first pages and album covers are sent to it, and it costs up to $${on("ai.max_cost")}. ` +
+    else if (!count.box.checked && !(await askYes(`Ask ${about.provider} about ${where}? Names of files and albums are sent to it${on("ai.read_picture") ? ", and a small picture of the first page when nothing else finds the album" : ", no picture"}, and it costs up to $${on("ai.max_cost")}. ` +
       (dry.box.checked ? "No match is changed." : "What it finds is linked in cyan."), dry.box.checked ? "Start the dry run" : "Start for real", !dry.box.checked))) return;
     startJob("review-ai", options);
   } }, "Start");
   const refresh = () => { start.disabled = off || (!count.box.checked && ((!ready && !(keep && keep.box.checked)) || !canChange())); };
   for (const m of [count, dry, keep, real].filter(Boolean)) m.box.addEventListener("change", refresh);
   refresh();
-  render(...header("AI", "It looks at the covers for you: finds the album of the files that have none, and corrects the doubtful ones."),
+  render(...header("AI", "It searches for you: finds the album of the files that have none, and corrects the doubtful ones."),
     el("div", { class: "panel ai-about" }, el("p", { class: ready ? "" : "hint warn" }, el("b", {}, state)),
       on("ai.after_import") ? el("p", {}, el("b", {}, "It runs when you start it, and after each automatic import, "), "on the files that import brought and it was never asked about.") :
         el("p", {}, el("b", {}, "It runs only when you start it. "), "Tick ", el("code", {}, "ai.after_import"), " in the settings below to let it look at the new files after each automatic import."),
       el("p", {}, el("b", {}, "A file ends cyan or red, "), "as after an automatic import: cyan when it found or confirmed the album, red when it could not. Green is only yours. It never confirms or unlinks a file, never changes a comic, and never decides a duplicate."),
       el("p", {}, el("b", {}, "It never looks at "), "the files you confirmed, nor again at the ones it was already asked about.")),
+    el("div", { class: "panel ai-about" }, el("h2", {}, "How it looks for an album"),
+      el("p", {}, "It only uses Bédéthèque: it chooses among the albums of the list bdnex downloaded, and has no access to the web. It reads names, and bdnex compares the covers here, on your computer."),
+      el("ol", {}, el("li", {}, "The AI reads the name of the file and of the 10 likeliest albums, and says how likely each is, from 0 to 100."),
+        el("li", {}, "bdnex compares the covers of the likeliest ones with the first page of the file, one by one. A cover that agrees, clearly better than the others: the file is linked."),
+        el("li", {}, "Else the AI searches again, up to 30 albums in all: a simpler title, the series alone (then the volume in it), or the one-shots alone."),
+        el("li", {}, "When the names find nothing, bdnex tries to read the title on the first page (OCR, on your computer). Last, and only if you allow it, the AI looks at a small picture of that page to read it. No cover agrees in the end: the file is red, for you."))),
     el("div", { class: "panel ai-run" }, el("h2", {}, "Start a run"),
       el("h3", {}, "1 · Which files?"), el("div", { class: "row" }, search), kinds.map(k => k.row),
       el("label", { class: "tick ai-choice" }, again, " also the ones it was already asked about (they are paid for again)"),
       el("h3", {}, "2 · What should it do?"), count.row, dry.row, keep && keep.row, real.row,
       canChange() ? null : el("p", { class: "hint warn" }, rich("Read-only server: only counting. Set `api.allow_changes: true` for the rest.")),
       el("div", { class: "row" }, start)),
-    optionSection(section, !ready, () => setTimeout(() => location.hash.startsWith("#/ai") && drawAi(), 900)),
-    el("details", { class: "panel optsec ai-prompt" }, el("summary", {}, "The words it is given (the prompt)"),
-      el("p", { class: "hint" }, "Fixed, so that what you measured is what runs. Your own advice goes in ", el("code", {}, "ai.hints"), " above, and is added at the end. Whatever the words, it can only pick one of the albums it is shown or ask for another search."),
-      about.prompts.map(p => el("div", {}, el("h3", {}, p.when), el("pre", { class: "log" }, p.text)))));
+    optionSection(section, true, () => setTimeout(() => location.hash.startsWith("#/ai") && drawAi(), 900), about));
 }
 
 // ------------------------------------------------------------------ dialogs and jobs

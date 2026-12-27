@@ -104,7 +104,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ai", action="store_true",
                         help="ask the language model of the `ai` section of the configuration (Claude or OpenAI) about the files you have not "
                              "confirmed: it finds or corrects their album by looking at the covers, within what that section allows. What it links is cyan, "
-                             "for you to confirm; file names, first pages and covers are sent to the provider; -n says how many files and about what it costs")
+                             "for you to confirm; only names of files and albums are sent to the provider, no picture unless ai.read_picture is on; -n says how many files and about what it costs")
     parser.add_argument("--dry-run", action="store_true",
                         help="with --ai: ask the AI for real (it costs as much) and say what it would do with each file, but change no match; its answers are kept, "
                              "so the real run after it does what was shown and pays for nothing twice")

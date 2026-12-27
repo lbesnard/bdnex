@@ -217,7 +217,9 @@ def test_the_page_shows_the_words_the_ai_is_given_and_hints_of_several_lines_are
     from bdnex.importer import ai
 
     settings, web = env[0], client(env[0], allow_changes=True)
-    assert [p["text"] for p in web.get("/api/settings").json()["ai"]["prompts"]] == [ai.CHOOSE, ai.CHECK]
+    actions = {a["key"]: a["prompt"] for a in web.get("/api/settings").json()["ai"]["actions"]}
+    assert set(actions) == {f"ai.{key}" for key, _ in ai.ACTIONS} and actions["ai.find_missing"].startswith(ai.CHOOSE) and actions["ai.doubt_strong"] == ai.CHECK
+    assert actions["ai.read_picture"] == ai.READ and ai.WAYS["series"] in actions["ai.search_series"] and ai.WAYS["series"] in actions["ai.find_missing"]
     hints = 'An "Intégrale" is never # a volume.\nSecond: line'
     assert option(web, "ai.hints")["long"] is True
     for text in (hints, "one"):  # written, then written over
