@@ -139,3 +139,29 @@ def test_every_option_of_the_ai_is_told_in_plain_words_and_has_a_place(ai_page, 
     names = {f"ai.{name}" for name in type(demo.ai).model_fields}
     assert set(page.run("return Object.keys(AI_WORDS);")) == names
     assert sorted(page.run("return AI_FIRST.concat(AI_GROUPS.flatMap(g => g.keys));")) == sorted(names)
+
+
+@pytest.mark.parametrize("answer, album", [("Not this one", None), ("Link it", "245127")])
+def test_the_suggestion_of_the_ai_is_answered_on_the_card(show, demo, answer, album):  # noqa: F811
+    import shutil
+
+    from bdnex.importer import ai
+    from bdnex.library import Library
+
+    with Library.for_settings(demo) as lib:
+        path = lib.query(["series:nains"], files=True)[0]["path"]
+        file_id = lib.get_file(path)["id"]
+        lib.remove_attr("file", file_id, "checked")
+        lib.set_file_album(path, None)
+        lib.set_attr("file", file_id, ai.SUGGESTS, "95 24 https://www.bedetheque.com/BD-Nains-Tome-1-Redwin-de-la-Forge-245127.html")
+    kept = demo.cover_path / "ai" / "245127.jpg"  # (the cover is on the disk: nothing is asked of the site)
+    kept.parent.mkdir(parents=True)
+    shutil.copy(next(p for p in demo.cover_path.rglob("*") if p.is_file()), kept)
+    page = show(f"#/library?file={file_id}")
+    page.wait("document.querySelector('.ai-suggestion img')")
+    assert "The AI suggests Nains - T01 - Redwin de la Forge" in page.run("return document.querySelector('.ai-suggestion').textContent;")
+    page.run(button("document.querySelector('.ai-suggestion')", answer) + ".click();")
+    page.wait("!document.querySelector('.ai-suggestion')")
+    with Library.for_settings(demo, readonly=True) as lib:
+        now, marks = lib.file_by_id(file_id)["album_id"], lib.attrs_of("file", file_id)
+        assert (lib.get_album(now)["source_id"] if now else None) == album and ai.SUGGESTS not in marks and ("checked" in marks) is bool(album)

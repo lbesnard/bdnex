@@ -172,7 +172,7 @@ def test_it_searches_again_with_its_own_title_only_when_allowed(lib):
 def test_a_cover_that_does_not_agree_links_nothing_however_sure_the_model_is(lib):
     path = lib.add("Nains redwin.cbz", page="250011")
     done = lib.run(choosing("redwin"))
-    assert lib.state(path).album is None and "Redwin de la Forge 90% likely, cover" in done.text
+    assert lib.state(path).album is None and "Redwin de la Forge (90% likely, cover" in done.text
 
 
 def test_no_picture_is_sent_unless_allowed_and_only_as_a_last_resort(lib):
@@ -1037,3 +1037,107 @@ def test_the_estimate_is_near_what_the_measured_files_cost():
 
     model = SimpleNamespace(cost=lambda given, answered: (given * 0.10 + answered * 0.50) / 1e6)  # gpt-6-luna
     assert 0.10 < review_ai._estimate(model, [("a", "doubtful")] * 100, pictures=True) < 0.16  # measured: 0.13
+
+
+# ------------------------------------------------------------------------------------------------------------------ what it suggests
+def test_the_album_that_is_suggested():
+    def of(*albums):
+        found = ai.suggestion([{"id": id_, "score": score, "cover": cover} for id_, score, cover in albums], 40)
+        return found and found["id"]
+
+    assert of(("a", 90, 0)) == "a" and of(("a", 90, None)) == "a" and of(("a", 89, 39)) is None and of() is None
+    assert of(("a", 90, 0), ("b", 98, 0)) == "b" and of(("a", 98, 0), ("b", 10, 40)) == "b"  # the cover is more than the name
+    assert [ai.weak(*of_) for of_ in ((89, 49.9), (90, 40), (75, 50), (89, None))] == [True, False, False, True]
+
+
+@pytest.fixture
+def unlike(lib, monkeypatch):
+    """Its names are sure, and its cover does not agree."""
+    monkeypatch.setattr(ai, "alike", lambda page, cover: 24.0 if cover else None)
+    return lib
+
+
+SUGGESTED = "95 24 https://www.bedetheque.com/BD-"
+
+
+def sure(word):
+    def reply(how, texts):
+        at = number_of(word, texts)
+        got = said(at) if at else said(0)
+        for one in (got["scores"] if at else []):
+            one["score"] = 95 if one["album"] == at else 0
+        return got
+    return reply
+
+
+@pytest.mark.parametrize("before, album", [({}, None), ({"linked": "253769", "review": "its cover differs", "score": 95}, "253769"), ({"linked": "253769", "score": 80}, "253769")])
+def test_a_sure_name_with_another_cover_is_suggested_and_not_linked(unlike, before, album):
+    path = unlike.add("Nains redwin.cbz", **before)
+    done = unlike.run(sure("redwin"))
+    now = unlike.state(path)
+    assert (now.album, now.colour) == (album, "red") and now.marks[ai.SUGGESTS].startswith(SUGGESTED) and "245127" in now.marks[ai.SUGGESTS], done.text
+    assert ai.MATCHED not in now.marks and "1 left red, with a suggestion" in done.text and "95% likely, cover 24% alike" in done.text and "AI suggestion" in done.text
+
+
+def test_a_dry_run_only_says_it_and_its_answer_is_applied_for_free(unlike):
+    path = unlike.add("Nains redwin.cbz")
+    assert "1 would be left red, with a suggestion" in unlike.run(sure("redwin"), "--dry-run").text and ai.SUGGESTS not in unlike.state(path).marks
+    assert unlike.run(sure("redwin"), "--apply").asked == [] and ai.SUGGESTS in unlike.state(path).marks
+
+
+def test_the_album_it_has_already_or_one_that_has_a_file_is_not_suggested(unlike):
+    own = unlike.add("Nains redwin.cbz", linked="245127", review="its cover differs", score=80)
+    unlike.run(sure("redwin"))
+    assert ai.SUGGESTS not in unlike.state(own).marks
+    copy = unlike.add("Nains redwin 2.cbz")
+    unlike.run(sure("redwin"))
+    assert ai.SUGGESTS not in unlike.state(copy).marks
+
+
+def test_an_album_that_is_unsure_by_its_names_and_its_cover_is_suggested(lib, monkeypatch):
+    monkeypatch.setattr(ai, "alike", lambda page, cover: 45.0 if cover else None)
+    monkeypatch.setattr(ai, "winner", lambda shown, enough: next((c for c in shown if "redwin" in c.name.lower() and c.score), None))
+    path = lib.add("Nains redwin.cbz")
+
+    def seventy(how, texts):
+        got = sure("redwin")(how, texts)
+        for one in got["scores"]:
+            one["score"] = min(one["score"], 70)
+        return got
+
+    lib.run(seventy)
+    now = lib.state(path)
+    assert now.album is None and now.marks[ai.SUGGESTS].startswith("70 45 ")
+
+
+@pytest.mark.parametrize("answer", ["link", "confirm", "ask again"])
+def test_a_suggestion_goes_when_it_is_answered(unlike, answer):
+    path = unlike.add("Nains redwin.cbz")
+    unlike.run(sure("redwin"))
+    if answer == "ask again":
+        unlike.run(choosing(""), "--again")
+    else:
+        by_hand(unlike, path, "245127" if answer == "link" else None, mark="keep" if answer == "confirm" else "unlink")
+    assert ai.SUGGESTS not in unlike.state(path).marks
+
+
+def test_the_page_shows_the_suggestion_and_forgets_it(unlike):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from bdnex.api.app import create_app
+
+    path = unlike.add("Nains redwin.cbz")
+    unlike.run(sure("redwin"))
+    with Library.for_settings(unlike.settings) as library:
+        file_id = library.get_file(path)["id"]
+    web = TestClient(create_app(unlike.settings, allow_changes=True), base_url="http://127.0.0.1")
+    found = web.get(f"/api/browse/file/{file_id}").json()["suggestion"]
+    assert (found["id"], found["score"], found["cover"]) == ("245127", 95, 24) and "Redwin" in found["label"]
+    assert [i["file_id"] for i in web.get("/api/browse/files", params={"facet": "Other:AI suggestion"}).json()["items"]] == [file_id]
+    kept = unlike.settings.cover_path / "ai" / "245127.jpg"
+    assert web.get(f"/api/files/{file_id}/suggestion/cover").status_code == 200 and kept.is_file()
+    assert web.post(f"/api/files/{file_id}/suggestion/dismiss").status_code == 403  # (no header of the page)
+    assert web.post(f"/api/files/{file_id}/suggestion/dismiss", headers={"X-Requested-With": "bdnex"}).json() == {"dismissed": True}
+    assert web.get(f"/api/browse/file/{file_id}").json()["suggestion"] is None and web.get(f"/api/files/{file_id}/suggestion/cover").status_code == 404
+    assert unlike.state(path).album is None and ai.ASKED in unlike.state(path).marks  # (it is not asked again)

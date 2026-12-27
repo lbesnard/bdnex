@@ -22,6 +22,7 @@ OWN_FILES = {
     "config.py": (2, "the configuration file"),
     "api/auth.py": (1, "the login sessions"),
     "api/bdgest_api.py": (1, "a downloaded cover"),
+    "api/ai_api.py": (1, "the cover of an album the AI suggests"),
     "importer/covers.py": (8, "the cover cache"),
     "library/filecovers.py": (3, "the thumbnails of the files"),
     "library/thumbs.py": (2, "the small pictures of album covers"),

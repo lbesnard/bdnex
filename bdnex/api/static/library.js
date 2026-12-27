@@ -1224,7 +1224,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       catch (e) { detail.append(el("p", { class: "err" }, e.message)); return false; }
     };
     const allowed = canChange();
-    const factBox = el("div", {}), sameBox = el("div", { class: "same-album-box" }), editionBox = el("div", { class: "edition-box" });  // what the file says next to what the album says, and what it is linked to: they arrive a moment after the card
+    const hintBox = el("div", {}), factBox = el("div", {}), sameBox = el("div", { class: "same-album-box" }), editionBox = el("div", { class: "edition-box" });  // what the file says next to what the album says, and what it is linked to: they arrive a moment after the card
     // the album's cover is the original's; for a file that is another edition (its cover on disk), that edition's own cover is the one to compare with
     const albumFigure = el("figure", {});
     const showAlbum = info => {
@@ -1235,7 +1235,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     showAlbum(null);
     const showEditions = info => { fill(editionBox, editionRow(item, info, refreshEditions)); showAlbum(info); };
     const refreshEditions = () => { if (state.current === item) api(`/api/browse/file/${item.file_id}`).then(r => showEditions(r.editions)).catch(() => {}); };  // (after the choice is made)
-    api(`/api/browse/file/${item.file_id}`).then(d => { if (state.current === item) { fill(factBox, factsTable({ path: item.path, file: d.file, album: d.album || {} })); fill(sameBox, sameAlbumPanel(d.same_album)); showEditions(d.editions); } }).catch(() => {});
+    api(`/api/browse/file/${item.file_id}`).then(d => { if (state.current === item) { fill(hintBox, aiSuggestion(item.file_id, d.suggestion, async queued => { if (queued) { followOperation(queued, "Saving your answer"); hintBox.replaceChildren(); return; } await reloadAll(); drawDetail(); refreshBadge(); })); fill(factBox, factsTable({ path: item.path, file: d.file, album: d.album || {} })); fill(sameBox, sameAlbumPanel(d.same_album)); showEditions(d.editions); } }).catch(() => {});
     // Same album: every file of the album (this one marked, the main file first) and the version links, each a click away; "Open" goes to that file wherever it is
     const sameAlbumPanel = info => {
       if (!info || (info.files.length < 2 && !info.version_of && !info.versions.length)) return null;  // alone on its album, no version: nothing to say
@@ -1275,6 +1275,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         // the folder of the file is a link: the Library lists that folder, to see that every file in it is matched
         el("p", { class: "path" }, item.folder != null ? [el("a", { href: "#/library?folder=" + encodeURIComponent(item.folder), title: "Every file of this folder, in the Library" }, item.path.slice(0, item.path.length - item.name.length - 1) || "/"), "/" + item.name] : item.path),
         item.rating ? el("p", { class: "rating", title: ratingTip(item.rating, item.votes, item.weighted) }, ratingText(item.rating, item.votes, item.weighted)) : null,
+        hintBox,
         sameBox,
         editionBox,
         factBox,

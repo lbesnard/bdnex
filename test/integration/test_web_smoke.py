@@ -31,7 +31,7 @@ REFUSED = {
 }
 # answers that are not a failure: a picture a file does not have, a page nobody stored
 MAY_BE_404 = {
-    "/api/albums/{album_id}/editions/{edition_id}/cover", "/api/albums/{album_id}/cover", "/api/files/{file_id}/cover",
+    "/api/albums/{album_id}/editions/{edition_id}/cover", "/api/albums/{album_id}/cover", "/api/files/{file_id}/cover", "/api/files/{file_id}/suggestion/cover",
     "/api/people/{person_id}/author", "/api/people/{person_id}/author/series/{site_id}", "/api/dupes/group", "/api/files/{file_id}/komga",
 }
 

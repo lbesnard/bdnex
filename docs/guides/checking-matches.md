@@ -171,6 +171,10 @@ none and corrects the doubtful ones. It reads names; bdnex compares the covers i
 
 Only Bédéthèque is used: the model chooses among the albums of your album list and has no access to the web. A reprint with another cover stays for you.
 
+**A suggestion**: when an album is at least 90% likely by its names but its cover does not agree (a reprint, a scan with its spine), or the cover agrees and the names are not sure, nothing is linked. The file
+stays red and the album is suggested on its card, in the Library and on the Review page, with its cover: **Link it** links and confirms the file, **Not this one** forgets the suggestion. The Library's filter
+**AI suggestion** (*Other*) lists them. About half of them are right, so they are never linked by themselves: a red file with a link could be tagged or moved with the wrong album.
+
 **A file ends cyan or red, as after an automatic import**: cyan ("AI matched") when it found
 or confirmed the album, red when it could not (an orange match it cannot confirm turns red). Only you make a file green.
 

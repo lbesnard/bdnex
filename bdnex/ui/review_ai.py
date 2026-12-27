@@ -152,7 +152,7 @@ def _ask(model: ai.Model, finder: ai.Finder, path: str, link: str, row: dict) ->
     decision = ai.choose(model, finder, path, page)
     chosen = decision.choice
     return {"why": decision.why, "choice": chosen and _seen(chosen), "before": album and album["source_id"], "searches": decision.searches, "read": decision.read,
-            "albums": [_seen(c) for c in sorted(decision.shown, key=lambda c: (c is not chosen, -c.score))[:ai_history.ALBUMS]], "looked_at": len(decision.shown)}
+            "albums": [_seen(c) for c in sorted(decision.shown, key=lambda c: (c is not chosen, (c.cover or 0) < settings.match.cover_vote_import_min, -c.score))[:ai_history.ALBUMS]], "looked_at": len(decision.shown)}
 
 
 def _seen(choice: ai.Choice) -> dict:
@@ -165,7 +165,13 @@ def _short(path: str) -> str:
     return os.path.join(os.path.basename(os.path.dirname(path)), os.path.basename(path))
 
 
-def _apply(library, source, path: str, link: str, row: dict, answer: dict, name: str, taken: dict | None) -> tuple[str, str]:
+def _has_a_file(library, source, source_id: str, path: str) -> bool:
+    """Whether the album has another file than ``path``: a duplicate is yours to decide."""
+    known = library.find_album(source.name, source_id)
+    return known is not None and any(f["path"] != os.path.abspath(path) for f in library.files_for_album(known))
+
+
+def _apply(library, source, path: str, link: str, row: dict, answer: dict, name: str, taken: dict | None, enough: float) -> tuple[str, str]:
     """Do what the answer says: ``(outcome, what to say)``. ``taken``: a dry run, which only says it (and the albums it gave so far, ``{source id: file}``)."""
     from bdnex.ui.verdicts import rematch
 
@@ -179,7 +185,11 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
         if not dry:
             library.flag_review(path, f"the AI ({name}) says it is another album")
         return "doubted", f"does not look like {label(album)}"
-    choice = answer["choice"]
+    choice, why = answer["choice"], answer["why"]
+    if choice and ai.weak(choice["score"], choice["cover"]) and not (album is not None and album["source_id"] == choice["id"]):
+        choice, why, hint = None, "neither its names nor its cover is sure", choice
+    else:
+        hint = None if choice else ai.suggestion(answer.get("albums") or [], enough)
 
     def unsure(outcome: str, why: str) -> tuple[str, str]:
         if link != "medium match":
@@ -187,8 +197,18 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
         if not dry:
             library.flag_review(path, f"the AI ({name}) did not confirm this album: {why}"[:300])
         return "doubted", f"{label(album)} is not confirmed: {why}"
+    if not dry and (row_now := library.get_file(path)):
+        library.remove_attr("file", row_now["id"], ai.SUGGESTS)  # (of an earlier run)
     if choice is None:
-        return unsure("left", answer["why"])
+        if hint and not (album is not None and album["source_id"] == hint["id"]) and not _has_a_file(library, source, hint["id"], path):
+            said = f"{hint['name']} ({hint['score']}% likely, cover " + ("not compared)" if hint["cover"] is None else f"{hint['cover']}% alike)")
+            value = f"{hint['score']} {'-' if hint['cover'] is None else hint['cover']} {hint['url']}"
+            if len(value) <= 200:
+                if not dry:
+                    unsure("suggested", why)  # (an orange match turns red)
+                    _mark(library, path, ai.SUGGESTS, value)
+                return "suggested", said
+        return unsure("left", why)
     likely = f" ({choice['score']}% likely, cover {choice['cover']}% alike)"
     chosen = library.find_album(source.name, choice["id"])
     if album is not None and chosen == row["album_id"]:
@@ -197,7 +217,7 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
                 library.clear_review(path)
                 _mark(library, path, ai.MATCHED, name)
         return "kept", label(album) + likely
-    if chosen is not None and any(f["path"] != os.path.abspath(path) for f in library.files_for_album(chosen)):
+    if _has_a_file(library, source, choice["id"], path):
         return unsure("duplicate", f"{label(library.get_album(chosen))} already has a file: link it yourself if it is another copy")
     before = f" (now {label(album)})" if album is not None else ""
     if dry:
@@ -220,6 +240,7 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
 OUTCOMES = (  # (name, colour, what was done, what a dry run says)
     ("linked", "good", "linked to an album", "would be linked to an album"), ("kept", "good", "kept on their album", "would be kept on their album"),
     ("doubted", "bad", "turned red", "would turn red"), ("fine", "note", "cyan and look right", "cyan and look right"),
+    ("suggested", "warn", "left red, with a suggestion", "would be left red, with a suggestion"),
     ("left", "warn", "left as they were", "would be left as they are"), ("duplicate", "warn", "left: the album has another file", "would be left: the album has another file"),
     ("refused", "warn", "could not be linked", "could not be linked"), ("unread", "warn", "could not be looked at", "could not be looked at"))
 
@@ -301,7 +322,7 @@ def run_ai(args, settings, out=sys.stdout, model=None) -> int:
                     answer = _ask(model, finder, path, link, row)
                     if dry and not answer.get("unread"):
                         kept.add(path, questions[path], answer)
-                outcome, said = _apply(library, source, path, link, row, answer, model.name, taken)
+                outcome, said = _apply(library, source, path, link, row, answer, model.name, taken, settings.match.cover_vote_import_min)
                 count[outcome] += 1
                 if not dry:
                     used.append(path)
@@ -323,6 +344,8 @@ def run_ai(args, settings, out=sys.stdout, model=None) -> int:
     print(f"\n{'Dry run' if dry else 'Done'}: {summary}. ${model.spent:.2f} spent."
           + (" No match was changed. The answers are kept: `bdnex review --ai --apply` (or the AI page) does this, without asking or paying again." if dry else
              " What it linked is cyan: confirm it on the Library page." if count["linked"] or count["kept"] else ""), file=out)
+    if count["suggested"] and not dry:
+        print("The suggestions wait for you on the file's card: in the Library, the filter Other: AI suggestion.", file=out)
     if stopped:
         print(stopped, file=out)
     return 1 if stopped.startswith("Stopped:") else 0

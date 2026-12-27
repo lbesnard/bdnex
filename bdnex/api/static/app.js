@@ -172,6 +172,26 @@ function formatBadge(format) {
   return el("span", { class: "fmt fmt-" + css, title: hint }, el("span", { "aria-hidden": "true" }, glyph), " " + kind.toUpperCase());
 }
 
+// what the AI suggests for a file it linked to nothing: its cover, and your answer (the file's card in the Library, and the Review page). `done(queued)`: after the answer
+function aiSuggestion(fileId, s, done) {
+  if (!s) return null;
+  const problem = el("p", { class: "err" });
+  const answer = (path, body) => async () => {
+    try {
+      const got = await api(path, { method: "POST", body });
+      if (got.linked === 0 && !got.queued) { problem.textContent = got.messages.join("; ") || "It was not linked."; return false; }
+      await done(got.queued);
+    } catch (e) { problem.textContent = e.message; return false; }
+  };
+  return el("div", { class: "ai-suggestion" }, el("figure", {}, cover(`/api/files/${fileId}/suggestion/cover`, "?")),
+    el("div", {}, el("p", {}, "✦ The AI suggests ", el("strong", {}, s.label), ". ", el("span", { class: "hint" }, `${s.score}% likely by its name, ` + (s.cover == null ? "cover not compared" : `cover ${s.cover}% alike`))),
+      el("p", { class: "hint" }, "Not linked: compare the two covers. A reprint can have another one."),
+      el("div", { class: "row" },
+        el("button", { class: "primary", disabled: !canChange(), title: "Link the file to this album: it is confirmed (green)", onclick: answer("/api/browse/link/apply", { source: "bedetheque", links: [{ file_id: fileId, target: s.url }], fetch: true }) }, "Link it"),
+        el("button", { disabled: !canChange(), title: "It is not this album: forget the suggestion. The file stays as it is", onclick: answer(`/api/files/${fileId}/suggestion/dismiss`, {}) }, "Not this one"),
+        safeUrl(s.url) ? el("a", { class: "btn", href: safeUrl(s.url), target: "_blank", rel: "noopener noreferrer" }, "Its page ↗") : null), problem));
+}
+
 function cover(path, fallbackText) {
   const box = el("div", { class: "cover" });
   const img = el("img", { alt: "", loading: "lazy" });
@@ -486,6 +506,11 @@ const VIEWS = {
       const card = el("div", { class: "panel r-card" });
       const ask = which => () => { asked = { item, card }; return dialogs[which]([item.file_id]); };
       const editionBox = el("div", { class: "edition-box" });
+      const hintBox = el("div", {});
+      api(`/api/browse/file/${item.file_id}`).then(d => fill(hintBox, aiSuggestion(item.file_id, d.suggestion, queued => {
+        if (queued) { follow(queued, "Saving your answer"); hintBox.replaceChildren(); return; }
+        asked = { item, card }; hintBox.replaceChildren(); return settled();
+      }))).catch(() => {});
       api(`/api/browse/file/${item.file_id}`).then(d => fill(editionBox, editionRow({ file_id: item.file_id, album_id: item.album.id }, d.editions, () => { asked = { item, card }; settled(); }))).catch(() => {});
       const answer = async action => {
         try { await api(`/api/review/${item.file_id}`, { method: "POST", body: { action } }); card.remove(); refreshBadge(); }
@@ -498,6 +523,7 @@ const VIEWS = {
           zoom(el("figure", {}, cover(`/api/files/${item.file_id}/cover`, "file"), el("figcaption", {}, "the file"))),
           zoom(el("figure", {}, cover(item.album.has_cover ? `/api/albums/${item.album.id}/cover` : null, "?"), el("figcaption", {}, item.album.has_cover ? "the album on the site" : "cover not downloaded yet")))),
         el("div", { class: "r-text" }, el("h3", {}, label(item.album)), el("p", { class: "warn" }, item.reason),
+          hintBox,
           factsTable(item),
           el("p", { class: "path" }, item.path),
           editionBox,
@@ -1040,7 +1066,7 @@ async function drawAi() {
   recount();
   render(...header("AI", "It looks for the album of the files bdnex could not match, or is not sure of. You check what it found."),
     el("div", { class: "panel ai-about" }, el("p", { class: ready ? "" : "hint warn" }, el("b", {}, state)),
-      el("ul", {}, el("li", {}, el("b", {}, "Cyan"), ": it found the album. Please confirm it."), el("li", {}, el("b", {}, "Red"), ": it is not sure. Choose the album yourself."),
+      el("ul", {}, el("li", {}, el("b", {}, "Cyan"), ": it found the album. Please confirm it."), el("li", {}, el("b", {}, "Red"), ": it is not sure. Choose the album yourself, or answer its ", el("a", { href: "#/library?facet=" + encodeURIComponent("Other:AI suggestion") }, "suggestion"), " when it has one."),
         el("li", {}, "It never touches the files you confirmed (green), and never changes the comic files themselves."))),
     ready ? null : settingsPanel,
     el("div", { class: "ai-when" }, newFiles, libraryFiles),

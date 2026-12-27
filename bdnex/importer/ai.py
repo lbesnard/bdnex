@@ -28,6 +28,7 @@ from bdnex import net
 
 logger = logging.getLogger(__name__)
 
+SUGGESTS = "ai_suggests"  # the mark of a file it linked to nothing, with the likeliest album: "SCORE COVER ADDRESS" (it goes when the file gets an album, or when you confirm it)
 MATCHED, ASKED = "ai_matched", "ai_asked"  # the marks of a file: the model that chose its album; the model that was asked (so that it is not paid for twice)
 ACTIONS = (  # (the switch in the `ai` section, what it lets the model do)
     ("find_missing", "find the album of a file that has none"),
@@ -57,6 +58,7 @@ WIDTH = 800  # pixels of the page that is sent to be read: a volume number is lo
 LIKELY, COMPARED = 30, 5  # the albums whose cover is compared with the file's: from this score, and at most so many a question
 SURE, SURE_COVER = 90, 30.0  # an album the model is this sure of needs a cover only this alike (`match.cover_vote_import_min`, 40, for the others). Measured on 300 confirmed files: the right
 # cover is between 30 and 40 for one in ten, and no cover of another volume (143) or of another series (179) was above 27
+WEAK_COVER = 50.0  # under SURE by its names *and* under this by its cover: suggested, not linked (another collection of the same book has nearly the same cover)
 MAX_TOKENS = 4000  # of an answer, its thinking included
 GUESSED_OUTPUT = 400  # tokens of an answer, for the estimates
 TIMEOUT = 120
@@ -74,6 +76,7 @@ likeliest with the first page of the file, and links the file only when a cover 
 In "scores", give each album a score from 0 to 100: how likely it is that the file is this album, from the series, the volume number, the title, the authors and the \
 year. 30 or more means that its cover is worth comparing. The name of a file may also hold a publisher, a scanner's name or an abbreviation of the series.
 Albums already compared are listed with how alike the covers are, from 0 to 100: the right album is most often above 40, another one near 0.
+The edition of a book in another language than the file's name is another album: under 30, and search again for the one in the language of the name.
 Judge only the albums you are shown: never name one from memory or from another site."""
 
 SEARCH = """When no album is likely, or the covers did not agree, have the Bédéthèque list searched again: the words in "search", the way in "kind". Do not repeat a \
@@ -572,6 +575,18 @@ def winner(shown: list[Choice], enough: float) -> Optional[Choice]:
     if not ranked or ranked[0].cover < enough or (len(ranked) > 1 and ranked[0].cover - ranked[1].cover < LEAD):
         return None
     return None if any(c.cover is None and c.score >= LIKELY and c.score > ranked[0].score for c in shown) else ranked[0]
+
+
+def weak(score: int, cover: Optional[float]) -> bool:
+    """The album won by its cover, but neither its names nor its cover is sure."""
+    return score < SURE and (cover or 0.0) < WEAK_COVER
+
+
+def suggestion(albums: list[dict], enough: float) -> Optional[dict]:
+    """The album to suggest for a file that none was linked to, of the ones looked at (``{"score", "cover", ...}``): sure by its names though its cover does not agree (a reprint, a
+    scan with its spine), or by its cover though something else spoke against it. Never linked by itself: of ten such albums, about half are the right one."""
+    likely = [a for a in albums if a["score"] >= SURE or (a["cover"] or 0.0) >= enough]
+    return max(likely, key=lambda a: ((a["cover"] or 0.0) >= enough, a["score"], a["cover"] or 0.0)) if likely else None
 
 
 def read_picture(model: Model, page: bytes) -> dict:

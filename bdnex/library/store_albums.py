@@ -600,6 +600,7 @@ class AlbumsStore:
                 f"ON CONFLICT({column}, key) DO UPDATE SET value = excluded.value", (target_id, name, value))
             if kind == "file" and name == "checked" and value != "unlink":  # you looked at it: it no longer waits for a review
                 self.conn.execute("UPDATE files SET review = NULL WHERE id = ?", (target_id,))
+                self.conn.execute("DELETE FROM file_attrs WHERE file_id = ? AND key = 'ai_suggests'", (target_id,))  # (nor for an answer to what the AI suggests)
 
     def remove_attr(self, kind: str, target_id: int, name: str) -> bool:
         table, column = self._attr_table(kind)
