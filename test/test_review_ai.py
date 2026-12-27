@@ -1000,3 +1000,40 @@ def test_the_one_shots_are_searched_for_a_name_that_says_so_or_has_no_volume(lib
         monkeypatch.setattr(finder, "oneshots", lambda title: titles.append(title) or [])
         finder.again("/c/" + name, None)
     assert bool(titles) is looked and not any("OS" in title.split() for title in titles)
+
+
+def counted(lib, *terms, **options):
+    from bdnex.ui import review_ai
+
+    with Library.for_settings(lib.settings, readonly=True) as library:
+        return review_ai.count(library, lib.settings, list(terms), **options)
+
+
+def test_the_page_counts_what_a_run_would_look_at(lib):
+    lib.settings.ai.provider = "openai"
+    lib.add("Nains redwin.cbz")
+    lib.add("Nains autre.cbz", linked="245127", review="doubtful")
+    lib.add("Nains vu.cbz", linked="245127", score=95, checked="keep")  # yours: never counted
+    found = counted(lib)
+    assert {kind: of["files"] for kind, of in found.items()} == {"none": 1, "red": 1, "orange": 0}  # (cyan is off)
+    assert found["none"]["cost"] > 0 and found["orange"]["cost"] == 0 and counted(lib, "path:autre")["none"]["files"] == 0
+    lib.settings.ai.provider = "none"
+    assert counted(lib)["none"] == {"files": 1, "answered": 0, "cost": None}
+
+
+def test_the_answers_of_a_dry_run_are_counted_as_paid(lib):
+    lib.settings.ai.provider = "claude"
+    lib.add("Nains redwin.cbz")
+    lib.run(choosing("redwin"), "--dry-run")
+    assert counted(lib)["none"] == {"files": 1, "answered": 1, "cost": 0.0}
+    again = counted(lib, again=True)["none"]
+    assert again["answered"] == 0 and again["cost"] > 0
+
+
+def test_the_estimate_is_near_what_the_measured_files_cost():
+    from types import SimpleNamespace
+
+    from bdnex.ui import review_ai
+
+    model = SimpleNamespace(cost=lambda given, answered: (given * 0.10 + answered * 0.50) / 1e6)  # gpt-6-luna
+    assert 0.10 < review_ai._estimate(model, [("a", "doubtful")] * 100, pictures=True) < 0.16  # measured: 0.13
