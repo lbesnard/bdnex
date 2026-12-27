@@ -634,9 +634,11 @@ def red(work: Path, name: str, max_cost: float, wanted: tuple[int, int], folder:
                 print(f"Stopped: {err}", file=sys.stderr)
                 break
             shown = sorted(decision.shown, key=lambda c: (c is not decision.choice, -c.score))
-            rows.append({**row, "proposed": _seen(decision.choice) if decision.choice else None, "why": decision.why, "read": decision.read, "searches": decision.searches,
-                         "albums": [_seen(c) for c in shown[:5]], "looked_at": len(shown)})
-            print(f"[{number}/{len(files)}] {row['file']}\n    " + (f"{decision.choice.name}, {decision.choice.score}% likely, cover {decision.choice.cover:.0f}%" if decision.choice else decision.why), flush=True)
+            seen, chosen = [_seen(c) for c in shown], _seen(decision.choice) if decision.choice else None
+            hint = chosen if chosen and ai.weak(chosen["likely"], chosen["cover"]) else None if chosen else ai.suggestion([{**a, "score": a["likely"]} for a in seen], settings.match.cover_vote_import_min)
+            rows.append({**row, "proposed": None if hint else chosen, "suggested": hint, "why": decision.why, "read": decision.read, "searches": decision.searches,
+                         "albums": seen[:5], "looked_at": len(shown)})
+            print(f"[{number}/{len(files)}] {row['file']}\n    " + (f"{decision.choice.name}, {decision.choice.score}% likely, cover {decision.choice.cover:.0f}%" if decision.choice and not hint else f"suggested: {hint['album']}, {hint['likely']}% likely, cover {hint['cover']}%" if hint else decision.why), flush=True)
     if not rows:
         return
     previous = sorted(work.glob("red-run-*.json"), key=lambda p: int(p.stem.rsplit("-", 1)[1]))
@@ -644,7 +646,7 @@ def red(work: Path, name: str, max_cost: float, wanted: tuple[int, int], folder:
     text = red_table(rows, _read(previous[-1])["files"] if previous else [], number)
     write_checked(work / f"red-run-{number}.json", json.dumps({"model": model.name, "prompts": {"choose": ai.choose_words(settings), "read": ai.READ}, "files": rows}, ensure_ascii=False, indent=1))
     out = write_checked(work / f"red-run-{number}.md", text)
-    print(f"\n{sum(bool(r['proposed']) for r in rows)} of {len(rows)} have a proposal. {asked.paid} questions paid (${asked.spent:.3f}), {asked.free} answered before. To judge: {out}")
+    print(f"\n{sum(bool(r['proposed']) for r in rows)} of {len(rows)} have a proposal, {sum(bool(r['suggested']) for r in rows)} a suggestion. {asked.paid} questions paid (${asked.spent:.3f}), {asked.free} answered before. To judge: {out}")
 
 
 def _seen(choice: ai.Choice) -> dict:
@@ -671,7 +673,7 @@ def red_table(rows: list, before: list, number: int) -> str:
             new = (r["proposed"] or {}).get("id")
             change = "" if r["file"] not in old or old[r["file"]] == new else "new" if not old[r["file"]] else "lost" if not new else "another album"
             others = "; ".join(f"{link(a)} ({scores(a)})" for a in r["albums"] if a["id"] != new and a["likely"])
-            lines.append(f"| {at} | {cell(r['file'])} | {link(r['before']) or 'none'} | {link(r['proposed']) or 'none'} | {scores(r['proposed']) if r['proposed'] else ''} | {others or cell('' if new else r['why'])} | {change} |")
+            lines.append(f"| {at} | {cell(r['file'])} | {link(r['before']) or 'none'} | {link(r['proposed']) or ('suggested: ' + link(r['suggested']) if r.get('suggested') else 'none')} | {scores(r['proposed']) if r['proposed'] else ''} | {others or cell('' if new else r['why'])} | {change} |")
         lines.append("")
     return "\n".join(lines)
 

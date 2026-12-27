@@ -527,7 +527,9 @@ def router(ctx: Context) -> APIRouter:
         shown = details_of(file, album)
         if shown["album"]:
             shown["album"]["weighted"] = ratings.weighted(album.get("rating"), ratings.votes_of(album), ratings.library_mean(lib.conn))
-        return {**shown, "favorite": file_id in browse.favorite_ids(lib, [file_id]), "read": komga_api.read_states(settings, lib).get(file_id), "same_album": twins.same_album(lib, file),  # (its album's other files and version links, to go there)
+        from bdnex.api.ai_api import suggestion_of
+
+        return {**shown, "suggestion": suggestion_of(settings, lib, file_id), "favorite": file_id in browse.favorite_ids(lib, [file_id]), "read": komga_api.read_states(settings, lib).get(file_id), "same_album": twins.same_album(lib, file),  # (its album's other files and version links, to go there)
                 "editions": {"count": len(options), "chosen": editions.name(chosen) if chosen else None, "chosen_id": str(chosen["id"]) if chosen else None,
                              "chosen_cover": bool(chosen and album and editions.cover_file(settings, album, chosen))}}  # (the card shows that edition's cover once it is on disk)
 

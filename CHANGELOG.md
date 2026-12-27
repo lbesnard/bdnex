@@ -31,6 +31,8 @@ One interface: the web page. The command line stays the core, and the page runs 
   (confirmed, given another album, unlinked). It is noted in a small file beside the library (`<library>.ai-history.sqlite`), not in the library itself.
 - **The AI page is clearer**: two cards say when it works, **New files, automatically** (a switch) and **Files already in your library, now** (once, then it stops), with the number of files
   and about what they cost before you start. The settings hold for both, in plain words, and a run does not start while a change of them is not saved. The estimated cost is nearer the real one (it was about half).
+- **The AI suggests an album when it is not sure enough to link it** (sure by its names, with another cover; or the reverse). The file stays red, and its card shows the suggested cover with **Link it** and
+  **Not this one**; the Library's filter **AI suggestion** (*Other*) lists them. The answers of a dry run made before give their suggestions too. An edition in another language than the file's name is not chosen any more.
 - **Which duplicate to keep is now a score out of 100** (the Duplicates page, and the question of `import` and `move`): sharpness 50 points, format 20, size 15, pages 15.
   The size counted for nothing before, one page more beat a far sharper file, and a CBZ always beat a bigger CBR. Now a clearly sharper file wins, a CBZ or CBR beats
   a PDF of about the same sharpness however big it is, and between a CBZ and a CBR the bigger one wins. A damaged file, or one that clearly lacks pages, is never suggested.
