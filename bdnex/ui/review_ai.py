@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 SWITCH = {"no album": "find_missing", "doubtful": "change_doubtful", "medium match": "check_medium", "auto matched": "doubt_strong"}  # link -> the action it needs
 KINDS = {"none": "no album", "red": "doubtful", "orange": "medium match", "cyan": "auto matched"}  # `--only`
 TOKENS = {"choose": 3000, "check": 500, "picture": 2500}  # about what a question is, for the preview (which reads no file): a file often needs a second question
+OFTEN = 1.8  # ... so a file costs this many times its first question: measured on 60 red files ($0.13 for 100 with gpt-6-luna and `read_picture`, where one question each would be $0.075)
 
 
 def files_to_ask(library, settings, terms: list[str], again: bool = False, only: list[str] = ()) -> list[tuple[str, str]]:
@@ -51,7 +52,34 @@ def files_to_ask(library, settings, terms: list[str], again: bool = False, only:
 
 def _estimate(model: ai.Model, files: list[tuple[str, str]], pictures: bool = False) -> float:
     choose = TOKENS["choose"] + (TOKENS["picture"] if pictures else 0)
-    return sum(model.cost(TOKENS["check"] if link == "auto matched" else choose, ai.GUESSED_OUTPUT) for _, link in files)
+    return sum(model.cost(TOKENS["check"], ai.GUESSED_OUTPUT) if link == "auto matched" else OFTEN * model.cost(choose, ai.GUESSED_OUTPUT) for _, link in files)
+
+
+def price_of_a_hundred(settings) -> float | None:
+    """About what 100 files cost, in dollars (``None``: no provider is chosen)."""
+    try:
+        return _estimate(ai.model_for(settings, need_key=False), [("", "no album")] * 100, settings.ai.read_picture)
+    except ai.AiError:
+        return None
+
+
+def count(library, settings, terms: list[str], again: bool = False) -> dict[str, dict]:
+    """What a run on ``terms`` would look at, for the page: ``{kind: {"files", "answered", "cost"}}`` of the kinds the switches allow. ``answered``: by a dry run, so not paid for
+    again; ``cost``: about what the others cost, in dollars (``None``: no provider is chosen). Nothing is sent and no comic is opened."""
+    try:
+        model = ai.model_for(settings, need_key=False)
+    except ai.AiError:
+        model = None
+    kept, kinds = Kept(settings), {link: kind for kind, link in KINDS.items()}
+    counts = {kind: {"files": 0, "answered": 0, "cost": 0.0 if model else None} for kind, link in KINDS.items() if getattr(settings.ai, SWITCH[link])}
+    for path, link in files_to_ask(library, settings, terms, again):
+        of = counts[kinds[link]]
+        of["files"] += 1
+        if model and not again and path in kept.all and kept.get(path, Kept.question(model, settings, path, link, library.get_file(path) or {})) is not None:
+            of["answered"] += 1
+        elif model:
+            of["cost"] += _estimate(model, [(path, link)], settings.ai.read_picture)
+    return counts
 
 
 def _mark(library, path: str, key: str, value: str) -> None:

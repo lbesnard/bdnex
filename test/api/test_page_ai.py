@@ -1,4 +1,4 @@
-"""The AI page: the settings that are saved and used by every run, apart from what is chosen for one check."""
+"""The AI page: the new files (a switch), the files that are there (counted, then one run), and the settings that hold for both."""
 
 import pytest
 
@@ -8,8 +8,16 @@ from api.page import demo, show  # noqa: E402,F401
 from browser import browse  # noqa: E402,F401
 
 TEXT = "document.querySelector('#view').textContent"
-BOX = "((key) => [...document.querySelectorAll('.ai-settings .opt')].find(o => [...o.querySelectorAll('code, small')].some(c => c.textContent.includes(key))).querySelector('input, select'))"
-RUN = "document.querySelector('.ai-run')"
+RUN, AUTO, SETTINGS = (f"document.querySelector('.{name}')" for name in ("ai-run", "ai-auto", "ai-settings"))
+COUNTED = f"{RUN} && !/Counting/.test({RUN}.querySelector('.ai-total').textContent)"
+
+
+def option(key):
+    return f"{SETTINGS}.querySelector('[data-key=\"ai.{key}\"] input')"
+
+
+def button(where, name):
+    return f"[...{where}.querySelectorAll('button')].find(b => b.textContent.trim() === '{name}')"
 
 
 @pytest.fixture
@@ -18,7 +26,8 @@ def ai_page(show, demo, monkeypatch):  # noqa: F811
         for name, value in options.items():
             setattr(demo.ai, name, value)
         page = show("#/ai")
-        page.wait(RUN)
+        page.wait(COUNTED)
+        page.run("window.asked = []; window.started = []; window.alert = t => asked.push(t); askYes = async t => { asked.push(t); return true; }; startJob = (c, o) => started.push(o);")
         return page
 
     for name in ("BDNEX_AI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
@@ -26,60 +35,107 @@ def ai_page(show, demo, monkeypatch):  # noqa: F811
     return open_
 
 
-def said(page):
-    page.run("window.asked = []; window.alert = text => window.asked.push(text);")
-    page.run(f"[...{RUN}.querySelectorAll('button')].find(b => b.textContent.trim() === 'Start').click();")
-    return page.run("return window.asked;")
+READY = {"provider": "openai", "api_key": "sk-made-up"}
 
 
-def test_an_ai_that_is_off_says_so_and_opens_its_settings(ai_page):
+def test_an_ai_that_is_off_shows_its_settings_first_and_starts_nothing(ai_page):
     page = ai_page()
-    text = page.run(f"return {TEXT};")
-    assert "The AI is off." in text and "not checked by themselves" in text and "never goes through your collection by itself" in text
-    assert page.run("return document.querySelector('.ai-settings').open;") is True
-    assert page.run(f"return [...{RUN}.querySelectorAll('button')].find(b => b.textContent.trim() === 'Start').disabled;") is True
-    assert page.run(f"return getComputedStyle({BOX}('ai.api_key').parentElement.querySelector('.tick')).display;") == "none"  # there is no key to remove
+    assert "The AI is off." in page.run(f"return {TEXT};") and page.run(f"return {SETTINGS}.open;") is True
+    assert page.run(f"return !!({SETTINGS}.compareDocumentPosition({AUTO}) & Node.DOCUMENT_POSITION_FOLLOWING);") is True
+    assert page.run(f"return [{AUTO}.querySelector('input').disabled, {button(RUN, 'Try it first')}.disabled, {button(RUN, 'Check and link')}.disabled];") == [True, True, True]
+    assert page.run(f"return {SETTINGS}.querySelector('.ai-more').open;") is False  # only what is needed to begin
+    assert page.run(f"return getComputedStyle({option('api_key')}.closest('.opt').querySelector('.tick')).display;") == "none"  # there is no key to remove
 
 
-def test_a_ready_ai_says_what_happens_to_new_files(ai_page, demo):  # noqa: F811
-    demo.watch.enabled = True
-    page = ai_page(provider="openai", api_key="sk-made-up", after_import=True)
-    text = page.run(f"return {TEXT};")
-    assert "The AI is ready: OpenAI, up to $2" in text and "New files: checked after each automatic import, when they need it (no album, red, orange). Each file once." in text
-    assert page.run("return document.querySelector('.ai-settings').open;") is False and "sk-made-up" not in page.run("return document.body.innerHTML;")
+def test_a_ready_ai_folds_its_settings_and_never_shows_the_key(ai_page):
+    page = ai_page(**READY)
+    assert "The AI is ready: OpenAI, up to $2 a run." in page.run(f"return {TEXT};") and page.run(f"return {SETTINGS}.open;") is False
+    assert "no album, red, orange" in page.run(f"return {AUTO}.textContent;") and "for 100 files" in page.run(f"return {AUTO}.textContent;")
+    assert "sk-made-up" not in page.run("return document.body.innerHTML;")
 
 
-def test_it_says_when_the_automatic_import_is_off(ai_page, demo):  # noqa: F811
-    demo.watch.enabled = False
-    assert "But the automatic import is off" in ai_page(provider="openai", api_key="sk-made-up", after_import=True).run(f"return {TEXT};")
+def test_the_switch_of_the_new_files_is_saved_at_once(ai_page, demo):  # noqa: F811
+    page = ai_page(**READY)
+    page.run(f"{AUTO}.querySelector('input').click();")
+    page.wait(f"{AUTO}.querySelector('input').checked && /New files are checked/.test(document.querySelector('#toast').textContent)")
+    assert demo.ai.after_import is True and "up to $2 for each import" in page.run("return asked[0];")
+    page.run(f"{AUTO}.querySelector('input').click();")
+    page.wait("/not checked by themselves/.test(document.querySelector('#toast').textContent)")
+    assert demo.ai.after_import is False
 
 
-def test_a_check_is_for_once_and_can_not_go_past_the_settings(ai_page):
-    page = ai_page(provider="openai", api_key="sk-made-up")
-    assert "for this run only" in page.run(f"return {RUN}.textContent;")
-    kinds = page.run(f"return [...{RUN}.querySelectorAll('input[type=checkbox]')].map(b => [b.checked, b.disabled]);")
-    assert kinds == [[True, False], [True, False], [True, False], [False, True], [False, False]]  # cyan is off in the settings; the last is "also the files already checked"
+def test_the_switch_stays_off_when_the_question_is_answered_no(ai_page, demo):  # noqa: F811
+    page = ai_page(**READY)
+    page.run(f"askYes = async () => false; {AUTO}.querySelector('input').click();")
+    assert demo.ai.after_import is False and page.run(f"return {AUTO}.querySelector('input').checked;") is False
 
 
-def test_settings_that_are_not_saved_stop_a_start(ai_page):
-    page = ai_page(provider="openai", api_key="sk-made-up")
-    page.run(f"{BOX}('ai.check_medium').click();")
-    asked = said(page)
-    assert len(asked) == 1 and "did not save" in asked[0]
-    assert page.run("return document.querySelector('.ai-settings').open;") is True
-    page.run(f"{BOX}('ai.check_medium').click(); {RUN}.querySelector('input[value=count]').click();")
-    assert said(page) == []  # as saved again: it starts
+@pytest.mark.parametrize("watching", [True, False])
+def test_it_says_when_the_automatic_import_is_off(ai_page, demo, watching):  # noqa: F811
+    demo.watch.enabled = watching
+    assert ("The automatic import is off" in ai_page(**READY).run(f"return {AUTO}.textContent;")) is not watching
 
 
-def test_a_saved_switch_is_used_by_the_check(ai_page, demo):  # noqa: F811
-    page = ai_page()
-    page.run(f"{BOX}('ai.check_medium').click(); [...document.querySelectorAll('.ai-settings button')].find(b => b.textContent.trim() === 'Save the settings').click();")
+def test_the_files_are_counted_and_the_run_is_what_was_chosen(ai_page):
+    page = ai_page(**READY)
+    assert "1 file to check, about $0.01." in page.run(f"return {RUN}.querySelector('.ai-total').textContent;")
+    assert page.run(f"return [...{RUN}.querySelectorAll('input[type=checkbox]')].map(b => [b.checked, b.disabled]);") == [
+        [True, False], [True, False], [True, False], [False, True], [False, False]]  # cyan is off in the settings; the last is "also the files it already checked"
+    page.run(f"{button(RUN, 'Try it first')}.click();")
+    page.wait("started.length")
+    page.run(f"{button(RUN, 'Check and link')}.click();")
+    page.wait("started.length === 2")
+    dry, real = page.run("return started;")
+    same = {"query": [], "kinds": ["none", "red", "orange"], "again": False, "preview": False, "apply": False}
+    assert dry == {**same, "dry_run": True} and real == {**same, "dry_run": False}
+    page.run(f"{RUN}.querySelectorAll('input[type=checkbox]')[1].click();")  # not the red one, this time
+    assert page.run(f"return [{RUN}.querySelector('.ai-total').textContent, {button(RUN, 'Check and link')}.disabled];") == ["No file to check here.", True]
+
+
+def test_a_search_narrows_the_run(ai_page):
+    page = ai_page(**READY)
+    box = f"{RUN}.querySelector('input[type=text]')"
+    assert page.run(f"return {box}.offsetParent === null;") is True
+    page.run(f"{RUN}.querySelectorAll('input[type=radio]')[1].click();")
+    assert page.run(f"return [{box}.offsetParent === null, {RUN}.querySelector('.ai-total').textContent, {button(RUN, 'Check and link')}.disabled];") == [False, "Type a search.", True]
+    page.run(f"{box}.value = 'path:nothing-like-it'; {box}.dispatchEvent(new Event('input'));")
+    page.wait(f"{RUN}.querySelector('.ai-total').textContent === 'No file to check here.'")
+
+
+def test_a_run_that_costs_more_than_the_limit_says_that_it_stops(ai_page, monkeypatch):
+    from bdnex.ui import review_ai
+
+    monkeypatch.setattr(review_ai, "count", lambda *a: {"none": {"files": 3000, "answered": 1000, "cost": 4.0}, "red": {"files": 0, "answered": 0, "cost": 0.0}})
+    page = ai_page(**READY)
+    said = page.run(f"return {RUN}.querySelector('.ai-total').textContent;")
+    assert said == "3,000 files to check, about $4.00. One run stops at $2 (about 1,000 files): press again to go on with the rest. 1,000 files answered when you tried: not paid for again."
+    page.run(f"{button(RUN, 'Link the answers')}.click();")
+    page.wait("started.length")
+    assert page.run("return [started[0].apply, started[0].dry_run];") == [True, False]
+
+
+def test_settings_that_are_not_saved_stop_a_run(ai_page):
+    page = ai_page(**READY)
+    page.run(f"{option('check_medium')}.click(); {button(RUN, 'Check and link')}.click();")
+    page.wait("asked.length")
+    assert "did not save" in page.run("return asked[0];") and page.run(f"return [started.length, {SETTINGS}.open];") == [0, True]
+
+
+def test_a_saved_setting_is_followed_by_both_cards(ai_page, demo):  # noqa: F811
+    page = ai_page(**READY)
+    page.run(f"{option('check_medium')}.click(); {button(SETTINGS, 'Save the settings')}.click();")
     page.wait(f"{RUN} && {RUN}.querySelectorAll('input[type=checkbox]')[2].disabled")
-    assert demo.ai.check_medium is False and page.run(f"return {RUN}.querySelectorAll('input[type=checkbox]')[2].checked;") is False
-    assert "The settings are saved" in page.run("return document.querySelector('#toast').textContent;")
+    assert demo.ai.check_medium is False and "no album, red (" in page.run(f"return {AUTO}.textContent;")
 
 
-def test_every_option_of_the_ai_is_told_in_plain_words(ai_page):
+def test_change_leads_to_the_box_of_the_settings(ai_page):
+    page = ai_page(**READY)
+    page.run(f"[...{AUTO}.querySelectorAll('a')].find(a => a.textContent === 'change').click();")
+    assert page.run(f"return [{SETTINGS}.open, {SETTINGS}.querySelector('.ai-more').open];") == [True, True]
+
+
+def test_every_option_of_the_ai_is_told_in_plain_words_and_has_a_place(ai_page, demo):  # noqa: F811
     page = ai_page()
-    assert page.run("return fetch('/api/settings', { headers: { 'X-Bdnex-Page': '1' } }).then(r => r.json()).then(d => d.sections.find(s => s.name === 'ai').options.map(o => o.key).filter(k => !AI_WORDS[k]));") == []
-    assert page.run("return AI_GROUPS.flatMap(g => g.keys).length === Object.keys(AI_WORDS).length;") is True
+    names = {f"ai.{name}" for name in type(demo.ai).model_fields}
+    assert set(page.run("return Object.keys(AI_WORDS);")) == names
+    assert sorted(page.run("return AI_FIRST.concat(AI_GROUPS.flatMap(g => g.keys));")) == sorted(names)
