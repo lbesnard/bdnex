@@ -182,7 +182,7 @@ ai:
 
 On the web page, the **AI** page has all of it, in two parts:
 
-- **Settings** are saved and used by every run: which AI, the key, the spending limit, whether new files are checked after each automatic import, which files it may check and how it may search.
+- **Settings** are saved and used by every run: which AI, the key, the spending limit, whether the new files that need it (no album, red or orange, as ticked) are checked after each automatic import, which files it may check and how it may search.
 - **Check files now** goes once through files already in your library, then stops: only count, dry run, use the answers of the dry run, or check and link. What you choose there is for that run
   only: it changes no setting, and a kind of files that is off in the settings can't be turned on there.
 
