@@ -45,7 +45,7 @@ def test_a_ready_ai_says_what_happens_to_new_files(ai_page, demo):  # noqa: F811
     demo.watch.enabled = True
     page = ai_page(provider="openai", api_key="sk-made-up", after_import=True)
     text = page.run(f"return {TEXT};")
-    assert "The AI is ready: OpenAI, up to $2" in text and "New files: checked after each automatic import. Each file once" in text
+    assert "The AI is ready: OpenAI, up to $2" in text and "New files: checked after each automatic import, when they need it (no album, red, orange). Each file once." in text
     assert page.run("return document.querySelector('.ai-settings').open;") is False and "sk-made-up" not in page.run("return document.body.innerHTML;")
 
 

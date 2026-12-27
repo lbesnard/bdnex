@@ -904,7 +904,7 @@ const AI_WORDS = {
   "ai.api_key": { name: "API key", help: "Kept in your configuration file, and never shown again here. The variable `BDNEX_AI_API_KEY`, when it is set, wins." },
   "ai.max_cost": { name: "Spending limit of one run, in dollars", help: "A run stops there, and the next one goes on. It counts for each run: each check you start, and each automatic import." },
   "ai.hints": { name: "Your advice to the AI (optional)", help: "Added to its instructions, for example: an Intégrale is never a single volume." },
-  "ai.after_import": { name: "Check the new files after each automatic import", help: "Only the files that import brought, each one once. It never goes on to the rest of your collection. It spends money by itself, up to the limit above each time." },
+  "ai.after_import": { name: "After each automatic import, check the new files that need it", help: "Of the files that import brought, only the kinds ticked under “Which files it may check” (as delivered: no album, red and orange), each file once. It never goes on to the rest of your collection. It spends money by itself, up to the limit above each time." },
   "ai.find_missing": { name: AI_KINDS[0][2], help: "It looks for their album." },
   "ai.change_doubtful": { name: AI_KINDS[1][2], help: "It links them to a better album, or says the one they have is right." },
   "ai.check_medium": { name: AI_KINDS[2][2], help: "The same. The ones it cannot confirm turn red." },
@@ -932,9 +932,10 @@ async function drawAi() {
   const watching = data.sections.some(s => s.options.some(o => o.key === "watch.enabled" && o.value));
   const state = off ? "The AI is off. Choose one in the settings below, type its API key, and save." :
     ready ? `The AI is ready: ${who}, up to $${on("ai.max_cost")} a run.` : `The AI is not ready: type your ${who} API key in the settings below, and save.`;
+  const needy = AI_KINDS.filter(([, key]) => on(key)).map(([kind]) => kind === "none" ? "no album" : kind);
   const fresh = !on("ai.after_import") ? ["not checked by themselves. ", "To change that, tick “" + AI_WORDS["ai.after_import"].name + "” in the settings."] :
     !ready ? ["not checked yet. ", "They will be after each automatic import, once the AI is ready."] :
-    ["checked after each automatic import. ", watching ? "Each file once, and only the new ones." : "But the automatic import is off (`watch.enabled` in the Settings), so only after “Import now” on the Imports page."];
+    [`checked after each automatic import, when they need it (${needy.join(", ") || "no kind is ticked in the settings"}). `, watching ? "Each file once." : "But the automatic import is off (`watch.enabled` in the Settings), so only after “Import now” on the Imports page."];
   const kinds = AI_KINDS.map(([kind, key, name]) => {
     const box = el("input", { type: "checkbox", disabled: !on(key) });
     box.checked = !!on(key);
