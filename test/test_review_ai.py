@@ -1046,7 +1046,8 @@ def test_the_album_that_is_suggested():
         return found and found["id"]
 
     assert of(("a", 90, 0)) == "a" and of(("a", 90, None)) == "a" and of(("a", 89, 39)) is None and of() is None
-    assert of(("a", 90, 0), ("b", 98, 0)) == "b" and of(("a", 98, 0), ("b", 10, 40)) == "b"  # the cover is more than the name
+    assert of(("a", 90, 0), ("b", 98, 0)) == "b" and of(("a", 98, 1), ("b", 18, 45)) == "a"  # a sure name goes before a cover (another volume has nearly the same)
+    assert of(("a", 98, 0), ("b", 91, 40)) == "b" and of(("a", 89, 0), ("b", 10, 40)) == "b"
     assert [ai.weak(*of_) for of_ in ((89, 49.9), (90, 40), (75, 50), (89, None))] == [True, False, False, True]
 
 

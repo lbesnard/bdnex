@@ -584,9 +584,10 @@ def weak(score: int, cover: Optional[float]) -> bool:
 
 def suggestion(albums: list[dict], enough: float) -> Optional[dict]:
     """The album to suggest for a file that none was linked to, of the ones looked at (``{"score", "cover", ...}``): sure by its names though its cover does not agree (a reprint, a
-    scan with its spine), or by its cover though something else spoke against it. Never linked by itself: of ten such albums, about half are the right one."""
+    scan with its spine), or by its cover though something else spoke against it. A sure name goes first: two volumes of
+    a series can have covers alike at 45%. Never linked by itself: of ten such albums, about half are the right one."""
     likely = [a for a in albums if a["score"] >= SURE or (a["cover"] or 0.0) >= enough]
-    return max(likely, key=lambda a: ((a["cover"] or 0.0) >= enough, a["score"], a["cover"] or 0.0)) if likely else None
+    return max(likely, key=lambda a: (a["score"] >= SURE, (a["cover"] or 0.0) >= enough, a["score"], a["cover"] or 0.0)) if likely else None
 
 
 def read_picture(model: Model, page: bytes) -> dict:

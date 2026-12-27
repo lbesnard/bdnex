@@ -187,7 +187,7 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
         return "doubted", f"does not look like {label(album)}"
     choice, why = answer["choice"], answer["why"]
     if choice and ai.weak(choice["score"], choice["cover"]) and not (album is not None and album["source_id"] == choice["id"]):
-        choice, why, hint = None, "neither its names nor its cover is sure", choice
+        choice, why, hint = None, "neither its names nor its cover is sure", ai.suggestion(answer.get("albums") or [], enough) or choice
     else:
         hint = None if choice else ai.suggestion(answer.get("albums") or [], enough)
 

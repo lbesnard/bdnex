@@ -635,7 +635,8 @@ def red(work: Path, name: str, max_cost: float, wanted: tuple[int, int], folder:
                 break
             shown = sorted(decision.shown, key=lambda c: (c is not decision.choice, -c.score))
             seen, chosen = [_seen(c) for c in shown], _seen(decision.choice) if decision.choice else None
-            hint = chosen if chosen and ai.weak(chosen["likely"], chosen["cover"]) else None if chosen else ai.suggestion([{**a, "score": a["likely"]} for a in seen], settings.match.cover_vote_import_min)
+            weak = chosen and ai.weak(chosen["likely"], chosen["cover"])
+            hint = None if chosen and not weak else ai.suggestion([{**a, "score": a["likely"]} for a in seen], settings.match.cover_vote_import_min) or chosen
             rows.append({**row, "proposed": None if hint else chosen, "suggested": hint, "why": decision.why, "read": decision.read, "searches": decision.searches,
                          "albums": seen[:5], "looked_at": len(shown)})
             print(f"[{number}/{len(files)}] {row['file']}\n    " + (f"{decision.choice.name}, {decision.choice.score}% likely, cover {decision.choice.cover:.0f}%" if decision.choice and not hint else f"suggested: {hint['album']}, {hint['likely']}% likely, cover {hint['cover']}%" if hint else decision.why), flush=True)
