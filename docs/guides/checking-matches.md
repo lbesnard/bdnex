@@ -161,7 +161,7 @@ none and corrects the doubtful ones. It reads names; bdnex compares the covers i
 
 1. The model reads the name of the file and of the 10 likeliest albums, and gives each a score from 0 to 100.
 2. bdnex compares the covers of the likeliest ones with the first page of the file, one by one. The file is linked when a cover agrees and is clearly ahead of the
-   others (the rule of the import: `match.cover_vote_import_min`, 15 points ahead). When none of them agrees, the covers of **all the editions** of these albums are compared
+   others (the rule of the import: `match.cover_vote_import_min`, 15 points ahead). An album the AI is at least 90% sure of needs a cover only 30% alike, with the same lead. When none of them agrees, the covers of **all the editions** of these albums are compared
    too, the likeliest album first, until one is the file's: a reprint often has another cover. The editions are on the album's page: when it was never read, that needs `ai.open_pages`.
    Before it gives up on the names, bdnex also compares the covers of the next best albums, up to 5, that the AI found unlikely without ruling them out.
 3. Else the list is searched again, up to 30 albums in all: a simpler title, the name of the series alone (then the volume in it), or the one-shots alone.

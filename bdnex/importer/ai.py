@@ -55,6 +55,8 @@ CANDIDATES = 10  # albums shown in one question
 QUESTIONS = 3  # at most, by the names: the matcher's albums, then two searches, so 30 albums
 WIDTH = 800  # pixels of the page that is sent to be read: a volume number is lost under that
 LIKELY, COMPARED = 30, 5  # the albums whose cover is compared with the file's: from this score, and at most so many a question
+SURE, SURE_COVER = 90, 30.0  # an album the model is this sure of needs a cover only this alike (`match.cover_vote_import_min`, 40, for the others). Measured on 300 confirmed files: the right
+# cover is between 30 and 40 for one in ten, and no cover of another volume (143) or of another series (179) was above 27
 MAX_TOKENS = 4000  # of an answer, its thinking included
 GUESSED_OUTPUT = 400  # tokens of an answer, for the estimates
 TIMEOUT = 120
@@ -561,10 +563,12 @@ class Decision:
 
 def winner(shown: list[Choice], enough: float) -> Optional[Choice]:
     """The album whose cover is the file's, by the rule of the import's own cover vote: alike enough, and clearly more than any other. An album that could not be compared
-    and is likelier by its name could be the right one: nobody wins then."""
+    and is likelier by its name could be the right one: nobody wins then. An album the model is sure of (:data:`SURE`) needs a little less, and the same lead."""
     from bdnex.importer.session_vote import LEAD
 
     ranked = sorted((c for c in shown if c.cover is not None), key=lambda c: -c.cover)
+    if ranked and ranked[0].score >= SURE:
+        enough = min(enough, SURE_COVER)
     if not ranked or ranked[0].cover < enough or (len(ranked) > 1 and ranked[0].cover - ranked[1].cover < LEAD):
         return None
     return None if any(c.cover is None and c.score >= LIKELY and c.score > ranked[0].score for c in shown) else ranked[0]

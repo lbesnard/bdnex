@@ -311,12 +311,19 @@ def album(score, cover, id="a"):
 
 
 def test_the_cover_that_wins():
-    assert ai.winner([album(50, 40)], 40).id == "a" and ai.winner([album(99, 39.9)], 40) is None and ai.winner([], 40) is None
+    assert ai.winner([album(50, 40)], 40).id == "a" and ai.winner([album(89, 39.9)], 40) is None and ai.winner([], 40) is None
     assert ai.winner([album(90, 40), album(40, 60, "b")], 40).id == "b"  # the cover decides, not the likelihood
     assert ai.winner([album(90, 50), album(40, 60, "b")], 40) is None  # too close: another edition, another volume
     assert ai.winner([album(90, 45), album(40, 60, "b")], 40).id == "b"
     assert ai.winner([album(60, 60), album(90, None, "b")], 40) is None  # the likelier one could not be compared
     assert ai.winner([album(60, 60), album(60, None, "b")], 40).id == ai.winner([album(20, 60), album(29, None, "b")], 40).id == "a"
+
+
+def test_an_album_the_model_is_sure_of_needs_a_little_less_of_its_cover_and_the_same_lead():
+    assert ai.winner([album(90, 30)], 40).id == "a" and ai.winner([album(100, 29.9)], 40) is None and ai.winner([album(89, 30)], 40) is None
+    assert ai.winner([album(95, 35), album(95, 20, "b")], 40).id == "a" and ai.winner([album(95, 35), album(95, 20.1, "b")], 40) is None
+    assert ai.winner([album(95, 31), album(50, 39, "b")], 40) is None  # the best cover is not the one it is sure of
+    assert ai.winner([album(95, 25)], 20).id == "a"  # a limit you set lower stays
 
 
 @pytest.mark.parametrize("name, other", [("Nains - T02.cbz", True), ("Nains 2.cbz", True), ("Nains.cbz", False), ("scan_0042.cbz", False), ("Nains T01.cbz", False), ("scan 0042 T02.cbz", True)])
