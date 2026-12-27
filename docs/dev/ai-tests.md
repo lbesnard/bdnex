@@ -56,6 +56,8 @@ run python -c 'from bdnex.config import load_config; from bdnex.library import L
 run bdnex stats                                                                                          # it opens, and its numbers are yours
 ```
 
+From a script or an agent, with no terminal, leave `-it` out of `run`, and add `-y` to the paid steps (`ask`, `red`): they cannot ask there. `--max-cost` still stops them.
+
 Files that came from an import source and are still there have another folder: add it the same way, `:ro`, at the path the running container gives it. A file that is not
 found is counted as "could not be read" and left out.
 
