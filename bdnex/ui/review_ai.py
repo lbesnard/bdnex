@@ -3,13 +3,19 @@
 It goes through the files you have not confirmed: the ones with no album, the red, the orange and, when allowed, the cyan. Whatever it links or keeps is
 **cyan** ("AI matched"): only you make a file green. A file it cannot tell is left exactly as it was. An album that already has another file is not taken: that is a
 duplicate, and duplicates are yours to decide. Each decision is written at once, so a run that is stopped goes on where it was; a file is not asked about twice.
+
+``--dry-run`` asks for real (so it costs) and says what it would do, with the library open read-only. Its answers are kept in a file of their own beside the library
+(:class:`Kept`): the real run after it does what was shown, and pays for nothing twice.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 import sys
+from pathlib import Path
 
 from bdnex import stopping
 from bdnex.describe import label
@@ -21,10 +27,11 @@ from bdnex.ui import color, context
 logger = logging.getLogger(__name__)
 
 SWITCH = {"no album": "find_missing", "doubtful": "change_doubtful", "medium match": "check_medium", "auto matched": "doubt_strong"}  # link -> the action it needs
+KINDS = {"none": "no album", "red": "doubtful", "orange": "medium match", "cyan": "auto matched"}  # `--only`
 TOKENS = {"choose": 5500, "check": 2000}  # about what a question is, for the preview (which reads no file)
 
 
-def files_to_ask(library, settings, terms: list[str], again: bool = False) -> list[tuple[str, str]]:
+def files_to_ask(library, settings, terms: list[str], again: bool = False, only: list[str] = ()) -> list[tuple[str, str]]:
     """``[(path, how it is linked)]`` of the files the model may look at: not confirmed by you, of a kind it is allowed, not asked about yet."""
     strong = settings.match.strong_threshold
     asked = {} if again else library.file_marks(ai.ASKED)
@@ -35,7 +42,8 @@ def files_to_ask(library, settings, terms: list[str], again: bool = False) -> li
         paths += [row["path"] for row in library.unmatched(terms)]
     order = {"no album": 0, "doubtful": 1, "medium match": 2, "auto matched": 3}
     found = [(path, links.get(path, "no album")) for path in dict.fromkeys(paths) if path not in checked and path not in asked]
-    return sorted(((path, link) for path, link in found if link in SWITCH and getattr(settings.ai, SWITCH[link])), key=lambda f: (order[f[1]], f[0]))
+    wanted = {KINDS[kind] for kind in only or KINDS}
+    return sorted(((path, link) for path, link in found if link in wanted and getattr(settings.ai, SWITCH[link])), key=lambda f: (order[f[1]], f[0]))
 
 
 def _estimate(model: ai.Model, files: list[tuple[str, str]]) -> float:
@@ -51,104 +59,195 @@ def _mark(library, path: str, key: str, value: str) -> None:
         library.set_attr("file", row["id"], key, value)
 
 
-def _look(model: ai.Model, library, source, settings, path: str, link: str) -> tuple[str, str]:
-    """Ask about one file and apply the answer: ``(outcome, what to say)``."""
-    from bdnex.ui.verdicts import rematch
+class Kept:
+    """The answers of the dry runs, one JSON line each, in ``<library>.ai-answers.jsonl``. An answer holds only for the question it was given to: another model, other hints, another
+    album or a changed file make it another question."""
 
-    row = library.get_file(path) or {}
+    def __init__(self, settings):
+        self.path = Path(str(settings.library_path) + ".ai-answers.jsonl")
+        self.all: dict[str, dict] = {}
+        try:
+            lines = self.path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            lines = []
+        for line in lines:
+            try:
+                entry = json.loads(line)
+                self.all[entry["path"]] = entry
+            except (ValueError, KeyError, TypeError):  # the last line of a run that was killed
+                continue
+
+    @staticmethod
+    def question(model: ai.Model, settings, path: str, link: str, row: dict) -> str:
+        try:
+            now = os.stat(path)
+            file = [now.st_size, now.st_mtime_ns]
+        except OSError:
+            file = []
+        return hashlib.sha1(json.dumps([model.provider, model.name, model.hints.strip(), settings.ai.search_again, link, row.get("album_id"), file]).encode()).hexdigest()
+
+    def get(self, path: str, question: str) -> dict | None:
+        entry = self.all.get(path)
+        return entry["answer"] if entry and entry.get("question") == question else None
+
+    def add(self, path: str, question: str, answer: dict) -> None:
+        self.all[path] = {"path": path, "question": question, "answer": answer}
+        with self.path.open("a", encoding="utf-8") as out:
+            out.write(json.dumps(self.all[path], ensure_ascii=False) + "\n")
+
+    def drop(self, paths: list[str]) -> None:
+        """Forget what was used."""
+        if [path for path in paths if self.all.pop(path, None)]:
+            with self.path.open("w", encoding="utf-8") as out:
+                out.writelines(json.dumps(entry, ensure_ascii=False) + "\n" for entry in self.all.values())
+
+
+def _ask(model: ai.Model, library, source, settings, path: str, link: str, row: dict) -> dict:
+    """What the model says of one file; nothing is applied. ``unread``: it was not asked, ``wrong``: a cyan file's album is not it, ``choice``: the album it chose."""
     page = ai.small(covers.front_cover(path, row.get("format") or os.path.splitext(path)[1].lstrip(".").lower()))
     if not page:
-        return "unread", "its first page cannot be read"
-    album = library.get_album(row["album_id"]) if row.get("album_id") is not None else None
+        return {"unread": True, "why": "its first page cannot be read"}
     if link == "auto matched":
+        album = library.get_album(row["album_id"]) if row.get("album_id") is not None else None
         cover = ai.small(ai.cover_of(library, source, settings, album["source_id"])) if album and album["source"] == source.name else b""
         if not cover:
-            return "unread", "the cover of its album is not saved"
+            return {"unread": True, "why": "the cover of its album is not saved"}
         says = ", ".join(str(v) for v in (label(album), album.get("publisher"), album.get("year")) if v)
         reply = model.ask(ai.CHECK, ai.CHECK_SCHEMA, ai.check_content(os.path.basename(path), page, says, cover))
-        if (reply["answer"] or {}).get("answer") == "different":
-            library.flag_review(path, f"the AI ({model.name}) says it is another album")
-            return "doubted", f"does not look like {label(album)}"
-        return "fine", ""
+        return {"wrong": (reply["answer"] or {}).get("answer") == "different"}
     decision = ai.choose(model, library, source, settings, path, page)
-    if decision.choice is None:
-        return "left", decision.why
-    chosen = library.find_album(source.name, decision.choice.id)
+    chosen = decision.choice
+    return {"why": decision.why, "choice": chosen and {"id": chosen.id, "name": chosen.name, "url": chosen.url}}
+
+
+def _apply(library, source, path: str, link: str, row: dict, answer: dict, name: str, taken: dict | None) -> tuple[str, str]:
+    """Do what the answer says: ``(outcome, what to say)``. ``taken``: a dry run, which only says it (and the albums it gave so far, ``{source id: file}``)."""
+    from bdnex.ui.verdicts import rematch
+
+    dry = taken is not None
+    if answer.get("unread"):
+        return "unread", answer["why"]
+    album = library.get_album(row["album_id"]) if row.get("album_id") is not None else None
+    if link == "auto matched":
+        if not answer["wrong"]:
+            return "fine", ""
+        if not dry:
+            library.flag_review(path, f"the AI ({name}) says it is another album")
+        return "doubted", f"does not look like {label(album)}"
+    choice = answer["choice"]
+    if choice is None:
+        return "left", answer["why"]
+    chosen = library.find_album(source.name, choice["id"])
     if album is not None and chosen == row["album_id"]:
-        with stopping.finish_first(), library.change():
-            library.clear_review(path)
-            _mark(library, path, ai.MATCHED, model.name)
+        if not dry:
+            with stopping.finish_first(), library.change():
+                library.clear_review(path)
+                _mark(library, path, ai.MATCHED, name)
         return "kept", label(album)
     if chosen is not None and any(f["path"] != os.path.abspath(path) for f in library.files_for_album(chosen)):
         return "duplicate", f"{label(library.get_album(chosen))} already has a file: link it yourself if it is another copy"
+    before = f" (now {label(album)})" if album is not None else ""
+    if dry:
+        if choice["id"] in taken:
+            return "duplicate", f"{choice['name']} would already go to {os.path.basename(taken[choice['id']])}"
+        taken[choice["id"]] = path
+        return "linked", (label(library.get_album(chosen)) if chosen is not None else choice["name"]) + before
     with stopping.finish_first():
-        rematch(path, decision.choice.url)
+        rematch(path, choice["url"])
         now = library.get_file(path) or {}
         linked = library.get_album(now["album_id"]) if now.get("album_id") is not None else None
-        if linked is None or linked["source_id"] != decision.choice.id:  # the library says so, not the import's exit code
-            return "refused", f"{decision.choice.name}: the import refused it"
+        if linked is None or linked["source_id"] != choice["id"]:  # the library says so, not the import's exit code
+            return "refused", f"{choice['name']}: the import refused it"
         with library.change():
             library.clear_review(path)  # (the import may flag it for a cover that differs: the model saw that cover, and you will look at it in cyan)
-            _mark(library, path, ai.MATCHED, model.name)
-    return "linked", label(linked)
+            _mark(library, path, ai.MATCHED, name)
+    return "linked", label(linked) + before.replace("(now", "(it was")
 
 
-OUTCOMES = (("linked", "good", "linked to an album"), ("kept", "good", "kept on their album"), ("doubted", "bad", "turned red"), ("fine", "note", "cyan and look right"),
-            ("left", "warn", "left as they were"), ("duplicate", "warn", "left: the album has another file"), ("refused", "warn", "could not be linked"),
-            ("unread", "warn", "could not be looked at"))
+OUTCOMES = (  # (name, colour, what was done, what a dry run says)
+    ("linked", "good", "linked to an album", "would be linked to an album"), ("kept", "good", "kept on their album", "would be kept on their album"),
+    ("doubted", "bad", "turned red", "would turn red"), ("fine", "note", "cyan and look right", "cyan and look right"),
+    ("left", "warn", "left as they were", "would be left as they are"), ("duplicate", "warn", "left: the album has another file", "would be left: the album has another file"),
+    ("refused", "warn", "could not be linked", "could not be linked"), ("unread", "warn", "could not be looked at", "could not be looked at"))
 
 
 def run_ai(args, settings, out=sys.stdout, model=None) -> int:
     if not context.has_library(settings, "nothing to review."):
         return 1
-    on = color.enabled(out)
+    on, dry = color.enabled(out), args.dry_run
+    said_as = {name: (role, would if dry else done) for name, role, done, would in OUTCOMES}
     try:
-        model = model or ai.model_for(settings)
+        model = model or ai.model_for(settings, need_key=not (args.pretend or args.apply))
     except ai.AiError as err:
         print(f"The AI cannot be asked: {err}", file=sys.stderr)
         return 1
     from bdnex.importer.registry import create_source
 
-    count = dict.fromkeys((name for name, _, _ in OUTCOMES), 0)
-    with Library.for_settings(settings, readonly=args.pretend) as library:
+    count = dict.fromkeys((name for name, *_ in OUTCOMES), 0)
+    with Library.for_settings(settings, readonly=args.pretend or dry) as library:
         try:
-            files = files_to_ask(library, settings, args.query, args.again)
+            files = files_to_ask(library, settings, args.query, args.again, args.only)
         except QueryError as err:
             return context.bad_query(err)
+        kept, questions, answers = Kept(settings), {}, {}
+        for path, link in files:
+            questions[path] = Kept.question(model, settings, path, link, library.get_file(path) or {})
+            answer = None if args.again else kept.get(path, questions[path])
+            if answer is not None:
+                answers[path] = answer
+        if args.apply:  # (an answer whose file, album, model or hints changed since is not one any more: the next run asks again)
+            files = [(path, link) for path, link in files if path in answers]
+        waiting = [(path, link) for path, link in files if path not in answers]
         kinds = {link: sum(1 for _, other in files if other == link) for link in SWITCH}
         print(f"{color.role(str(len(files)), 'count', on)} file(s) for {model.name}"
               + (" (" + ", ".join(f"{number} {link}" for link, number in kinds.items() if number) + ")" if files else "")
-              + f": about ${_estimate(model, files):.2f}, and it stops at ${settings.ai.max_cost:.2f} (`ai.max_cost`).", file=out)
+              + f": about ${_estimate(model, waiting):.2f}, and it stops at ${settings.ai.max_cost:.2f} (`ai.max_cost`).", file=out)
+        if answers:
+            print(f"{len(answers)} of them were answered in a dry run: they are not asked about, nor paid for, again.", file=out)
         off = [f"{key} ({what})" for key, what in ai.ACTIONS if not getattr(settings.ai, key)]
         if off:
             print(color.role("Not allowed: " + "; ".join(off) + ".", "note", on), file=out)
         if args.pretend or not files:
             return 0
-        print(f"The names and first pages of these files, and album covers, are sent to {model.provider}.", file=out)
+        if dry:
+            print("Dry run: the AI is asked for real, and no match is changed.", file=out)
+        if waiting:
+            print(f"The names and first pages of these files, and album covers, are sent to {model.provider}.", file=out)
         source = create_source(settings.source, library, settings)
         if not source.is_ready():
             print("The album list is not downloaded yet: run `bdnex init` first.", file=sys.stderr)
             return 1
         source.warm()
-        stopped = ""
+        stopped, used, taken = "", [], {} if dry else None
         try:
             for number, (path, link) in enumerate(files, start=1):
-                if model.spent >= settings.ai.max_cost:
+                answer = answers.get(path)
+                if answer is None and model.spent >= settings.ai.max_cost:
                     stopped = f"Stopped at ${settings.ai.max_cost:.2f} (`ai.max_cost`), {len(files) - number + 1} file(s) left: the next run goes on."
                     break
-                outcome, said = _look(model, library, source, settings, path, link)
+                row = library.get_file(path) or {}
+                if answer is None:
+                    answer = _ask(model, library, source, settings, path, link, row)
+                    if dry and not answer.get("unread"):
+                        kept.add(path, questions[path], answer)
+                outcome, said = _apply(library, source, path, link, row, answer, model.name, taken)
                 count[outcome] += 1
-                if outcome not in ("unread", "refused"):  # (nothing was decided for those: the next run may try again)
-                    _mark(library, path, ai.ASKED, model.name)
-                role, what = next((role, what) for name, role, what in OUTCOMES if name == outcome)
+                if not dry:
+                    used.append(path)
+                    if outcome not in ("unread", "refused"):  # (nothing was decided for those: the next run may try again)
+                        _mark(library, path, ai.ASKED, model.name)
+                role, what = said_as[outcome]
                 print(f"[{number}/{len(files)}] {color.role(os.path.basename(path), 'path', on)}\n    {color.role(what, role, on)}" + (f": {said}" if said else ""),
                       file=out, flush=True)
         except ai.AiError as err:
             stopped = f"Stopped: {err}"
         except KeyboardInterrupt:
             stopped = "Interrupted: what was decided is kept, the next run goes on."
-    print("\nDone: " + (", ".join(color.role(f"{count[name]} {what}", role, on) for name, role, what in OUTCOMES if count[name]) or "nothing")
-          + f". ${model.spent:.2f} spent." + (" What it linked is cyan: confirm it on the Library page." if count["linked"] or count["kept"] else ""), file=out)
+        kept.drop(used)
+    summary = ", ".join(color.role(f"{count[name]} {said_as[name][1]}", said_as[name][0], on) for name in count if count[name]) or "nothing"
+    print(f"\n{'Dry run' if dry else 'Done'}: {summary}. ${model.spent:.2f} spent."
+          + (" No match was changed. The answers are kept: `bdnex review --ai --apply` (or the AI page) does this, without asking or paying again." if dry else
+             " What it linked is cyan: confirm it on the Library page." if count["linked"] or count["kept"] else ""), file=out)
     if stopped:
         print(stopped, file=out)
     return 1 if stopped.startswith("Stopped:") else 0

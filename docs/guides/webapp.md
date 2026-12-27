@@ -30,6 +30,7 @@ bar and a **Skip**, and the **Set up your library…** card on the Overview open
 | **Review** | the doubtful matches, one card at a time: the file's cover beside the album's, then **Keep the match** or **Unlink** |
 | **Duplicates** | files that look like one book, a group at a time: compare them side by side, then keep, make a spare version, trash |
 | **Health** | the report of [`bdnex check`](maintaining.md#is-the-library-healthy-bdnex-check), a group of checks at a time (nothing runs when the page opens: press **Check** on one, or **Check everything**); the damaged files are listed here with a link to the Library's *damaged* filter |
+| **AI** | [the AI](checking-matches.md#let-an-ai-do-the-first-look): what it does, its settings and key, and a run to start (count, dry run, for real) |
 | **Tasks** | the operations of the command line: [preview, then run](#tasks) |
 | **Files** | every file (`format:cbz corrupted:true`), with an **Actions** menu per file |
 | **Trash** | files that were replaced: **Restore**, or **Restore and place** |

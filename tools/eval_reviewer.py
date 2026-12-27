@@ -24,6 +24,7 @@ are those of ``bdnex review --ai`` (``bdnex/importer/ai.py``).
 Nothing is written to the library and no comic file is changed. The folder holds your file names and covers: keep it out of the repository.
 """
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -274,12 +275,17 @@ def searched_again(library, source, shots: Pictures, item: dict, words: str) -> 
     return [c for c in found or [] if c["id"] not in seen]
 
 
-def model_named(name: str) -> ai.Model:
+def model_named(name: str, hints: str = "") -> ai.Model:
     provider = "claude" if name.startswith("claude") else "openai"
     key = ai.key_of(None, provider)
     if not key:
         sys.exit(f"No API key: set {ai.PROVIDER_KEY_ENV[provider]}.")
-    return ai.Model(provider, name, key)
+    return ai.Model(provider, name, key, hints=hints)
+
+
+def label_of(name: str, hints: str) -> str:
+    """The answers of a model that was given hints (`ai.hints`) are kept apart from its others: the report then shows what the hints change."""
+    return f"{name}+hints-{hashlib.sha1(hints.strip().encode()).hexdigest()[:6]}" if hints.strip() else name
 
 
 def ask(work: Path, name: str, max_cost: float, rule: float, workers: int, yes: bool, model=None, settings=None) -> None:
@@ -288,20 +294,21 @@ def ask(work: Path, name: str, max_cost: float, rule: float, workers: int, yes: 
 
     test = json.loads((work / "test.json").read_text(encoding="utf-8"))
     folder = work / "pictures"
+    settings = settings or context.settings()
+    model = model or model_named(name, settings.ai.hints)
+    name = label_of(name, model.hints)
     answers = Answers(work / f"answers-{name}.jsonl")
     checks, chooses = to_ask(test, rule)
     questions = [(i["key"], ai.CHECK, ai.CHECK_SCHEMA, lambda i=i: check_content(folder, i)) for i in checks]
     questions += [(i["key"], ai.CHOOSE, ai.CHOOSE_SCHEMA, lambda i=i: choose_content(folder, i, i["candidates"])) for i in chooses]
     waiting = [q for q in questions if q[0] not in answers.all]
-    model = model or model_named(name)
-    guess = sum(model.cost(ai.tokens_of(make(), how), ai.GUESSED_OUTPUT) for _, how, _, make in waiting)
+    guess = sum(model.cost(ai.tokens_of(make(), model.instructions(how)), ai.GUESSED_OUTPUT) for _, how, _, make in waiting)
     print(f"{len(waiting)} questions for {name}: about ${guess:.2f}, and up to about ${2 * guess:.2f} with the second searches. "
           f"It stops at ${max_cost:.2f}. The file names and the covers are sent to {model.provider}.")
     if not yes and input("Ask them? [y/N] ").strip().lower() not in ("y", "yes"):
         return
     if not run_all(model, answers, questions, workers, max_cost):
         return
-    settings = settings or context.settings()
     again = [i for i in chooses if i["key"] + "-again" not in answers.all and not picked(answers.all[i["key"]]["answer"], i["candidates"])
              and ((answers.all[i["key"]]["answer"] or {}).get("search") or "").strip()]
     if not again:
@@ -438,7 +445,7 @@ def report(work: Path, rule: float) -> None:
         print("The matcher is not sure (red, orange): which album is it?")
         mistakes += report_choose(chosen, bool(name))
         if name and replies:
-            model_in, model_out = ai.PRICES.get(name, ai.UNKNOWN_PRICE)
+            model_in, model_out = ai.PRICES.get(name.split("+")[0], ai.UNKNOWN_PRICE)
             spent = {test_name: [(e["in"] * model_in + e["out"] * model_out) / 1e6 for key, e in replies.items() if key.startswith(test_name)]
                      for test_name in ("check", "choose")}
             print(f"Cost: ${sum(map(sum, spent.values())):.2f} for {len(replies)} questions" + "".join(

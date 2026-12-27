@@ -6,7 +6,6 @@
   const COMICS_ONESHOTS = { match: "kind:oneshot category:comics", template: "Comics/OneShot/$title - $authors/$title - $authors" };
 
   // `kind:oneshot series:"les nains"` <-> ["kind:oneshot", "series:les nains"]: the terms of `bdnex ls`; a quoted part may hold spaces
-  const splitTerms = text => (text.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g) || []).map(t => t.replace(/"([^"]*)"|'([^']*)'/g, (m, a, b) => a ?? b));
   const joinTerms = terms => terms.map(t => /\s/.test(t) ? t.replace(/^([^:\s]+:)(.*)$/, '$1"$2"') : t).join(" ");
 
   async function drawPaths() {

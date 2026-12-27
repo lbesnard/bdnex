@@ -61,6 +61,8 @@ Answer with its number only when the cover, or the title and volume you can read
 the number. Answer 0 when none of them is it or you cannot tell: a person will look, and a wrong album costs more than a 0.
 With a 0 you may give in "search" the words to look the album up by: series, volume number, title, as printed on the file's page. Else leave it empty."""
 
+PROMPTS = (("When it finds the album of a file, or corrects it", CHOOSE), ("When it checks an auto matched (cyan) file", CHECK))  # as the Settings page shows them
+
 CHECK_SCHEMA = {"type": "object", "properties": {"answer": {"type": "string", "enum": ["same", "different", "unsure"]}},
                 "required": ["answer"], "additionalProperties": False}
 CHOOSE_SCHEMA = {"type": "object", "properties": {"choice": {"type": "integer"}, "search": {"type": "string"}},
@@ -164,10 +166,26 @@ def _openai_answer(reply: dict) -> tuple[Optional[str], str]:
 PROVIDERS = {"claude": (_claude_request, _claude_answer), "openai": (_openai_request, _openai_answer)}
 
 
+def _key_and_place(settings, provider: str) -> tuple[str, str]:
+    """The key of ``provider`` and where it is: bdnex's own variable, the configuration (when it is this provider's), then the provider's usual variable."""
+    places = [(os.environ.get(PROVIDER_KEY_ENV[provider]), f"the variable {PROVIDER_KEY_ENV[provider]}")]
+    if settings is not None and settings.ai.provider == provider:
+        places = [(os.environ.get(KEY_ENV), f"the variable {KEY_ENV}"), (settings.ai.api_key, "your configuration file"), *places]
+    return next(((key.strip(), place) for key, place in places if key and key.strip()), ("", ""))
+
+
 def key_of(settings, provider: str) -> str:
-    """The key of ``provider``: bdnex's own variable, the configuration (when it is this provider's), then the provider's usual variable."""
-    own = (os.environ.get(KEY_ENV) or settings.ai.api_key or "") if settings is not None and settings.ai.provider in (provider, "none") else ""
-    return (own or os.environ.get(PROVIDER_KEY_ENV[provider]) or "").strip()
+    return _key_and_place(settings, provider)[0]
+
+
+def key_place(settings) -> str:
+    """Where the key in use is (``""``: there is none), for the Settings page: never the key itself."""
+    return _key_and_place(settings, settings.ai.provider)[1] if settings.ai.provider != "none" else ""
+
+
+def _is_of_the_other(key: str, provider: str) -> bool:
+    """A key of Anthropic about to be sent to OpenAI, or the reverse (the provider was changed and not the key): it would only give the key away."""
+    return key.startswith("sk-ant-") if provider == "openai" else key.startswith("sk-") and not key.startswith("sk-ant-")
 
 
 def _message_of(response) -> str:
@@ -188,6 +206,12 @@ class Model:
     post: Callable = net.post_json
     sleep: Callable[[float], None] = time.sleep
     spent: float = 0.0
+    hints: str = ""  # the person's own advice (`ai.hints`)
+
+    def instructions(self, fixed: str) -> str:
+        """What the model is told: the fixed words, then the person's hints. The answer's form and what is done with it are not in its hands."""
+        hints = self.hints.strip()
+        return f"{fixed}\n\nAdvice from the owner of this library, to help you decide (the answers you may give stay the ones above):\n{hints}" if hints else fixed
 
     @property
     def prices(self) -> tuple[float, float]:
@@ -199,7 +223,7 @@ class Model:
     def ask(self, instructions: str, schema: dict, content: list) -> dict:
         """``{"answer": the object or None, "why": why there is none, "in": tokens, "out": tokens}``. Raises :class:`AiError` when it is no use to go on."""
         make, read = PROVIDERS[self.provider]
-        url, headers, payload = make(self.name, self.key, instructions, schema, content)
+        url, headers, payload = make(self.name, self.key, self.instructions(instructions), schema, content)
         reply = self._send(url, headers, payload)
         usage = reply.get("usage") or {}
         used = {"in": int(usage.get("input_tokens") or 0), "out": int(usage.get("output_tokens") or 0)}
@@ -237,15 +261,17 @@ class Model:
         raise AiError(f"{self.provider} does not answer ({said}). What was decided is kept: run it again later.")
 
 
-def model_for(settings) -> Model:
-    """The model the configuration names. Raises :class:`AiError` with what is missing."""
+def model_for(settings, need_key: bool = True) -> Model:
+    """The model the configuration names. Raises :class:`AiError` with what is missing. ``need_key=False``: for a preview, which asks nothing."""
     provider = settings.ai.provider
     if provider == "none":
         raise AiError("no AI is set: put `ai.provider: claude` or `openai` in your configuration (or on the Settings page).")
     key = key_of(settings, provider)
-    if not key:
-        raise AiError(f"no API key for {provider}: set {KEY_ENV} (or `ai.api_key` in your configuration file).")
-    return Model(provider, settings.ai.model.strip() or SMALL[provider], key)
+    if need_key and not key:
+        raise AiError(f"no API key for {provider}: type it on the Settings page, or set {KEY_ENV} (or `ai.api_key` in your configuration file).")
+    if need_key and _is_of_the_other(key, provider):
+        raise AiError(f"the API key in {key_place(settings)} is not one of {provider}: nothing was sent. Change the key or `ai.provider`.")
+    return Model(provider, settings.ai.model.strip() or SMALL[provider], key, hints=settings.ai.hints)
 
 
 # ------------------------------------------------------------------------------------------------------------- what it is shown

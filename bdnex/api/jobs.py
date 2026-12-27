@@ -66,6 +66,13 @@ def _terms(options: dict) -> list[str]:
     return terms
 
 
+def _ai_kinds(options: dict) -> list[str]:
+    kinds = options.get("kinds") or []
+    if not set(kinds) <= {"none", "red", "orange", "cyan"}:
+        raise JobError("`kinds`: none, red, orange or cyan")
+    return list(kinds)
+
+
 def _paths(options: dict, settings) -> list[str]:
     """Folders and files given by the page: only inside the collection or a source."""
     allowed = [str(settings.collection_path and os.path.abspath(os.path.expanduser(settings.collection_path)))]
@@ -310,8 +317,8 @@ SPECS: dict[str, Spec] = {
                     _simple("check_cmd", lambda o, s: {"matches": True, "fix": not _preview(o), "query": _terms(o)}), fields=("query",)),
     # a language model looks at the files nobody confirmed, within the switches of the `ai` section: what it links is cyan (it reads the page of an album it links)
     "review-ai": Spec("Let the AI review the matches", True,
-                      _simple("review_cmd", lambda o, s: {"ai": True, "pretend": _preview(o), "again": bool(o.get("again")), "query": _terms(o)}),
-                      fields=("query", "again"), lane="site"),
+                      _simple("review_cmd", lambda o, s: {"ai": True, "pretend": _preview(o), "dry_run": bool(o.get("dry_run")) and not _preview(o), "apply": bool(o.get("apply")), "only": _ai_kinds(o), "again": bool(o.get("again")), "query": _terms(o)}),
+                      fields=("query", "again", "dry_run"), lane="site"),
     "quality": Spec("Measure how sharp the files are (dpi)", True,
                     _simple("check_cmd", lambda o, s: {"quality": True, "again": bool(o.get("again")), "query": _terms(o)}),
                     fields=("query", "again"), preview=False),

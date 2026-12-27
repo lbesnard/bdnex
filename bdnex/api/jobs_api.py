@@ -44,6 +44,9 @@ class JobRequest(BaseModel):
     series: Optional[int] = None  # author-read: read the page of this series (its number on the site) of the author's page, not the author's own
     person: Optional[int] = None  # author-read: the person (their number in the library) whose page on the site is read
     again: bool = False          # quality: measure the files that have a number too
+    dry_run: bool = False        # review-ai: the AI is asked (it costs) and its answers shown, no match is changed. It spends money, so it is a real run and not a preview
+    apply: bool = False          # review-ai: only do what the dry runs said; the AI is not asked
+    kinds: list[str] = []        # review-ai: only `none` (no album), `red`, `orange` and / or `cyan` files
     refresh: bool = False        # author-read: ask the site again, even if the page was read
     queue: bool = False          # another job runs: wait for it (status `queued`) instead of being refused
 
@@ -89,7 +92,7 @@ def router(ctx: Context) -> APIRouter:
                        "formats": body.formats, "older_than": body.older_than, "id": body.id, "place": body.place, "old": body.old, "new": body.new,
                        "album": body.album, "only": body.only, "fields": body.fields, "with_review": body.with_review,
                        "delete_originals": body.delete_originals, "erase_originals": body.erase_originals, "all": body.all, "check_formats": body.check_formats, "not_read_for": body.not_read_for,
-                       "backup": body.backup, "person": body.person, "refresh": body.refresh, "again": body.again, "series": body.series}
+                       "backup": body.backup, "person": body.person, "refresh": body.refresh, "again": body.again, "dry_run": body.dry_run, "apply": body.apply, "kinds": body.kinds, "series": body.series}
             job = jobs.start(body.command, options, allow_changes=allow_changes, queue=body.queue)
             request.state.detail = {"command": body.command, "arguments": job.argv, "preview": body.preview}
         except JobError as err:

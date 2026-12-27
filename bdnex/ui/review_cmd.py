@@ -105,6 +105,13 @@ def build_parser() -> argparse.ArgumentParser:
                         help="ask the language model of the `ai` section of the configuration (Claude or OpenAI) about the files you have not "
                              "confirmed: it finds or corrects their album by looking at the covers, within what that section allows. What it links is cyan, "
                              "for you to confirm; file names, first pages and covers are sent to the provider; -n says how many files and about what it costs")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="with --ai: ask the AI for real (it costs as much) and say what it would do with each file, but change no match; its answers are kept, "
+                             "so the real run after it does what was shown and pays for nothing twice")
+    parser.add_argument("--apply", action="store_true",
+                        help="with --ai: do what the last dry runs said, and nothing else: the AI is not asked, nothing is paid")
+    parser.add_argument("--only", action="append", choices=("none", "red", "orange", "cyan"), default=[], metavar="COLOUR",
+                        help="with --ai: only the files with no album (none), the doubtful (red), the medium (orange) or the auto matched ones (cyan); give it several times for several")
     parser.add_argument("--again", action="store_true", help="with --ai: also the files it was already asked about")
     add_candidate_options(parser)
     parser.add_argument("-y", "--yes", action="store_true", help="with --auto: do not ask for confirmation before unlinking or switching")
@@ -118,6 +125,12 @@ def run(argv: list[str], out=sys.stdout, prompter=None) -> int:
 
 
 def execute(args: argparse.Namespace, out=sys.stdout, prompter=None) -> int:
+    if not args.ai and (args.dry_run or args.apply or args.only or args.again):  # `review --auto --dry-run` must not settle anything for somebody who thinks it only looks
+        print("--dry-run, --apply, --only and --again go with --ai (with --auto, -n shows what would be settled).", file=sys.stderr)
+        return 2
+    if args.apply and (args.dry_run or args.again):
+        print("--apply does what a dry run said: it does not go with --dry-run or --again.", file=sys.stderr)
+        return 2
     setup_logging(args.verbose)
     settings = context.settings()
     if settings is None:

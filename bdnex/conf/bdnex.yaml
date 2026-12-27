@@ -58,8 +58,9 @@ comicvine:                              # Comic Vine, by address (on the web pag
 ai:                                     # let a language model review the matches (`bdnex review --ai`): what it links is cyan, for you to confirm. File names, first pages and album covers are sent to the provider, never a whole comic
   provider: none                        # who is asked: none (off) | claude | openai
   model: ""                             # empty: the small one (claude-haiku-5-5, gpt-6-luna); or another model of the provider, by its exact name
-  api_key: null                         # the provider's API key: or set BDNEX_AI_API_KEY, which wins
+  api_key: null                         # the provider's API key (it can be typed on the Settings page, which never shows it): or set BDNEX_AI_API_KEY, which wins
   max_cost: 2                           # dollars one run may spend: it stops there, and the next run goes on
+  hints: ""                             # your own advice to the AI, added after its fixed instructions (1000 letters at most), e.g. "an Intégrale is never a single volume"
   find_missing: true                    # the AI may: find the album of a file that has none
   change_doubtful: true                 # the AI may: link a doubtful (red) file to another album, or say the album it has is right
   check_medium: true                    # the AI may: do the same with a medium (orange) match

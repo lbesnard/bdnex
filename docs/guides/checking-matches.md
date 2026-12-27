@@ -166,20 +166,33 @@ ai:
   max_cost: 2             # dollars one run may spend
 ```
 
-The key goes in the variable `BDNEX_AI_API_KEY` (or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`, or `ai.api_key` in the file, which the web page never shows).
+On the web page, the **AI** page has all of it: what it does, the settings and the key, which files to look at, and the ways to run (only count, dry run, apply the dry run, for real).
+
+The key is typed there (it is kept in your configuration file, and the page never shows it back), or set in the variable
+`BDNEX_AI_API_KEY`, which wins (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` are used when there is no other). Type it on the page only at home or over HTTPS: over plain HTTP it can
+be read on the way, like your login.
+
+**It runs only when you start it**: an import or the folder watch never calls it. A run takes your whole collection, or what you searched or ticked, and of those only the files you
+have not confirmed that have no album, or are red or orange.
+
 Then try it on a small part of the library first:
 
 ```bash
-bdnex review --ai -n path:Nains     # sends nothing: how many files, and about what it costs
-bdnex review --ai path:Nains
+bdnex review --ai -n path:Nains          # sends nothing: how many files, and about what it costs
+bdnex review --ai --dry-run path:Nains   # asks the AI, and says what it would do with each file; no match is changed
+bdnex review --ai --apply path:Nains     # does what the dry run said; the AI is not asked, nothing is paid
+bdnex review --ai path:Nains             # asks and links at once (what a dry run already asked is not paid for again)
 bdnex ls -s colour:cyan             # what is left for you to confirm
 ```
 
-On the web page it is the task **Let the AI review the matches** (Tasks page), and in the Library's **Actions**.
+`--only none`, `red`, `orange` or `cyan` keeps to one kind of files (several times for several). The answers of a dry run are kept in `<library>.ai-answers.jsonl`; they hold as long
+as the file, its album, the model and your hints stay the same.
+
+For ticked files it is also in the Library's **Actions** (**Let the AI review the matches**).
 
 ### What it may do
 
-Each action has its own switch, in the `ai` section of the configuration and on the **Settings** page:
+Each action has its own switch, in the `ai` section of the configuration and on the **AI** and **Settings** pages:
 
 | Switch | Default | The AI may |
 |---|---|---|
@@ -193,6 +206,8 @@ What it never does, whatever the switches: confirm a file, look at one you confi
 duplicate (an album that already has a file is left to you). When the file's name says another volume than the album the AI chose, the name wins and the
 file is left as it was.
 
+- **The words it is given** are shown on the AI page. They are fixed; your own advice goes in `ai.hints` ("an Intégrale is never a single volume") and is added at the end.
+  Hints cannot make it do more than the switches allow, but bad ones can make it choose worse: measure them as below.
 - **Privacy**: the names of the files (with their folder), their first page and the album covers are sent to the provider, made smaller. Never a whole comic.
 - **Cost**: a run stops at `ai.max_cost`, counted from the tokens the provider reports. A model bdnex does not know the price of counts as a dear one. A file is asked about once;
   `--again` asks about it again.
@@ -211,5 +226,6 @@ uv run python tools/eval_reviewer.py report ~/reviewer-test                    #
 
 - `prepare` takes 300 confirmed files and requests the covers it needs that are not saved yet, with the usual pauses.
 - `ask` uses `claude-haiku-5-5`; the tool's help names the other models (`gpt-6-luna` for OpenAI). It needs `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, and stops at 5 dollars.
+- With `ai.hints` set, `ask` uses them and keeps those answers apart, so the report shows the model with and without your hints.
 - The number to look at is *wrongly confirmed*: a file left to you costs a click, a wrong album costs more.
 - Duplicates are not measured: the files you confirmed do not say which copy you would keep.

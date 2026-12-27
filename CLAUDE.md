@@ -139,7 +139,7 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
   through those four methods, not `inquirer.*`, and works with `fragments=None`.
 - **Login** (`auth.py`): form + session cookie for browsers, HTTP Basic / bearer token for scripts, `Throttle` after 5 wrong guesses. The
   page's own requests carry `X-Bdnex-Page` so a 401 never opens the browser's Basic box. **Settings page**: the form is built from the
-  packaged defaults and the pydantic model; a change goes through `config_template.set_value`; a secret goes in `HIDDEN`.
+  packaged defaults and the pydantic model; a change goes through `config_template.set_value`; a secret goes in `HIDDEN` (`WRITE_ONLY`: it can be typed there, and never comes back out).
 - **Folder watch** (`watch.py`, started by the app's startup event, never by a test client) runs `import --sources --unattended`:
   no prompter, strong matches applied, the rest skipped. Anything that must ask must not run from the watcher.
 - **Look at it for real** (see the `check-web-page` skill). Never claim a page works from the code alone.

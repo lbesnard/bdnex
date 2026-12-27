@@ -241,3 +241,19 @@ def test_the_folder_must_be_outside_the_repository(tmp_path):
     assert tool.outside_the_repository(str(tmp_path)) == tmp_path.resolve()
     with pytest.raises(SystemExit):
         tool.outside_the_repository(os.path.join(HERE, "reviewer"))
+
+
+def test_the_answers_given_with_hints_are_kept_apart(world, capsys):
+    world.confirm(SURE, "245127")
+    tool.prepare(world.work, 10, True, world.settings)
+    for hints in ("", "An integrale is never a volume.", ""):
+        model = FakeModel(lambda how, texts: {"answer": "same"})
+        model.hints = hints
+        tool.ask(world.work, "claude-haiku-5-5", 5, 101, 1, True, model, world.settings)
+        asked = len(model.asked)
+    assert asked == 0  # the third run is the first again: nothing to pay
+    capsys.readouterr()
+    tool.report(world.work, 101)
+    said = capsys.readouterr().out
+    assert "then claude-haiku-5-5\n" in said and "then claude-haiku-5-5+hints-" in said
+    assert len({line for line in said.splitlines() if line.startswith("Cost:")}) == 1  # the same price: the label is not taken for an unknown model

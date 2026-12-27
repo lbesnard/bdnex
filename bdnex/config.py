@@ -167,6 +167,7 @@ class Ai(_Section):
     model: str = ""  # empty: the small model of the provider
     api_key: Optional[str] = None  # BDNEX_AI_API_KEY wins over it, then ANTHROPIC_API_KEY / OPENAI_API_KEY are looked at
     max_cost: float = Field(default=2.0, gt=0, le=1000)  # dollars one run may spend
+    hints: str = Field(default="", max_length=1000)  # your own words, added after the fixed instructions: they never replace them
     # what it may do: one switch per row of `importer/ai.py` ACTIONS
     find_missing: bool = True
     change_doubtful: bool = True

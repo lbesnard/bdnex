@@ -74,10 +74,12 @@ function actionDialog(action, ids, what, truncated) {
   const writes = !action.command.endsWith("show");
   const asking = ["write", "move", "convert"].includes(action.command) ? el("input", { type: "checkbox" }) : null;
   const erase = ["write", "move", "convert", "repair"].includes(action.command) ? el("input", { type: "checkbox" }) : null;  // delete each original at once, not to the trash
+  const dryRun = action.command === "review-ai" ? el("input", { type: "checkbox" }) : null;  // the AI is asked and its answers shown; no match changes
   const asIs = action.asIs ? el("input", { type: "checkbox" }) : null;  // `move --as-is`: only the place changes
   const run = preview => {
     // By default nothing is asked: a run of 58 files must not wait on 58 questions. The tick brings the questions back.
     const options = { query: ["fileid:" + ids.join(",")], preview, interactive: !!(asking && asking.checked), delete_originals: true };
+    if (dryRun && dryRun.checked) options.dry_run = true;
     if (asIs && asIs.checked) options.as_is = true;
     if (erase && erase.checked) options.erase_originals = true;
     if (formats) options.formats = formats.value.split(",");
@@ -100,6 +102,7 @@ function actionDialog(action, ids, what, truncated) {
         el("label", { class: "tick" }, asking, " Ask me about each file instead")) : null,
       erase ? el("p", { class: "hint" }, el("label", { class: "tick" }, erase, " Delete each original as soon as its new file has been checked, instead of sending it to the trash. The trash otherwise keeps every original until you empty it, so the disk holds both; this frees the room file by file. There is no taking it back.")) : null,
       asIs ? el("p", { class: "hint" }, el("label", { class: "tick" }, asIs, " Only move the files: write no tags, convert nothing, rebuild nothing (a CBR stays a CBR). Quick; for a change of folders.")) : null,
+      dryRun ? el("p", { class: "hint" }, el("label", { class: "tick" }, dryRun, " Dry run: ask the AI and show what it would do, but change no match. It is paid for; its answers are kept, so the real run after it does not pay again.")) : null,
       formats || only || withReview ? el("div", { class: "row" }, formats, only ? el("label", {}, "Send ", only) : null,
         withReview ? el("label", { class: "tick" }, withReview, " also the files whose match waits for a review") : null) : null,
       el("div", { class: "row d-actions" },

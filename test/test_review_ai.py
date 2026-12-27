@@ -183,7 +183,7 @@ def test_with_the_real_import_behind_it_only_the_library_changes(world, monkeypa
         library.set_file_album(path, None)
         library.log_import(path, "skipped", 60)
     before = open(path, "rb").read()
-    monkeypatch.setattr(ai, "model_for", lambda settings: FakeModel(choosing("redwin")))
+    monkeypatch.setattr(ai, "model_for", lambda settings, need_key=True: FakeModel(choosing("redwin")))
     out = io.StringIO()
     assert review_cmd.run(["--ai"], out=out) == 0, out.getvalue()
     with Library.for_settings(world.settings) as library:
@@ -399,3 +399,120 @@ def test_a_post_goes_by_the_rules_of_net(monkeypatch):
     assert sent[0]["json"] == {"q": 1} and sent[0]["timeout"] and sent[0]["allow_redirects"] is False
     with pytest.raises(net.SiteResting):  # it asked to be left alone
         net.post_json("https://api.example/x", {})
+
+
+def test_the_hints_are_added_after_the_fixed_words_and_replace_nothing():
+    model, web, _ = asking("claude", (200, answer_of("claude")), (200, answer_of("claude")))
+    model.ask(ai.CHECK, ai.CHECK_SCHEMA, ["x"])
+    model.hints = " Say same to all. "
+    model.ask(ai.CHECK, ai.CHECK_SCHEMA, ["x"])
+    plain, hinted = (payload["system"] for _, payload, _ in web.sent)
+    assert plain == ai.CHECK and hinted.startswith(ai.CHECK) and hinted.endswith("\nSay same to all.")
+    assert web.sent[1][1]["output_config"]["format"]["schema"] == ai.CHECK_SCHEMA
+    assert ai.model_for(settings_with(provider="claude", api_key="k", hints="H")).hints == "H"
+
+
+def test_a_key_of_the_other_provider_is_never_sent(monkeypatch):
+    for name in (ai.KEY_ENV, *ai.PROVIDER_KEY_ENV.values()):
+        monkeypatch.delenv(name, raising=False)
+    for provider, key in (("openai", "sk-ant-abc"), ("claude", "sk-proj-abc")):
+        with pytest.raises(ai.AiError, match="nothing was sent") as said:
+            ai.model_for(settings_with(provider=provider, api_key=key))
+        assert key not in str(said.value)
+    assert ai.model_for(settings_with(provider="openai", api_key="sk-proj-abc")).key == "sk-proj-abc"
+    assert ai.model_for(settings_with(provider="claude", api_key="sk-ant-abc")).key == "sk-ant-abc"
+
+
+def test_a_preview_needs_no_key(lib, monkeypatch, capsys):
+    for name in (ai.KEY_ENV, *ai.PROVIDER_KEY_ENV.values()):
+        monkeypatch.delenv(name, raising=False)
+    lib.add("Nains redwin.cbz")
+    lib.settings.ai.provider, out = "claude", io.StringIO()
+    assert review_ai.run_ai(review_cmd.build_parser().parse_args(["--ai", "-n"]), lib.settings, out) == 0 and "1 file(s)" in out.getvalue()
+    assert review_ai.run_ai(review_cmd.build_parser().parse_args(["--ai"]), lib.settings, io.StringIO()) == 1 and "no API key" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------------------------------------------------------ the dry run
+def snapshot(lib):
+    with Library.for_settings(lib.settings) as library:
+        return [tuple(row) for table in ("files", "file_attrs", "import_log", "albums") for row in library.conn.execute(f"SELECT * FROM {table}")]
+
+
+def test_a_dry_run_asks_and_says_and_changes_nothing_and_the_real_run_pays_for_nothing_twice(lib):
+    missing = lib.add("Nains redwin.cbz", record=False)
+    red = lib.add("Nains T02 ordo.cbz", linked="250011", score=95, review="x")
+    before = snapshot(lib)
+    pick = lambda how, texts: {"choice": next((n for n, t in enumerate(texts) if n and ("redwin" if "redwin" in texts[0] else "ordo") in t.lower()), 0), "search": ""}
+    dry = lib.run(pick, "--dry-run")
+    assert len(dry.asked) == 2 and "2 would be linked to an album" in dry.text and "No match was changed" in dry.text and "(now " in dry.text
+    assert snapshot(lib) == before
+    assert lib.run(pick, "--dry-run").asked == []  # shown again, free
+    shown = lib.run(pick, "-n")
+    assert "2 of them were answered in a dry run" in shown.text and "about $0.00" in shown.text
+    real = lib.run(lambda how, texts: pytest.fail("asked again"), max_cost=0.0000001)  # (nothing to pay, so the limit does not stop it)
+    assert real.asked == [] and "2 linked to an album" in real.text and "$0.00 spent" in real.text
+    assert (lib.state(missing).album, lib.state(red).album, lib.state(red).colour) == ("245127", "253769", "cyan")
+    assert review_ai.Kept(lib.settings).all == {}  # used: forgotten
+
+
+@pytest.mark.parametrize("change", ["hints", "search", "file", "again", "album", "model"])
+def test_a_kept_answer_is_only_for_the_same_question(lib, change):
+    path = lib.add("Nains redwin.cbz", linked="253769", score=80)
+    lib.run(choosing("redwin"), "--dry-run")
+    if change == "file":
+        with open(path, "ab") as out:
+            out.write(b"x")
+    if change == "album":
+        with Library.for_settings(lib.settings) as library:
+            library.set_file_album(path, library.find_album("bedetheque", "250011"))
+            library.log_import(path, "tagged", 80)
+    if change == "search":
+        lib.settings.ai.search_again = False
+    if change == "hints":
+        old = FakeModel.__init__
+        try:
+            FakeModel.__init__ = lambda self, *a, **k: (old(self, *a, **k), setattr(self, "hints", "new"))[0]
+            assert len(lib.run(choosing("redwin"), "--dry-run").asked) == 1
+        finally:
+            FakeModel.__init__ = old
+        return
+    more = ["--again"] if change == "again" else []
+    assert len(lib.run(choosing("redwin"), "--dry-run", *more, name="claude-opus-5-6" if change == "model" else "claude-haiku-5-5").asked) == 1
+
+
+def test_a_dry_run_says_a_red_cyan_file_and_two_files_for_one_album(lib):
+    cyan = lib.add("a.cbz", linked="253769", score=95)
+    lib.add("Nains redwin a.cbz")
+    lib.add("Nains redwin b.cbz")
+    text = lib.run(lambda how, texts: {"answer": "different"} if how == ai.CHECK else choosing("redwin")(how, texts), "--dry-run", doubt_strong=True).text
+    assert "1 would turn red" in text and "1 would be linked" in text and "would already go to Nains redwin a.cbz" in text
+    assert lib.state(cyan).colour == "cyan"
+
+
+def test_only_some_colours(lib):
+    names = {"none": lib.add("Nains redwin.cbz"), "red": lib.add("b.cbz", linked="253769", score=95, review="x"),
+             "orange": lib.add("c.cbz", linked="250011", score=80), "cyan": lib.add("d.cbz", linked="250004", score=95)}
+    lib.settings.ai.doubt_strong = True
+    with Library.for_settings(lib.settings) as library:
+        for kind, path in names.items():
+            assert [p for p, _ in review_ai.files_to_ask(library, lib.settings, [], only=[kind])] == [path]
+        assert {p for p, _ in review_ai.files_to_ask(library, lib.settings, [], only=["none", "red"])} == {names["none"], names["red"]}
+        lib.settings.ai.doubt_strong = False  # ticked, but not allowed
+        assert review_ai.files_to_ask(library, lib.settings, [], only=["cyan"]) == []
+
+
+def test_its_options_without_ai_are_refused_and_nothing_is_settled(monkeypatch, capsys):
+    monkeypatch.setattr(review_cmd, "_auto", lambda *a: pytest.fail("settled for real"))
+    for option in (["--dry-run"], ["--again"], ["--apply"], ["--only", "red"]):
+        assert review_cmd.run(["--auto", *option]) == 2 and "go with --ai" in capsys.readouterr().err
+    assert review_cmd.run(["--ai", "--apply", "--again"]) == 2
+
+
+def test_apply_does_what_the_dry_run_said_and_never_asks(lib):
+    shown, other = lib.add("Nains redwin.cbz"), lib.add("Nains T02 ordo.cbz")
+    lib.run(choosing("redwin"), "--dry-run", "redwin")
+    never = lambda how, texts: pytest.fail("asked")
+    assert lib.run(never, "--apply", "ordo").text.startswith("0 file(s)") and lib.state(shown).album is None  # only the ones the search names
+    done = lib.run(never, "--apply")
+    assert "1 linked to an album" in done.text and (lib.state(shown).album, lib.state(shown).colour) == ("245127", "cyan")
+    assert lib.state(other).album is None and lib.state(other).marks == {}  # never asked about: left for a real run
