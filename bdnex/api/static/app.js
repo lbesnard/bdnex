@@ -1832,13 +1832,16 @@ function drawNav() {
   $("#nav").replaceChildren(el("div", { class: "nav-extras" },
     el("button", { type: "button", class: "nav-extra half", onclick: () => { document.body.classList.remove("nav-open"); history.back(); } }, "← Back"),  // (the bar has no room for them on a phone)
     el("button", { type: "button", class: "nav-extra half", onclick: () => { document.body.classList.remove("nav-open"); history.forward(); } }, "Forward →"),
+    el("button", { type: "button", id: "undo-menu", class: "nav-extra half" }, "↶ Undo"),  // (drawUndo says if there is a step; the menu stays open, to take back several)
+    el("button", { type: "button", id: "redo-menu", class: "nav-extra half" }, "↷ Redo"),
     el("button", { type: "button", class: "nav-extra", onclick: () => { const t = $("#theme-toggle"); if (t) { t.click(); drawNav(); } } },
       "◐ Theme: " + ({ light: "day", dark: "night" }[(() => { try { return localStorage.getItem("bdnex.theme"); } catch (e) { return null; } })()] || "system")),
     ...(app.overview && app.overview.login_required ? [el("button", { type: "button", class: "nav-extra", onclick: logout }, "⎋ Log out")] : [])),
     ...Object.entries(VIEWS).filter(([id]) => !MENU_VIEWS.includes(id)).map(([id, v]) => el("a", { href: "#/" + id, "aria-current": id === here ? "page" : null },
     el("span", {}, v.icon), v.name, id === "trash" && app.overview && app.overview.trash_warning ? el("span", { class: "disk-low", role: "img", "aria-label": "the disk is nearly full", title: trashWarning(app.overview.trash_warning) }, "\u25B2") : null,
       app.overview && (id === "review" || id === "trash") && app.overview[id] ? el("span", { class: "count" }, app.overview[id]) : null)),
-  );  // (on a phone the theme switch and Log out are the first line of this menu: the bar keeps undo and redo)
+  );  // (on a phone undo, redo, the theme switch and Log out are at the top of this menu: the bar keeps the search)
+  drawUndo(app.overview);
 }
 // A question can wait for hours: say so in the tab title, in a banner on every page, and (if allowed) as a notification.
 let notified = "";
@@ -1859,13 +1862,14 @@ setInterval(() => { if (!document.hidden || (app.overview && app.overview.busy))
 
 // Undo and redo of the library's own edits (never a comic file: `bdnex undo` takes back a write or a move). The overview says what each would do.
 function drawUndo(o) {
-  for (const [id, key, word] of [["#undo-top", "undo", "Undo"], ["#redo-top", "redo", "Redo"]]) {
-    const button = $(id), step = o && o[key];
-    if (!button) continue;
-    button.hidden = !(o && o.allow_changes);
-    button.disabled = !step;
-    button.title = step ? `${word}: ${step.label}` : `Nothing to ${word.toLowerCase()}`;
-    button.setAttribute("aria-label", button.title);
+  for (const [key, word] of [["undo", "Undo"], ["redo", "Redo"]]) {
+    const step = o && o[key];
+    for (const button of document.querySelectorAll(`#${key}-top, #${key}-menu`)) {  // the top bar, and the menu of a small screen
+      button.hidden = !(o && o.allow_changes);
+      button.disabled = !step;
+      button.title = step ? `${word}: ${step.label}` : `Nothing to ${word.toLowerCase()}`;
+      button.setAttribute("aria-label", button.title);
+    }
   }
 }
 let toastTimer = 0;
@@ -2045,8 +2049,8 @@ async function turn(back) {
   } catch (e) { alert(e.message); return false; }
 }
 document.addEventListener("click", e => {
-  const button = e.target.closest("#undo-top, #redo-top");
-  if (button && !button.disabled) turn(button.id === "undo-top");
+  const button = e.target.closest("#undo-top, #redo-top, #undo-menu, #redo-menu");
+  if (button && !button.disabled) turn(button.id.startsWith("undo"));
 });
 // Ctrl-Z / Ctrl-Y outside a text field (inside one, the field keeps its own undo)
 document.addEventListener("keydown", e => {

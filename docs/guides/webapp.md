@@ -200,6 +200,7 @@ Tasks wait in **three queues that go side by side**, one task at a time in each:
 ## Undo and redo
 
 The round **↶ ↷** buttons at the top right (or **Ctrl-Z** / **Ctrl-Y**) take back and redo your edits to the library: a form, linking, confirming, a kind, a version, the People tools. The last 50 steps are kept.
+On a small screen they are in the **☰** menu.
 
 - A **comic file is never touched** by undo: moves, writes and conversions are taken back with [`bdnex undo`](writing.md#taking-a-run-back-bdnex-undo), and the trash from the Trash page.
 - An undo is **refused** when something else changed the same rows since (an import, a task): nothing is changed, so a newer change is never overwritten.
