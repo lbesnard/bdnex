@@ -117,11 +117,13 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
   and is stored in the album's edits so a re-import keeps it.
 - **The AI** (`importer/ai.py`: providers Claude and OpenAI through `net.post_json`, the `ACTIONS` table, one switch each in the `ai` section;
   `ui/review_ai.py`: `review --ai`): what it links is marked `ai_matched` and is **cyan**. It never sets `checked` (green is the user's, and the answer key of the
-  eval tools), never unlinks, touches a file or decides a duplicate; what it cannot confirm is red (never orange). `ai.after_import` queues it after a `watch` job (`watch.ai_after_import`), for that run's files only. It reads **names only**: the covers are compared here (`ai.winner`, the rule of the import's cover vote) and no album is linked without that; `ocr.py` reads the title on this
+  eval tools), never unlinks or touches a file; what it cannot confirm is red (never orange). `ai.after_import` queues it after a `watch` job (`watch.ai_after_import`), for that run's files only. It reads **names only**: the covers are compared here (`ai.winner`, the rule of the import's cover vote) and no album is linked without that; `ocr.py` reads the title on this
   computer, and one small first page is sent only with `ai.read_picture` (off). Test it on a real library as in `docs/dev/ai-tests.md`, never otherwise. A new action = a row in `ACTIONS`, a config switch, a test that it is off when the switch is.
   An album that is likely and not sure enough is **suggested** (`ai.suggestion`, `ai.weak`, the mark `ai_suggests`), never linked: a red file is not held back from `write` / `move`.
   Each decision is noted in `<library>.ai-history.sqlite` (`library/ai_history.py`, a file of its own: never in the library); `export` puts the user's review beside it (`GET /api/ai/export`,
   `review --ai --export`), so a mistake is read there and replayed, never guessed.
+- **The AI on the duplicates** (`library/dupes_ai.py`, `duplicates --ai`) never decides one either: bdnex's rules choose the file to keep (`versions.scores`, the one place that weighs
+  files) and leave to the user any group whose covers differ; the model only says whether the names speak of one book, and nothing goes to the trash before the user confirms the list.
 - Aliases (`aliases: ["NAME = COMMAND  # WHY"]`, `commands.expand_alias`) are a shorter way to type a bdnex command, nothing else: never
   let one run a shell command. Every command needs rows in `ui/examples.py`.
 
