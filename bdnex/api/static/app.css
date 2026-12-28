@@ -107,11 +107,11 @@ input[type=search], input[type=text] { flex: 1; }
 
 /* review */
 .review { display: grid; gap: 14px; margin-top: 14px; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 460px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 460px; }
 .pair figure { margin: 0; } .pair figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; text-align: center; }
 .pair .cover { border-radius: 8px; }
 .r-card { display: flex; gap: 20px; flex-wrap: wrap; }
-.r-text { flex: 1; min-width: 240px; } .r-text .path { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.r-text { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; } .r-text .path { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 
 /* tasks */
 .jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
@@ -128,7 +128,7 @@ th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spa
 main thead.head-follows th { transform: translateY(var(--head-y)); position: relative; z-index: 3; background: var(--panel); box-shadow: 0 1px 0 var(--line); }
 dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); padding: 0; width: min(760px, 94vw); box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
 dialog::backdrop { background: rgba(10, 14, 28, .55); }
-.d-body { display: grid; grid-template-columns: 200px 1fr; gap: 18px; padding: 18px; } .d-body .cover { border-radius: 10px; }
+.d-body { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 18px; padding: 18px; } .d-body .cover { border-radius: 10px; }
 .d-close { position: absolute; right: 10px; top: 8px; border: 0; background: transparent; font-size: 22px; }
 dl { display: grid; grid-template-columns: 110px 1fr; gap: 3px 12px; margin: 10px 0; } dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
 
@@ -136,7 +136,7 @@ dl { display: grid; grid-template-columns: 110px 1fr; gap: 3px 12px; margin: 10p
   .shell, .shell.collapsed { grid-template-columns: minmax(0, 1fr); }
   .side-toggle { display: none; } .shell.collapsed .side { display: flex; } .shell.collapsed main { padding-left: 14px; }
   .mode { display: none; } .source { display: none; }
-  main { padding: 16px 14px 50px; } .d-body { grid-template-columns: 1fr; } .meter { width: 90px; }
+  main { padding: 16px 14px 50px; } .d-body { grid-template-columns: minmax(0, 1fr); } .meter { width: 90px; }
 }
 code { background: var(--tile); border-radius: 5px; padding: 1px 5px; font: 12.5px ui-monospace, "SF Mono", Menlo, monospace; }
 
@@ -224,7 +224,7 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .lib-main { min-width: 0; }
 .lib-card .pair { max-width: 300px; flex: none; }
 .lib-bar { margin: 8px 0; }
-.bulk-form { max-width: 760px; } .bulk-row { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+.bulk-form { max-width: 760px; padding: 18px; box-sizing: border-box; } .bulk-row { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 .bulk-row label { width: 130px; flex: none; color: var(--muted); } .bulk-row input, .bulk-row textarea, .bulk-row select { flex: 1; }
 .bulk-row .several::placeholder { color: var(--warn); font-weight: 600; } .bulk-row .emptied::placeholder { color: var(--bad); font-weight: 600; }
 .bulk-row .restoring::placeholder { color: var(--ok); font-weight: 600; }
@@ -502,7 +502,7 @@ dialog.releases .notes h4 { margin: 10px 0 2px; }
 
 /* the reader: one page at a time, wide; the bar stays at the bottom */
 #dialog.reader { width: min(1100px, 98vw); }
-.reader-box { padding: 14px 18px 0; outline: none; } .reader-title { margin: 0 40px 8px 0; font-size: 16px; word-break: break-all; }
+.reader-box { padding: 14px 18px 0; outline: none; } .reader-title { margin: 0 40px 8px 0; font-size: 16px; overflow-wrap: anywhere; }
 .reader-stage { text-align: center; overflow: auto; max-height: calc(92vh - 150px); cursor: pointer; background: var(--tile); border-radius: 8px; }
 .reader-stage[hidden], .reader-grid[hidden] { display: none; }
 .reader-page { max-width: 100%; max-height: calc(92vh - 160px); object-fit: contain; display: block; margin: 0 auto; user-select: none; }
@@ -928,3 +928,23 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 /* the Missing page: one panel for each series, its albums under it */
 .missing-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
 .missing-list li { overflow-wrap: anywhere; }
+
+/* a phone: nothing on a page or in a window is wider than it. A phone shows a page as wide as its widest box, so one long name or one long
+   choice in a list put the whole layout, top bar included, off the screen (test_page_phone.py opens the pages with such names) */
+@media (max-width: 800px) {
+  main, dialog { overflow-wrap: anywhere; }
+  th, .people-table td:last-child { overflow-wrap: normal; }  /* (a short word is not cut in a narrow column) */
+  .people-table th, .people-table td { padding: 8px 4px; } .people-table td:nth-child(2) { min-width: 7em; }
+  #dialog.reader, #dialog.compare { width: 100vw; }
+  .lib-detail .sheet-bar { z-index: 4; }  /* over the round "read" button of the cover that scrolls under it */
+  .shell, .shell.collapsed { grid-template-rows: auto 1fr; }  /* the top bar keeps its height: a short page left a gap under it */
+  .d-close:has(+ .d-body) { margin-bottom: -50px; }  /* the cross floats over the album instead of narrowing it all the way down */
+  button, kbd { overflow-wrap: break-word; }  /* (and a button is not made narrower than its longest word) */
+  select { max-width: 100%; }
+  .row > *, .row label > * { min-width: 0; max-width: 100%; }
+  .s-head { flex-wrap: wrap; } .s-head strong { flex: 1 1 60%; }
+  .bulk-row { flex-wrap: wrap; } .bulk-row > label { flex: 1 0 100%; margin-top: 6px; }  /* the name of a field over its box: beside it, the box had room for a few letters */
+  .cols, .jobs { grid-template-columns: minmax(0, 1fr); }
+  .r-card > .pair { width: 100%; }
+  .pair .cover img { max-width: 100%; }
+}

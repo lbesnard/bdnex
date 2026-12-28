@@ -402,7 +402,7 @@ const VIEWS = {
     const to = offset + data.items.length;
     render(...header("People", `${data.count} credited name(s). Each name is one entry: the same person under two spellings is two entries. Tick them and merge, or change a name with ✎.`),
       el("div", { class: "row" }, searchBox("part of a name", q, v => VIEWS.people.draw(v, 0)), merge),
-      el("div", { class: "panel scroll", style: "margin-top:12px" }, data.items.length ? el("table", {}, el("thead", {}, el("tr", {}, ["", "Name", "Albums", "Roles"].map(h => el("th", {}, h)))), el("tbody", {}, rows)) : "Nobody found."),
+      el("div", { class: "panel scroll", style: "margin-top:12px" }, data.items.length ? el("table", { class: "people-table" }, el("thead", {}, el("tr", {}, ["", "Name", "Albums", "Roles"].map(h => el("th", {}, h)))), el("tbody", {}, rows)) : "Nobody found."),
       el("div", { class: "more" }, el("button", { disabled: offset === 0, onclick: () => VIEWS.people.draw(q, Math.max(0, offset - 100), ticked) }, "‹ Previous"), " ",
         el("button", { disabled: to >= data.count, onclick: () => VIEWS.people.draw(q, to, ticked) }, "Next ›")));
   } },
