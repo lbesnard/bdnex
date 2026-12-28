@@ -234,3 +234,39 @@ def test_only_a_clearly_closer_cover_changes_it(chosen, best, changes):
     mine, other = Ranked({"id": 1}, chosen, None), Ranked({"id": 2}, best, None)
     found = Found({"edition": "1"}, {}, [], [other, mine], other)
     assert (closer(found) is other) is changes
+
+
+def test_a_file_that_is_surely_not_the_original_is_told_from_one_that_nothing_fits(env):
+    db, settings, paths = env
+    with_covers(settings, (1, 2, 2))  # two reprints with one cover, and it is the file's
+    code, text = run("--editions", "--fix")
+    assert "known.cbz: not the original, and no reprint stands out" in text and "odd.cbz: no edition stands out" in text
+    assert "2 where the cover does not tell them apart" in text and "1 of these are surely not the original" in text
+    with Library(db) as lib:
+        assert lib.get_file(paths["known"])["edition"] is None  # (listed only: which one is yours to say)
+
+
+def test_the_closest_is_only_for_a_file_whose_original_is_ruled_out():
+    from bdnex.library import editions
+
+    options = [{"id": n} for n in "abc"]
+
+    def of(*scores):
+        found = editions.closest([editions.Ranked(o, s, None) for o, s in zip(options, scores)], options[0])
+        return found and found.edition["id"]
+
+    assert of(1, 50, 49) == "b" and of(42, 50, 49) == "b"
+    assert of(43, 50, 49) is None and of(None, 50, 49) is None and of(1, 50, 30) is None and of(1, 11, 11) is None
+
+
+def test_the_question_stays_open_until_you_pick_one(env):
+    from bdnex.library import editions
+
+    db, settings, paths = env
+    with_covers(settings, (1, 2, 2))
+    with Library(db) as lib:
+        assert editions.still_open(lib, settings, paths["known"]) is None  # (no edition is used)
+        editions.choose(lib, paths["known"], EDITIONS[1]["id"])
+        assert editions.still_open(lib, settings, paths["known"]).startswith(editions.UNCLEAR)
+        editions.choose(lib, paths["known"], EDITIONS[1]["id"], by_hand=True)
+        assert editions.still_open(lib, settings, paths["known"]) is None

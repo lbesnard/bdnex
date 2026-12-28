@@ -385,9 +385,16 @@ def test_the_right_edition_is_found_beyond_the_twelfth(tmp_path, monkeypatch):
     assert row["edition"] == "9013"
 
 
-def test_two_reprints_with_one_cover_are_flagged_and_none_is_recorded(tmp_path, monkeypatch):
+def test_two_reprints_with_one_cover_are_flagged_and_the_closest_is_used(tmp_path, monkeypatch):
     env, path, result, row = an_unattended_import(tmp_path, monkeypatch, art(1), [art(2), art(2)], art(2))
-    assert row["edition"] is None and row["review"].startswith("which edition?") and "a2001" in row["review"] and "a2002" in row["review"]
+    assert row["edition"] in ("900", "901") and row["review"].startswith("which edition?") and "a2001" in row["review"] and "a2002" in row["review"]
+    from bdnex.library import editions
+
+    assert "is used until you choose" in row["review"] and editions.BY_HAND not in env.lib.attrs_of("file", row["id"])
+    editions.choose(env.lib, path, "901")  # as if an earlier run had used this one: the next run does not go from one to the other
+    env.session.force = True
+    env.session.run([path])
+    assert env.lib.get_file(path)["edition"] == "901" and env.lib.get_file(path)["review"].startswith("which edition?")
     assert result.outcome == TAGGED and "bdnex review" in result.note
 
 
@@ -458,7 +465,7 @@ def weighed(tmp_path, monkeypatch, scores, **setup):
     ((30.0, 38.0), 30.0, True, "900", False),  # (the boundary)
     ((None, 37.9), 30.0, False, None, False),  # the original's cover could not be weighed again: the score the check gave counts
     ((None, 38.0), 30.0, True, "900", False),
-    ((30.0, 45.0, 44.0), 30.0, True, None, True),  # one of the two reprints, but which
+    ((30.0, 45.0, 44.0), 30.0, True, "900", True),  # (too alike: the closest is used, and it asks)
     ((37.5, 45.0, 44.0), 37.5, False, None, False),  # ... or the original
     ((None, 45.0, 44.0), 37.5, False, None, False),
 ])

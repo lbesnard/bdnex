@@ -21,7 +21,7 @@ from pathlib import Path
 from bdnex import stopping
 from bdnex.describe import label
 from bdnex.importer import ai, covers
-from bdnex.library import Library, ai_history, browse
+from bdnex.library import Library, ai_history, browse, editions
 from bdnex.library.query import QueryError
 from bdnex.ui import color, context
 
@@ -171,11 +171,11 @@ def _has_a_file(library, source, source_id: str, path: str) -> bool:
     return known is not None and any(f["path"] != os.path.abspath(path) for f in library.files_for_album(known))
 
 
-def _apply(library, source, path: str, link: str, row: dict, answer: dict, name: str, taken: dict | None, enough: float) -> tuple[str, str]:
+def _apply(library, source, path: str, link: str, row: dict, answer: dict, name: str, taken: dict | None, settings) -> tuple[str, str]:
     """Do what the answer says: ``(outcome, what to say)``. ``taken``: a dry run, which only says it (and the albums it gave so far, ``{source id: file}``)."""
     from bdnex.ui.verdicts import rematch
 
-    dry = taken is not None
+    dry, enough = taken is not None, settings.match.cover_vote_import_min
     if answer.get("unread"):
         return "unread", answer["why"]
     album = library.get_album(row["album_id"]) if row.get("album_id") is not None else None
@@ -187,7 +187,7 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
         return "doubted", f"does not look like {label(album)}"
     choice, why = answer["choice"], answer["why"]
     if choice and ai.weak(choice["score"], choice["cover"]) and not (album is not None and album["source_id"] == choice["id"]):
-        choice, why, hint = None, "neither its names nor its cover is sure", choice
+        choice, why, hint = None, "neither its names nor its cover is sure", ai.suggestion(answer.get("albums") or [], enough) or choice
     else:
         hint = None if choice else ai.suggestion(answer.get("albums") or [], enough)
 
@@ -214,7 +214,8 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
     if album is not None and chosen == row["album_id"]:
         if not dry:
             with stopping.finish_first(), library.change():
-                library.clear_review(path)
+                if not (row.get("review") or "").startswith(editions.UNCLEAR):  # (it says which album, not which edition: that question stays yours)
+                    library.clear_review(path)
                 _mark(library, path, ai.MATCHED, name)
         return "kept", label(album) + likely
     if _has_a_file(library, source, choice["id"], path):
@@ -234,6 +235,8 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
         with library.change():
             library.clear_review(path)  # (the import may flag it for a cover that differs: the model saw that cover, and you will look at it in cyan)
             _mark(library, path, ai.MATCHED, name)
+        if question := editions.still_open(library, settings, path):
+            library.flag_review(path, question)
     return "linked", label(linked) + likely + before.replace("(now", "(it was")
 
 
@@ -322,7 +325,7 @@ def run_ai(args, settings, out=sys.stdout, model=None) -> int:
                     answer = _ask(model, finder, path, link, row)
                     if dry and not answer.get("unread"):
                         kept.add(path, questions[path], answer)
-                outcome, said = _apply(library, source, path, link, row, answer, model.name, taken, settings.match.cover_vote_import_min)
+                outcome, said = _apply(library, source, path, link, row, answer, model.name, taken, settings)
                 count[outcome] += 1
                 if not dry:
                     used.append(path)

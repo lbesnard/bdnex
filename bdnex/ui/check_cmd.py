@@ -142,7 +142,7 @@ def _editions(args, settings, out) -> int:
                 saved = editions.download_covers(settings, source, found.album, found.options)
                 if saved:
                     print(f"  [{number}/{len(albums)}] {found.album['title']}: {saved} cover(s)", file=out, flush=True)
-        chosen = unclear = nocover = already = total = freed = switched = yours = 0
+        chosen = unclear = wrong = nocover = already = total = freed = switched = yours = 0
         with journal.record(library, "Editions by cover") if args.fix else contextlib.nullcontext():
             for found in editions.scan(library, settings, args.query):
                 total += 1
@@ -174,7 +174,10 @@ def _editions(args, settings, out) -> int:
                 if found.best is None:
                     unclear += 1
                     top = ", ".join(f"{editions.name(r.edition)} {r.score:.0f}%" for r in found.ranked[:3] if r.score is not None)
-                    print(results.head("check", f"{name}: no edition stands out ({top})", on, "problem"), file=out)
+                    first = editions.closest(found.ranked, found.options[0])
+                    wrong += first is not None
+                    says = "not the original, and no reprint stands out" if first else "no edition stands out"
+                    print(results.head("check", f"{name}: {says} ({top})", on, "problem"), file=out)
                     continue
                 chosen += 1
                 what = f"{editions.name(found.best.edition)} (cover {found.best.score:.0f}%)"
@@ -193,6 +196,8 @@ def _editions(args, settings, out) -> int:
         parts.insert(2, (f"{switched} {'changed' if args.fix else 'to change'} to an edition whose cover is clearly closer", "fixed" if args.fix else "to inherit"))
         if yours:
             parts.insert(3, (f"{yours} you chose yourself, left as they are", "note"))
+    if wrong:
+        parts.insert(4 if not args.recheck else 5, (f"{wrong} of these are surely not the original: choose the edition on the file's card", "problem"))
     if freed:
         parts.insert(2, (f"{freed} spare version(s) that are another edition {'freed' if args.fix else 'to free'}", "fixed" if args.fix else "to inherit"))
     print(results.footer(parts, on), file=out)

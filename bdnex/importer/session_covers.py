@@ -201,8 +201,8 @@ class CoverPass:
 
     def _is_another_edition(self, result: ImportResult, album: dict, local: bytes, beats: float = 0.0) -> bool:
         """The file's cover is not surely the album's (the original's) and may be a reprint's: weigh it against all the album's editions. When one of
-        them is clearly it, the file is that edition (kept with the file). When it is one of them but not clear which, the file is flagged for
-        ``bdnex review`` and no edition is recorded. ``True`` in both cases: the album is right, nothing else is to be said. ``beats``: the score of the
+        them is clearly it, the file is that edition (kept with the file). When it is one of them but not clear which, the closest is used and the file is
+        flagged for ``bdnex review``; when a cover did not come, none is recorded. ``True`` in both cases: the album is right, nothing else is to be said. ``beats``: the score of the
         cover the site shows, when it is alike enough to pass the check."""
         if self.pretend or not self.settings.cover.download:
             return False
@@ -232,8 +232,9 @@ class CoverPass:
         if best is None:
             if alike[0].score - original < editions.LEAD:  # the original is one of those that look alike: nothing says the file is another edition
                 return False
-            names = ", ".join(f"{editions.name(r.edition)} {r.score:.0f}%" for r in alike)
-            return self._edition_unclear(result, row, f"its cover is not the original's, and these are too alike to tell: {names}")
+            used = next((r for r in alike if str(r.edition["id"]) == str(row.get("edition"))), alike[0])  # (the one of an earlier run stays: they are a hair apart)
+            self.library.set_file_fields(result.path, edition=str(used.edition["id"]), cover_score=used.score)
+            return self._edition_unclear(result, row, editions.too_alike(ranked, used))
         if best.edition is options[0] and beats:  # the original, as the album says already: nothing to record
             if missing and best.score < editions.SURE:
                 result.note = "; ".join(n for n in (result.note, f"{missing} edition cover(s) did not download: another edition may be closer") if n)
