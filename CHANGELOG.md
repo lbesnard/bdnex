@@ -33,6 +33,8 @@ One interface: the web page. The command line stays the core, and the page runs 
   and about what they cost before you start. The settings hold for both, in plain words, and a run does not start while a change of them is not saved. The estimated cost is nearer the real one (it was about half).
 - **The AI suggests an album when it is not sure enough to link it** (sure by its names, with another cover; or the reverse). The file stays red, and its card shows the suggested cover with **Link it** and
   **Not this one**; the Library's filter **AI suggestion** (*Other*) lists them. The answers of a dry run made before give their suggestions too. An edition in another language than the file's name is not chosen any more.
+- **A reprint no longer keeps the original's cover when several reprints look alike**: the closest one is used, and the file still asks *which edition?*. The AI no longer takes that question off when it confirms the album.
+  `bdnex check --editions` says which files are surely not the original.
 - **Which duplicate to keep is now a score out of 100** (the Duplicates page, and the question of `import` and `move`): sharpness 50 points, format 20, size 15, pages 15.
   The size counted for nothing before, one page more beat a far sharper file, and a CBZ always beat a bigger CBR. Now a clearly sharper file wins, a CBZ or CBR beats
   a PDF of about the same sharpness however big it is, and between a CBZ and a CBR the bigger one wins. A damaged file, or one that clearly lacks pages, is never suggested.

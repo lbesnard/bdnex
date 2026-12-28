@@ -253,6 +253,32 @@ def tied(ranked: list[Ranked]) -> list[Ranked]:
     return [r for r in scored if r is scored[0] or scored[0].score - r.score < LEAD]
 
 
+def closest(ranked: list[Ranked], original: dict) -> Optional[Ranked]:
+    """For a file that is surely not the ``original`` though the cover does not tell its reprints apart (they share a drawing): the best of them, to be used
+    until you choose, since the original's cover is the one that is known to be wrong. ``None`` when one is clear (:func:`suggest`) or the original is not ruled out."""
+    alike, first = tied(ranked), next((r for r in ranked if r.edition is original), None)
+    if len(alike) < 2 or suggest(ranked) or first is None or first.score is None or alike[0].score - first.score < LEAD:
+        return None
+    return alike[0]
+
+
+def too_alike(ranked: list[Ranked], used: Ranked) -> str:
+    """Why the edition is still a question (after :data:`UNCLEAR`)."""
+    names = ", ".join(f"{name(r.edition)} {r.score:.0f}%" for r in tied(ranked))
+    return f"its cover is not the original's, and these are too alike to tell: {names}. {name(used.edition)} is used until you choose"
+
+
+def still_open(library, settings, path) -> Optional[str]:
+    """The question of a file whose edition is the closest of several that are alike (``None``: its edition is clear, or yours). Offline; reads its first page."""
+    row = library.get_file(path)
+    if row is None or not row.get("edition") or picked_by_hand(library, row):
+        return None
+    options, ranked, _ = suggestion_for(library, settings, row)
+    best = closest(ranked, options[0]) if len(options) > 1 else None
+    used = next((r for r in ranked if str(r.edition["id"]) == str(row["edition"])), None)
+    return UNCLEAR + too_alike(ranked, used) if best and used else None
+
+
 def picked_by_hand(library, row: Optional[dict]) -> bool:
     """Did you choose this file's edition yourself? (The mark outlives a link to another album, which forgets the edition: both are needed.)"""
     return bool(row and row.get("edition") and BY_HAND in library.attrs_of("file", row["id"]))

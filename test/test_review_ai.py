@@ -1142,3 +1142,23 @@ def test_the_page_shows_the_suggestion_and_forgets_it(unlike):
     assert web.post(f"/api/files/{file_id}/suggestion/dismiss", headers={"X-Requested-With": "bdnex"}).json() == {"dismissed": True}
     assert web.get(f"/api/browse/file/{file_id}").json()["suggestion"] is None and web.get(f"/api/files/{file_id}/suggestion/cover").status_code == 404
     assert unlike.state(path).album is None and ai.ASKED in unlike.state(path).marks  # (it is not asked again)
+
+
+def test_the_album_is_kept_and_the_question_of_its_edition_stays(lib):
+    from bdnex.library import editions
+
+    path = lib.add("Nains redwin.cbz", linked="245127", score=100, review=editions.UNCLEAR + "b2016 or b2014")
+    assert "1 kept on their album" in lib.run(choosing("redwin")).text
+    now = lib.state(path)
+    assert (now.album, now.colour, now.link) == ("245127", "red", "doubtful") and now.review.startswith(editions.UNCLEAR)
+    assert lib.run(choosing("redwin")).asked == []  # (and it is not paid for again)
+
+
+def test_a_link_whose_edition_is_not_clear_asks_for_it(lib, monkeypatch):
+    from bdnex.library import editions
+
+    monkeypatch.setattr(editions, "still_open", lambda library, settings, path: editions.UNCLEAR + "b2016 or b2014")
+    path = lib.add("Nains redwin.cbz")
+    lib.run(choosing("redwin"))
+    now = lib.state(path)
+    assert (now.album, now.colour) == ("245127", "red") and now.review.startswith(editions.UNCLEAR)
