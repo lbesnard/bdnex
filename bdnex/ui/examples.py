@@ -93,6 +93,10 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex duplicates", "the same book in several files, found by name and size"),
         ("bdnex duplicates --covers", "also compare the first pages (reads every file: slow on a big library)"),
         ("bdnex duplicates --editions", "also the files you chose different editions for (the original and a reprint: two books, left out by default)"),
+        ("bdnex duplicates --ai -n", "how many groups the AI of the `ai` section would be asked about, and about what it costs; nothing is sent"),
+        ("bdnex duplicates --ai", "ask it which groups are copies of one book; it changes no file"),
+        ("bdnex duplicates --ai --apply -n", "what it said: the file to keep of each group, and those for the trash"),
+        ("bdnex duplicates --ai --apply", "do it: the best file stays, its copies go to the trash"),
     ],
     "edit": [
         ("bdnex edit series:nains", "change the albums in your editor"),

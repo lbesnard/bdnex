@@ -24,6 +24,12 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **Duplicates: "✨ Resolve with AI…"** (`bdnex duplicates --ai`), with **Show prompt** beside it. bdnex takes the groups whose files are on one album with the same cover and keeps the
+  best score; the AI only says whether the names and tags speak of one book, and what it is not sure of is left for you, as is a group whose covers differ. You get a list, and nothing
+  goes to the trash before you confirm it.
+- **Duplicates: a PDF is suggested over a CBZ or CBR only when it is at least 20% bigger** (or when they are damaged or lack pages). A sharper PDF used to be enough.
+- **Duplicates: "Use the suggestion" keeps one file and marks the other copies for the trash.** It made them spare versions unless every file had the very same bytes.
+  A file you chose another edition for is still marked a spare version, and one linked to another album is left for you to answer. Nothing is done before **Resolve**.
 - **An AI can do the first look at the matches: `bdnex review --ai`** (Claude or OpenAI, off until you set `ai.provider` and a key). It finds the album of the files that have
   none and corrects the doubtful ones: it searches the album list as you would (a simpler title, the series alone, the one-shots alone), and bdnex compares the covers. Only names are sent, no picture unless you allow it. What it links is **cyan**, for you to confirm; each thing it may do has its own switch (the new **AI** page, where a run is started too), and a
   run stops at `ai.max_cost`. `--dry-run` shows what it would do without changing a match, and `--apply` then does it without paying again. With `ai.after_import` it also looks at the new files after each automatic import. Measure it on your own confirmed files first with `tools/eval_reviewer.py`: see the guide "Checking the matches".

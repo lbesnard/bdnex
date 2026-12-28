@@ -154,6 +154,43 @@ def test_the_suggestion_says_when_it_is_a_close_call(env):
     assert dupes.suggest(library, settings, [even[0], {**even[1], "dpi": 184}])["close"] is True
 
 
+def test_the_suggestion_keeps_one_and_trashes_the_other_copies_of_the_same_edition(env):
+    settings, library, album, paths, ids = env
+    (item,) = dupes.listing(library, settings)["items"]
+    advice = {f["file_id"]: f["advice"] for f in item["files"]}
+    assert item["relation"] != "identical" and advice == {ids[0]: "trash", ids[1]: "keep", ids[2]: "trash"}  # (4 pages against 7: not the same bytes)
+    rows = [library.file_by_id(i) for i in ids]
+    dupes.check(library, rows, {i: {"action": a} for i, a in advice.items()})  # an answer Resolve takes
+
+
+def test_the_suggestion_never_trashes_what_may_be_another_book_or_the_last_good_copy(env):
+    from bdnex.library import editions
+
+    settings, library, album, paths, ids = env
+    best, other, copy = ({**library.file_by_id(i), "md5": str(i)} for i in (ids[1], ids[0], ids[2]))
+
+    def said(*rows, using=settings):
+        found = dupes.answers(library, using, list(rows), best["id"])
+        return [found[row["id"]] for row in rows]
+
+    assert said(best, other, copy) == ["keep", "trash", "trash"]
+    another = library.add_album(AlbumInfo("b", "2", "Other", volume=1))
+    assert said(best, {**other, "album_id": another}, {**copy, "album_id": None}) == ["keep", None, None]  # a person says
+    assert said(best, {**other, "album_id": another, "md5": best["md5"]}) == ["keep", "trash"]  # ... unless it is the very same file
+    assert said({**best, "album_id": None, "md5": None}, {**other, "album_id": None, "md5": None}) == ["keep", None]
+    assert said({**best, "corrupted": 1}, other) == ["keep", "spare"]
+    assert said({**best, "path": "/gone.cbz"}, other) == ["keep", "spare"]
+    library.conn.execute("UPDATE albums SET extra = json_set(extra, '$.editions', json(?)) WHERE id = ?",
+                         (json.dumps([{"id": "1", "label": "Tome 1"}, {"id": "2", "label": "Tome 1 a2005"}]), album))
+    library.conn.commit()
+    assert editions.differ(library, library.get_album(album), "2", None)
+    assert said(best, {**other, "edition": "2"}, {**copy, "edition": "1"}) == ["keep", "spare", "trash"]
+    for mode, answer in (("copy", "spare"), ("move", "trash")):  # a source that is only copied from is never changed: Resolve would refuse the trash
+        source = build_settings({"config_version": 2, "collection_path": str(settings.collection_path), "library": str(library.path),
+                                 "import": {"sources": [{"path": "/nas", "mode": mode, "name": "nas"}]}})[0]
+        assert said(best, {**other, "path": "/nas/a.cbz"}, using=source) == ["keep", answer]
+
+
 def test_a_main_file_with_a_spare_version_is_a_pair_to_look_at(env):
     settings, library, album, paths, ids = env
     library.set_file_fields(paths[0], spare=1)  # what the spare versions folder holds: settled by bdnex, but never looked at by a person

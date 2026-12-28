@@ -259,3 +259,32 @@ def test_a_library_view_limits_the_pairs_to_those_with_a_file_in_it(twins):
     assert web.get("/api/dupes", params={"q": "nothing like it zzz"}).json()["items"] == []
     assert web.get("/api/dupes", params={"q": '"open'}).status_code == 400  # a quote left open is refused, as in the Library
     assert len(web.get("/api/dupes").json()["items"]) == 1  # no view: everything
+
+
+def test_the_ai_list_is_applied_only_for_the_groups_named_and_only_as_it_was_shown(twins, monkeypatch):
+    from bdnex.library import dupes_ai
+
+    settings, album, paths, ids = twins
+    for name in ("BDNEX_AI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    web = client(settings, allow_changes=True)
+    got = web.get("/api/dupes/ai").json()
+    assert got["off"].startswith("no AI is set") and got["ready"] == [] and got["prompt"].startswith("You help to tidy") and got["to_ask"] == 1
+    settings.ai.provider, settings.ai.api_key, settings.ai.hints = "claude", "sk-ant-made-up", "my advice"
+    got = web.get("/api/dupes/ai")
+    assert got.json()["off"] == "" and got.json()["cost"] > 0 and got.json()["prompt"].endswith("my advice") and "sk-ant" not in got.text
+    key = "-".join(map(str, sorted(ids)))
+    with Library.for_settings(settings) as lib:
+        (group,) = dupes_ai.groups(lib, settings)
+        dupes_ai.Kept(settings).add({"key": key, "state": group.state, "by": "model", "with": [], "answer": "same", "why": "the same names"})
+    (ready,) = web.get("/api/dupes/ai").json()["ready"]
+    assert (ready["key"], ready["keep"], ready["trash"], ready["why"]) == (key, "T05 bis.cbz", ["T05.cbz"], "the same names")
+    assert web.post("/api/dupes/ai/apply", json={"keys": [key]}).status_code == 403  # (without the page's header)
+    os.utime(paths[0], (1, 1))  # the file is not the one that was shown
+    refused = web.post("/api/dupes/ai/apply", json={"keys": [key]}, headers=HEADERS).json()
+    assert refused["trashed"] == 0 and "changed" in refused["failed"][0] and all(map(os.path.exists, paths))
+    with Library.for_settings(settings) as lib:
+        (group,) = dupes_ai.groups(lib, settings)
+        dupes_ai.Kept(settings).add({"key": key, "state": group.state, "by": "model", "with": [], "answer": "same", "why": "the same names"})
+    done = web.post("/api/dupes/ai/apply", json={"keys": [key]}, headers=HEADERS).json()
+    assert done == {"groups": 1, "trashed": 1, "failed": []} and not os.path.exists(paths[0]) and os.path.exists(paths[1])

@@ -6,7 +6,7 @@ file for an album turns up, :func:`compare` lays the two side by side and says w
 user can choose with the facts in front of them.
 
 Which one is suggested is a **score out of 100** (:func:`scores`, the one place that weighs files). A file that is gone, damaged or clearly
-shorter than the others is out, whatever its other merits. The rest get points for sharpness, format, size and pages, each measured against the
+shorter than the others is out, whatever its other merits, and so is a PDF that is not clearly bigger than the CBZ or CBR beside it. The rest get points for sharpness, format, size and pages, each measured against the
 best file of the group, so a score means something only beside the others of its group.
 """
 
@@ -64,9 +64,10 @@ class Comparison:
     reason: str
 
 
-# What each thing is worth. Two orders are on purpose: sharpness can beat the format, and size alone never can (15 < 19): a big PDF is often just badly packed.
+# What each thing is worth.
 WEIGHTS = {"sharpness": 50, "format": 20, "size": 15, "pages": 15}
 ENOUGH_DPI = 300  # print quality: more pixels than that are not a better read
+PDF_LARGER = 1.2  # a PDF is only worth more than a CBZ / CBR (the formats before it in `duplicates.prefer`) from this many times its size
 CLOSE = 5  # points: under this the files are about as good as each other, and a person should look
 
 
@@ -114,6 +115,13 @@ def scores(files: list[FileFacts], prefer: list[str]) -> list[Score]:
     allowed = _missing_pages_allowed(most)
     leave({i: f"only {files[i].pages} of {most} pages" for i in running if files[i].pages and most - files[i].pages > allowed})
 
+    before_pdf = prefer[:prefer.index("pdf")] if "pdf" in prefer else prefer
+    rivals = [files[i] for i in running if files[i].format in before_pdf]
+    if rivals:  # yours to set by the order of `prefer`: the PDF is out unless it is clearly the bigger file, and then its format is held against it no more
+        big = max(rivals, key=lambda f: f.size or 0)
+        leave({i: f"a PDF that is not 20% bigger than the {big.format.upper()}" for i in running
+               if files[i].format == "pdf" and (files[i].size or 0) < PDF_LARGER * (big.size or 0)})
+
     group = [files[i] for i in running]
     sharpest = min(max((f.dpi or 0 for f in group), default=0), ENOUGH_DPI)
     biggest = max((f.size or 0 for f in group), default=0)
@@ -121,7 +129,7 @@ def scores(files: list[FileFacts], prefer: list[str]) -> list[Score]:
         facts, parts = files[i], found[i].parts
         if all(f.dpi for f in group):
             parts["sharpness"] = WEIGHTS["sharpness"] * min(facts.dpi, ENOUGH_DPI) / sharpest
-        parts["format"] = _format_points(facts.format, prefer)
+        parts["format"] = min(_format_points(f.format, prefer) for f in rivals) if rivals and facts.format == "pdf" else _format_points(facts.format, prefer)
         if all(f.size for f in group):
             parts["size"] = WEIGHTS["size"] * facts.size / biggest
         if all(f.pages for f in group):
@@ -152,7 +160,7 @@ def _why(better: FileFacts, worse: FileFacts, mine: Score, theirs: Score, worse_
             return f"the {worse_is} file is not on the disk"
         if worse.corrupted and not better.corrupted:
             return f"the {worse_is} file is damaged"
-        return f"{better.pages} pages against {worse.pages}" if better.pages else f"the {worse_is} file is {theirs.out}"
+        return f"{better.pages} pages against {worse.pages}" if theirs.out.startswith("only ") else f"the {worse_is} file is {theirs.out}"
     if better.md5 and better.md5 == worse.md5 and mine.total == theirs.total:
         return "the same bytes: nothing tells them apart"
     said = {"sharpness": lambda: f"sharper: {quality_text(better)} against {quality_text(worse)}",

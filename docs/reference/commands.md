@@ -500,19 +500,32 @@ Examples:
 The same book in several files.
 
 ```text
-usage: bdnex duplicates [-h] [--covers] [--workers N] [--editions]
+usage: bdnex duplicates [-h] [--covers] [--workers N] [--editions] [--ai] [--apply]
+                        [--again] [-n]
 
 ``bdnex duplicates``: the same book in several files.
 
 options:
-  -h, --help   show this help message and exit
-  --covers     also compare the first pages of every file (reads each file once; slow
-               on a big library)
-  --workers N  files read with --covers at once (0: the cores less one; 1: one by
-               one); default: `import.workers`
-  --editions   also list files you chose different editions for (the original and a
-               reprint of one album): they are two books, so they are left out by
-               default
+  -h, --help     show this help message and exit
+  --covers       also compare the first pages of every file (reads each file once;
+                 slow on a big library)
+  --workers N    files read with --covers at once (0: the cores less one; 1: one by
+                 one); default: `import.workers`
+  --editions     also list files you chose different editions for (the original and a
+                 reprint of one album): they are two books, so they are left out by
+                 default
+  --ai           ask the language model of the `ai` section of the configuration
+                 (Claude or OpenAI) which groups are copies of one book, so that the
+                 best file can be kept and the others trashed. Only for files of one
+                 album with the same cover, which bdnex compares itself; what it is
+                 not sure of is left for you. It changes no file: the answers are
+                 kept, for you to look at. Only names, tags and sizes are sent to the
+                 provider
+  --apply        with --ai: do what the kept answers say (the best file stays, its
+                 copies go to the trash); the AI is not asked, nothing is paid
+  --again        with --ai: also the groups it was already asked about
+  -n, --pretend  show what would be asked about and what it costs (with --ai), or go
+                 to the trash (with --ai --apply); change nothing
 
 Groups files with the same content, several files for one album (not marked as spare
 versions), and files whose first page looks alike. It only reports: `bdnex import`
@@ -520,9 +533,13 @@ asks what to do about a duplicate when it meets one, and `bdnex trash` holds wha
 replaced. The web page (`bdnex serve`, Duplicates) is where you decide them.
 
 Examples:
-  bdnex duplicates             the same book in several files, found by name and size
-  bdnex duplicates --covers    also compare the first pages (reads every file: slow on a big library)
-  bdnex duplicates --editions  also the files you chose different editions for (the original and a reprint: two books, left out by default)
+  bdnex duplicates                  the same book in several files, found by name and size
+  bdnex duplicates --covers         also compare the first pages (reads every file: slow on a big library)
+  bdnex duplicates --editions       also the files you chose different editions for (the original and a reprint: two books, left out by default)
+  bdnex duplicates --ai -n          how many groups the AI of the `ai` section would be asked about, and about what it costs; nothing is sent
+  bdnex duplicates --ai             ask it which groups are copies of one book; it changes no file
+  bdnex duplicates --ai --apply -n  what it said: the file to keep of each group, and those for the trash
+  bdnex duplicates --ai --apply     do it: the best file stays, its copies go to the trash
 ```
 
 ### `bdnex author`

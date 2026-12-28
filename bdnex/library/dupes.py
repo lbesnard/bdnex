@@ -79,6 +79,28 @@ def suggest(library, settings, rows: list[dict[str, Any]]) -> dict[str, Any]:
                        for row, s in zip(rows, found)}}
 
 
+def answers(library, settings, rows: list[dict[str, Any]], best_id: int) -> dict[int, Optional[str]]:
+    """What *Use the suggestion* answers for each file: the best is kept, and the other copies of the same edition go to the trash. ``None``: a person
+    says (the file is another album's, so it may be another book). A spare version instead of the trash when the file is another edition, when it is
+    under a source that is only copied from, or when the best itself is damaged or gone (the others may be all there is)."""
+    best = next(row for row in rows if row["id"] == best_id)
+    album = library.get_album(best["album_id"]) if best.get("album_id") is not None else None
+    sound = not best.get("corrupted") and os.path.exists(best["path"])
+    found: dict[int, Optional[str]] = {best_id: "keep"}
+    for row in rows:
+        if row["id"] == best_id:
+            continue
+        same_album = album is not None and row.get("album_id") == best["album_id"]
+        same_bytes = bool(row.get("md5")) and row["md5"] == best.get("md5")
+        same_book = same_bytes or (same_album and not editions.differ(library, album, row.get("edition"), best.get("edition")))
+        source = settings.source_for(row["path"])
+        if same_book and sound and not (source is not None and source.mode == "copy"):
+            found[row["id"]] = "trash"
+        else:
+            found[row["id"]] = "spare" if same_album else None
+    return found
+
+
 def relation_of(library, settings, rows: list[dict[str, Any]]) -> str:
     """What the files are to each other, by the worst case among them: identical bytes, the same book, or perhaps not."""
     order = [versions.IDENTICAL, versions.SAME_BOOK, versions.PROBABLY_SAME, versions.DIFFERENT]
@@ -265,10 +287,11 @@ def item_of(library, settings, group: dict[str, Any], key: str, marks: dict, pla
     rows = [library.file_by_id(row["id"]) or row for row in group["files"]]
     advice = suggest(library, settings, rows)
     scores = advice.pop("scores")
+    advised = answers(library, settings, rows, advice["file_id"])
     albums: dict = {}  # (each album is read once for the card)
     return {"key": key, "why": group["why"], "reasons": group["reasons"], "resolved": marks.get(key), "common": common_of(library, rows, albums),
             "relation": relation_of(library, settings, rows), "suggest": advice,
-            "files": [{**file_json(library, row, planned.get(row["id"]), root, albums), "score": scores[row["id"]]} for row in rows]}
+            "files": [{**file_json(library, row, planned.get(row["id"]), root, albums), "score": scores[row["id"]], "advice": advised[row["id"]]} for row in rows]}
 
 
 def planned_for(library, settings, ids: list[int]) -> dict[int, str]:

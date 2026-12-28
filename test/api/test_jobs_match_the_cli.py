@@ -14,7 +14,7 @@ from bdnex.api import jobs
 from bdnex.config import build_settings
 
 COMMAND_OF = {"bootstrap": "init", "check-fix": "check", "record": "import", "watch": "import", "park": "import", "clear-sources": "import", "trash-empty": "trash", "trash-restore": "trash",
-              "rematch": "import", "apply-album": "import", "komga-show": "komga", "duplicates-covers": "duplicates", "komga-push": "komga", "wish-fetch": "wish", "wish-covers": "wish", "author-read": "author", "editions": "check", "editions-recheck": "check", "restore": "backup", "match-again": "import", "matches": "check", "quality": "check", "review-ai": "review"}
+              "rematch": "import", "apply-album": "import", "komga-show": "komga", "duplicates-covers": "duplicates", "duplicates-ai": "duplicates", "komga-push": "komga", "wish-fetch": "wish", "wish-covers": "wish", "author-read": "author", "editions": "check", "editions-recheck": "check", "restore": "backup", "match-again": "import", "matches": "check", "quality": "check", "review-ai": "review"}
 
 EVERYTHING = {
     "preview": True, "interactive": False, "query": ["series:nains"], "steps": ["match", "fetch"], "auto": "strong",
