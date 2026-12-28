@@ -57,10 +57,12 @@ def test_deleting_from_the_trash_page_while_a_task_runs_waits_and_the_page_is_dr
     page.wait("document.querySelectorAll('tbody tr').length === 2")
     page.click("thead input[type=checkbox]")
     asked = busy(monkeypatch)
+    # every note is kept: the first is replaced as soon as the job is over, which can be before the test looks
+    page.run("window.said = []; new MutationObserver(() => said.push(document.querySelector('#toast').textContent)).observe(document.querySelector('#toast'), { childList: true });")
     page.click("button.danger", 1)  # "Delete the 2 ticked for good…"
     page.click("dialog[open] button.danger")
     assert until(lambda: asked)
-    page.wait("document.querySelector('#toast') && document.querySelector('#toast').textContent.includes('A task is running')")
+    page.wait("said.some(text => text.includes('A task is running'))")
     monkeypatch.undo()
     page.wait("document.body.textContent.includes('The trash is empty.')")  # (when the task ended and the delete ran, the page was drawn again)
     assert page.errors == []
