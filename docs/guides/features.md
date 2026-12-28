@@ -44,6 +44,7 @@ Read more: [Checking the matches](checking-matches.md), [Duplicates, versions an
 | Confirm a match | `mark`, `review` | ✅ Library view |
 | Mark (tick) several files | `mark` | ✅ Library view (tick) |
 | Duplicates side by side: keep one, both, or as a version | `duplicates` (lists), the import asks | ✅ Duplicates view |
+| Let an AI sort the copies of one book: the best kept, the others to the trash once you confirm | `duplicates --ai`, `--ai --apply` | ✅ Duplicates view |
 | Delete a file to the trash | `trash` | ✅ Library (a file's card) |
 
 ## Look at the library

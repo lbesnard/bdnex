@@ -40,18 +40,18 @@ This album already has a file in the library.
 ### Which file is suggested
 
 First, some files are **out**, whatever else they have: one that is not on the disk any more, a damaged one, and one that clearly lacks pages
-(more than 2 pages fewer than the fullest file, or more than 5% of a long book). The others get a **score out of 100**, each thing measured against the best
+(more than 2 pages fewer than the fullest file, or more than 5% of a long book). A PDF is out too, unless it is **at least 20% bigger** than the biggest CBZ or CBR
+of the group (the formats before it in `duplicates.prefer`); from there it counts as they do. The others get a **score out of 100**, each thing measured against the best
 file of the group:
 
 | What | Points | How |
 |---|---|---|
 | sharpness | 50 | its dpi against the sharpest one (300 dpi and more all count as 300) |
-| format | 20 | the order of `duplicates.prefer`. CBZ and CBR hold the same pictures, so they are 1 point apart; a PDF gets nothing with the default order |
+| format | 20 | the order of `duplicates.prefer`. CBZ and CBR hold the same pictures, so they are 1 point apart |
 | size | 15 | its size against the biggest one |
 | pages | 15 | all of them for the fullest file, fewer for a page or two less |
 
-So a clearly sharper file wins, even a PDF; at about the same sharpness a CBZ or CBR wins over a PDF, however big the PDF is; and between a CBZ
-and a CBR the bigger file wins. On a tie it keeps what you already have (the main file rather than a spare version). The Duplicates page shows
+So a clearly sharper file wins, and at about the same sharpness the bigger one does, CBZ or CBR. On a tie it keeps what you already have (the main file rather than a spare version). The Duplicates page shows
 each file's score with its points, and says when it is a **close call** (under 5 points between the best two). Something that is not known for every file is not counted.
 
 **Use the suggestion** on a card keeps the suggested file and marks the other copies of the same edition for the trash; nothing is done before you press
@@ -70,6 +70,30 @@ library that nobody measured yet never loses to one that was, and the reason the
 
 You can decide in advance with `duplicates.action: skip | keep_both | replace` (`ask` is the default).
 `--auto=all` and `--pretend` never ask: a duplicate is skipped.
+
+### Let an AI go through them
+
+```{how} cli web
+```
+
+**✨ Resolve with AI…**, at the top of the Duplicates page, goes through all the groups of the library at once (**Show prompt**, beside it, shows what bdnex does by itself and what the
+AI is told). It uses the AI you set on the [AI page](checking-matches.md): nothing works without a provider and a key, and it stops at `ai.max_cost`.
+
+1. bdnex applies its rules: the files are on one album, their covers are alike (it compares the first pages itself), and the best score is kept, so a good copy replaces a
+   damaged one. **Different covers may be a wrong match: such a group is left for you**, and so is one with a file that is not on the disk, or that must not go to the trash.
+2. The AI is asked, for the others, whether the names, the tags and the page counts speak of one book (a *noir et blanc*, another volume, half of a book do not). It answers yes, no
+   or unsure, and only a yes is taken. Copies with the very same bytes are not asked about. No picture is sent.
+3. You get the list: what is kept, what goes to the trash and why. Untick what you do not want, and confirm. **Nothing moves before that.**
+
+The answers are kept in `<library>.ai-duplicates.jsonl`: you can close the list and come back, and no group is paid for twice. An answer is dropped when one of its files
+changed. In a terminal:
+
+```bash
+bdnex duplicates --ai -n          # how many groups, and about what it costs; nothing is sent
+bdnex duplicates --ai             # ask; no file is changed
+bdnex duplicates --ai --apply -n  # the list
+bdnex duplicates --ai --apply     # do it
+```
 
 ## Spare versions
 

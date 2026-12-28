@@ -287,13 +287,18 @@ MB = 1048576
 @pytest.mark.parametrize("files, best, reason", [
     # sharpness first: a clearly sharper file wins whatever holds it, a PDF too
     ([dict(dpi=150), dict(dpi=240)], 1, "sharper"),
-    ([dict(dpi=110), dict(dpi=250, format="pdf")], 1, "sharper"),
-    ([dict(dpi=200), dict(dpi=220, format="pdf")], 0, "cbz is preferred to pdf"),  # a little sharper is not enough for a PDF
+    ([dict(dpi=110, size=60 * MB), dict(dpi=250, format="pdf")], 1, "sharper"),
+    ([dict(dpi=110), dict(dpi=250, format="pdf")], 0, "a PDF that is not 20% bigger than the CBZ"),  # ... but a PDF has to be clearly the bigger file
+    ([dict(size=100 * MB), dict(size=119 * MB, format="pdf")], 0, "not 20% bigger"),
+    ([dict(size=100 * MB), dict(size=120 * MB, format="pdf")], 1, "larger: 120.0 MiB against 100.0 MiB"),
+    ([dict(size=50 * MB, format="cbr"), dict(size=100 * MB), dict(size=110 * MB, format="pdf")], 1, "larger"),  # (against the biggest of the others)
+    ([dict(dpi=250, size=100 * MB), dict(dpi=150, size=130 * MB, format="pdf")], 0, "sharper"),  # bigger only lets it compete
+    ([dict(size=100 * MB, corrupted=True), dict(size=90 * MB, format="pdf")], 1, "damaged"),  # a good PDF replaces a damaged CBZ
+    ([dict(size=100 * MB, pages=10), dict(size=90 * MB, format="pdf")], 1, "20 pages against 10"),
     ([dict(dpi=320, size=90 * MB), dict(dpi=600, size=80 * MB)], 0, "larger"),  # over 300 dpi, more is not a better read
     # then the size, which used to count for nothing
     ([dict(dpi=190, size=30 * MB), dict(dpi=185, size=200 * MB)], 1, "larger: 200.0 MiB against 30.0 MiB"),
     ([dict(size=30 * MB), dict(size=200 * MB, format="cbr")], 1, "larger"),  # CBZ or CBR: the same pictures, the size decides
-    ([dict(size=30 * MB, format="cbr"), dict(size=900 * MB, format="pdf")], 0, "cbr is preferred to pdf"),  # size alone never makes it a PDF
     # a page or two is a scanner's page: it does not beat a much better file; more pages than that is a book with a hole
     ([dict(pages=46, dpi=240), dict(pages=47, dpi=120)], 0, "sharper"),
     ([dict(pages=46), dict(pages=47)], 1, "47 pages against 46"),
@@ -308,12 +313,15 @@ def test_the_file_with_the_best_score_is_the_one_to_keep(files, best, reason):
     for order in (files, files[::-1]):  # which file comes first changes nothing
         at, why, _ = pick(*order)
         assert order[at] == files[best] and reason in why
+        assert "pdf is preferred" not in why
 
 
 def test_the_points_of_a_score():
     at, why, totals = pick(dict(dpi=200, size=100 * MB), dict(dpi=100, size=50 * MB, format="pdf", pages=19))
-    # sharpness 25 of 50, format 0 of 20, size 7.5 of 15, pages 10 of 15
-    assert (at, totals) == (0, [100, 42]) and why.startswith("100 points against 42: sharper: ~200 dpi (good) against 100 dpi (low), cbz is preferred to pdf")
+    assert (at, totals) == (0, [100, None])
+    at, why, totals = pick(dict(dpi=200, size=100 * MB), dict(dpi=100, size=50 * MB, format="cbr", pages=19))
+    # sharpness 25 of 50, format 19 of 20, size 7.5 of 15, pages 10 of 15
+    assert (at, totals) == (0, [100, 62]) and why.startswith("100 points against 62: sharper: ~200 dpi (good) against ~100 dpi (low), larger: 100.0 MiB against 50.0 MiB")
     assert pick(dict(), dict(format="cbr"))[2] == [100, 98]
 
 
@@ -321,6 +329,7 @@ def test_your_own_order_of_formats_is_followed():
     assert pick(dict(), dict(format="pdf"), prefer=["pdf", "cbz", "cbr"])[0] == 1
     assert pick(dict(format="cbz"), dict(format="cbr"), prefer=["pdf", "cbr", "cbz"])[0] == 1
     assert pick(dict(format="pdf"), dict(format="cbr"), prefer=["cbz", "pdf", "cbr"])[0] == 0
+    assert pick(dict(format="pdf", dpi=300), dict(format="cbr", dpi=290), prefer=["cbz", "cbr"])[0] == 1  # (a PDF you did not list comes last)
     assert pick(dict(format="cbr"), dict(format="cbz"), prefer=["cbz"])[0] == 1
 
 

@@ -103,6 +103,72 @@ function tagsDisagree(file) {
 }
 const dupAlbumLabel = a => [a.series, a.volume != null ? "T" + String(a.volume).padStart(2, "0") : a.special, a.title && a.title !== a.series ? a.title : ""].filter(Boolean).join(" · ");
 
+// The AI of this page (library/dupes_ai.py): a button that asks it about the copies (a task: no file changes), the prompt beside it, and the list of what it
+// said, where you untick what you do not want and confirm. Only then do files go to the trash.
+const dupPrice = cost => cost < 0.01 ? "less than $0.01" : `about $${cost.toFixed(2)}`;
+function aiPanel(changed, gone) {
+  const status = el("p", { class: "hint", role: "status" }), words = el("div", { class: "dup-ai-words", hidden: true });
+  const node = el("div", { class: "panel dup-ai" });
+  let now = null;
+  const show = el("button", { type: "button", "aria-expanded": "false", onclick: () => { words.hidden = !words.hidden; show.textContent = words.hidden ? "Show prompt" : "Hide prompt"; show.setAttribute("aria-expanded", String(!words.hidden)); } }, "Show prompt");
+  const ask = el("button", { type: "button", class: "primary", busy: "Starting…", onclick: async () => {
+    if (now.off) { alert("The AI cannot be asked: " + now.off); return; }
+    if (!now.to_ask) { if (now.ready.length) answers(); else toast("There is no group left for the AI: the others are for you to decide."); return; }
+    if (!await askYes(`Ask ${AI_NAMES[now.provider]} (${now.model}) about ${now.to_ask} group(s) of copies in the whole library?\n\nIt costs ${dupPrice(now.cost)}, and stops at $${now.max_cost}. The names, tags and sizes of the files are sent, no picture. No file is changed: you get a list to confirm.`, "Ask the AI")) return;
+    let job;
+    try { job = await api("/api/jobs", { method: "POST", body: { command: "duplicates-ai", preview: false, queue: true } }); } catch (e) { alert(e.message); return; }
+    ask.disabled = true;
+    const link = () => el("a", { href: "#/tasks?job=" + job.id }, "See the task");
+    status.replaceChildren(el("span", { class: "spin small", "aria-hidden": "true" }), " The AI is looking at the copies… ", link());
+    waitForJob(job.id, { stop: gone }).then(async done => {
+      if (gone()) return;
+      ask.disabled = false;
+      await draw();
+      if (!done || done.status !== "done") status.replaceChildren("The AI did not finish: ", ((done && done.lines) || []).slice(-1)[0] || "", " ", link());
+      else if (now.ready.length) answers();
+    });
+  } }, "✨ Resolve with AI…");
+  function answers() {
+    const ticks = new Map(now.ready.map(g => [g.key, el("input", { type: "checkbox", checked: true, onchange: () => count() })]));
+    const chosen = () => [...ticks].filter(([, t]) => t.checked).map(([key]) => key);
+    const message = el("p", { class: "err", role: "alert" });
+    const go = el("button", { type: "button", class: "danger", busy: "Moving…", onclick: async () => {
+      try {
+        const done = await api("/api/dupes/ai/apply", { method: "POST", body: { keys: chosen() } });
+        box.close();
+        toast(`${done.trashed} file(s) moved to the trash, ${done.groups} group(s) resolved` + (done.failed.length ? `; ${done.failed.length} left for you: ${done.failed[0]}` : ""));
+        await draw(); await changed();
+      } catch (e) { message.textContent = e.message; }
+    } });
+    const count = () => {
+      const keys = new Set(chosen()), files = now.ready.filter(g => keys.has(g.key)).reduce((n, g) => n + g.trash.length, 0);
+      go.textContent = `Keep the best, move ${files} to the trash`; go.disabled = !files || !canChange();
+    };
+    const box = el("dialog", { class: "dup-ai-list", "aria-label": "What the AI says" }, el("h2", {}, "✨ What the AI says"),
+      el("p", { class: "hint" }, "Untick a group to leave it for yourself. The files can be restored from the Trash page."),
+      el("div", { class: "dup-ai-groups" }, now.ready.map(g => el("label", { class: "dup-ai-group" }, ticks.get(g.key), el("div", {}, el("b", {}, g.title),
+        el("div", { class: "dup-ai-keep" }, "keep ", g.keep, el("span", { class: "hint" }, ` (${g.reason})`)), g.trash.map(name => el("div", { class: "dup-ai-trash" }, "trash ", name)),
+        el("div", { class: "hint" }, (g.by === "model" ? "✨ " : "") + g.why))))), message,
+      el("div", { class: "row ask-actions" }, go, el("button", { type: "button", autofocus: true, onclick: () => box.close() }, "Close")));
+    box.addEventListener("close", () => box.remove());
+    document.body.append(box);
+    count();
+    box.showModal();
+  }
+  async function draw() {
+    try { now = await api("/api/dupes/ai"); } catch (e) { node.replaceChildren(el("p", { class: "hint" }, "✨ AI: " + e.message)); return; }
+    words.replaceChildren(el("b", {}, "What bdnex does by itself"), el("ul", {}, now.rules.map(r => el("li", {}, r))), el("b", {}, "What the AI is told"), el("pre", { class: "log ai-words" }, now.prompt),
+      el("p", { class: "hint" }, "Your own advice to it is on the ", el("a", { href: "#/ai" }, "AI page"), "."));
+    const waiting = now.ready.length;
+    ask.disabled = !canChange();
+    status.replaceChildren(...(now.off ? ["The AI is off. ", el("a", { href: "#/ai" }, "Set it up")]
+      : [`${now.to_ask} group(s) to ask about` + (now.to_ask ? `, ${dupPrice(now.cost)}` : "") + `. You confirm a list before anything moves.`]));
+    fill(node, el("div", { class: "row" }, ask, show, waiting ? el("button", { type: "button", onclick: answers }, `See its ${waiting} answer(s)…`) : null, status), words);
+  }
+  draw();
+  return node;
+}
+
 // A file's score out of 100 beside the others of its group (versions.py), with the points it is made of; a file that is out says why instead.
 function dupScore(file, best) {
   const score = file.score;
@@ -122,6 +188,7 @@ async function drawDupes() {
   const state = { show: album ? "all" : "open", why: "", album, view, staged: /[?&]staged=1/.test(location.hash), editions: false, items: [], total: 0, counts: { open: 0, resolved: 0 }, labels: [], remembered: [], scanned: true, loading: false, pending: new Set() };
   const list = el("div", { class: "dup-list" });
   const bar = el("div", { class: "dup-bar" });
+  const ai = aiPanel(() => load(true), () => !list.isConnected);
   const more = el("div", { class: "more" });
   autoLoad(more);
   const status = el("p", { class: "hint dup-note-top" });
@@ -416,6 +483,6 @@ async function drawDupes() {
     fill(more, state.items.length < state.total ? el("button", { type: "button", onclick: () => load(false) }, `Show more (${state.total - state.items.length})`) : null);
   }
 
-  render(...header("Duplicates", "The same book in several files. Choose what each file is, then press Resolve: nothing changes before that. A file you trash goes to the trash and can be restored."), bar, status, list, more);
+  render(...header("Duplicates", "The same book in several files. Choose what each file is, then press Resolve: nothing changes before that. A file you trash goes to the trash and can be restored."), ai, bar, status, list, more);
   await load(true);
 }

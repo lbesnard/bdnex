@@ -325,6 +325,9 @@ SPECS: dict[str, Spec] = {
     "duplicates": Spec("Find duplicates", False, _simple("duplicates_cmd", lambda o, s: {})),
     "duplicates-covers": Spec("Compare the first pages of every file (for the duplicates page)", True,
                               _simple("duplicates_cmd", lambda o, s: {"covers": True}), preview=False, listed=False),
+    # it asks and keeps the answers; what they say is done by the page, from the list you confirm (`POST /api/dupes/ai/apply`)
+    "duplicates-ai": Spec("Ask the AI about the duplicates", True, _simple("duplicates_cmd", lambda o, s: {"ai": True, "again": bool(o.get("again"))}),
+                          preview=False, listed=False, lane="site"),
     "init": Spec("Download the album list (init)", True, _simple("init_cmd", lambda o, s: {}), preview=False, lane="site"),
     # a file made by `bdnex export`, put next to the library under this one name (the page never names a path of the server)
     "bootstrap": Spec("Start from bootstrap.tar.gz (init --from)", True,

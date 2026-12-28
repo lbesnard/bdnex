@@ -24,6 +24,10 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **Duplicates: "✨ Resolve with AI…"** (`bdnex duplicates --ai`), with **Show prompt** beside it. bdnex takes the groups whose files are on one album with the same cover and keeps the
+  best score; the AI only says whether the names and tags speak of one book, and what it is not sure of is left for you, as is a group whose covers differ. You get a list, and nothing
+  goes to the trash before you confirm it.
+- **Duplicates: a PDF is suggested over a CBZ or CBR only when it is at least 20% bigger** (or when they are damaged or lack pages). A sharper PDF used to be enough.
 - **Duplicates: "Use the suggestion" keeps one file and marks the other copies for the trash.** It made them spare versions unless every file had the very same bytes.
   A file you chose another edition for is still marked a spare version, and one linked to another album is left for you to answer. Nothing is done before **Resolve**.
 - **An AI can do the first look at the matches: `bdnex review --ai`** (Claude or OpenAI, off until you set `ai.provider` and a key). It finds the album of the files that have

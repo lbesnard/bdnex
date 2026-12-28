@@ -161,3 +161,58 @@ def test_the_suggestion_trashes_the_other_copy_when_the_bytes_differ_too(twins, 
     page.wait(f"{STATE}.every(s => s)")
     assert sorted(page.run(f"return {STATE};")) == ["Keep", "Trash"] and resolve_state(page)[1] is False
     assert page.errors == []
+
+
+AI = "document.querySelector('.dup-ai')"
+AI_LIST = "document.querySelector('dialog.dup-ai-list')"
+
+
+@pytest.fixture
+def ai_twins(twins, monkeypatch):  # noqa: F811
+    """The two pairs, and an AI that said they are one book each (nothing is asked for real)."""
+    from bdnex.library import Library, dupes_ai
+
+    for name in ("BDNEX_AI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    twins.ai.provider, twins.ai.api_key = "openai", "sk-made-up"
+    with Library.for_settings(twins) as lib:
+        for group in dupes_ai.groups(lib, twins):
+            dupes_ai.Kept(twins).add({"key": group.key, "state": group.state, "by": "model", "with": ["openai", "gpt-6-luna", ""], "answer": "same", "why": "the same names"})
+    return twins
+
+
+def test_the_ai_button_says_what_it_is_shows_its_prompt_and_moves_only_what_is_ticked_and_confirmed(ai_twins, show):  # noqa: F811
+    page = show("#/dupes")
+    page.wait(f"{CARDS}.length === 2 && {AI} && {AI}.querySelectorAll('button').length === 3")
+    assert "Resolve with AI" in page.run(f"return {AI}.querySelector('button').textContent;")
+    assert page.run(f"return {AI}.querySelector('.dup-ai-words').hidden;") is True
+    page.run(f"{AI}.querySelectorAll('button')[1].click();")
+    words = page.run(f"return {AI}.querySelector('.dup-ai-words').textContent;")
+    assert page.run(f"return {AI}.querySelector('.dup-ai-words').hidden;") is False and "You help to tidy" in words and "at least 20% bigger" in words
+    page.run(f"{AI}.querySelectorAll('button')[2].click();")
+    page.wait(f"{AI_LIST} && {AI_LIST}.open")
+    assert page.run(f"return {AI_LIST}.querySelector('.danger').textContent;") == "Keep the best, move 2 to the trash"
+    page.run(f"{AI_LIST}.querySelectorAll('input')[0].click();")  # this one is left
+    assert page.run(f"return {AI_LIST}.querySelector('.danger').textContent;") == "Keep the best, move 1 to the trash"
+    assert page.run(f"return {CARDS}.length;") == 2  # nothing yet
+    page.run(f"{AI_LIST}.querySelector('.danger').click();")
+    page.wait(f"!{AI_LIST} && {CARDS}.length === 1")
+    assert page.errors == []
+
+
+def test_the_ai_button_asks_first_with_the_price_and_starts_the_task(ai_twins, show):  # noqa: F811
+    ai_twins.ai.hints = "other advice"  # (the answers are of another question: they are asked again)
+    page = show("#/dupes")
+    page.wait(f"{AI} && /to ask about/.test({AI}.textContent)")
+    page.run("window.asked = []; askYes = async t => { asked.push(t); return true; }; const was = api; api = (u, o) => { if (u === '/api/jobs') { asked.push(o.body); return Promise.reject(new Error('stop')); } return was(u, o); }; window.alert = () => 0;")
+    page.run(f"{AI}.querySelector('button').click();")
+    page.wait("asked.length === 2")
+    question, body = page.run("return asked;")
+    assert "OpenAI" in question and "$" in question and "No file is changed" in question and "sk-made-up" not in question
+    assert body["command"] == "duplicates-ai"
+
+
+def test_an_ai_that_is_not_set_says_where_to_set_it(dupes):
+    page = dupes()
+    page.wait(f"{AI} && /The AI is off/.test({AI}.textContent)")
+    assert page.run(f"return !!{AI}.querySelector('a[href=\"#/ai\"]');") is True

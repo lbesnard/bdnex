@@ -6,12 +6,14 @@ the group; it is checked first and nothing is changed when one answer is refused
 
 from __future__ import annotations
 
+import os
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from bdnex.library import Library, dupes, journal, labels
+from bdnex.importer import ai
+from bdnex.library import Library, dupes, dupes_ai, journal, labels
 from fastapi import APIRouter
 from bdnex.api.browse_api import view_ids
 from bdnex.api.context import Context
@@ -38,6 +40,10 @@ class Dismissal(BaseModel):
 
 class KeyOnly(BaseModel):
     key: str
+
+
+class Chosen(BaseModel):
+    keys: list[str] = Field([], max_length=5000)
 
 
 class Everything(BaseModel):
@@ -137,6 +143,42 @@ def router(ctx: Context) -> APIRouter:
                 dupes.mark(lib, body.key, body.how)
             return {"resolved": True}, {"group": body.key, "how": body.how}
         return run_or_queue(request, "Mark a duplicate group as fine", work, "dismiss:" + body.key)
+
+    @router.get("/api/dupes/ai", dependencies=guarded,
+             summary="The AI on the duplicates: its prompt, how many groups it would be asked about and about what that costs, and its answers that wait for your yes. Nothing is sent")
+    def dupes_ai_state(lib: Library = Depends(library)):
+        try:
+            model, off = ai.model_for(settings), ""
+        except ai.AiError as err:
+            model, off = None, str(err)
+        found, kept = dupes_ai.groups(lib, settings), dupes_ai.Kept(settings)
+        asked = dupes_ai.to_ask(found, kept, model)
+        words = ai.Model("", "", "", hints=settings.ai.hints).instructions(dupes_ai.PROMPT)
+        return {"off": off, "provider": model and model.provider, "model": model and model.name, "prompt": words, "rules": list(dupes_ai.RULES), "max_cost": settings.ai.max_cost,
+                "to_ask": len(asked), "cost": model and dupes_ai.estimate(model, asked), "yours": sum(1 for group in found if group.mine),
+                "ready": [{"key": group.key, "title": group.title, "keep": os.path.basename(group.best["path"]), "reason": group.reason,
+                           "trash": [os.path.basename(row["path"]) for row in group.others], "why": entry["why"], "by": entry["by"]}
+                          for group, entry in dupes_ai.ready(found, kept)]}
+
+    @router.post("/api/dupes/ai/apply", dependencies=guarded,
+              summary="**Change:** do what the AI's answers say for these groups (`keys`, from `GET /api/dupes/ai`): the best file stays, its copies go to the trash. An answer whose files changed is refused")
+    def dupes_ai_apply(body: Chosen, request: Request):
+        allowed(request)
+        done: dict = {"groups": 0, "trashed": 0}
+        failed: list[str] = []
+        with Library.for_settings(settings) as lib, journal.record(lib, f"Trash the copies of {len(body.keys)} group(s) (AI)"):
+            ready = {group.key: group for group, _ in dupes_ai.ready(dupes_ai.groups(lib, settings), dupes_ai.Kept(settings))}
+            for key in dict.fromkeys(body.keys):
+                if key not in ready:
+                    failed.append(f"{key}: this group changed since the AI looked at it")
+                    continue
+                try:
+                    done["trashed"] += dupes_ai.apply(lib, settings, ready[key])["trashed"]
+                    done["groups"] += 1
+                except (dupes.Refused, OSError, ValueError) as err:  # (one group that cannot: said, the others go on)
+                    failed.append(f"{ready[key].title}: {err}")
+        request.state.detail = dict(done)
+        return {**done, "failed": failed}
 
     @router.post("/api/dupes/reopen", dependencies=guarded, summary="**Change:** list a resolved group again")
     def dupes_reopen(body: KeyOnly, request: Request):

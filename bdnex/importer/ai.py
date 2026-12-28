@@ -6,8 +6,8 @@ and a file is linked only when that comparison agrees. No picture is sent, unles
 have its title read.
 
 What the model may do is the table :data:`ACTIONS`: one switch each in the ``ai`` section of the configuration, so also on the Settings page. What it can
-**never** do has no switch, because there is no code for it: confirm a file (green is yours), unlink one, change or delete a comic file, decide a duplicate.
-What it links is cyan. The command is ``bdnex review --ai`` (``ui/review_ai.py``).
+**never** do has no switch, because there is no code for it: confirm a file (green is yours), unlink one, change or delete a comic file.
+What it links is cyan. The command is ``bdnex review --ai`` (``ui/review_ai.py``). It is also asked whether copies are one book, for a list you confirm (``library/dupes_ai.py``).
 """
 
 from __future__ import annotations
