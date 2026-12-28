@@ -8,7 +8,9 @@ from typing import Any, Iterable, Optional
 
 MAX = 5
 PRIOR_VOTES = 10  # the "weighted" rating counts this many votes at the library's mean: about the median number of votes an album has on the site
+# json_extract alone turns JSON booleans into 0 and 1. Match votes_of before doing arithmetic.
 VOTES_SQL = "json_extract({album}.extra, '$.rating_votes')"
+VALID_VOTES_SQL = "json_type({album}.extra, '$.rating_votes') = 'integer' AND " + VOTES_SQL + " >= 0"
 
 
 def rated(rating: Any) -> Optional[float]:
@@ -78,8 +80,11 @@ def weighted_sql(mean: Any, album: str = "a") -> str:
     """The same as an SQL expression (NULL when not rated), for a sort or a query; ``mean`` is a number (written into the text) or an SQL expression."""
     rating, votes = f"{album}.rating", VOTES_SQL.format(album=album)
     mean = mean if isinstance(mean, str) else repr(float(mean))
-    return (f"(CASE WHEN {rating} > 0 THEN CASE WHEN {votes} IS NULL THEN {rating} "
-            f"ELSE ({votes} * {rating} + {PRIOR_VOTES} * {mean}) / ({votes} + {PRIOR_VOTES}) END END)")
+    valid_votes = VALID_VOTES_SQL.format(album=album)
+    return (f"(CASE WHEN {rating} > 0 AND {rating} <= {MAX} THEN CASE "
+            f"WHEN {valid_votes} AND ({mean}) > 0 THEN "
+            f"({votes} * {rating} + {PRIOR_VOTES} * ({mean})) / ({votes} + {PRIOR_VOTES}) "
+            f"ELSE {rating} END END)")
 
 
 def weighted_average(pairs: Iterable[tuple[Any, Optional[int]]], mean: float) -> Optional[float]:

@@ -49,16 +49,18 @@ def test_the_weighted_rating_keeps_the_site_s_number_when_it_cannot_do_better():
     assert ratings.weighted(0, 50, 3.9) is None and ratings.weighted(None, 50, 3.9) is None  # (nobody rated it)
 
 
-def test_the_sql_and_the_python_agree():
+@pytest.mark.parametrize("mean", [3.9, 0.0, -1.0])
+def test_the_sql_and_the_python_agree(mean):
+    import json
     import sqlite3
 
     conn = sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE a(rating REAL, extra TEXT)")
     rows = [(4.8, 3), (4.1, 120), (3.0, None), (0, 7), (None, None), (5.0, 1)]
-    conn.executemany("INSERT INTO a VALUES (?, ?)", [(r, None if v is None else f'{{"rating_votes": {v}}}') for r, v in rows])
-    mean = 3.9
+    rows += [(5.1, 2), (4.2, 0), (4.2, True), (4.2, False), (4.2, -3), (4.2, "12"), (4.2, 1.5)]
+    conn.executemany("INSERT INTO a VALUES (?, ?)", [(r, None if v is None else json.dumps({"rating_votes": v})) for r, v in rows])
     found = [r[0] for r in conn.execute(f"SELECT {ratings.weighted_sql(mean)} FROM a ORDER BY rowid")]
-    expected = [ratings.weighted(r, v, mean) for r, v in rows]
+    expected = [ratings.weighted(r, ratings.votes_of({"extra": {"rating_votes": v}}), mean) for r, v in rows]
     assert [None if x is None else round(x, 9) for x in found] == [None if x is None else round(x, 9) for x in expected]
 
 

@@ -98,3 +98,19 @@ def test_a_row_carries_the_weighted_rating(voted):
     mean = ratings.library_mean(lib.conn)
     assert rows["thin"].weighted == pytest.approx(ratings.weighted(5.0, 2, mean)) and rows["thin"].weighted < rows["thin"].rating
     assert rows["unvoted"].weighted == 4.0
+
+
+@pytest.mark.parametrize("votes", [True, False, -3, "12", 1.5, None, 0, 4])
+def test_weighted_filter_agrees_with_library_rows(tmp_path, votes):
+    lib = Library(":memory:")
+    settings = build_settings({"config_version": 2, "collection_path": str(tmp_path)})[0]
+    for name, mark, count in (("Top", 4.2, votes), ("Other", 3.6, None)):
+        path = tmp_path / f"{name}.cbz"
+        path.write_bytes(name.encode())
+        album = lib.add_album(AlbumInfo("bedetheque", name, name, rating=mark, extra={"rating_votes": count}))
+        lib.add_file(str(path), album)
+
+    top, other = browse.rows_for_many(lib, settings, [], None, 100, 0, sort="weighted", desc=True)
+    assert top.rating == 4.2 and other.rating == 3.6
+    assert top.votes == (votes if type(votes) is int and votes >= 0 else None)
+    assert titles(lib.query(["weighted:4.1.."])) == (["Top"] if top.weighted >= 4.1 else [])
