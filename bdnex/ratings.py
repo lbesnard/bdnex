@@ -78,8 +78,12 @@ def weighted_sql(mean: Any, album: str = "a") -> str:
     """The same as an SQL expression (NULL when not rated), for a sort or a query; ``mean`` is a number (written into the text) or an SQL expression."""
     rating, votes = f"{album}.rating", VOTES_SQL.format(album=album)
     mean = mean if isinstance(mean, str) else repr(float(mean))
-    return (f"(CASE WHEN {rating} > 0 THEN CASE WHEN {votes} IS NULL THEN {rating} "
-            f"ELSE ({votes} * {rating} + {PRIOR_VOTES} * {mean}) / ({votes} + {PRIOR_VOTES}) END END)")
+    # json_extract alone turns JSON booleans into 0 and 1. Match votes_of before doing arithmetic.
+    valid_votes = f"json_type({album}.extra, '$.rating_votes') = 'integer' AND {votes} >= 0"
+    return (f"(CASE WHEN {rating} > 0 AND {rating} <= {MAX} THEN CASE "
+            f"WHEN {valid_votes} AND ({mean}) > 0 THEN "
+            f"({votes} * {rating} + {PRIOR_VOTES} * ({mean})) / ({votes} + {PRIOR_VOTES}) "
+            f"ELSE {rating} END END)")
 
 
 def weighted_average(pairs: Iterable[tuple[Any, Optional[int]]], mean: float) -> Optional[float]:
