@@ -68,6 +68,41 @@ def test_on_a_phone_the_menu_drops_from_the_top_and_the_folders_and_a_file_open_
     assert page.errors == []
 
 
+def test_on_a_phone_undo_and_redo_are_in_the_menu_and_not_in_the_top_bar(show):
+    page = show("#/overview", phone=True)
+    undo, redo = "document.querySelector('#undo-menu')", "document.querySelector('#redo-menu')"
+    page.wait(f"{undo} && !{undo}.hidden")
+    for button in ("#undo-top", "#redo-top", "#undo-menu", "#redo-menu"):
+        assert not page.run(f"return {SHOWN}(document.querySelector('{button}'));"), button
+    assert page.run(f"return [{undo}.disabled, {redo}.disabled];") == [True, True]
+    logo, box = page.run("return ['.brand img', '#global-search'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right]; });")
+    assert logo[1] <= box[0]  # the wider search box does not cover the logo
+    page.run("api('/api/albums/1/edit', { method: 'POST', body: { preview: false, fields: { title: 'Autre titre' } } }).then(refreshBadge);")
+    page.wait(f"!{undo}.disabled")
+    page.click("#nav-toggle")
+    page.wait(f"{SHOWN}({undo}) && {SHOWN}({redo})")
+    page.click("#undo-menu")
+    page.wait(f"{undo}.disabled && !{redo}.disabled && {redo}.title.startsWith('Redo: ')")
+    assert page.run(f"return {SHOWN}({redo});")  # the menu stays open: several steps in a row
+    page.click("#redo-menu")
+    page.wait(f"!{undo}.disabled && {redo}.disabled")
+    assert page.errors == []
+
+
+def test_on_a_big_screen_undo_and_redo_stay_in_the_top_bar(show):
+    page = show("#/overview")
+    page.wait(f"{SHOWN}(document.querySelector('#undo-top')) && {SHOWN}(document.querySelector('#redo-top'))")
+    assert not page.run(f"return {SHOWN}(document.querySelector('#undo-menu'));")
+
+
+def test_a_read_only_page_has_no_undo_in_the_phone_menu(show):
+    page = show("#/overview", phone=True, allow_changes=False)
+    page.wait("app.overview")
+    page.click("#nav-toggle")
+    page.wait(f"{SHOWN}(document.querySelector('.nav-extra'))")
+    assert not page.run(f"return {SHOWN}(document.querySelector('#undo-menu'));")
+
+
 def login_page(browse, demo, path="/"):
     page = browse(create_app(demo, username="me", password="right", allow_changes=True))
     page.open(page.url + path)

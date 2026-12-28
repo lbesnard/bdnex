@@ -125,3 +125,18 @@ def test_a_change_asked_while_a_task_runs_waits_in_the_queue_says_so_and_is_done
     page.open(page.url + "/#/library")
     page.wait("document.querySelector('.lib-main')")
     page.wait("[...document.querySelectorAll('.lib-table tbody tr')].some(r => r.textContent.includes('Un autre titre'))", 15)  # (and it was done)
+
+
+def test_a_long_line_of_the_output_never_makes_the_page_wider_than_a_phone(demo, show):
+    from bdnex.library.task_history import TaskHistory
+
+    name = "Une_serie_au_nom_sans_aucun_espace_" * 5 + "T01.cbz"
+    TaskHistory(str(demo.library_path) + ".tasks.sqlite").save({
+        "id": 1, "command": "check", "label": "Check the library", "argv": ["check"], "status": "done", "started": time.time() - 9,
+        "finished": time.time(), "exit_code": 0, "lines": [f"/comics/{name}", "", f"● failed {name}", f"  • cannot read /comics/{name}", ""]})
+    page = show("#/tasks?job=1", phone=True)
+    page.wait("document.querySelector('.log-problem')")
+    wide = page.run("return [...document.querySelectorAll('#view, #view .task-view, #view .task-log, #view .log, #view .log-problem, #nav-toggle, .topright')]"
+                    ".map(e => [e.className || e.id, e.getBoundingClientRect().right]).filter(([, right]) => right > document.documentElement.clientWidth);")
+    assert wide == [] and page.run("return document.documentElement.scrollWidth <= document.documentElement.clientWidth;")
+    assert page.run("const log = document.querySelector('#view .log'); return log.scrollWidth <= log.clientWidth;")  # the line wraps: nothing to scroll sideways
