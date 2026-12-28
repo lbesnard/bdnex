@@ -331,7 +331,8 @@ async function drawDupes() {
       item.resolved ? el("div", { class: "dup-foot" },
         el("button", { type: "button", disabled: !canChange(), onclick: async () => { const got = await api("/api/dupes/reopen", { method: "POST", body: { key: item.key } }); if (got.queued) queuedDecision(item, got.queued, "Answer"); else await load(true); } }, "Decide again"))
       : el("div", { class: "dup-foot" },
-        alone ? null : el("button", { type: "button", title: item.suggest.reason, onclick: () => { for (const f of files) pick(f, f.file_id === item.suggest.file_id ? "keep" : (item.relation === "identical" ? "trash" : "spare")); } }, "Use the suggestion"),
+        alone ? null : el("button", { type: "button", title: "Keeps the ★ file and marks the other copies of the same edition for the trash (nothing is done before you press Resolve). A file of another album is left for you to answer",
+          onclick: () => { for (const f of files) { delete choice[f.file_id]; show(f, null); } for (const f of files) if (f.advice) pick(f, f.advice); check(); } }, "Use the suggestion"),
         el("button", { type: "button", disabled: !canChange(), title: alone ? "Leave it a spare version as it is: it is not listed again" : "These are different books (or fine as they are): they are not listed again", busy: "Saving…", onclick: async () => {
           try {
             const got = await api("/api/dupes/dismiss", { method: "POST", body: { key: item.key, how: alone ? "kept as they are" : "not a duplicate" } });

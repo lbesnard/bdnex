@@ -54,6 +54,10 @@ So a clearly sharper file wins, even a PDF; at about the same sharpness a CBZ or
 and a CBR the bigger file wins. On a tie it keeps what you already have (the main file rather than a spare version). The Duplicates page shows
 each file's score with its points, and says when it is a **close call** (under 5 points between the best two). Something that is not known for every file is not counted.
 
+**Use the suggestion** on a card keeps the suggested file and marks the other copies of the same edition for the trash; nothing is done before you press
+**Resolve**, and the Trash page restores them. A file you chose another edition for is marked a spare version instead, and so is one under a source that is only copied
+from, or every other file when the suggested one is itself damaged. A file linked to another album is left for you to answer, unless it is the very same bytes.
+
 **How sharp** is the resolution in dots per inch (dpi), worked out from a few pages of the file: a PDF says how big its pictures are on the
 page, so its number is real; a CBZ or CBR has only pixels, so its number is an estimate (`~`) made as if a page were `quality.page_height_in`
 inches high (11.7, an A4 page). The files are put in four tiers: *low* (under 120), *fair* (120 to 180), *good* (180 to 260), *high* (260 and

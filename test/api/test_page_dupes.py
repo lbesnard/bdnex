@@ -146,3 +146,18 @@ def test_after_deciding_a_pair_of_a_view_the_count_still_counts_only_that_view(t
     assert asked and all("q=series%3Anains" in u for u in asked), asked  # (a recount without the search counts the volume 3 pair, which is not in this view)
     page.wait("document.querySelector('.dup-count').textContent.startsWith('0 to decide')")
     assert page.errors == []
+
+
+def test_the_suggestion_trashes_the_other_copy_when_the_bytes_differ_too(twins, show):  # noqa: F811
+    """Two copies of one edition are a CBZ and a CBR, or two scans, more often than the same bytes: the button made those spare versions."""
+    from bdnex.library import Library
+
+    with Library.for_settings(twins) as lib:
+        lib.conn.execute("UPDATE files SET md5 = 'm' || id, size = 1000 + id")
+        lib.conn.commit()
+    page = show("#/dupes")
+    page.wait(f"{CARDS}.length === 2")
+    page.run("[...document.querySelectorAll('.dup-card')[0].querySelectorAll('button')].find(b => b.textContent === 'Use the suggestion').click();")
+    page.wait(f"{STATE}.every(s => s)")
+    assert sorted(page.run(f"return {STATE};")) == ["Keep", "Trash"] and resolve_state(page)[1] is False
+    assert page.errors == []
