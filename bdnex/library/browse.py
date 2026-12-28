@@ -321,8 +321,8 @@ def _rows(library, rows, planned: Optional[dict[int, str]]) -> Batch:
         row = Row(path, folder_of(path), _label(r), r["album_id"], r["url"], r["score"], r["cover_score"], kind, why, r["id"],
                   previous=r["checked"] or "", dest=(planned or {}).get(r["id"], ""), album_kind=r["kind"] or "", volume=r["volume"],
                   category=r["category"] or "", spare=bool(r["spare"]), corrupted=bool(r["corrupted"]), link=r["link"], edition=r["edition"], format=r["format"] or "",
-                  rating=r["rating"] or None, votes=r["votes"] if isinstance(r["votes"], int) else None,
-                  weighted=ratings.weighted(r["rating"], r["votes"] if isinstance(r["votes"], int) else None, mean), stored_folder=folder_of_stored(r["path"]))
+                  rating=r["rating"] or None, votes=r["votes"],
+                  weighted=ratings.weighted(r["rating"], r["votes"], mean), stored_folder=folder_of_stored(r["path"]))
         from bdnex.formatting import human_size
 
         row.fields = {key: r[key] for key in COLUMN_FIELDS if r[key] not in (None, "")}
@@ -343,8 +343,11 @@ COLUMN_FIELDS = {
 
 
 def select_sql(strong: float) -> str:
+    valid_votes = ratings.VALID_VOTES_SQL.format(album="a")
+    votes = ratings.VOTES_SQL.format(album="a")
     return (f"SELECT f.id, f.path, f.album_id, f.review, f.cover_score, f.spare, f.corrupted, f.format, f.page_count, f.size, f.edition, "
-            "a.kind, a.volume, a.title, a.alternate_number, a.category, a.url, s.name AS series, a.rating, json_extract(a.extra, '$.rating_votes') AS votes, "
+            "a.kind, a.volume, a.title, a.alternate_number, a.category, a.url, s.name AS series, a.rating, "
+            f"CASE WHEN {valid_votes} THEN {votes} END AS votes, "
             f"(SELECT value FROM file_attrs x WHERE x.file_id = f.id AND x.key = 'checked') AS checked, {SCORE_SQL} AS score, "
             f"{link_sql(strong)} AS link, " + ", ".join(f"{sql} AS {key}" for key, sql in COLUMN_FIELDS.items() if key not in ("series", "title", "pages", "size"))
             + f", f.page_count AS pages {JOINS}")
