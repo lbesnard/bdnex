@@ -155,7 +155,7 @@ def router(ctx: Context) -> APIRouter:
         asked = dupes_ai.to_ask(found, kept, model)
         words = ai.Model("", "", "", hints=settings.ai.hints).instructions(dupes_ai.PROMPT)
         return {"off": off, "provider": model and model.provider, "model": model and model.name, "prompt": words, "rules": list(dupes_ai.RULES), "max_cost": settings.ai.max_cost,
-                "to_ask": len(asked), "cost": model and dupes_ai.estimate(model, asked), "yours": sum(1 for group in found if group.mine),
+                "to_ask": len(asked), "cost": model and dupes_ai.estimate(model, asked), "yours": dupes_ai.left_for_you(found, kept, model),
                 "ready": [{"key": group.key, "title": group.title, "keep": os.path.basename(group.best["path"]), "reason": group.reason,
                            "trash": [os.path.basename(row["path"]) for row in group.others], "why": entry["why"], "by": entry["by"]}
                           for group, entry in dupes_ai.ready(found, kept)]}

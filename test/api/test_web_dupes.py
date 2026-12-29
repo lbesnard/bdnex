@@ -268,7 +268,8 @@ def test_the_ai_list_is_applied_only_for_the_groups_named_and_only_as_it_was_sho
     for name in ("BDNEX_AI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     web = client(settings, allow_changes=True)
-    assert web.get("/api/dupes/ai").json()["to_ask"] == 0  # 4 pages against 7: a person looks, the AI is not asked
+    first = web.get("/api/dupes/ai").json()
+    assert first["to_ask"] == 0 and first["yours"] == {"page counts over 10% apart": 1}  # 4 pages against 7: a person looks, the AI is not asked
     with Library.for_settings(settings) as lib:
         lib.conn.execute("UPDATE files SET page_count = 7 WHERE id = ?", (ids[0],))
         lib.conn.commit()

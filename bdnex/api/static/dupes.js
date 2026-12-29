@@ -159,10 +159,11 @@ function aiPanel(changed, gone) {
     try { now = await api("/api/dupes/ai"); } catch (e) { node.replaceChildren(el("p", { class: "hint" }, "✨ AI: " + e.message)); return; }
     words.replaceChildren(el("b", {}, "What bdnex does by itself"), el("ul", {}, now.rules.map(r => el("li", {}, r))), el("b", {}, "What the AI is told"), el("pre", { class: "log ai-words" }, now.prompt),
       el("p", { class: "hint" }, "Your own advice to it is on the ", el("a", { href: "#/ai" }, "AI page"), "."));
-    const waiting = now.ready.length;
+    const waiting = now.ready.length, left = Object.entries(now.yours);
+    const yours = left.length ? ` ${left.reduce((n, [, many]) => n + many, 0)} other(s) are for you to decide: ${left.map(([why, many]) => `${many} ${why}`).join(", ")}.` : "";
     ask.disabled = !canChange();
     status.replaceChildren(...(now.off ? ["The AI is off. ", el("a", { href: "#/ai" }, "Set it up")]
-      : [`${now.to_ask} group(s) to ask about` + (now.to_ask ? `, ${dupPrice(now.cost)}` : "") + `. You confirm a list before anything moves.`]));
+      : [`${now.to_ask} group(s) to ask about` + (now.to_ask ? `, ${dupPrice(now.cost)}` : "") + `. You confirm a list before anything moves.${yours}`]));
     fill(node, el("div", { class: "row" }, ask, show, waiting ? el("button", { type: "button", onclick: answers }, `See its ${waiting} answer(s)…`) : null, status), words);
   }
   draw();
