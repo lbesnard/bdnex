@@ -233,3 +233,9 @@ def test_the_price_counts_only_what_is_asked(env):
     assert 0 < dupes_ai.estimate(model, [group]) < 0.01
     group.same_bytes = True
     assert dupes_ai.estimate(model, [group]) == 0
+
+
+def test_the_reason_is_asked_for_in_english():
+    """The names are French, and the model wrote its reason in French for one group and in English for the next."""
+    assert "always in English" in dupes_ai.PROMPT
+    assert "in English" in dupes_ai.SCHEMA["properties"]["why"]["description"]

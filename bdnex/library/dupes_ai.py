@@ -38,8 +38,8 @@ the same book? Judge from the names, from what the files' own tags say and from 
 "same": nothing says that they are different books. Another format, size or scanner's name, a missing accent or another way to write the title is still the same book.
 "different": a name or a tag says another series, another volume, another title, another edition (noir et blanc, édition spéciale, intégrale), another language, or only a part of the book.
 "unsure": you cannot tell. A person will look: when in doubt, answer this.
-In "why", one short sentence for that person."""
-SCHEMA = {"type": "object", "properties": {"answer": {"type": "string", "enum": ["same", "different", "unsure"]}, "why": {"type": "string"}},
+In "why", one short sentence for that person, always in English, even when the names and titles are French (quote a title as it is written)."""
+SCHEMA = {"type": "object", "properties": {"answer": {"type": "string", "enum": ["same", "different", "unsure"]}, "why": {"type": "string", "description": "one short sentence, in English"}},
           "required": ["answer", "why"], "additionalProperties": False}
 
 
