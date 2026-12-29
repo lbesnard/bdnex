@@ -593,6 +593,13 @@ async function drawLibrary(params, page = { id: "library" }) {
   };
   // Opening a file is ONE step of the history, whichever file you then look at: the first opens the card (a step), the next ones replace it, so the cross
   // (a Back) closes it at once instead of going back through every file you opened (fifty files, fifty closes).
+  // a heart given in an album's popup, over this list: the list shows it at once
+  const onHeart = e => {
+    if (!detail.isConnected) { document.removeEventListener("bdnex-heart", onHeart); return; }
+    const item = state.items.find(i => i.file_id === e.detail.file_id);
+    if (item && item !== e.detail) { item.favorite = e.detail.favorite; drawTable(); if (state.current === item) drawDetail(); }
+  };
+  document.addEventListener("bdnex-heart", onHeart);
   const openFile = item => {
     const open = !!state.current && !!(history.state && history.state.sheet);
     state.current = item; remember(!open); drawTable(); drawDetail();
@@ -852,11 +859,6 @@ async function drawLibrary(params, page = { id: "library" }) {
           onclick: async () => { state.ticked.clear(); await tickAll(); if (state.ticked.size) bulkDialog([...state.ticked]); } }, "Edit the files of this folder…"),
         el("button", { type: "button", disabled: !(app.overview && app.overview.allow_changes), busy: "Saving…", onclick: () => say(!node.fine) }, node.fine ? "Check it again" : "It is fine as it is")));
   }
-
-  // a "Read" button over a cover, as Komga does: it shows when the mouse is over the cover; a touch screen has no hover, so there it is a small
-  // round badge that is always visible (a tap on the cover itself still opens the card)
-  const readOver = item => el("button", { type: "button", class: "read-over", title: "Read this file", "aria-label": "Read " + item.name,
-    onclick: e => { if (modified(e)) return; e.stopPropagation(); readerDialog(item); } }, el("span", { class: "ro-icon", "aria-hidden": "true" }, "\u25B6"), el("span", { class: "ro-text" }, " Read"));
 
   // Compare covers: the file's own first page next to the cover Bédéthèque shows for its album (the cover of the edition you chose, when it is
   // downloaded), so fifty matches are checked by eye in one screen. A click on a pair opens the file, as in the other views; Ctrl-click ticks it (Shift-click: everything from the last tick),
@@ -1227,11 +1229,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     const hintBox = el("div", {}), factBox = el("div", {}), sameBox = el("div", { class: "same-album-box" }), editionBox = el("div", { class: "edition-box" });  // what the file says next to what the album says, and what it is linked to: they arrive a moment after the card
     // the album's cover is the original's; for a file that is another edition (its cover on disk), that edition's own cover is the one to compare with
     const albumFigure = el("figure", {});
-    const showAlbum = info => {
-      const edition = info && info.chosen_id && info.chosen_cover;
-      fill(albumFigure, cover(!item.album_id ? null : edition ? `/api/albums/${item.album_id}/editions/${info.chosen_id}/cover` : `/api/albums/${item.album_id}/cover`, "?"),
-        el("figcaption", {}, !item.album_id ? "no album" : edition ? `the album, edition ${info.chosen}` : info && info.chosen ? `the album (the ${info.chosen} cover is not downloaded)` : "the album"));
-    };
+    const showAlbum = info => albumFigure.replaceChildren(...albumPicture(item.album_id, item.album_url, info));
     showAlbum(null);
     const showEditions = info => { fill(editionBox, editionRow(item, info, refreshEditions)); showAlbum(info); };
     const refreshEditions = () => { if (state.current === item) api(`/api/browse/file/${item.file_id}`).then(r => showEditions(r.editions)).catch(() => {}); };  // (after the choice is made)
@@ -1265,7 +1263,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         el("button", { type: "button", "aria-label": "next file", title: "Next file (→)", disabled: at < 0 || at >= state.items.length - 1, onclick: () => go(1) }, "\u203a"),
         el("button", { type: "button", class: "sheet-close", "aria-label": "close", title: "Close (Esc)", onclick: closeFile }, "\u00d7")),
       el("div", { class: "pair" },
-        el("figure", { class: "has-read" }, el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover`, "file"), readOver(item)), el("figcaption", {}, "the file")),
+        filePicture(item),
         albumFigure),
       el("div", { class: "r-text" },
         el("h3", {}, dot(item.level), ratingMini(item.rating, item.votes, false, item.weighted), " ", item.album || "(no album)", " ", heart(item, () => { drawDetail(); drawTable(); }), readEye(item), downloadButton(item.file_id, item.name)),
@@ -1280,8 +1278,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         editionBox,
         factBox,
         item.why.length ? el("p", { class: "warn" }, item.why.join(" · ")) : null,
-        el("p", { class: "hint" }, [item.link ? `link: ${item.link}` : null, item.score != null ? `import score ${item.score.toFixed(0)}` : null,
-          item.cover != null ? `cover ${item.cover.toFixed(0)}` : null].filter(Boolean).join(" · ")),
+        linkLine(item),
         item.dest ? el("p", { class: "hint" }, "a move would put it at ", el("code", {}, item.dest)) : (item.dest_why ? el("p", { class: "hint warn" }, "A move can not place it: ", item.dest_why) : null),
         item.album_id ? el("p", {}, el("a", { href: "#/albums?q=" + encodeURIComponent(`id:${item.album_id}`) }, "the album"),
           safeUrl(item.album_url) ? [" · ", el("a", { href: safeUrl(item.album_url), target: "_blank", rel: "noopener" }, "its page ↗")] : null) : null,
