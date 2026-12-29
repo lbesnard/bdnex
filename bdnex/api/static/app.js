@@ -845,6 +845,7 @@ const VIEWS = {
       searchNote.textContent = found ? `${order.length} of ${data.count} file(s), ${size(order.reduce((a, t) => a + (t.size || 0), 0)) || "0"}` : "";
     };
     const searchForm = el("form", { class: "row trash-search", onsubmit: e => { e.preventDefault(); search(); } }, searchInput, el("button", { type: "submit" }, "Search"), searchNote);
+    suggestions(searchForm, searchInput, { scope: () => "trash", pick: query => { searchInput.value = query; search(); } });
     searchInput.addEventListener("input", () => { if (!searchInput.value) search(); });  // (emptied: everything again)
     drawBar();
     const out = el("div", {}), days = el("input", { type: "number", min: 1, value: 30, "aria-label": "days", style: "width:5em" });
@@ -2332,7 +2333,7 @@ async function route() {
 // The drop-down under the search box: series, albums and people whose name looks like what is typed, from the server's in-memory names (a few ms a key).
 // A request waits 120 ms after the last key and an older one is cancelled, so a fast typist sends few and never sees a late answer over a newer one.
 // Enter with nothing chosen is the search as before; a query with a field (`series:nains`) or a quote is the query language's, with no suggestions.
-// `scope()` (the Imports page): only the names of what that page lists, with its file names too; `pick(query)` then puts the choice in that page's own search
+// `scope()` (the Imports and Trash pages): only the names of what that page lists, with its file names too; `pick(query)` then puts the choice in that page's own search
 // (the box of the top of the page goes to the Library). Without them: every name of the library, and a choice opens its page.
 function suggestions(form, box, { scope = null, pick = null } = {}) {
   const list = el("div", { class: "suggest", role: "listbox", "aria-label": "suggestions" });
