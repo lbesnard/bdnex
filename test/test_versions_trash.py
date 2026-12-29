@@ -12,7 +12,7 @@ from bdnex.config import build_settings
 from bdnex.library import AlbumInfo, Library, SeriesInfo
 from bdnex.ui import trash_cmd
 from bdnex.versions import (DIFFERENT, IDENTICAL, KEEP_EXISTING, KEEP_NEW, PROBABLY_SAME, SAME_BOOK, FileFacts,
-                            best_of, compare, facts_of, pages_apart, relation, scores, table)
+                            best_of, compare, facts_of, lacks_pages, relation, scores, table)
 
 PREFER = ["cbz", "cbr", "pdf"]
 
@@ -294,18 +294,20 @@ MB = 1048576
     ([dict(size=50 * MB, format="cbr"), dict(size=100 * MB), dict(size=110 * MB, format="pdf")], 1, "larger"),  # (against the biggest of the others)
     ([dict(dpi=250, size=100 * MB), dict(dpi=150, size=130 * MB, format="pdf")], 0, "sharper"),  # bigger only lets it compete
     ([dict(size=100 * MB, corrupted=True), dict(size=90 * MB, format="pdf")], 1, "damaged"),  # a good PDF replaces a damaged CBZ
-    ([dict(size=100 * MB, pages=10), dict(size=90 * MB, format="pdf")], 1, "20 pages against 10"),
+    ([dict(size=100 * MB, pages=10), dict(size=90 * MB, format="pdf")], 0, "not 20% bigger"),  # (fewer pages: a person looks)
     ([dict(dpi=320, size=90 * MB), dict(dpi=600, size=80 * MB)], 0, "larger"),  # over 300 dpi, more is not a better read
     # then the size, which used to count for nothing
     ([dict(dpi=190, size=30 * MB), dict(dpi=185, size=200 * MB)], 1, "larger: 200.0 MiB against 30.0 MiB"),
     ([dict(size=30 * MB), dict(size=200 * MB, format="cbr")], 1, "larger"),  # CBZ or CBR: the same pictures, the size decides
-    # a few pages are a cover, blank pages or a scanner's own: they only settle what nothing else does; over 10% more, it may be a book with a hole
+    # a few pages are a cover, blank pages or a scanner's own: they only settle what nothing else does; the best score wins, and with many more pages too it says so
     ([dict(pages=46, dpi=240), dict(pages=47, dpi=120)], 0, "sharper"),
     ([dict(pages=46), dict(pages=47)], 1, "47 pages against 46"),
     ([dict(pages=54, dpi=165, size=43 * MB, format="cbr"), dict(pages=49, dpi=447, size=116 * MB, format="cbr")], 1, "sharper"),
     ([dict(pages=56, dpi=96, size=8 * MB, format="pdf"), dict(pages=53, dpi=449, size=98 * MB, format="cbr")], 1, "a PDF"),
     ([dict(pages=180, dpi=300), dict(pages=200, dpi=120)], 0, "sharper"),
-    ([dict(pages=179, dpi=300), dict(pages=200, dpi=120)], 1, "200 pages against 179"),
+    ([dict(pages=179, dpi=300), dict(pages=200, dpi=120)], 0, "sharper"),  # (a poor scan does not win for its pages: a person looks)
+    ([dict(pages=60, dpi=300), dict(pages=53, dpi=200)], 0, "sharper: ~300 dpi (high) against ~200 dpi (good); 60 pages against 53"),
+    ([dict(pages=54, dpi=300, format="cbr"), dict(pages=46, format="pdf")], 0, "a PDF that is not 20% bigger than the CBR; 54 pages against 46"),
     # an enlarged scan has more pixels and shows no more; alone or beside another one, it is weighed as any file
     ([dict(dpi=490, size=190 * MB, enlarged=True), dict(dpi=245, size=222 * MB, format="cbr")], 1, "an enlarged scan"),
     ([dict(dpi=330, enlarged=True), dict(dpi=330, format="cbr")], 1, "an enlarged scan"),  # (a point for the CBZ is not enough)
@@ -322,9 +324,18 @@ def test_the_file_with_the_best_score_is_the_one_to_keep(files, best, reason):
         assert "pdf is preferred" not in why
 
 
-@pytest.mark.parametrize("one, other, apart", [(54, 49, False), (50, 45, False), (54, 48, True), (225, 450, True), (None, 40, False), (0, 40, False)])
-def test_page_counts_over_ten_percent_apart(one, other, apart):
-    assert pages_apart(one, other) == pages_apart(other, one) == apart
+@pytest.mark.parametrize("pages, others, lacks", [(49, 54, False), (45, 50, False), (48, 54, True), (225, 450, True), (450, 225, False), (None, 40, False), (0, 40, False), (40, None, False)])
+def test_a_file_lacks_pages_when_it_has_over_ten_percent_fewer(pages, others, lacks):
+    assert lacks_pages(pages, others) == lacks
+
+
+def test_an_import_never_offers_to_replace_a_file_by_one_with_many_fewer_pages():
+    short, full = facts(path="/n/a.cbz", pages=48, dpi=300, md5="b"), facts(pages=60, dpi=120)
+    for existing, new, which in ((full, short, "new"), (short, full, "existing")):
+        found = compare([existing], new, PREFER)
+        assert found.suggestion == KEEP_EXISTING and found.reason == f"the {which} file has the better score and fewer pages (48 against 60): look at both"
+    assert compare([short], facts(pages=60, dpi=400), PREFER).suggestion == KEEP_NEW  # (the better score and more pages)
+    assert compare([facts(pages=60, corrupted=True)], short, PREFER).suggestion == KEEP_NEW  # (the good copy of a damaged file)
 
 
 def test_an_enlarged_scan_is_known_by_the_name_it_has_or_had(make_cbz):
