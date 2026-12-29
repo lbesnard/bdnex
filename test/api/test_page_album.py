@@ -124,6 +124,7 @@ def test_the_popup_shows_what_the_files_card_shows(show):
     page.wait("document.querySelector('#dialog h2 .heart.on')")
     page.click("#dialog .d-close")
     page.wait("!document.querySelector('#dialog[open]') && document.querySelectorAll('.lib-table .heart.on').length === 1")  # the list behind it knows
+    page.wait("location.hash === '#/library'")  # (closed, and its address gone: the same address again would not be a change)
     popup(page)
     assert page.run("return !!document.querySelector('#dialog h2 .heart.on');") and page.errors == []
 
