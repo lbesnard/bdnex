@@ -22,7 +22,7 @@ from bdnex.library.store_people import PeopleStore
 from bdnex.library.store_albums import AlbumsStore
 from bdnex.library.store_files import FilesStore
 from bdnex.library.store_pages import PagesStore
-from bdnex.library.schema import AUTHOR_IDS_IN, MIGRATIONS, ORIGINAL_NAMES_IN
+from bdnex.library.schema import AUTHOR_IDS_IN, IMPORT_FILES_IN, MIGRATIONS, ORIGINAL_NAMES_IN
 
 SCHEMA_VERSION = len(MIGRATIONS)
 PAGES_COMPRESSED_IN = 11  # the schema version whose upgrade compresses the stored pages (see `_compress_stored_pages`)
@@ -313,6 +313,8 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
             self._fill_original_names()
         if current and current < AUTHOR_IDS_IN <= SCHEMA_VERSION:
             self._fill_author_ids()
+        if current and current < IMPORT_FILES_IN <= SCHEMA_VERSION:
+            self._fill_import_files()
 
     def _fill_author_ids(self) -> None:
         """Part of the upgrade to the schema with ``people.bedetheque_id`` (once): every album page already stored says who its credits are (each name links to
@@ -351,22 +353,61 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
         if found:
             logger.info(f"Found the original name of {len(found):,} file(s)")
 
-    def _earlier_names(self):
-        """A function ``(file id or None, stored path) -> the file name it was imported under, or None``. It goes back through the moves and
-        conversions of the undo journal, then to where a copy came from (or where a file in the holding folder did); the name it ends at
-        counts only when an import was logged for a file of that name."""
+    def _fill_import_files(self) -> None:
+        """Part of the upgrade to the schema with ``import_log.file_id`` (once): the import lines of the files that moved since. A file with none under its own path takes
+        those written, for the album it has, under a path the records say it had: before its moves, in the import folder it waits from or was copied from; else, when no
+        other file claims them, under its first name at the top of an import folder. (Another album: you chose the one it has, and no import scored it.)"""
+        self._load_roots()  # (an import folder's paths are stored under its alias)
+        lines: dict[tuple[str, int], list[int]] = {}
+        for row in self.conn.execute("SELECT id, path, album_id FROM import_log WHERE file_id IS NULL AND album_id IS NOT NULL"):
+            lines.setdefault((row["path"], row["album_id"]), []).append(row["id"])
+        back = self._earlier_path()
+        origins: dict[int, list[str]] = {}
+        for table in ("staged_files", "origins"):
+            for row in self.conn.execute(f"SELECT file_id, origin FROM {table}"):
+                origins.setdefault(row["file_id"], []).append(row["origin"] if row["origin"].startswith("@") else self._store(row["origin"]))
+        files = self.conn.execute("SELECT id, path, album_id, original_name FROM files f WHERE album_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM import_log l WHERE l.file_id = f.id)").fetchall()
+        known = {row["id"]: [back(row["path"]), *(back(origin) for origin in origins.get(row["id"], ()))] for row in files}
+        named = {row["id"]: [f"@{alias}/{row['original_name']}" for alias in self.roots] for row in files if row["original_name"]}
+        found: dict[int, int] = {}  # import line -> file
+        taken: set[int] = set()
+        for paths in (known, named):  # what a record says first, a name last
+            claims: dict[tuple[str, int], list[int]] = {}
+            for row in files:
+                if row["id"] not in taken:
+                    for path in dict.fromkeys(paths.get(row["id"], ())):
+                        claims.setdefault((path, row["album_id"]), []).append(row["id"])
+            for key, claimed in claims.items():
+                if len(claimed) == 1:
+                    found.update({line: claimed[0] for line in lines.pop(key, ())})
+            taken = set(found.values())
+        with self.conn:
+            self.conn.executemany("UPDATE import_log SET file_id = ? WHERE id = ?", [(file_id, line) for line, file_id in found.items()])
+        if found:
+            logger.info(f"Found the import score of {len(taken):,} file(s) that moved since")
+
+    def _earlier_path(self):
+        """A function ``stored path -> the stored path the file had before the moves and conversions of the undo journal``."""
         moves: dict[str, list[tuple[int, str]]] = {}
         for row in self.conn.execute("SELECT id, old_path, new_path FROM operations WHERE undone = 0 AND old_path != new_path ORDER BY id"):
             moves.setdefault(row["new_path"], []).append((row["id"], row["old_path"]))
-        sources = {row["file_id"]: row["origin"] for row in self.conn.execute("SELECT file_id, origin FROM staged_files")}
-        sources.update((row["file_id"], row["origin"]) for row in self.conn.execute("SELECT file_id, origin FROM origins"))
-        imported = {os.path.basename(row[0]) for row in self.conn.execute("SELECT DISTINCT path FROM import_log")}
 
         def back(path: str) -> str:
             before = float("inf")
             while earlier := [move for move in moves.get(path, ()) if move[0] < before]:
                 before, path = earlier[-1]
             return path
+
+        return back
+
+    def _earlier_names(self):
+        """A function ``(file id or None, stored path) -> the file name it was imported under, or None``. It goes back through the moves and
+        conversions of the undo journal, then to where a copy came from (or where a file in the holding folder did); the name it ends at
+        counts only when an import was logged for a file of that name."""
+        back = self._earlier_path()
+        sources = {row["file_id"]: row["origin"] for row in self.conn.execute("SELECT file_id, origin FROM staged_files")}
+        sources.update((row["file_id"], row["origin"]) for row in self.conn.execute("SELECT file_id, origin FROM origins"))
+        imported = {os.path.basename(row[0]) for row in self.conn.execute("SELECT DISTINCT path FROM import_log")}
 
         def name(file_id: Optional[int], path: str) -> Optional[str]:
             path = back(path)

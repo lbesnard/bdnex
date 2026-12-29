@@ -29,16 +29,10 @@ NONE = "(none)"
 # -- the two ideas a file has: how it was linked (bdnex's) and whether you confirmed it (yours), and the colour they make
 CONFIRMED_SQL = "EXISTS (SELECT 1 FROM file_attrs x WHERE x.file_id = f.id AND x.key = 'checked' AND x.value != 'unlink')"  # (an unlink is not a confirmation)
 AI_SQL = "EXISTS (SELECT 1 FROM file_attrs x WHERE x.file_id = f.id AND x.key = 'ai_matched')"  # (the mark goes when the file gets another album: `set_file_album`)
-# The score the import gave the file. The import writes it under the path the file had in its import folder (`@inbox/...`), which the file leaves for the holding folder,
-# then for its place in the collection: with nothing written under its own path, the score is the one of its album's import from there (found by the path it was put aside
-# from, else by its first name). Without that, every file the watch imports would say "manual". (`+`: the path is the index to use, not the album.)
-_OWN_LOG = "FROM import_log il WHERE il.path = f.path"
-_SOURCE_LOG = ("FROM roots r CROSS JOIN import_log il WHERE il.path IN ('@' || r.alias || '/' || f.original_name, "
-               "(SELECT origin FROM staged_files WHERE file_id = f.id), "
-               "'@' || r.alias || substr((SELECT origin FROM staged_files WHERE file_id = f.id AND substr(origin, 1, length(r.path) + 1) = r.path || '/'), length(r.path) + 1)) "
-               "AND +il.album_id = f.album_id")
-SCORE_SQL = (f"(CASE WHEN EXISTS (SELECT 1 {_OWN_LOG}) THEN (SELECT il.score {_OWN_LOG} ORDER BY il.id DESC LIMIT 1) "
-             f"ELSE (SELECT il.score {_SOURCE_LOG} ORDER BY il.id DESC LIMIT 1) END)")
+# The score the import gave the file: its newest line in the log, which follows the file wherever it moves (`import_log.file_id`). A line about another album than the one
+# it has scored nothing that still holds: you chose this one.
+SCORE_SQL = ("(SELECT CASE WHEN il.album_id IS NULL OR f.album_id IS NULL OR il.album_id = f.album_id THEN il.score END "
+             "FROM import_log il WHERE il.file_id = f.id ORDER BY il.id DESC LIMIT 1)")
 LINKS = (("auto matched", "a strong match with nothing against it"), ("medium match", "applied, but the score is not strong"),
          ("doubtful", "the match is flagged: something is against it"), ("no album", "linked to no album"),
          ("manual", "you chose it: an album written by hand, or given by its address or number (no score)"),

@@ -432,6 +432,18 @@ MIGRATIONS = [
     ALTER TABLE people ADD COLUMN bedetheque_id INTEGER;
     CREATE INDEX idx_people_bedetheque ON people(bedetheque_id);
     """,
+    # --- version 30 ------------------------------------------------------
+    # `import_log.file_id`: the file a line of the import log is about, whatever its path is now. The log keeps the path a file had when it was imported (that is how
+    # an import remembers what it skipped), and the file leaves it for the holding folder, then for its place in the collection: its score was lost on the way.
+    # NULL: a file that was never recorded, or is gone. `trash.import_id`: the newest line of a file put in the trash (its record goes), given back when it is restored.
+    # The lines written under the path a file still has are linked here; the others by the records that remember an earlier path (`database._fill_import_files`).
+    """
+    ALTER TABLE import_log ADD COLUMN file_id INTEGER REFERENCES files(id) ON DELETE SET NULL;
+    CREATE INDEX idx_import_log_file ON import_log(file_id);
+    ALTER TABLE trash ADD COLUMN import_id INTEGER REFERENCES import_log(id) ON DELETE SET NULL;
+    UPDATE import_log SET file_id = (SELECT f.id FROM files f WHERE f.path = import_log.path);
+    """,
 ]
+IMPORT_FILES_IN = 30  # the upgrade that links the import log to the files that moved since, once
 ORIGINAL_NAMES_IN = 28  # the upgrade that fills `files.original_name` once, from the library's own records
 AUTHOR_IDS_IN = 29  # the upgrade that fills `people.bedetheque_id` once, from the album pages already stored

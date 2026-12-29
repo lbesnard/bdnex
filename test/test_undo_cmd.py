@@ -3,7 +3,7 @@
 import io
 import os
 
-from bdnex.library import Library
+from bdnex.library import browse, Library
 from bdnex.config import load_config
 from bdnex.ui import undo_cmd
 
@@ -142,6 +142,8 @@ def test_a_conversion_is_taken_back_from_the_trash(env):
     conf = tmp / "bdnex.yaml"
     settings = yaml.safe_load(conf.read_text())
     conf.write_text(yaml.safe_dump({**settings, "write": {"pdf": "tag", "delete_original": "yes", "use_trash": True}}))
+    with Library.for_settings(load_config().settings) as lib:
+        lib.log_import(pdf, "tagged", 77.0, lib.get_file(pdf)["album_id"])
     run("convert", "--force")
     cbz = tmp / "three.cbz"
     assert cbz.exists() and not os.path.exists(pdf)  # the original went to the trash
@@ -153,6 +155,7 @@ def test_a_conversion_is_taken_back_from_the_trash(env):
     with Library.for_settings(load_config().settings) as lib:
         assert lib.get_file(pdf) is not None and lib.get_file(str(cbz)) is None
         assert not lib.conn.execute("SELECT 1 FROM trash").fetchall()  # nothing is left in the trash
+        assert browse.import_score(lib, lib.get_file(pdf)["id"]) == 77.0  # and it has its import score again
 
 
 def test_a_converted_original_that_left_the_trash_cannot_come_back(env):
