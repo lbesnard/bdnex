@@ -252,3 +252,43 @@ def test_a_size_that_is_not_a_range_is_refused(env, value):
     settings, lib, files = env
     with pytest.raises(ValueError, match="no size"):
         browse.rows_for_many(lib, settings, [("facet", ("Size", value))])
+
+
+def imported(lib, album, stored="_unsorted/inbox/Maus.cbz", origin="/in/sub/Maus v1.cbz", log="@inbox/sub/Maus v1.cbz", score=71.0, logged_album=None, first="Maus v1.cbz"):
+    """A file the watch imported: its score is in the log under the path it had in the import folder; it now waits in the holding folder (``origin``) or was accepted (``None``)."""
+    with lib.conn:
+        lib.conn.execute("INSERT OR IGNORE INTO roots(alias, path) VALUES ('inbox', '/in'), ('other', '/else')")
+        number = lib.conn.execute("INSERT INTO files(path, album_id, md5, size, format, original_name) VALUES (?, ?, 'z', 1, 'cbz', ?)", (stored, album, first)).lastrowid
+        lib.conn.execute("INSERT INTO import_log(path, outcome, score, album_id) VALUES (?, 'tagged', ?, ?)", (log, score, logged_album or album))
+        if origin:
+            lib.conn.execute("INSERT INTO staged_files(file_id, origin) VALUES (?, ?)", (number, origin))
+    return number
+
+
+@pytest.mark.parametrize("where, score, link", [
+    ({}, 71.0, "medium match"),
+    ({"score": 96.0}, 96.0, "auto matched"),
+    ({"origin": "@inbox/sub/Maus v1.cbz"}, 71.0, "medium match"),                              # (an origin stored under its alias)
+    ({"origin": None, "stored": "OneShot/Maus v1.cbz", "log": "@inbox/Maus v1.cbz"}, 71.0, "medium match"),  # accepted: nothing says where it was, but its first name
+    ({"origin": None, "log": "@inbox/Another.cbz"}, None, "manual"),
+    ({"origin": "/inside/sub/Maus v1.cbz"}, None, "manual"),                                   # another folder whose name starts the same
+])
+def test_a_file_keeps_its_import_score_when_it_leaves_the_import_folder(env, where, score, link):
+    settings, lib, files = env
+    album = lib.file_by_id(files["OneShot/Maus.cbz"])["album_id"]
+    number = imported(lib, album, **where)
+    row = browse.rows_of(lib, settings, [number])[0]
+    assert (row.score, row.link, browse.import_score(lib, number)) == (score, link, score)
+    assert (number in browse.settled_by_you(lib, [number], 90)) == (link == "manual")
+
+
+def test_an_album_you_chose_stays_manual_whatever_the_import_folder_said(env):
+    settings, lib, files = env
+    album, other = lib.file_by_id(files["OneShot/Maus.cbz"])["album_id"], lib.file_by_id(files["Series/Nains/1.cbz"])["album_id"]
+    changed = imported(lib, album, logged_album=other)  # the import linked another album: this one is your choice
+    assert browse.rows_of(lib, settings, [changed])[0].link == "manual"
+    again = imported(lib, album, stored="OneShot/again.cbz", origin=None, log="@inbox/Maus v1.cbz")
+    with lib.conn:  # matched again where it is now, with the album you gave (`--album`: no score)
+        lib.conn.execute("INSERT INTO import_log(path, outcome, score, album_id) VALUES ('OneShot/again.cbz', 'tagged', NULL, ?)", (album,))
+    assert browse.rows_of(lib, settings, [again])[0].link == "manual"
+    assert browse.rows_of(lib, settings, []) == [] and browse.import_score(lib, 999999) is None

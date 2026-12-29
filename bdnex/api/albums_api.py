@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from bdnex import ratings
 from bdnex.api.context import terms, Context, MAX_LIMIT
-from bdnex.library import journal, Library, thumbs
+from bdnex.library import browse, journal, Library, thumbs
 from bdnex.library.edits import MAX_BULK
 from bdnex.library.query import QueryError
 from bdnex.organizer import template as tpl_module
@@ -87,9 +87,18 @@ def router(ctx: Context) -> APIRouter:
             f"SELECT id, name, bedetheque_id FROM people WHERE name IN ({','.join('?' * len(names))})", names)} if names else {}
         from bdnex.library import editions as edition_list
 
-        found["editions"] = [{"id": str(e["id"]), "name": edition_list.name(e), "text": edition_list.describe(e)} for e in edition_list.editions_of(lib, found)]
+        options = edition_list.editions_of(lib, found)
+        found["editions"] = [{"id": str(e["id"]), "name": edition_list.name(e), "text": edition_list.describe(e)} for e in options]
+        # each file as the Library's card has it (`row`: the heart, what was read, how it was linked, the scores): the popup shows the same things with the same code
+        from bdnex.api import komga_api
+        from bdnex.api.browse_api import chosen_edition, row_json
+
+        ids = [file["id"] for file in found["files"]]
+        rows, hearts, read = {row.file_id: row for row in browse.rows_of(lib, settings, ids)}, browse.favorite_ids(lib, ids), komga_api.read_states(settings, lib)
         for file in found["files"]:
             file["marks"] = lib.attrs_of("file", file["id"])
+            file["row"] = {**row_json(rows[file["id"]]), "favorite": file["id"] in hearts, "read": read.get(file["id"]),
+                           "editions": chosen_edition(settings, found, options, file.get("edition"))}
         return found
 
     def apply_edits(lib_edit: Library, changes: dict[int, dict[str, Any]], label: str = "Edit albums") -> None:

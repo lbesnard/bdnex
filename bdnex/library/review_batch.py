@@ -164,9 +164,10 @@ def next_batch(library: Library, settings, size: int = 50, terms: tuple[str, ...
                 continue
             file = library.get_file(found["path"]) or {}
             album = library.get_album(found["id"]) or {}
-            last = library.last_import(found["path"])
+            from bdnex.library import browse  # (it reads this module)
+
             rows.append(Row(found["path"], folder_of(found["path"]), label(album) if album else None, found["id"],
-                            album.get("url"), last["score"] if last else None, file.get("cover_score"), "ok", [],
+                            album.get("url"), browse.import_score(library, file["id"]) if file.get("id") else None, file.get("cover_score"), "ok", [],
                             file.get("id"), facts=facts_of(album, file), previous=marks.get(found["path"], ""),
                             dest=destination_of(library, settings, file, found["id"])))
             if len(rows) >= size:
