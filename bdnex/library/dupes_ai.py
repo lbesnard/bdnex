@@ -62,7 +62,7 @@ class Kept:
     def add(self, entry: dict[str, Any]) -> None:
         self.all[entry["key"]] = entry
         with self.path.open("a", encoding="utf-8") as out:
-            out.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            out.write(json.dumps(entry) + "\n")  # (plain ASCII: a file name can hold what a text file cannot)
 
 
 class Group:
@@ -78,10 +78,10 @@ class Group:
         album = dupes.album_json(library, self.best.get("album_id"), {})
         self.title = dupes.album_label(album) if album else os.path.basename(self.best["path"])
         self.same_bytes = bool(self.best.get("md5")) and all(row.get("md5") == self.best["md5"] for row in rows)
-        self.fuller = dupes.fuller_than(rows, self.best)
+        self.unread, self.fuller = dupes.not_counted(rows, self.best), dupes.fuller_than(rows, self.best)
         self.mine = ("the files are not on one album" if album is None or len({row.get("album_id") for row in rows}) > 1
                      else "a file is not on the disk" if not all(os.path.exists(row["path"]) for row in rows)
-                     else self.fuller if self.fuller
+                     else self.unread or self.fuller if self.unread or self.fuller
                      else "not every copy may go to the trash (another edition, a source that is only copied from, or no good copy)" if set(self.answers.values()) != {"keep", "trash"}
                      else "")
 
@@ -161,11 +161,11 @@ def to_ask(found: list[Group], kept: Kept, model: Optional[ai.Model], again: boo
 
 def left_for_you(found: list[Group], kept: Kept, model: Optional[ai.Model]) -> dict[str, int]:
     """How many groups wait for a person and not for the model, by reason."""
-    count = {"another file has over 10% more pages": 0, "different covers": 0, "the names or tags disagree": 0, "not all can go to the trash": 0}
+    count = {"another file has over 10% more pages": 0, "the pages of a file are not known": 0, "different covers": 0, "the names or tags disagree": 0, "not all can go to the trash": 0}
     for group in found:
         entry = kept.all.get(group.key)
         if group.mine:
-            count["another file has over 10% more pages" if group.fuller else "not all can go to the trash"] += 1
+            count["the pages of a file are not known" if group.unread else "another file has over 10% more pages" if group.fuller else "not all can go to the trash"] += 1
         elif entry and entry["answer"] == LEFT and _is_answered(entry, group, model):
             count["the names or tags disagree" if entry["by"] == "model" else "different covers"] += 1
     return {why: number for why, number in count.items() if number}

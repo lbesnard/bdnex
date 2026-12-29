@@ -1162,3 +1162,73 @@ def test_a_link_whose_edition_is_not_clear_asks_for_it(lib, monkeypatch):
     lib.run(choosing("redwin"))
     now = lib.state(path)
     assert (now.album, now.colour) == ("245127", "red") and now.review.startswith(editions.UNCLEAR)
+
+
+# ---------------------------------------------------------------- you decide while it runs
+def decide(lib, path, album, mark):
+    with Library.for_settings(lib.settings) as library:
+        if album != "same":
+            library.set_file_album(path, album and library.find_album("bedetheque", album))
+        library.set_attr("file", library.get_file(path)["id"], "checked", mark)
+
+
+@pytest.mark.parametrize("before", [{}, {"linked": "253769", "score": 80}, {"linked": "253769", "score": 95}])
+@pytest.mark.parametrize("album, mark", [("253769", "linked"), ("same", "none"), (None, "unlink")])
+@pytest.mark.parametrize("when", ["before its turn", "during its question"])
+def test_a_file_you_decided_about_while_it_runs_is_yours(lib, before, album, mark, when):
+    first = lib.add("Nains 0.cbz") if when == "before its turn" else None
+    path = lib.add("Nains redwin.cbz", **before)
+    if not before and album is None:
+        pytest.skip("it had no album to take away")
+    model, decided = choosing("redwin"), []
+
+    def reply(how, texts):
+        if not decided:
+            decide(lib, path, album, mark)
+            decided.append(lib.state(path))
+        return said(0) if first and len(decided) == 1 and decided.append(None) is None else model(how, texts)
+
+    done = lib.run(reply, doubt_strong=True)
+    assert lib.state(path) == decided[0], done.text  # its album, its colour, its marks: as you left them
+    assert "you decided about it meanwhile" in done.text and "1 left: you decided about it meanwhile" in done.text
+
+
+def test_a_file_you_confirm_while_it_is_being_linked_is_not_green_on_the_ais_album(lib, monkeypatch):
+    from bdnex.ui import verdicts
+
+    path, link = lib.add("Nains redwin.cbz", linked="253769", score=80), verdicts.rematch
+
+    def slow(path, url, **kw):
+        decide(lib, path, "same", "keep")
+        return link(path, url, **kw)
+
+    monkeypatch.setattr(verdicts, "rematch", slow)
+    done, now = lib.run(choosing("redwin")), lib.state(path)
+    assert now.colour == "red" and "checked" not in now.marks and "choose its album again" in now.review and "choose its album again" in done.text
+
+
+# ---------------------------------------------------------------- what a model may write
+@pytest.mark.parametrize("wrote, kept", [("half \ud83d a smile", "half  a smile"), ("two\u2028lines\u0085here\nand", "two lines here and"), ("\x1b[31mred", " [31mred"),
+                                         ("turned \u202eround", "turned round"), ("L’Élève « 巍 » 😀", "L’Élève « 巍 » 😀")])
+def test_what_a_model_writes_can_be_stored_shown_and_printed(wrote, kept):
+    assert ai.plain({"why": wrote, "list": [wrote, 3, None]}) == {"why": kept, "list": [kept, 3, None]}
+    reply = answer_of("claude", json.dumps({"why": wrote}))
+    assert asking("claude", (200, reply))[0].ask("", {}, "x")["answer"] == {"why": kept}
+
+
+def test_a_dry_run_keeps_any_text_and_reads_it_back(lib):
+    path, answer = lib.add("Nains redwin.cbz"), {"why": "half \ud83d and\u2028two\u0085lines"}
+    review_ai.Kept(lib.settings).add(path, "q", answer)
+    kept = review_ai.Kept(lib.settings)
+    assert kept.get(path, "q") == answer
+    kept.drop(["another"])
+    assert review_ai.Kept(lib.settings).get(path, "q") == answer
+
+
+@pytest.mark.parametrize("before", [{}, {"linked": "253769", "score": 80}, {"linked": "253769", "score": 95}])
+def test_an_answer_that_never_came_decides_nothing_and_the_file_is_asked_about_again(lib, before):
+    path = lib.add("Nains redwin.cbz", **before)
+    was = lib.state(path)
+    done = lib.run(lambda how, texts: None, why="max_output_tokens", doubt_strong=True)
+    assert "could not be looked at" in done.text and "gave no answer (max_output_tokens)" in done.text and lib.state(path) == was
+    assert lib.run(choosing("redwin"), doubt_strong=True).asked  # not "asked already"

@@ -293,3 +293,37 @@ def test_the_reason_is_asked_for_in_english():
     """The names are French, and the model wrote its reason in French for one group and in English for the next."""
     assert "always in English" in dupes_ai.PROMPT
     assert "in English" in dupes_ai.SCHEMA["properties"]["why"]["description"]
+
+
+def test_a_file_whose_pages_are_not_known_is_left_to_you(env):
+    """A file recorded and never read (skipped by an import, then linked): the 10% rule says nothing of it."""
+    env.add("Nains 1 HD.cbz", extra=9000)
+    path = env.root / "Nains 1 long.cbz"
+    env.add(path.name, pages=30)
+    with Library.for_settings(env.settings) as library:
+        library.remove_file(str(path))
+        library.add_unread_file(str(path))
+        library.set_file_album(str(path), env.albums[0])
+    model = Fake()
+    done = env.run(model, "--again")
+    assert model.asked == [] and env.ready() == [] and path.exists(), done.text
+    with Library.for_settings(env.settings, readonly=True) as library:
+        (group,) = dupes_ai.groups(library, env.settings)
+        assert "the number of pages of Nains 1 long.cbz is not known" in group.mine and group.reason.endswith("look at both")
+        assert None in group.answers.values() and "trash" not in group.answers.values()  # (*Use the suggestion* too)
+        assert dupes_ai.left_for_you([group], dupes_ai.Kept(env.settings), model) == {"the pages of a file are not known": 1}
+
+
+def test_unknown_pages_do_not_hold_back_the_same_bytes_nor_a_damaged_file():
+    from bdnex.library.dupes import not_counted
+
+    one, two = {"path": "/a.cbz", "md5": "x", "page_count": None}, {"path": "/b.cbz", "md5": "x", "page_count": 48}
+    assert not_counted([one, two], two) == ""
+    assert not_counted([{**one, "md5": "y"}, two], two) and not_counted([{**one, "md5": "y", "page_count": 0}, two], two)
+    assert not_counted([{**one, "md5": "y", "corrupted": 1}, two], two) == ""
+
+
+def test_an_answer_with_odd_characters_is_kept(env):
+    env.add("Nains 1.cbz"), env.add("Nains 1 HD.cbz", extra=9000)
+    env.run(Fake(why="half \ud83d and\u2028two\u0085lines"))
+    assert len(env.ready()) == 1
