@@ -92,6 +92,7 @@ def _take_back(op: dict, library, settings, organizer, pretend: bool) -> tuple[s
                     return "convert", lines, "the original is no longer in the trash"
                 fileops.delete(new, settings=settings)
                 with library.change():
+                    library.give_import(library.newest_import_of(new), restored)  # (the original is that file again, with its score)
                     library.remove_file(new)
                     library.mark_undone(op["id"])
             except Exception as err:

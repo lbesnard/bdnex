@@ -259,7 +259,7 @@ def test_colour_is_the_review_screens_colour_of_a_file(lib):
 def test_colour_follows_the_strong_threshold(lib):
     from bdnex.library import query
 
-    lib.conn.execute("INSERT INTO import_log (path, outcome, score) VALUES (?, 'tagged', 85)", (lib._store(lib.paths["n1"]),))
+    lib.log_import(lib.paths["n1"], "tagged", 85)
     try:
         query.configure(90)
         assert [r["path"] for r in lib.query(["colour:orange"], files=True)] and not lib.query(["colour:cyan", "path:Redwin"], files=True)

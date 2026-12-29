@@ -27,7 +27,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 - **An album's popup shows what a file's card shows.** The file's cover beside the album's, each with its caption, the heart, the read mark, **Read** (closing the reader comes back to the album),
   how the file was linked with its scores, and **Open the file's card**, where the match is confirmed or changed. An album with several files has them on each file. Both windows now draw these with the same code.
 - **Fixed: a file the watch imported no longer says "link: manual".** Its import score is written under the path it had in the import folder, and was lost once the file was put in the holding folder
-  or accepted. Such a file now says *auto matched* or *medium match*, with its score. One you have not confirmed is therefore no longer left out of *Match again* and of the AI, as an album you chose is.
+  or accepted. Such a file now says *auto matched* or *medium match*, with its score. The score is now kept with the file itself, so no move,
+  rename or trip to the trash loses it (**library schema v30: back up the database first**; the upgrade is a few seconds, keeps a copy, and an older bdnex refuses the upgraded library). One you have not confirmed is therefore no longer left out of *Match again* and of the AI, as an album you chose is.
 - **Library: a Size filter.** Tick ranges (under 25 MB, 25 to 50 MB...) or type your own minimum, maximum or both.
 - **Duplicates: "✨ Resolve with AI…"** (`bdnex duplicates --ai`), with **Show prompt** beside it. bdnex takes the groups whose files are on one album with the same cover and keeps the
   best score; the AI only says whether the names and tags speak of one book, and what it is not sure of is left for you, as is a group whose covers differ. You get a list, and nothing
