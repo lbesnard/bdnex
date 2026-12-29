@@ -54,7 +54,8 @@ file of the group:
 **Page counts more than 10% apart are left for you**, whatever the scores: it may be a book with a hole in it, or one whose double pages were cut in two. The card says so, *Use the
 suggestion* does not answer for that file, and the AI is not asked. (A damaged file that has fewer pages is not such a case: it lost them.)
 
-**An enlarged scan** (its name says, or said when it was imported, `UpScale`) has more pixels and shows no more: it never counts as sharper than the other files of its group.
+**An enlarged scan** (its name says, or said when it was imported, `UpScale`) has more pixels and shows no more: it never counts as sharper than the other files of its group, and when a scan that
+is not enlarged is within 5 points, that one is kept.
 
 So a clearly sharper file wins, and at about the same sharpness the bigger one does, CBZ or CBR. On a tie it keeps what you already have (the main file rather than a spare version). The Duplicates page shows
 each file's score with its points, and says when it is a **close call** (under 5 points between the best two). Something that is not known for every file is not counted.
@@ -86,7 +87,7 @@ AI is told). It uses the AI you set on the [AI page](checking-matches.md): nothi
 
 1. bdnex applies its rules: the files are on one album, their covers are alike (it compares the first pages itself), their page counts are within 10%, and the best score is kept, so a good copy replaces a
    damaged one. **Different covers may be a wrong match: such a group is left for you**, and so is one with a file that is not on the disk, or that must not go to the trash.
-2. The AI is asked, for the others, whether the names, the tags and the page counts speak of one book (a *noir et blanc*, another volume, half of a book do not). It answers yes, no
+2. The AI is asked, for the others, whether the names and the tags speak of one book (a *noir et blanc*, another volume, half of a book do not). It answers yes, no
    or unsure, and only a yes is taken. Copies with the very same bytes are not asked about. No picture is sent.
 3. You get the list: what is kept, what goes to the trash and why. Untick what you do not want, and confirm. **Nothing moves before that.**
 

@@ -33,6 +33,9 @@ One interface: the web page. The command line stays the core, and the page runs 
 - **Duplicates: a few more pages no longer win over a much better scan.** The number of pages is worth 5 points of 100 (it was 15, and 3 pages fewer put a file out), the size 25 (it was 15).
   More than 10% apart, the group is left for you, and the AI is not asked. A scan whose name says `UpScale` no longer counts as sharper for its enlarged pictures.
 - **Duplicates, "✨ Resolve with AI…": the reasons are in English.** Half of them came in French. The answers you already have keep their words, and are not paid for again.
+- **Duplicates, "✨ Resolve with AI…": a few pages more or fewer no longer make the AI unsure.** It does not see the page counts any more: bdnex checks them before (over 10% apart is left for you).
+  `bdnex duplicates --ai --again` asks again about the groups that are still open.
+- **Duplicates: an enlarged scan (`UpScale`) no longer wins by a point or two**, as for being a CBZ: the scan that is not enlarged is kept when it is within 5 points.
 - **Duplicates, "✨ Resolve with AI…": the covers are always compared as pictures.** Close fingerprints used to be enough, and two volumes drawn on one layout can have those. The answers kept
   from before are asked again.
 - **Duplicates: "✨ Resolve with AI…"** (`bdnex duplicates --ai`), with **Show prompt** beside it. bdnex takes the groups whose files are on one album with the same cover and keeps the

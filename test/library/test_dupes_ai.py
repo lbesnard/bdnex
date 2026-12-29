@@ -235,6 +235,17 @@ def test_the_price_counts_only_what_is_asked(env):
     assert dupes_ai.estimate(model, [group]) == 0
 
 
+def test_the_model_is_not_shown_the_page_counts(env):
+    """The rule on pages is bdnex's; shown a small gap, the model was "unsure" of real copies."""
+    env.add("a.cbz"), env.add("b.cbz", extra=9)
+    with Library.for_settings(env.settings) as library:
+        library.conn.execute("UPDATE files SET page_count = 54 WHERE id = 1")
+        library.conn.execute("UPDATE files SET page_count = 50 WHERE id = 2")
+        [group] = dupes_ai.groups(library, env.settings)
+        assert group.mine == "" and "a.cbz" in group.content() and "b.cbz" in group.content()
+        assert "page" not in group.content() and "54" not in group.content()
+
+
 def test_the_reason_is_asked_for_in_english():
     """The names are French, and the model wrote its reason in French for one group and in English for the next."""
     assert "always in English" in dupes_ai.PROMPT

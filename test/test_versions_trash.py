@@ -12,7 +12,7 @@ from bdnex.config import build_settings
 from bdnex.library import AlbumInfo, Library, SeriesInfo
 from bdnex.ui import trash_cmd
 from bdnex.versions import (DIFFERENT, IDENTICAL, KEEP_EXISTING, KEEP_NEW, PROBABLY_SAME, SAME_BOOK, FileFacts,
-                            best_of, compare, facts_of, pages_apart, relation, table)
+                            best_of, compare, facts_of, pages_apart, relation, scores, table)
 
 PREFER = ["cbz", "cbr", "pdf"]
 
@@ -308,6 +308,7 @@ MB = 1048576
     ([dict(pages=179, dpi=300), dict(pages=200, dpi=120)], 1, "200 pages against 179"),
     # an enlarged scan has more pixels and shows no more; alone or beside another one, it is weighed as any file
     ([dict(dpi=490, size=190 * MB, enlarged=True), dict(dpi=245, size=222 * MB, format="cbr")], 1, "an enlarged scan"),
+    ([dict(dpi=330, enlarged=True), dict(dpi=330, format="cbr")], 1, "an enlarged scan"),  # (a point for the CBZ is not enough)
     ([dict(dpi=240, enlarged=True), dict(dpi=120, enlarged=True)], 0, "sharper"),
     ([dict(dpi=250, size=200 * MB, enlarged=True), dict(dpi=100, size=50 * MB)], 0, "larger"),
     # never a file that is damaged or gone
@@ -335,6 +336,15 @@ def test_an_enlarged_scan_is_known_by_the_name_it_has_or_had(make_cbz):
     library.move_file(path, tidy)
     assert facts_of(library, tidy).enlarged and facts_of(library, make_cbz("b up-scaled.cbz")).enlarged
     assert not facts_of(library, make_cbz("Upside down, scale 1.cbz")).enlarged
+
+
+def test_an_enlarged_scan_never_wins_by_a_point_or_two():
+    enlarged, original = facts(path="/n/a.cbz", dpi=330, enlarged=True), facts(path="/n/b.cbr", dpi=330, format="cbr")
+    assert [score.total for score in scores([enlarged, original], PREFER)] == [98, 99]
+    assert compare([original], enlarged, PREFER).suggestion == KEEP_EXISTING and compare([enlarged], original, PREFER).suggestion == KEEP_NEW  # (at an import)
+    # 5 points or more is another matter: size 25 against 20
+    for size, totals in ((80, [100, 95]), (84, [95, 96])):
+        assert [score.total for score in scores([facts(dpi=300, enlarged=True), facts(dpi=300, size=size * MB)], PREFER)] == totals
 
 
 def test_the_points_of_a_score():
