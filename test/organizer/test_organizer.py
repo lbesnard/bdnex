@@ -1437,6 +1437,32 @@ def test_the_series_year_option_leaves_the_sites_year_out_of_the_path(lib, make_
     assert "(1999)" not in stripped and stripped.count("Dark Victory") == 2 and stripped.endswith("- T01 - War.cbz")
 
 
+def test_the_sites_collection_can_be_left_out_and_a_family_gets_one_folder(lib, make_cbz, tmp_path):
+    def album(number, series, site):
+        return lib.add_album(AlbumInfo("b", number, "T", series=SeriesInfo("b", "s" + number, series), volume=1, language="fr", extra={"edition_fields": {"Collection": site} if site else {}}))
+
+    labelled, family = album("20", "Le lièvre", "Grand Angle"), album("21", "Bételgeuse", "Les mondes d'Ailleurs")
+    paths = {lib_id: make_cbz(f"{lib_id}.cbz") for lib_id in (labelled, family)}
+    for number, path in paths.items():
+        registered(lib, path, number)
+    template = {"series": "Series/%ifdef{collection,$collection}/$series/$series - T$volume:02"}
+
+    def folder(number, **options):
+        organizer = Organizer(lib, settings_for(tmp_path, paths={**template, **options}), force=True)
+        return os.path.relpath(organizer._destination(paths[number], "cbz", number, MOVE), organizer.settings.collection_path).split(os.sep)[1:-1]
+
+    assert folder(labelled) == ["Grand Angle", "Le lièvre"] and folder(family) == ["Les mondes d'Ailleurs", "Bételgeuse"]  # as before: nothing moves by itself
+    assert folder(labelled, site_collection="ignore") == ["Le lièvre"] and folder(family, site_collection="ignore") == ["Bételgeuse"]
+    assert folder(labelled, families=True) == ["Grand Angle", "Le lièvre"] and folder(family, families=True) == ["Les mondes d'Aldébaran", "Bételgeuse"]
+    both = {"families": True, "site_collection": "ignore"}
+    assert folder(labelled, **both) == ["Le lièvre"] and folder(family, **both) == ["Les mondes d'Aldébaran", "Bételgeuse"]
+    assert folder(family, **both, collections={"series ^Bételgeuse": "Leo"}) == ["Leo", "Bételgeuse"]  # your own rule wins over the list
+    assert folder(family, **both, series_year="strip", rewrite={"series .*": "X"}) == ["Les mondes d'Aldébaran", "X"]  # the family is that of the series' own name
+    for mine, expected in (("À moi", ["À moi", "Bételgeuse"]), ("", ["Bételgeuse"])):  # ... and what was set by hand, even "none", over everything
+        lib.edit_album(family, {"collection": mine})
+        assert folder(family, **both, collections={"series ^Bételgeuse": "Leo"}) == expected
+
+
 def test_collections_rewrite_and_replace_shape_the_destination(lib, make_cbz, tmp_path):
     album = lib.add_album(AlbumInfo("b", "8", "Astérix chez les Quebecois", series=SeriesInfo("b", "s8", "Astérix (Hors Série)"), volume=1,
                                     language="fr"))

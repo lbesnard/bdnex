@@ -159,6 +159,8 @@ paths:
   placeholder: Unknown
   replace: {}                           # beets' `replace`: '[\u2010]': '-'  (REGEX: replacement, in every folder and file name; bdnex's own safety rules still apply)
   rewrite: {}                           # beets' `rewrite`: 'series .*Tintin.*': Tintin  ("FIELD REGEX": the new value of that field, in the paths)
+  site_collection: use                  # use | ignore: the site's own "Collection" is often the publisher's label, printed on some tomes only, and splits a series over several folders; ignore leaves it out of $collection in paths
+  families: false                       # true: the series of one family (Aldébaran, Bételgeuse, Antarès...) get one $collection, from the list that comes with bdnex (conf/families.yaml)
   collections: {}                       # 'path .*/Astérix/.*': Astérix  ("FIELD REGEX": the collection of the albums that match; `$collection` in a template)
   series_year: keep                     # keep | strip: the site names some series with their year (`Batman: Dark Victory (1999)`); strip leaves it out of $series
 

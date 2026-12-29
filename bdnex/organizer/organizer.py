@@ -31,7 +31,7 @@ from bdnex.fileops import free_space
 from bdnex.formatting import human_size
 from bdnex.library import Library, editions
 from bdnex.library.database import analyse_file
-from bdnex.organizer import archive, comicinfo, template
+from bdnex.organizer import archive, comicinfo, families, template
 from bdnex.versions import compare, facts_of
 
 logger = logging.getLogger(__name__)
@@ -930,10 +930,12 @@ class Organizer:
         if self.settings.paths.series_year == "strip":
             fields["series"] = template.strip_year(fields["series"])  # (two series of one name told apart by their year share a folder then)
         paths = self.settings.paths
-        # a hand-set $collection (`bdnex edit`) always wins; else a `paths.collections` rule; else the site's own value, already in fields["collection"]
+        # a hand-set $collection (`bdnex edit`) always wins; else a `paths.collections` rule; else the family bdnex knows (`paths.families`); else the
+        # site's own value, already in fields["collection"], unless `paths.site_collection` leaves it out
         rule_collection = template.collection_of(fields, path, template.parse_rules(paths.collections))
         if album.get("collection") is None:  # (a hand-set value, even an empty one, is the one used)
-            fields["collection"] = rule_collection or fields["collection"]
+            fields["collection"] = (rule_collection or (families.of(album.get("series") or "") if paths.families else "")
+                                    or (fields["collection"] if paths.site_collection == "use" else ""))
         fields = template.apply_rewrites(fields, template.parse_rules(paths.rewrite))
         rendered = template.render(tpl, fields, lambda name: self._missing(name, album_id, album),
                                    template.parse_replacements(paths.replace))

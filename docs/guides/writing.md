@@ -341,6 +341,17 @@ paths:
   Either can also be set **by hand** (`e` in `bdnex`, or `bdnex edit --set collection=... --set cycle=...`), for the odd
   edition the site gives neither, or gives the wrong one. A hand-set value always wins: over a `paths.collections` rule for `$collection`
   (which `$cycle` has none of — it is only ever the site's value or a hand-set one), and over the site's own value for both.
+- **One folder per series, and per family**: the site's "Collection" is often the publisher's label, printed on some tomes of a series and not on others, so a template with
+  `$collection` splits that series over several folders. Two options of `paths` settle it:
+
+  ```yaml
+  paths:
+    site_collection: ignore   # never the site's own value in the paths (the album keeps it, and so do the tags)
+    families: true            # the series of one family share a folder: Aldébaran, Bételgeuse, Antarès... in "Les mondes d'Aldébaran"
+  ```
+
+  The families are a list that comes with bdnex, [`bdnex/conf/families.yaml`](https://github.com/lbesnard/bdnex/blob/main/bdnex/conf/families.yaml), and grows with it: propose the ones it lacks. For `$collection`, the first of these
+  that has a value is used: yours, set by hand; a `paths.collections` rule; the family; the site's value (unless it is ignored). Both options change where files go: look at `bdnex move -n` first.
 - **`$subseries`**: a hand-set subfolder inside the series, for an album the site does not list at all (a documentary, an extra) that
   should still sit next to the series it belongs to, instead of in the main series folder (or being treated as a spare version of
   another album it has nothing to do with). It has no rule: set it on the album by hand, with `e` in `bdnex` or
