@@ -33,7 +33,7 @@ Read more: [Checking the matches](checking-matches.md), [Duplicates, versions an
 | Go through the doubtful matches | `review` (one file at a time) | ✅ Review view: keep or unlink |
 | Settle matches by rule | `review --auto` | ➖ |
 | See the whole collection as a folder tree, coloured by what needs a look | ➖ | ✅ Library view |
-| Filters (colour, link, review, quality, genre, author...) | `ls` terms | ✅ Library view |
+| Filters (colour, link, review, quality, size, genre, author...) | `ls` terms | ✅ Library view |
 | Choose the table's columns | ➖ | ➖ |
 | Compare the file's cover with the album's | `check --matches`, `candidates --cover` | ✅ Review view |
 | Confirm many matches at once by comparing covers (pairs side by side) | ➖ | ✅ Library, fourth view button |

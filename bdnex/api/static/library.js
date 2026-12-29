@@ -1399,6 +1399,40 @@ async function drawLibrary(params, page = { id: "library" }) {
   }
 
   // ---------------------------------------------------------------- the filters
+  // Size, as a shop does its prices: ranges to tick, and two boxes for your own (only a maximum: below it; only a minimum: above it; both: between).
+  // Your own range takes the place of the ticked ones, and ticking one takes the place of yours: two answers to "what size" at once would only confuse.
+  function sizeBox(group) {
+    const ids = group.values.map(v => `Size:${v.value}`), own = () => [...state.facets].find(f => f.startsWith("Size:") && !ids.includes(f)) || "";
+    const typed = own().slice(5), numbers = typed.match(/[\d.]+/g) || [], under = typed.startsWith("under ");
+    const field = (label, value) => el("input", { type: "text", inputmode: "decimal", autocomplete: "off", placeholder: label, "aria-label": `${label} size in MB`, value: value || "" });
+    const min = field("Min", under ? "" : numbers[0]), max = field("Max", under ? numbers[0] : numbers[1]), wrong = el("p", { class: "hint err", role: "alert", hidden: true });
+    const boxes = group.values.map((v, i) => {
+      const box = el("input", { type: "checkbox", checked: state.facets.has(ids[i]), onchange: () => {
+        state.facets.delete(own()); min.value = max.value = ""; wrong.hidden = true;
+        box.checked ? state.facets.add(ids[i]) : state.facets.delete(ids[i]);
+        changed(true);
+      } });
+      return el("label", { class: "tick lib-value" }, box, " ", v.value, el("span", { class: "count" }, String(v.count)));
+    });
+    const apply = () => {
+      const texts = [min, max].map(box => box.value.trim().replace(",", "."));  // (a French keyboard has a comma)
+      const bad = texts.some(t => t && !/^\d{1,6}(\.\d{1,3})?$/.test(t));
+      let [low, high] = texts.map(Number);
+      if (low && high && low > high) { [low, high] = [high, low]; [min.value, max.value] = [max.value, min.value]; }
+      wrong.textContent = bad ? "Write a size in MB, such as 80 or 7.5." : low && low === high ? "The two sizes are the same." : "";
+      wrong.hidden = !wrong.textContent;
+      if (!wrong.hidden) return;
+      const value = low && high ? `${low} to ${high} MB` : high ? `under ${high} MB` : low ? `${low} MB and more` : "";
+      if (value ? state.facets.has("Size:" + value) : !own()) return;  // (nothing new: leaving the boxes and the button both come here)
+      [...state.facets].filter(f => f.startsWith("Size:")).forEach(f => state.facets.delete(f));
+      if (value) state.facets.add("Size:" + value);
+      boxes.forEach((label, i) => { label.querySelector("input").checked = state.facets.has(ids[i]); });
+      changed(true);
+    };
+    // (leaving the boxes applies them too: on a phone the next tap is "Show the files", and what you typed would be lost)
+    return [...boxes, el("form", { class: "lib-size", onsubmit: e => { e.preventDefault(); apply(); }, onfocusout: e => { if (!e.currentTarget.contains(e.relatedTarget)) apply(); } },
+      min, el("span", {}, "to"), max, el("span", {}, "MB"), el("button", { type: "submit" }, "Apply")), wrong];
+  }
   function drawFilters(groups) {
     const valueBox = (group, values) => values.map(v => {
       const id = `${group.name}:${v.value}`;
@@ -1407,7 +1441,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         v.hint ? el("small", { class: "hint" }, v.hint) : null);
     });
     filterBox.replaceChildren(...groups.map(group => {
-      const list = el("div", { class: "lib-values" }, valueBox(group, group.values));
+      const list = el("div", { class: "lib-values" + (group.name === "Size" ? " lib-sizes" : "") }, group.name === "Size" ? sizeBox(group) : valueBox(group, group.values));
       const search = group.described || group.total <= group.values.length ? null : el("form", { class: "row", onsubmit: async e => {
         e.preventDefault();
         const data = await api("/api/browse/facets", { params: { group: group.name, q: e.target.elements.q.value, scope: scoped && state.scope !== "any time" ? state.scope : "" } });

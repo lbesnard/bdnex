@@ -279,3 +279,58 @@ def test_ticks_are_cleared_when_the_selection_changes_so_nothing_acts_on_a_file_
     page.wait(f"{ROWS}.length === 3")
     assert page.run("return [...document.querySelectorAll('.lib-table tbody tr input[type=checkbox]')].filter(c => c.checked).length;") == 0
     assert page.run("const b = document.querySelector('.lib-table thead input.tick-all'); return !b.checked && !b.indeterminate;")
+
+
+SIZE = "[...document.querySelectorAll('.lib-group')].find(d => d.querySelector('summary').textContent.startsWith('Size'))"
+SIZE_CHIPS = "[...document.querySelectorAll('.lib-chips .chip')].map(c => c.textContent)"
+
+
+def type_sizes(page, low, high, then):
+    page.run(f"const [min, max] = {SIZE}.querySelectorAll('.lib-size input'); min.focus(); min.value = '{low}'; max.focus(); max.value = '{high}'; {then}")
+
+
+@pytest.fixture
+def by_size(demo, library):  # noqa: F811
+    """The Library with the first file at 40 MB, the second at 300 MB and the others at 10 MB, and the group Size open."""
+    from bdnex.library import Library
+
+    with Library.for_settings(demo) as lib, lib.conn:
+        lib.conn.execute("UPDATE files SET size = 10000000")
+        for size, offset in ((40_000_000, 0), (300_000_000, 1)):
+            lib.conn.execute("UPDATE files SET size = ? WHERE id = (SELECT id FROM files ORDER BY id LIMIT 1 OFFSET ?)", (size, offset))
+
+    def open_(**kw):
+        page = library(**kw)
+        page.run(f"document.querySelectorAll('.lib-tabs .tab')[1].click(); {SIZE}.open = true;")  # (a box that is not shown takes no focus)
+        return page
+
+    return open_
+
+
+def test_a_size_typed_by_hand_takes_the_place_of_the_ticked_ranges_and_back(by_size):
+    page = by_size()
+    page.run(f"{SIZE}.querySelectorAll('.lib-value input')[1].click();")
+    page.wait(f"{ROWS}.length === 1 && {SIZE_CHIPS}.join() === 'Size: 25 to 50 MB ×'")
+    type_sizes(page, "20,5", "400", f"{SIZE}.querySelector('.lib-size button').click();")
+    page.wait(f"{ROWS}.length === 2 && {SIZE_CHIPS}.join() === 'Size: 20.5 to 400 MB ×'")
+    assert page.run(f"return [...{SIZE}.querySelectorAll('.lib-value input')].filter(b => b.checked).length;") == 0
+    type_sizes(page, "200", "", f"{SIZE}.querySelector('.lib-size button').click();")
+    page.wait(f"{ROWS}.length === 1 && {SIZE_CHIPS}.join() === 'Size: 200 MB and more ×'")
+    type_sizes(page, "abc", "", f"{SIZE}.querySelector('.lib-size button').click();")
+    assert "in MB" in page.run(f"return {SIZE}.querySelector('.err:not([hidden])').textContent;")
+    assert page.run(f"return {SIZE_CHIPS};") == ["Size: 200 MB and more ×"]  # (what cannot be read changes nothing)
+    page.run(f"{SIZE}.querySelectorAll('.lib-value input')[1].click();")
+    page.wait(f"{SIZE_CHIPS}.join() === 'Size: 25 to 50 MB ×'")
+    assert page.run(f"return [...{SIZE}.querySelectorAll('.lib-size input')].map(b => b.value);") == ["", ""]
+    assert page.errors == []
+
+
+def test_on_a_phone_a_typed_size_counts_without_apply_and_comes_back_from_the_address(by_size):
+    page = by_size(phone=True)
+    page.click(".lib-panel-btn")
+    type_sizes(page, "", "50", "max.blur(); document.querySelector('.lib-side-foot button').click();")
+    page.wait(f"{SIZE_CHIPS}.join() === 'Size: under 50 MB ×'")
+    page.run("location.reload();")
+    page.wait(f"{ROWS}.length && {SIZE_CHIPS}.join() === 'Size: under 50 MB ×'")
+    assert page.run(f"return [{SIZE}.open, ...[...{SIZE}.querySelectorAll('.lib-size input')].map(b => b.value)];") == [True, "", "50"]
+    assert page.errors == []

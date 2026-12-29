@@ -221,3 +221,34 @@ def test_the_imports_window_keeps_names_and_times_out_of_its_sql():
         assert "it's" not in sql and "it's _unsorted/" in params and sql.count("?") == len(params)
     sql, params = browse.imported_where("run:1764972000:1764972100")
     assert params == [1764971998.0, 1764972102.0] and "1764972000" not in sql
+
+
+@pytest.fixture
+def sized(env):
+    """The six files at sizes on and beside the limits: 24.999999, 25, 60, 99.999999, 100 and 700 MB."""
+    settings, lib, files = env
+    sizes = dict(zip(files, (24_999_999, 25_000_000, 60_000_000, 99_999_999, 100_000_000, 700_000_000)))
+    with lib.conn:
+        for name, size in sizes.items():
+            lib.conn.execute("UPDATE files SET size = ? WHERE id = ?", (size, files[name]))
+    return settings, lib, lambda *values: sorted(sizes[name] for name in names(browse.rows_for_many(lib, settings, [("facet", ("Size", v)) for v in values])))
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("under 25 MB", [24_999_999]), ("25 to 50 MB", [25_000_000]), ("50 to 100 MB", [60_000_000, 99_999_999]), ("100 to 200 MB", [100_000_000]),
+    ("500 MB and more", [700_000_000]), ("700 MB and more", [700_000_000]), ("under 60 MB", [24_999_999, 25_000_000]), ("60 to 60.5 MB", [60_000_000])])
+def test_a_size_is_from_its_lower_limit_up_to_but_not_its_upper_one(sized, value, expected):
+    assert sized[2](value) == expected
+
+
+def test_the_size_ranges_hold_every_file_once_and_two_of_them_are_alternatives(sized):
+    settings, lib, sizes_of = sized
+    assert browse.facets(lib)["Size"] == [("under 25 MB", 1), ("25 to 50 MB", 1), ("50 to 100 MB", 2), ("100 to 200 MB", 1), ("200 to 500 MB", 0), ("500 MB and more", 1)]
+    assert sizes_of("under 25 MB", "500 MB and more") == [24_999_999, 700_000_000]
+
+
+@pytest.mark.parametrize("value", ["", "big", "50 to 25 MB", "25 to 25 MB", "under MB", "under -1 MB", "25 to 50", "under 25 MB or more", "1e3 MB and more", "25 MB"])
+def test_a_size_that_is_not_a_range_is_refused(env, value):
+    settings, lib, files = env
+    with pytest.raises(ValueError, match="no size"):
+        browse.rows_for_many(lib, settings, [("facet", ("Size", value))])
