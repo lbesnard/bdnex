@@ -15,6 +15,7 @@ from __future__ import annotations
 import bisect
 import json
 import os
+import re
 from typing import Optional
 
 from bdnex import ratings
@@ -54,7 +55,24 @@ ADDED = (("last day", "put in the library in the last 24 hours"), ("last 7 days"
 ADDED_SQL = {"last day": "f.added >= datetime('now', '-1 day')", "last 7 days": "f.added >= datetime('now', '-7 days')",
              "last 30 days": "f.added >= datetime('now', '-30 days')"}  # (`added` is when the file was first registered, in UTC)
 QUALITY = tuple((name, text) for name, _, text in _quality.TIERS) + ((_quality.NOT_MEASURED, "`bdnex check --quality` measures the files that were not"),)
+SIZES = tuple((name, "") for name in ("under 25 MB", "25 to 50 MB", "50 to 100 MB", "100 to 200 MB", "200 to 500 MB", "500 MB and more"))  # (each name is read by `size_bounds`, as a range typed by hand)
+_NUMBER = r"([0-9]{1,6}(?:\.[0-9]{1,3})?)"
+_SIZE_FORMS = tuple(re.compile(form.replace("N", _NUMBER)) for form in ("N to N MB", "under N MB", "N MB and more"))
 DAYS = {"last day": 1, "last 7 days": 7, "last 30 days": 30}
+
+
+def size_bounds(value: str) -> tuple[Optional[int], Optional[int]]:
+    """``(from, to)`` in bytes of a value of the filter Size: ``under 25 MB``, ``25 to 50 MB`` or ``500 MB and more``, with any numbers (the ranges of :data:`SIZES`, or
+    one typed on the page). ``from`` is inclusive, ``to`` exclusive, ``None`` is no limit. A MB is a million bytes, as in the Size column."""
+    between, under, over = (form.fullmatch(value) for form in _SIZE_FORMS)
+    size = lambda number: round(float(number) * 1_000_000)  # noqa: E731
+    if under:
+        return None, size(under[1])
+    if over:
+        return size(over[1]), None
+    if between and size(between[1]) < size(between[2]):
+        return size(between[1]), size(between[2])
+    raise ValueError(f"no size {value!r}: write `under 25 MB`, `25 to 50 MB` or `500 MB and more`")
 
 
 def imported_where(scoped: str) -> tuple[str, list]:
@@ -96,7 +114,7 @@ def imported_where(scoped: str) -> tuple[str, list]:
 
 
 DESCRIBED = {name: text for group in (LINKS, COLOURS, REVIEWS, OTHERS, FAVORITE, READ, ADDED, RATING, QUALITY) for name, text in group}
-NO_LETTERS = ("Colour", "Link", "Review", "Favorite", "Read", "Other", "Added", "Rating", "Quality")  # short groups: always a plain list, with what each value means
+NO_LETTERS = ("Colour", "Link", "Review", "Favorite", "Read", "Other", "Added", "Rating", "Quality", "Size")  # short groups: always a plain list, with what each value means
 LATEST_CHANGE = ("(CASE WHEN a.changed_at IS NULL THEN f.changed_at WHEN f.changed_at IS NULL THEN a.changed_at "
                  "WHEN a.changed_at > f.changed_at THEN a.changed_at ELSE f.changed_at END)")  # when the album or the file last changed (NULL: not since schema v23)
 OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM files WHERE album_id IS NOT NULL GROUP BY album_id HAVING COUNT(*) > 1))",
@@ -107,7 +125,7 @@ OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM 
              "tags to write": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.written_at IS NULL OR {LATEST_CHANGE} > f.written_at))",
              "Komga to update": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.komga_at IS NULL OR {LATEST_CHANGE} > f.komga_at))"}
 JOINS = "FROM files f LEFT JOIN albums a ON a.id = f.album_id LEFT JOIN series s ON s.id = a.series_id"
-GROUPS = ("Colour", "Link", "Review", "Favorite", "Read", "Other", "Added", "Rating", "Quality", "Kind", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
+GROUPS = ("Colour", "Link", "Review", "Favorite", "Read", "Other", "Added", "Rating", "Quality", "Size", "Kind", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
 COLOUR_OF = {"auto matched": "cyan", "manual": "cyan", "AI matched": "cyan", "medium match": "orange", "doubtful": "red", "no album": "red"}  # for a file not confirmed
 
 
@@ -196,6 +214,10 @@ def _text_condition(group: str, value: str, strong: float = 90.0) -> tuple[str, 
             return "f.dpi IS NULL", []
         low, high = _quality.tier_bounds(value)
         return ("f.dpi >= ?", [low]) if high is None else ("(f.dpi >= ? AND f.dpi < ?)", [low, high])
+    if group == "Size":
+        low, high = size_bounds(value)
+        tests = [(sql, limit) for sql, limit in (("f.size >= ?", low), ("f.size < ?", high)) if limit is not None]
+        return "(" + " AND ".join(sql for sql, _ in tests) + ")", [limit for _, limit in tests]
     if group in simple:
         return (f"({simple[group]} IS NULL AND a.id IS NOT NULL)", []) if none else (f"{simple[group]} = ?", [value])
     if group == "Format":
@@ -235,6 +257,10 @@ def facets(library, strong: float = 90.0, scope: Optional[str] = None) -> dict[s
     found["Rating"] = [(name, execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {RATING_SQL[name]}").fetchone()[0]) for name, _ in RATING]
     found["Quality"] = [(name, execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {_text_condition('Quality', name)[0]}", *_text_condition("Quality", name)[1]).fetchone()[0])
                         for name, _ in QUALITY]
+    found["Size"] = []
+    for name, _ in SIZES:
+        condition, limits = _text_condition("Size", name)
+        found["Size"].append((name, execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {condition}", *limits).fetchone()[0]))
     rows = lambda sql: [(r[0], r[1]) for r in execute(sql) if r[0] is not None]  # noqa: E731
     found["Kind"] = rows(f"SELECT a.kind, COUNT(*) {JOINS} WHERE a.id IS NOT NULL AND {where} GROUP BY a.kind ORDER BY 2 DESC")
     found["Category"] = rows(f"SELECT COALESCE(a.category, '{NONE}'), COUNT(*) {JOINS} WHERE a.id IS NOT NULL AND {where} GROUP BY 1 ORDER BY 2 DESC")

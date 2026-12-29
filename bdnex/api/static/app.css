@@ -203,6 +203,7 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .lv-bg-green { background: var(--ok); } .lv-bg-cyan { background: #0b9fb5; } .lv-bg-orange { background: var(--warn); } .lv-bg-red { background: var(--bad); }
 .lib-group { margin: 4px 0; } .lib-group summary { display: flex; gap: 8px; font-weight: 600; padding: 4px; }
 .lib-values { max-height: 260px; overflow-y: auto; } .lib-value small { display: block; flex-basis: 100%; }
+.lib-sizes { max-height: none; } .lib-size { display: flex; align-items: center; gap: 6px; padding: 6px 4px; font-size: 14px; } .lib-size input[type=text] { flex: 1 1 0; width: 0; }
 .lib-chips .chip { border-radius: 99px; padding: 1px 10px; font-size: 13px; }
 .lib-table { width: 100%; border-collapse: collapse; font-size: 14px; } .lib-table th { text-align: left; color: var(--muted); font-weight: 600; }
 .lib-table td, .lib-table th { padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; }
@@ -388,7 +389,7 @@ details.job[open] { grid-column: 1 / -1; }
                    border-top: 1px solid var(--line); transform: translateX(-105%); transition: transform .2s ease; z-index: 28; }
   .lib.panel-open .lib-side-foot { transform: none; }
   .lib-side-foot button { width: 100%; padding: 12px; font-size: 16px; }
-  .lib .lib-side .lib-tree .node { padding: 8px 4px; font-size: 16px; }
+  .lib .lib-side .lib-tree .node, .lib .lib-side .lib-sizes .lib-value { padding: 8px 4px; font-size: 16px; }
   /* a file opened from the list is a sheet over the page, with arrows to the next file */
   .lib-detail:not(:empty) { position: fixed; inset: 0; z-index: 22; margin: 0; overflow-y: auto; background: var(--bg); padding: 0 0 20px; }
   .lib-detail .lib-card { border-radius: 0; border: 0; box-shadow: none; min-height: 100%; }

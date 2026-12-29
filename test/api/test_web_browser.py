@@ -72,6 +72,7 @@ def test_a_bad_filter_is_refused(shelf):
     web = client(settings)
     assert web.get("/api/browse/files", params={"facet": "nonsense"}).status_code == 400
     assert web.get("/api/browse/files", params={"facet": "Nope:x"}).status_code == 400
+    assert web.get("/api/browse/files", params={"facet": "Size:big"}).status_code == 400
     assert web.get("/api/browse/facets", params={"group": "Nope"}).status_code == 400
 
 
