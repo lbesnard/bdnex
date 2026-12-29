@@ -114,6 +114,16 @@ def test_covers_whose_fingerprints_differ_are_compared_as_pictures(env, monkeypa
     assert env.settings.match.cover_vote_import_min == 40 and len(model.asked) == asked
 
 
+def test_close_fingerprints_are_not_enough_the_pictures_are_compared(env, monkeypatch):
+    """The volumes of a series drawn on one layout: T01 and T04 have nearly the same fingerprint, and are two books."""
+    first, second = env.add("Chimère 1.cbz"), env.add("Chimère 4.cbz", extra=9)
+    env.change(first, cover_hash="4b833db8c482c4ec"), env.change(second, cover_hash="4b2b3db8ccc8d6ec")
+    seen = []
+    monkeypatch.setattr(ai, "alike", lambda page, cover: seen.append((page, cover)) or 17.0)
+    model = Fake()
+    assert "is not the same (17% alike)" in env.run(model).text and len(seen) == 1 and model.asked == [] and env.ready() == []
+
+
 def test_a_blank_first_page_proves_nothing(env, monkeypatch):
     first, second = env.add("Nains 1.cbz"), env.add("Nains 1 bis.cbz", extra=9)
     env.change(first, cover_hash="0" * 16), env.change(second, cover_hash="0" * 16)
@@ -145,6 +155,7 @@ def test_what_the_rules_leave_to_you(env):
         mine = lambda *rows: dupes_ai.Group(library, env.settings, "k", list(rows)).mine  # noqa: E731
         assert mine(row[one], row[two]) == ""
         assert "not on one album" in mine(row[one], {**row[two], "album_id": env.albums[1]}) and "not on one album" in mine(*({**r, "album_id": None} for r in row.values()))
+        assert "more than 10% apart (3, 2)" in mine(row[one], {**row[two], "page_count": 2}) and mine(*({**r, "page_count": n} for r, n in zip(row.values(), (54, 49)))) == ""
         assert "not on the disk" in mine(row[one], {**row[two], "path": "/gone.cbz"})
         assert "not every copy" in mine({**row[one], "corrupted": 1}, {**row[two], "corrupted": 1})
 

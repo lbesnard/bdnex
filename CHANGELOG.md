@@ -30,6 +30,10 @@ One interface: the web page. The command line stays the core, and the page runs 
   or accepted. Such a file now says *auto matched* or *medium match*, with its score. The score is now kept with the file itself, so no move,
   rename or trip to the trash loses it (**library schema v30: back up the database first**; the upgrade is a few seconds, keeps a copy, and an older bdnex refuses the upgraded library). One you have not confirmed is therefore no longer left out of *Match again* and of the AI, as an album you chose is.
 - **Library: a Size filter.** Tick ranges (under 25 MB, 25 to 50 MB...) or type your own minimum, maximum or both.
+- **Duplicates: a few more pages no longer win over a much better scan.** The number of pages is worth 5 points of 100 (it was 15, and 3 pages fewer put a file out), the size 25 (it was 15).
+  More than 10% apart, the group is left for you, and the AI is not asked. A scan whose name says `UpScale` no longer counts as sharper for its enlarged pictures.
+- **Duplicates, "✨ Resolve with AI…": the covers are always compared as pictures.** Close fingerprints used to be enough, and two volumes drawn on one layout can have those. The answers kept
+  from before are asked again.
 - **Duplicates: "✨ Resolve with AI…"** (`bdnex duplicates --ai`), with **Show prompt** beside it. bdnex takes the groups whose files are on one album with the same cover and keeps the
   best score; the AI only says whether the names and tags speak of one book, and what it is not sure of is left for you, as is a group whose covers differ. You get a list, and nothing
   goes to the trash before you confirm it.

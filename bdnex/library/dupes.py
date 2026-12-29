@@ -60,12 +60,13 @@ def facts_of(row: dict[str, Any]) -> versions.FileFacts:
 
     cover = covers.parse_hash(row["cover_hash"]) if row.get("cover_hash") else None
     return versions.FileFacts(row["path"], row["format"], row["size"], row.get("page_count"), bool(row.get("corrupted")), row.get("md5"),
-                              cover, bool(row.get("spare")), row.get("dpi"))
+                              cover, bool(row.get("spare")), row.get("dpi"), enlarged=versions.is_enlarged(os.path.basename(row["path"]), row.get("original_name")))
 
 
 def suggest(library, settings, rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Which file to keep and why: ``{"file_id", "reason", "close", "scores": {file id: {"total", "out", "parts": {name: [points, most]}}}}``.
-    All the files are weighed together; a tie keeps the main file, then the first. ``close``: the best two are about as good as each other."""
+    All the files are weighed together; a tie keeps the main file, then the first. ``close``: a person should
+    look, because the best two are about as good as each other or the page counts are too far apart."""
     facts = []
     for row in rows:
         known = facts_of(row)
@@ -74,14 +75,24 @@ def suggest(library, settings, rows: list[dict[str, Any]]) -> dict[str, Any]:
     best, reason, found = versions.best_of(facts, list(settings.duplicates.prefer))
     totals = sorted((s.total for s in found if s.total is not None), reverse=True)
     close = len(totals) > 1 and totals[0] - totals[1] < versions.CLOSE and len({f.md5 or f.path for f in facts}) > 1
+    if far := pages_far_apart(rows, rows[best]):
+        close, reason = True, f"{reason}; {far}"
     return {"file_id": rows[best]["id"], "reason": reason, "close": close,
             "scores": {row["id"]: {"total": s.total, "out": s.out, "parts": {name: [round(points), versions.WEIGHTS[name]] for name, points in s.parts.items()}}
                        for row, s in zip(rows, found)}}
 
 
+def pages_far_apart(rows: list[dict[str, Any]], best: dict[str, Any]) -> str:
+    """Why a person must look at the pages of a group (empty: no need): a file has over 10% more or fewer than the one to keep. Not a damaged file with fewer: it
+    lost them."""
+    odd = [row for row in rows if versions.pages_apart(row.get("page_count"), best.get("page_count"))
+           and not (row.get("corrupted") and not best.get("corrupted") and row["page_count"] < best["page_count"])]
+    return f"the page counts are more than 10% apart ({', '.join(str(row['page_count']) for row in (best, *odd))}): look at both" if odd else ""
+
+
 def answers(library, settings, rows: list[dict[str, Any]], best_id: int) -> dict[int, Optional[str]]:
     """What *Use the suggestion* answers for each file: the best is kept, and the other copies of the same edition go to the trash. ``None``: a person
-    says (the file is another album's, so it may be another book). A spare version instead of the trash when the file is another edition, when it is
+    says (the file is another album's, so it may be another book, or its page count is far from the best one's). A spare version instead of the trash when the file is another edition, when it is
     under a source that is only copied from, or when the best itself is damaged or gone (the others may be all there is)."""
     best = next(row for row in rows if row["id"] == best_id)
     album = library.get_album(best["album_id"]) if best.get("album_id") is not None else None
@@ -95,7 +106,7 @@ def answers(library, settings, rows: list[dict[str, Any]], best_id: int) -> dict
         same_book = same_bytes or (same_album and not editions.differ(library, album, row.get("edition"), best.get("edition")))
         source = settings.source_for(row["path"])
         if same_book and sound and not (source is not None and source.mode == "copy"):
-            found[row["id"]] = "trash"
+            found[row["id"]] = None if not same_bytes and pages_far_apart([row], best) else "trash"
         else:
             found[row["id"]] = "spare" if same_album else None
     return found

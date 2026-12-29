@@ -42,7 +42,7 @@ def test_a_group_has_the_common_metadata_the_facts_of_each_file_and_the_best_to_
     assert all(f["size"] and f["format"] == "cbz" for f in item["files"])
     scores = {f["file_id"]: f["score"] for f in item["files"]}
     assert scores[ids[0]] == {"total": None, "out": "only 4 of 7 pages", "parts": {}}
-    assert scores[ids[1]]["total"] == scores[ids[2]]["total"] == 100 and scores[ids[1]]["parts"]["size"] == [15, 15] and set(item["suggest"]) == {"file_id", "reason", "close"}
+    assert scores[ids[1]]["total"] == scores[ids[2]]["total"] == 100 and scores[ids[1]]["parts"]["size"] == [25, 25] and set(item["suggest"]) == {"file_id", "reason", "close"}
     assert item["suggest"]["file_id"] == ids[1]  # 7 pages beat 4; the third is a tie with it, and a tie keeps the one already ahead
 
 
@@ -158,7 +158,9 @@ def test_the_suggestion_keeps_one_and_trashes_the_other_copies_of_the_same_editi
     settings, library, album, paths, ids = env
     (item,) = dupes.listing(library, settings)["items"]
     advice = {f["file_id"]: f["advice"] for f in item["files"]}
-    assert item["relation"] != "identical" and advice == {ids[0]: "trash", ids[1]: "keep", ids[2]: "trash"}  # (4 pages against 7: not the same bytes)
+    assert item["relation"] != "identical" and advice == {ids[0]: None, ids[1]: "keep", ids[2]: "trash"}  # (4 pages against 7: a person looks)
+    assert item["suggest"]["close"] is True and "more than 10% apart (7, 4): look at both" in item["suggest"]["reason"]
+    advice[ids[0]] = "trash"
     rows = [library.file_by_id(i) for i in ids]
     dupes.check(library, rows, {i: {"action": a} for i, a in advice.items()})  # an answer Resolve takes
 
@@ -173,6 +175,10 @@ def test_the_suggestion_never_trashes_what_may_be_another_book_or_the_last_good_
         found = dupes.answers(library, using, list(rows), best["id"])
         return [found[row["id"]] for row in rows]
 
+    assert said(best, other, copy) == ["keep", None, "trash"]  # 4 pages against 7: a person says
+    assert said(best, {**other, "corrupted": 1}) == ["keep", "trash"]  # ... but a damaged file lost them
+    assert said(best, {**other, "corrupted": 1, "page_count": 9}) == ["keep", None]  # ... if it has fewer
+    other["page_count"] = 7
     assert said(best, other, copy) == ["keep", "trash", "trash"]
     another = library.add_album(AlbumInfo("b", "2", "Other", volume=1))
     assert said(best, {**other, "album_id": another}, {**copy, "album_id": None}) == ["keep", None, None]  # a person says
