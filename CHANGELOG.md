@@ -31,6 +31,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 - **Library: a Size filter.** Tick ranges (under 25 MB, 25 to 50 MB...) or type your own minimum, maximum or both.
 - **Duplicates: a few more pages no longer win over a much better scan.** The number of pages is worth 5 points of 100 (it was 15, and 3 pages fewer put a file out), the size 25 (it was 15).
   More than 10% apart, the group is left for you, and the AI is not asked. A scan whose name says `UpScale` no longer counts as sharper for its enlarged pictures.
+- **Duplicates, "✨ Resolve with AI…": the covers are always compared as pictures.** Close fingerprints used to be enough, and two volumes drawn on one layout can have those. The answers kept
+  from before are asked again.
 - **Duplicates: "✨ Resolve with AI…"** (`bdnex duplicates --ai`), with **Show prompt** beside it. bdnex takes the groups whose files are on one album with the same cover and keeps the
   best score; the AI only says whether the names and tags speak of one book, and what it is not sure of is left for you, as is a group whose covers differ. You get a list, and nothing
   goes to the trash before you confirm it.

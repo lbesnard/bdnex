@@ -90,6 +90,9 @@ AI is told). It uses the AI you set on the [AI page](checking-matches.md): nothi
    or unsure, and only a yes is taken. Copies with the very same bytes are not asked about. No picture is sent.
 3. You get the list: what is kept, what goes to the trash and why. Untick what you do not want, and confirm. **Nothing moves before that.**
 
+The covers are compared as pictures for every group, which takes a second or two for each: two volumes drawn on one layout can have nearly the same fingerprint. Two editions of a
+book, or a much darker scan, may then look different, and come to you.
+
 The answers are kept in `<library>.ai-duplicates.jsonl`: you can close the list and come back, and no group is paid for twice. An answer is dropped when one of its files
 changed. In a terminal:
 

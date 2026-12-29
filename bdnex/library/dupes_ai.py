@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 SAME, LEFT = "same", "left"  # what is kept of a group: can be settled, or is yours
 RULES = (  # what bdnex does by itself, shown beside the prompt
-    "Only files linked to the same album, with the same cover (bdnex compares the first pages). Different covers may be a wrong match: left for you.",
+    "Only files linked to the same album, with the same cover (bdnex compares the pictures of the first pages). Different covers may be a wrong match: left for you.",
     "The best score is kept: sharpness, size, format, and a little the pages. More than 10% more or fewer pages: left for you. A CBZ or CBR is preferred to a PDF, unless the PDF is at least 20% bigger.",
     "A damaged file is never the one kept when there is a good copy.",
     "When the AI is not sure, the group is left for you.",
@@ -87,7 +87,8 @@ class Group:
 
     @property
     def state(self) -> str:
-        """Changes with the files, their album or which one would be kept: an answer is good for this state only."""
+        """Changes with the files, their album or which one would be kept: an answer is good for this state only. (``pictures``: one given
+        when close fingerprints were enough is not good any more.)"""
         files = []
         for row in self.rows:
             try:
@@ -95,7 +96,7 @@ class Group:
                 files.append([row["id"], row["path"], now.st_size, now.st_mtime_ns, row.get("album_id"), row.get("edition"), bool(row.get("corrupted"))])
             except OSError:
                 files.append([row["id"], row["path"]])
-        return hashlib.sha1(json.dumps([self.best["id"], self.title, files]).encode()).hexdigest()
+        return hashlib.sha1(json.dumps(["pictures", self.best["id"], self.title, files]).encode()).hexdigest()
 
     def content(self) -> str:
         """The question: names (with their folder) and facts, no whole path."""
@@ -121,18 +122,15 @@ def groups(library, settings) -> list[Group]:
 
 
 def covers_differ(library, settings, group: Group) -> str:
-    """Why the first pages are not the same cover (empty: they are). The stored fingerprints first; when they are far apart, or say nothing (a blank page), the
-    pictures themselves, with the threshold a match needs. A page that cannot be read or compared is not the same."""
+    """Why the first pages are not the same cover (empty: they are). Always the pictures themselves, with the threshold a match needs, never the stored
+    fingerprints: the volumes of a series drawn on one layout have nearly the same one. A page that cannot be read or compared is not the same."""
     def picture(row) -> Optional[bytes]:
         return covers.front_cover(row["path"], row["format"])
 
-    first, page = covers.library_cover_hash(library, group.best["path"]), None
+    page = picture(group.best)
     for row in group.others:
-        other = covers.library_cover_hash(library, row["path"])
-        if first is not None and other is not None and not (covers.flat_hash(first) or covers.flat_hash(other)) and covers.hash_distance(first, other) <= covers.SAME_COVER_DISTANCE:
-            continue
         name = os.path.basename(row["path"])
-        page, against = page or picture(group.best), picture(row)
+        against = picture(row) if page else None
         alike = ai.alike(page, against) if page and against else None
         if alike is None:
             return f"the cover of {name} could not be compared"
