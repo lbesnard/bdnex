@@ -1,6 +1,7 @@
 """The AI on the duplicates: the rules that come before it, what it is asked, and that nothing moves before a yes. The model is a fake: nothing is sent."""
 
 import io
+import json
 import os
 import types
 import zipfile
@@ -182,6 +183,39 @@ def test_no_group_is_paid_for_twice_unless_asked_or_with_other_hints(env):
     model.hints = "an Intégrale is another book"
     env.run(model)
     assert len(model.asked) == 3
+
+
+def test_better_words_ask_again_about_what_it_was_not_sure_of_only(env, monkeypatch):
+    env.add("a.cbz"), env.add("b.cbz", extra=9), env.add("c.cbz", album=2, cover=2), env.add("d.cbz", album=2, cover=2, extra=9)
+    model = Fake("same")
+    env.run(model)
+    path = dupes_ai.Kept(env.settings).path
+    first, second = [json.loads(line) for line in path.read_text().splitlines()]
+    path.write_text("".join(json.dumps(entry) + "\n" for entry in (first, {**second, "answer": "left"})))
+    env.run(model)
+    assert len(model.asked) == 2  # (the same words: the same answer)
+    monkeypatch.setattr(dupes_ai, "PROMPT", dupes_ai.PROMPT + " Better.")
+    env.run(model)
+    assert len(model.asked) == 3 and len(env.ready()) == 2
+    old = {key: value for key, value in second.items() if key != "prompt"}  # kept by a bdnex that did not note its words
+    path.write_text("".join(json.dumps(entry) + "\n" for entry in ({k: v for k, v in first.items() if k != "prompt"}, {**old, "answer": "left"})))
+    env.run(model)
+    assert len(model.asked) == 4
+
+
+def test_why_the_groups_are_left_for_you(env):
+    env.add("a.cbz"), env.add("b.cbz", extra=9)  # not sure
+    env.add("c.cbz", album=2, cover=2), env.add("d.cbz", album=2, cover=3)  # covers
+    env.add("e.cbz", album=3, cover=4, pages=3), env.add("f.cbz", album=3, cover=4, pages=5)  # pages
+    model = Fake("unsure")
+
+    def why():
+        with Library.for_settings(env.settings, readonly=True) as library:
+            return dupes_ai.left_for_you(dupes_ai.groups(library, env.settings), dupes_ai.Kept(env.settings), model)
+
+    assert why() == {"page counts over 10% apart": 1}
+    env.run(model)
+    assert why() == {"page counts over 10% apart": 1, "different covers": 1, "the AI is not sure": 1}
 
 
 def test_it_stops_at_the_limit_and_an_error_keeps_what_was_answered(env, capsys):

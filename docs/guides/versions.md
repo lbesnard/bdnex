@@ -95,7 +95,7 @@ The covers are compared as pictures for every group, which takes a second or two
 book, or a much darker scan, may then look different, and come to you.
 
 The answers are kept in `<library>.ai-duplicates.jsonl`: you can close the list and come back, and no group is paid for twice. An answer is dropped when one of its files
-changed. In a terminal:
+changed, and a group the AI was not sure of is asked about again when an update of bdnex changes what it is told. The page says how many groups are left for you, and why. In a terminal:
 
 ```bash
 bdnex duplicates --ai -n          # how many groups, and about what it costs; nothing is sent

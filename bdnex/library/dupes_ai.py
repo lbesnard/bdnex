@@ -79,9 +79,10 @@ class Group:
         album = dupes.album_json(library, self.best.get("album_id"), {})
         self.title = dupes.album_label(album) if album else os.path.basename(self.best["path"])
         self.same_bytes = bool(self.best.get("md5")) and all(row.get("md5") == self.best["md5"] for row in rows)
+        self.far = dupes.pages_far_apart(rows, self.best)
         self.mine = ("the files are not on one album" if album is None or len({row.get("album_id") for row in rows}) > 1
                      else "a file is not on the disk" if not all(os.path.exists(row["path"]) for row in rows)
-                     else far if (far := dupes.pages_far_apart(rows, self.best))
+                     else self.far if self.far
                      else "not every copy may go to the trash (another edition, a source that is only copied from, or no good copy)" if set(self.answers.values()) != {"keep", "trash"}
                      else "")
 
@@ -144,13 +145,32 @@ def _asked_with(model: ai.Model) -> list[str]:
     return [model.provider, model.name, model.hints.strip()]
 
 
+def _asked_how() -> str:
+    """Changes with the words the model is told."""
+    return hashlib.sha1(PROMPT.encode()).hexdigest()[:12]
+
+
 def _is_answered(entry: Optional[dict], group: Group, model: Optional[ai.Model]) -> bool:
-    return entry is not None and entry["state"] == group.state and (entry["by"] != "model" or model is None or entry["with"] == _asked_with(model))
+    """A yes stays good when the prompt is improved; what the model was not sure of is worth asking again with the new words."""
+    return entry is not None and entry["state"] == group.state and (
+        entry["by"] != "model" or model is None or (entry["with"] == _asked_with(model) and (entry["answer"] == SAME or entry.get("prompt") == _asked_how())))
 
 
 def to_ask(found: list[Group], kept: Kept, model: Optional[ai.Model], again: bool = False) -> list[Group]:
     """The groups the rules do not leave to you already and that have no answer yet (from this model, with these hints)."""
     return [group for group in found if not group.mine and (again or not _is_answered(kept.all.get(group.key), group, model))]
+
+
+def left_for_you(found: list[Group], kept: Kept, model: Optional[ai.Model]) -> dict[str, int]:
+    """How many groups wait for a person and not for the model, by reason."""
+    count = {"page counts over 10% apart": 0, "different covers": 0, "the AI is not sure": 0, "not all can go to the trash": 0}
+    for group in found:
+        entry = kept.all.get(group.key)
+        if group.mine:
+            count["page counts over 10% apart" if group.far else "not all can go to the trash"] += 1
+        elif entry and entry["answer"] == LEFT and _is_answered(entry, group, model):
+            count["the AI is not sure" if entry["by"] == "model" else "different covers"] += 1
+    return {why: number for why, number in count.items() if number}
 
 
 def estimate(model: ai.Model, asked: list[Group]) -> float:
@@ -167,7 +187,7 @@ def ask(library, settings, model: ai.Model, group: Group) -> dict[str, Any]:
     reply = model.ask(PROMPT, SCHEMA, group.content())
     said = reply["answer"] or {}
     why = str(said.get("why") or reply["why"] or "")[:300]
-    return {**entry, "by": "model", "answer": SAME if said.get("answer") == "same" else LEFT, "why": why or "the AI is not sure"}
+    return {**entry, "by": "model", "prompt": _asked_how(), "answer": SAME if said.get("answer") == "same" else LEFT, "why": why or "the AI is not sure"}
 
 
 def ready(found: list[Group], kept: Kept) -> list[tuple[Group, dict[str, Any]]]:
