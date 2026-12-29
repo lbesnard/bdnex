@@ -229,3 +229,23 @@ def test_the_search_box_filters_the_list_drops_hidden_ticks_and_stays_after_a_de
     assert page.run("return location.hash;") == "#/trash"
     page.screenshot("/shots/trash.png") if os.path.isdir("/shots") else None
     assert page.errors in ([], [e for e in page.errors if "400" in str(e)])
+
+
+def test_the_suggestions_are_what_is_in_the_trash_and_choosing_one_searches_it(browse, mixed, make_cbz):
+    settings, _ = mixed
+    web = client(settings)
+    def labels(q, **scope):  # noqa: E306
+        return {kind: [x["label"] for x in found] for kind, found in web.get("/api/suggest", params={"q": q, **scope}).json().items() if found}
+    assert labels("elfes", scope="trash") == {"series": ["Elfes"]} and labels("inconnu", scope="trash") == {"files": ["Été-inconnu.cbz"]}
+    assert labels("still", scope="trash") == {}  # a file of the library is not in the trash
+    page = browse(create_app(settings, allow_changes=True))
+    page.open(page.url + "/#/trash")
+    page.wait("document.querySelectorAll('tbody tr').length === 3")
+    typed = lambda q: page.run(f"const i = document.querySelector('.trash-search input'); i.focus(); i.value = {q!r}; i.dispatchEvent(new Event('input'));")  # noqa: E731
+    typed("inconnu")
+    page.wait("document.querySelector('.trash-search .s-row') && document.querySelector('.trash-search .suggest').textContent === 'FilesÉté-inconnu.cbz'")
+    page.screenshot("/shots/trash-suggest.png") if os.path.isdir("/shots") else None
+    page.click(".trash-search .s-row")
+    page.wait("[...document.querySelectorAll('.trash-table tbody .trash-path b')].map(b => b.textContent).join('|') === 'Été-inconnu.cbz'")
+    assert page.run("return location.hash;").startswith("#/trash?q=filename")  # (it stays on this page)
+    assert page.errors == []
