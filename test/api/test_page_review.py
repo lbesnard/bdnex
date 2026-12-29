@@ -23,6 +23,7 @@ def test_the_card_opens_the_librarys_dialogs_for_another_album_and_for_the_form(
     press(page, "Match with a different album…")
     page.wait("document.querySelector('#dialog .link-form')")  # the Library's own window, on top of this page
     assert page.run("return document.querySelector('#dialog .file-name').textContent.length > 0;")
+    page.wait("!document.querySelector('#dialog .thinking')")  # (the likely albums arrive: the window grows, and its cross moves away from under a click)
     page.click("#dialog .d-close")
     page.wait("!document.querySelector('#dialog[open]')")
     assert page.run("return location.hash;") == "#/review" and page.run("return !!document.querySelector('#view .review');")

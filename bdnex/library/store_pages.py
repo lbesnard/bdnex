@@ -96,8 +96,21 @@ class PagesStore:
                    album_id: Optional[int] = None, note: Optional[str] = None) -> None:
         with self.conn:
             self.conn.execute(
-                "INSERT INTO import_log(path, outcome, score, album_id, note) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO import_log(path, file_id, outcome, score, album_id, note) VALUES (?1, (SELECT id FROM files WHERE path = ?1), ?2, ?3, ?4, ?5)",
                 (self._store(path), outcome, score, album_id, (note or None) and note[:300]))
+
+    def _own_imports(self, file_id: int, stored: str) -> None:
+        """A file just recorded at ``stored`` takes the import lines written there before it was (a skip is logged first), those of no other file."""
+        self.conn.execute("UPDATE import_log SET file_id = ? WHERE path = ? AND file_id IS NULL", (file_id, stored))
+
+    def newest_import_of(self, path) -> Optional[int]:
+        """The id of the newest import-log line of a library file, wherever it was when it was imported (``None``: no import looked at it)."""
+        return self.conn.execute("SELECT MAX(l.id) FROM import_log l JOIN files f ON f.id = l.file_id WHERE f.path = ?", (self._store(path),)).fetchone()[0]
+
+    def give_import(self, import_id: Optional[int], path) -> None:
+        """An import-log line becomes that of the file now at ``path`` (it comes back from the trash: its record is a new one)."""
+        with self.conn:
+            self.conn.execute("UPDATE import_log SET file_id = (SELECT id FROM files WHERE path = ?) WHERE id = ?", (self._store(path), import_id))
 
     def last_import_id(self, path) -> int:
         """The id of the newest import-log row of a file (0: none yet)."""
