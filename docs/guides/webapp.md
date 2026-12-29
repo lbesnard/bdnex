@@ -75,6 +75,9 @@ only the first for those above it, both for those between.
 
 **Favorites.** The transparent heart ♡ on a file (a row, an icon, its card) marks it as a favorite; **Mark as favorite** in the toolbar hearts the ticked files (or the file you are looking at) at once, and the filter **Favorite: yes** (in the Filters) lists only those. It is the mark `favorite` (`bdnex ls --files attr:favorite`); Undo takes it back, and it needs `api.allow_changes`.
 
+**An album's window** (an album picked in the search box at the top, a volume in Series): for an album you have, **Read** and the heart are on its cover, for its main file.
+Its picture is the one of the file's card; when the site's cover is not there, the first page of your file is shown instead, and it says so.
+
 **Three ways to look at the files** (buttons at the right of the toolbar; the page remembers your choice): the table, small or large icons.
 
 **A file's card** (click a file; the series, each name of the credits and the folder in its path are links: they open the Library on every file of that series, of that person in any role, or of that folder): its cover beside the album's, what the file says next to what the album says (a different value in red), why it is

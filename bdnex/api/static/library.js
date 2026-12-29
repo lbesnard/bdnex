@@ -853,26 +853,9 @@ async function drawLibrary(params, page = { id: "library" }) {
         el("button", { type: "button", disabled: !(app.overview && app.overview.allow_changes), busy: "Saving…", onclick: () => say(!node.fine) }, node.fine ? "Check it again" : "It is fine as it is")));
   }
 
-  // a "Read" button over a cover, as Komga does: it shows when the mouse is over the cover; a touch screen has no hover, so there it is a small
-  // round badge that is always visible (a tap on the cover itself still opens the card)
-  const readOver = item => el("button", { type: "button", class: "read-over", title: "Read this file", "aria-label": "Read " + item.name,
-    onclick: e => { if (modified(e)) return; e.stopPropagation(); readerDialog(item); } }, el("span", { class: "ro-icon", "aria-hidden": "true" }, "\u25B6"), el("span", { class: "ro-text" }, " Read"));
-
   // Compare covers: the file's own first page next to the cover Bédéthèque shows for its album (the cover of the edition you chose, when it is
   // downloaded), so fifty matches are checked by eye in one screen. A click on a pair opens the file, as in the other views; Ctrl-click ticks it (Shift-click: everything from the last tick),
   // "Confirm the ticked" then confirms them all at once. The picture a pair shows is a help: a missing cover is said, never an error.
-  function coverChain(paths, onUsed) {
-    const box = el("div", { class: "cover" }), img = el("img", { alt: "", loading: "lazy" });
-    let at = 0;
-    const next = () => {
-      if (at >= paths.length) { img.remove(); box.append(el("span", { class: "ph" }, "?")); if (onUsed) onUsed(-1); return; }
-      if (onUsed) onUsed(at);
-      picture(img, paths[at++]);
-    };
-    img.addEventListener("error", next);
-    box.append(img); next();
-    return box;
-  }
   function drawCompare() {
     const tiles = state.items.map((item, index) => {
       const site = item.album_id ? [...(item.edition ? [`/api/albums/${item.album_id}/editions/${encodeURIComponent(item.edition)}/cover`] : []), `/api/albums/${item.album_id}/cover`] : [];

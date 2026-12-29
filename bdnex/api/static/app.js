@@ -201,6 +201,25 @@ function cover(path, fallbackText) {
   return box;
 }
 
+// A cover with fallbacks: the first of these pictures that loads. `onUsed(n)` is told which one it was (-1: none).
+function coverChain(paths, onUsed) {
+  const box = el("div", { class: "cover" }), img = el("img", { alt: "", loading: "lazy" });
+  let at = 0;
+  const next = () => {
+    if (at >= paths.length) { img.remove(); box.append(el("span", { class: "ph" }, "?")); if (onUsed) onUsed(-1); return; }
+    if (onUsed) onUsed(at);
+    picture(img, paths[at++]);
+  };
+  img.addEventListener("error", next);
+  box.append(img); next();
+  return box;
+}
+
+// a "Read" button over a cover, as Komga does: it shows when the mouse is over the cover; a touch screen has no hover, so there it is a small
+// round badge that is always visible (a tap on the cover itself still opens the card)
+const readOver = item => el("button", { type: "button", class: "read-over", title: "Read this file", "aria-label": "Read " + item.name,
+  onclick: e => { if (modified(e)) return; e.stopPropagation(); readerDialog(item); } }, el("span", { class: "ro-icon", "aria-hidden": "true" }, "\u25B6"), el("span", { class: "ro-text" }, " Read"));
+
 // ------------------------------------------------------------------ small helpers
 const label = a => {
   const vol = a.volume != null ? "T" + String(a.volume).padStart(2, "0") : (a.alternate_number || "");
@@ -1377,6 +1396,22 @@ function mergeDialog(people, redraw) {
   dialog.showModal();
 }
 
+// The picture of the album's popup. An album you have shows it: Read and the heart over the cover, for its main file, as on the file's own card; and when the
+// site's cover does not come, the first page of your file stands in for it, and says so. An album you only want has the site's cover alone. The pictures are the
+// file card's: the cover of the edition you chose, else the album's (the small one, else the picture itself).
+function albumPicture(a) {
+  const site = `/api/albums/${a.id}/cover?width=400`, main = a.files.find(f => !f.spare) || a.files[0];
+  if (!main) return cover(site, a.title);
+  const file = { file_id: main.id, name: main.path.split("/").pop(), favorite: !!(main.marks && main.marks.favorite !== undefined) };
+  const covers = [...(main.edition ? [`/api/albums/${a.id}/editions/${encodeURIComponent(main.edition)}/cover`] : []), site, `/api/albums/${a.id}/cover`];
+  const said = el("figcaption", { class: "hint" });
+  let button = heart(file, () => redraw());
+  const redraw = () => { const next = heart(file, () => redraw()); button.replaceWith(next); button = next; };
+  return el("figure", { class: "d-cover" }, el("div", { class: "thumb" },
+    coverChain([...covers, `/api/files/${main.id}/cover?width=400`], used => { said.textContent = used < 0 ? "No cover to show" : used < covers.length ? "" : "Your file’s first page (the site’s cover is not there)"; }),
+    readOver(file), button), said);
+}
+
 async function albumDialog(id, note) {
   const a = await api("/api/albums/" + id);
   const joined = nodes => nodes.flatMap((n, i) => i ? [", ", n] : [n]);
@@ -1397,7 +1432,7 @@ async function albumDialog(id, note) {
   const wished = !!(a.marks && a.marks.wanted !== undefined), partial = !!(a.extra && a.extra.partial);
   const writeTags = () => { dialog.close(); startJob("write", { query: ["id:" + id], preview: false, interactive: true }); };
   dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
-    el("div", { class: "d-body" }, cover(`/api/albums/${id}/cover?width=400`, a.title),
+    el("div", { class: "d-body" }, albumPicture(a),
       el("div", {}, el("h2", { style: "margin-top:0" }, label(a), copyButton(label(a))), a.url ? el("a", { href: safeUrl(a.url), target: "_blank", rel: "noopener" }, "Open the album page") : null,
         canChange() ? el("div", { class: "row", style: "margin:8px 0" }, el("button", { onclick: () => dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"), el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, label(a)), editForm(a, dialog))) }, "Edit"),
           a.files.length ? el("button", { onclick: writeTags, title: "Write this album's values into its files" }, "Write the tags into its files") : null) : null,

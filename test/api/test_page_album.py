@@ -100,3 +100,50 @@ def test_the_popup_title_has_a_copy_button_that_copies_the_title(show):
     page.wait("window.__said !== null")
     assert page.run("return window.__said;") == title and title
     assert page.errors == []
+
+
+COVER = "#dialog .d-cover"
+
+
+def test_the_popup_of_an_album_you_have_reads_it_and_puts_the_heart_on_it(show, demo):
+    from bdnex.library import Library
+
+    page = show("#/albums/1", phone=True)
+    page.wait(f"document.querySelector('{COVER} img') && document.querySelector('{COVER} img').naturalWidth")
+    assert page.run(f"return document.querySelector('{COVER} figcaption').textContent;") == ""  # the site's cover: nothing to say
+    assert page.run(f"return document.querySelector('{COVER} .heart').getAttribute('aria-pressed');") == "false"
+    page.click(f"{COVER} .heart")
+    page.wait(f"document.querySelector('{COVER} .heart.on')")
+    with Library.for_settings(demo, readonly=True) as lib:
+        assert [lib.attrs_of("file", f["id"]).get("favorite") for f in lib.files_for_album(1)] == ["yes"]
+    page.click(f"{COVER} .read-over")
+    page.wait("document.querySelector('#dialog.reader .reader-page').naturalWidth")
+    assert page.errors == []
+
+
+def test_without_the_site_s_cover_the_popup_shows_your_file_s_first_page_and_a_wished_album_has_no_buttons(show, demo):
+    from bdnex.library import Library
+
+    with Library.for_settings(demo) as lib:
+        lib.set_cover_file(1, None)
+        for file in lib.files_for_album(2):
+            lib.set_file_album(file["path"], None)
+        lib.set_attr("album", 2, "wanted", "2026-01-01")
+    page = show("#/albums/1")
+    page.wait(f"document.querySelector('{COVER} figcaption')?.textContent.includes('first page') && document.querySelector('{COVER} img').naturalWidth")
+    page.run("location.hash = '#/albums/2';")
+    page.wait("document.querySelector('#dialog[open] .setup')")
+    assert page.run("return document.querySelectorAll('#dialog .heart, #dialog .read-over').length;") == 0
+
+
+def test_the_popup_falls_back_on_the_full_cover_and_prefers_the_edition_of_the_file(show):
+    page = show("#/library")
+    page.run("""window.__asked = []; const real = picture;
+      picture = (img, path) => { window.__asked.push(path); if (/editions|width=400/.test(path)) setTimeout(() => img.dispatchEvent(new Event('error')), 0); else real(img, path); };
+      window.__box = albumPicture({ id: 1, title: 'x', files: [{ id: 2, path: '/c/spare.cbz', spare: 1 }, { id: 1, path: '/c/main.cbz', edition: '900', marks: { favorite: 'yes' } }] });
+      document.body.append(window.__box);""")
+    page.wait("window.__box.querySelector('img') && window.__box.querySelector('img').naturalWidth")
+    assert page.run("return window.__asked;") == ["/api/albums/1/editions/900/cover", "/api/albums/1/cover?width=400", "/api/albums/1/cover"]
+    assert page.run("return window.__box.querySelector('figcaption').textContent;") == ""
+    assert page.run("return window.__box.querySelector('.read-over').getAttribute('aria-label');") == "Read main.cbz"
+    assert page.run("return !!window.__box.querySelector('.heart.on');")
