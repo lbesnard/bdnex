@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from bdnex.api.context import terms, Context, MAX_LIMIT
 from bdnex.formatting import trim_heap
 from bdnex.library import journal, Library
-from bdnex.library.query import QueryError
+from bdnex.library.query import QueryError, trash_ids
 
 
 class TrashDelete(BaseModel):
@@ -149,6 +149,13 @@ def router(ctx: Context) -> APIRouter:
             except OSError:
                 pass
         return {"count": len(rows), "items": rows, "folder": str(folder), "size": sum(r["size"] or 0 for r in rows if r["in_trash"]), "free": free}
+
+    @router.get("/api/trash/search", dependencies=guarded, summary="Which entries of the trash a search finds (`q`, the words of `bdnex ls`): their `ids`, in order")
+    def trash_search(q: str = "", lib: Library = Depends(library)):
+        try:
+            return {"ids": trash_ids(lib.conn, terms(q))}
+        except QueryError as err:
+            raise HTTPException(400, str(err)) from err
 
     @router.get("/api/files/{file_id}/cover", dependencies=guarded, summary="The first page of a file, as a small picture")
     def file_cover(file_id: int, width: int = Query(320, ge=60, le=800), lib: Library = Depends(library)):

@@ -36,6 +36,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 - **Duplicates, "✨ Resolve with AI…": the AI looks for what contradicts, it does not confirm.** bdnex has the evidence (one album, the same cover), and the AI doubted real copies
   because a file had no tags or a few pages fewer. It now leaves a group for you only when a name or a tag says another volume, title, edition or language. It does not see the page counts any more.
   The groups it left for you are asked about again when what it is told changes, as here: press the button again. A yes is never paid for twice.
+- **Trash: a search box**, with the same words as the Library's search. A file that never had an album is found by its name.
 - **Duplicates: a file with the best score and more pages is the one to keep**, however many more. A group is left for you only when the best file has over 10% fewer pages than another one. A file with
   fewer pages is weighed as any other: it used to be out, so a poor scan could win for its pages. At an import, a file with many fewer pages is never the one suggested in place of yours.
 - **Duplicates: the page says why groups are left for you** (another file has over 10% more pages, different covers, the names or tags disagree), beside the AI button.

@@ -781,9 +781,11 @@ const VIEWS = {
     // The rows in the order they are shown. Click a header to sort (again to turn it round, a third time for the order they were trashed in); "Size now" sorts by the
     // percentage the converted file grew or shrank, not by its size. A row Ctrl/Cmd-click ticks or unticks, Shift-click ticks everything from the last tick to it (as in the Library).
     const sort = { key: "", desc: false };
+    let found = null;  // what the search found: the ids of the entries, in order (null: no search, everything is listed)
     const KEYS = { path: t => t.path, reason: t => t.reason, size: t => t.size || 0, made: t => t.made ? t.made.percent : null, trashed: t => t.trashed };
+    const byId = new Map(data.items.map(t => [t.id, t]));
     const shown = () => {
-      const rows = [...data.items];
+      const rows = found ? found.map(id => byId.get(id)).filter(Boolean) : [...data.items];
       if (!sort.key) return rows;
       const value = KEYS[sort.key], sign = sort.desc ? -1 : 1;
       return rows.sort((a, b) => {
@@ -821,9 +823,29 @@ const VIEWS = {
           el("td", {}, t.reason, t.in_trash ? "" : el("div", { class: "tag bad", title: t.trash_path }, "not in the trash folder")),
           el("td", { class: "nw" }, size(t.size)), el("td", { class: "nw" }, madeCell(t.made)), el("td", { title: t.trashed }, (t.trashed || "").slice(0, 16)),
           el("td", { class: "nw" }, canChange() ? el("div", { class: "row" }, el("button", { disabled: !t.in_trash, title: t.in_trash ? "" : "the trashed file is not there", onclick: () => restore(t, false) }, "Restore"),
-            el("button", { disabled: !t.in_trash, title: "Put it back and move it where its album belongs", onclick: () => restore(t, true) }, "Restore and place")) : ""))))) : "The trash is empty.");
+            el("button", { disabled: !t.in_trash, title: "Put it back and move it where its album belongs", onclick: () => restore(t, true) }, "Restore and place")) : ""))))) : found && data.items.length ? "Nothing in the trash matches this search." : "The trash is empty.");
       refreshBoxes();
     };
+    // The search of the Library, over the trash. It is kept in the address, so the page comes back to it after a delete or a restore. A tick of a file the search hides is
+    // dropped: what is deleted for good is always on screen.
+    const searchInput = el("input", { type: "search", value: new URLSearchParams(location.hash.split("?")[1] || "").get("q") || "", "aria-label": "search the trash",
+      placeholder: "Search: file name, title, author, or series:nains year:2010..2015", title: "The same words as in the Library: field:value, ranges, ::regex, ^ to exclude. A file that never had an album is found by its name" });
+    const searchNote = el("span", { class: "hint", role: "status" });
+    let searches = 0;
+    const search = async () => {
+      const q = searchInput.value.trim(), turn = ++searches;
+      history.replaceState(history.state, "", "#/trash" + (q ? "?q=" + encodeURIComponent(q) : ""));
+      let ids = null;
+      try { if (q) ids = (await api("/api/trash/search?q=" + encodeURIComponent(q))).ids; }
+      catch (e) { if (turn === searches) searchNote.textContent = e.message; return; }
+      if (turn !== searches) return;  // (a later search answered first)
+      found = ids;
+      if (found) { const seen = new Set(found); [...ticked].forEach(id => seen.has(id) || ticked.delete(id)); }
+      drawTable();
+      searchNote.textContent = found ? `${order.length} of ${data.count} file(s), ${size(order.reduce((a, t) => a + (t.size || 0), 0)) || "0"}` : "";
+    };
+    const searchForm = el("form", { class: "row trash-search", onsubmit: e => { e.preventDefault(); search(); } }, searchInput, el("button", { type: "submit" }, "Search"), searchNote);
+    searchInput.addEventListener("input", () => { if (!searchInput.value) search(); });  // (emptied: everything again)
     drawBar();
     const out = el("div", {}), days = el("input", { type: "number", min: 1, value: 30, "aria-label": "days", style: "width:5em" });
     const empty = async older => {
@@ -840,8 +862,8 @@ const VIEWS = {
         el("button", { type: "button", onclick: () => empty(Math.max(1, Number(days.value) || 30)) }, "Delete those…")) : null,
       canChange() && data.items.length ? deleteBar : null, out,
       gone ? el("div", { class: "panel warn" }, `${gone} record(s) point at a file that is not in the trash folder: it was trashed while another collection folder was set, or deleted by hand. Nothing here is lost or changed for those: the record is the only thing left. `, el("code", {}, "bdnex check --fix"), " removes such records.") : null,
-      tableBox);
-    drawTable();
+      data.items.length ? searchForm : null, tableBox);
+    if (searchInput.value && data.items.length) await search(); else drawTable();
   } },
 
   settings: { name: "Settings", icon: "⚙", async draw() {
