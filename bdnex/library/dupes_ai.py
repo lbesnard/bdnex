@@ -34,12 +34,12 @@ RULES = (  # what bdnex does by itself, shown beside the prompt
 )
 PROMPT = """You help to tidy a library of French comics (bandes dessinées). You are given files that bdnex linked to one album of Bédéthèque. bdnex compared their first \
 pages: the covers are alike. It also chose the file to keep, by its sharpness, format, size and pages; the others would go to the trash. You see no picture. Are they all copies of \
-the same book? Judge from the names, from what the files' own tags say and from the number of pages.
+the same book? Judge from the names and from what the files' own tags say. bdnex already checked the numbers of pages: they are not your concern.
 "same": nothing says that they are different books. Another format, size or scanner's name, a missing accent or another way to write the title is still the same book.
 "different": a name or a tag says another series, another volume, another title, another edition (noir et blanc, édition spéciale, intégrale), another language, or only a part of the book.
 "unsure": you cannot tell. A person will look: when in doubt, answer this.
-In "why", one short sentence for that person."""
-SCHEMA = {"type": "object", "properties": {"answer": {"type": "string", "enum": ["same", "different", "unsure"]}, "why": {"type": "string"}},
+In "why", one short sentence for that person, always in English, even when the names and titles are French (quote a title as it is written)."""
+SCHEMA = {"type": "object", "properties": {"answer": {"type": "string", "enum": ["same", "different", "unsure"]}, "why": {"type": "string", "description": "one short sentence, in English"}},
           "required": ["answer", "why"], "additionalProperties": False}
 
 
@@ -99,12 +99,13 @@ class Group:
         return hashlib.sha1(json.dumps(["pictures", self.best["id"], self.title, files]).encode()).hexdigest()
 
     def content(self) -> str:
-        """The question: names (with their folder) and facts, no whole path."""
+        """The question: names (with their folder) and facts, no whole path. Not the pages: over 10% apart is left to you before (``mine``), and shown a gap of
+        two or three the model was "unsure" of real copies."""
         lines = [f"The album: {self.title}"]
         for row in (self.best, *self.others):
             says = ", ".join(f"{key} {str((row.get('embedded') or {})[key])[:120]}" for key in dupes.SAYS if (row.get("embedded") or {}).get(key))
             facts = dupes.facts_of(row)
-            told = [facts.format, f"{facts.pages or 'unknown number of'} pages", human_size(facts.size), versions.quality_text(facts), "damaged" if facts.corrupted else ""]
+            told = [facts.format, human_size(facts.size), versions.quality_text(facts), "damaged" if facts.corrupted else ""]
             lines.append(f"{'Kept' if row is self.best else 'To the trash'}: {os.path.join(os.path.basename(os.path.dirname(row['path'])), os.path.basename(row['path']))}"
                          f" ({', '.join(part for part in told if part)})" + (f"; its tags: {says}" if says else ""))
         return "\n".join(lines)

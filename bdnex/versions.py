@@ -149,6 +149,10 @@ def scores(files: list[FileFacts], prefer: list[str]) -> list[Score]:
         if all(f.pages for f in group):
             parts["pages"] = WEIGHTS["pages"] * max(0, 1 - 10 * (most - facts.pages) / most)  # (none left at 10% fewer)
         found[i].total = round(100 * sum(parts.values()) / sum(WEIGHTS[name] for name in parts))
+    originals = max((found[i].total or 0 for i in running if not files[i].enlarged), default=0)
+    for i in running:  # about as good as a scan nobody enlarged: that one is the original, and a point for the format or the size does not beat it
+        if files[i].enlarged and originals and originals <= (found[i].total or 0) < originals + CLOSE:
+            found[i].total = originals - 1
     return found
 
 
