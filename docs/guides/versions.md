@@ -39,17 +39,22 @@ This album already has a file in the library.
 
 ### Which file is suggested
 
-First, some files are **out**, whatever else they have: one that is not on the disk any more, a damaged one, and one that clearly lacks pages
-(more than 2 pages fewer than the fullest file, or more than 5% of a long book). A PDF is out too, unless it is **at least 20% bigger** than the biggest CBZ or CBR
+First, some files are **out**, whatever else they have: one that is not on the disk any more, a damaged one, and one with over 10% fewer pages
+than the fullest file. A PDF is out too, unless it is **at least 20% bigger** than the biggest CBZ or CBR
 of the group (the formats before it in `duplicates.prefer`); from there it counts as they do. The others get a **score out of 100**, each thing measured against the best
 file of the group:
 
 | What | Points | How |
 |---|---|---|
 | sharpness | 50 | its dpi against the sharpest one (300 dpi and more all count as 300) |
+| size | 25 | its size against the biggest one |
 | format | 20 | the order of `duplicates.prefer`. CBZ and CBR hold the same pictures, so they are 1 point apart |
-| size | 15 | its size against the biggest one |
-| pages | 15 | all of them for the fullest file, fewer for a page or two less |
+| pages | 5 | all of them for the fullest file, down to none at 10% fewer: a few pages are a cover, blank pages or a scanner's own page |
+
+**Page counts more than 10% apart are left for you**, whatever the scores: it may be a book with a hole in it, or one whose double pages were cut in two. The card says so, *Use the
+suggestion* does not answer for that file, and the AI is not asked. (A damaged file that has fewer pages is not such a case: it lost them.)
+
+**An enlarged scan** (its name says, or said when it was imported, `UpScale`) has more pixels and shows no more: it never counts as sharper than the other files of its group.
 
 So a clearly sharper file wins, and at about the same sharpness the bigger one does, CBZ or CBR. On a tie it keeps what you already have (the main file rather than a spare version). The Duplicates page shows
 each file's score with its points, and says when it is a **close call** (under 5 points between the best two). Something that is not known for every file is not counted.
@@ -79,7 +84,7 @@ You can decide in advance with `duplicates.action: skip | keep_both | replace` (
 **✨ Resolve with AI…**, at the top of the Duplicates page, goes through all the groups of the library at once (**Show prompt**, beside it, shows what bdnex does by itself and what the
 AI is told). It uses the AI you set on the [AI page](checking-matches.md): nothing works without a provider and a key, and it stops at `ai.max_cost`.
 
-1. bdnex applies its rules: the files are on one album, their covers are alike (it compares the first pages itself), and the best score is kept, so a good copy replaces a
+1. bdnex applies its rules: the files are on one album, their covers are alike (it compares the first pages itself), their page counts are within 10%, and the best score is kept, so a good copy replaces a
    damaged one. **Different covers may be a wrong match: such a group is left for you**, and so is one with a file that is not on the disk, or that must not go to the trash.
 2. The AI is asked, for the others, whether the names, the tags and the page counts speak of one book (a *noir et blanc*, another volume, half of a book do not). It answers yes, no
    or unsure, and only a yes is taken. Copies with the very same bytes are not asked about. No picture is sent.

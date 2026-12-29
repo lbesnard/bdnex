@@ -145,6 +145,7 @@ def test_what_the_rules_leave_to_you(env):
         mine = lambda *rows: dupes_ai.Group(library, env.settings, "k", list(rows)).mine  # noqa: E731
         assert mine(row[one], row[two]) == ""
         assert "not on one album" in mine(row[one], {**row[two], "album_id": env.albums[1]}) and "not on one album" in mine(*({**r, "album_id": None} for r in row.values()))
+        assert "more than 10% apart (3, 2)" in mine(row[one], {**row[two], "page_count": 2}) and mine(*({**r, "page_count": n} for r, n in zip(row.values(), (54, 49)))) == ""
         assert "not on the disk" in mine(row[one], {**row[two], "path": "/gone.cbz"})
         assert "not every copy" in mine({**row[one], "corrupted": 1}, {**row[two], "corrupted": 1})
 

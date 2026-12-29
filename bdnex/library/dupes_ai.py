@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 SAME, LEFT = "same", "left"  # what is kept of a group: can be settled, or is yours
 RULES = (  # what bdnex does by itself, shown beside the prompt
     "Only files linked to the same album, with the same cover (bdnex compares the first pages). Different covers may be a wrong match: left for you.",
-    "The best score is kept: sharpness, format, size, pages. A CBZ or CBR is preferred to a PDF, unless the PDF is at least 20% bigger.",
+    "The best score is kept: sharpness, size, format, and a little the pages. More than 10% more or fewer pages: left for you. A CBZ or CBR is preferred to a PDF, unless the PDF is at least 20% bigger.",
     "A damaged file is never the one kept when there is a good copy.",
     "When the AI is not sure, the group is left for you.",
     "Nothing goes to the trash before you confirm the list, and the Trash page restores it.",
@@ -81,6 +81,7 @@ class Group:
         self.same_bytes = bool(self.best.get("md5")) and all(row.get("md5") == self.best["md5"] for row in rows)
         self.mine = ("the files are not on one album" if album is None or len({row.get("album_id") for row in rows}) > 1
                      else "a file is not on the disk" if not all(os.path.exists(row["path"]) for row in rows)
+                     else far if (far := dupes.pages_far_apart(rows, self.best))
                      else "not every copy may go to the trash (another edition, a source that is only copied from, or no good copy)" if set(self.answers.values()) != {"keep", "trash"}
                      else "")
 
