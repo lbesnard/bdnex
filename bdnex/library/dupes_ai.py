@@ -1,8 +1,8 @@
 """The AI on the Duplicates page (``bdnex duplicates --ai``): which groups of copies can be settled without you, one kept and the others to the trash.
 
 Most of it is rules, and the rules are bdnex's: the files are on one album, their first pages are alike (measured here, the model sees no picture), and the best score
-is kept (``versions.scores``). The model is asked the one thing they cannot tell: whether the names, the tags and the page counts speak of one book. It can only say yes, no or
-"unsure"; whatever is not a yes is left for you, and so is a group whose covers differ, which may be a wrong match.
+is kept (``versions.scores``). That is the evidence that they are copies. The model does not confirm it (names prove little: asked to, it doubted every file without tags); it looks
+for what contradicts it in the names and the tags. Whatever it finds is left for you, and so is a group whose covers differ, which may be a wrong match.
 
 Asking changes nothing: the answers are kept beside the library (``<library>.ai-duplicates.jsonl``), you look at the list, and only then :func:`dupes.apply` does it. An
 answer holds for the files as they were: once one of them changed, it is not one any more.
@@ -29,17 +29,16 @@ RULES = (  # what bdnex does by itself, shown beside the prompt
     "Only files linked to the same album, with the same cover (bdnex compares the pictures of the first pages). Different covers may be a wrong match: left for you.",
     "The best score is kept: sharpness, size, format, and a little the pages. More than 10% more or fewer pages: left for you. A CBZ or CBR is preferred to a PDF, unless the PDF is at least 20% bigger.",
     "A damaged file is never the one kept when there is a good copy.",
-    "When the AI is not sure, the group is left for you.",
+    "The AI looks for what contradicts that in the names and the tags (another volume, title, edition or language): then the group is left for you.",
     "Nothing goes to the trash before you confirm the list, and the Trash page restores it.",
 )
-PROMPT = """You help to tidy a library of French comics (bandes dessinées). You are given files that bdnex linked to one album of Bédéthèque. bdnex compared their first \
-pages: the covers are alike. It also chose the file to keep, by its sharpness, format, size and pages; the others would go to the trash. You see no picture. Are they all copies of \
-the same book? Judge from the names and from what the files' own tags say. bdnex already checked the numbers of pages: they are not your concern.
-"same": nothing says that they are different books. Another format, size or scanner's name, a missing accent or another way to write the title is still the same book.
-"different": a name or a tag says another series, another volume, another title, another edition (noir et blanc, édition spéciale, intégrale), another language, or only a part of the book.
-"unsure": you cannot tell. A person will look: when in doubt, answer this.
-In "why", one short sentence for that person, always in English, even when the names and titles are French (quote a title as it is written)."""
-SCHEMA = {"type": "object", "properties": {"answer": {"type": "string", "enum": ["same", "different", "unsure"]}, "why": {"type": "string", "description": "one short sentence, in English"}},
+PROMPT = """You help to tidy a library of French comics (bandes dessinées). You are given files that bdnex found to be copies of one book: they are linked to the same album of \
+Bédéthèque, the pictures of their covers agree and so do their numbers of pages. Your part is to look for what contradicts that, in their names and in what their own tags say.
+"different": something says, or may well say, another series, another volume, another title, another edition (noir et blanc, édition spéciale, intégrale), another language, or only a \
+part of the book. Quote it in "why".
+"same": nothing does. What is missing contradicts nothing (no tags, a short name), and neither does another format, size, scanner's name, spelling or way to write the title.
+"why" is one short sentence for the person who reads your answer, always in English, even when the names and titles are French (quote a title as it is written)."""
+SCHEMA = {"type": "object", "properties": {"answer": {"type": "string", "enum": ["same", "different"]}, "why": {"type": "string", "description": "one short sentence, in English"}},
           "required": ["answer", "why"], "additionalProperties": False}
 
 
@@ -100,8 +99,7 @@ class Group:
         return hashlib.sha1(json.dumps(["pictures", self.best["id"], self.title, files]).encode()).hexdigest()
 
     def content(self) -> str:
-        """The question: names (with their folder) and facts, no whole path. Not the pages: over 10% apart is left to you before (``mine``), and shown a gap of
-        two or three the model was "unsure" of real copies."""
+        """The question: names (with their folder) and facts, no whole path. Not the pages: they were compared before (``mine``)."""
         lines = [f"The album: {self.title}"]
         for row in (self.best, *self.others):
             says = ", ".join(f"{key} {str((row.get('embedded') or {})[key])[:120]}" for key in dupes.SAYS if (row.get("embedded") or {}).get(key))
@@ -151,7 +149,7 @@ def _asked_how() -> str:
 
 
 def _is_answered(entry: Optional[dict], group: Group, model: Optional[ai.Model]) -> bool:
-    """A yes stays good when the prompt is improved; what the model was not sure of is worth asking again with the new words."""
+    """A yes stays good when the prompt is improved; what the model left for you is worth asking again with the new words."""
     return entry is not None and entry["state"] == group.state and (
         entry["by"] != "model" or model is None or (entry["with"] == _asked_with(model) and (entry["answer"] == SAME or entry.get("prompt") == _asked_how())))
 
@@ -163,13 +161,13 @@ def to_ask(found: list[Group], kept: Kept, model: Optional[ai.Model], again: boo
 
 def left_for_you(found: list[Group], kept: Kept, model: Optional[ai.Model]) -> dict[str, int]:
     """How many groups wait for a person and not for the model, by reason."""
-    count = {"page counts over 10% apart": 0, "different covers": 0, "the AI is not sure": 0, "not all can go to the trash": 0}
+    count = {"page counts over 10% apart": 0, "different covers": 0, "the names or tags disagree": 0, "not all can go to the trash": 0}
     for group in found:
         entry = kept.all.get(group.key)
         if group.mine:
             count["page counts over 10% apart" if group.far else "not all can go to the trash"] += 1
         elif entry and entry["answer"] == LEFT and _is_answered(entry, group, model):
-            count["the AI is not sure" if entry["by"] == "model" else "different covers"] += 1
+            count["the names or tags disagree" if entry["by"] == "model" else "different covers"] += 1
     return {why: number for why, number in count.items() if number}
 
 
@@ -187,7 +185,7 @@ def ask(library, settings, model: ai.Model, group: Group) -> dict[str, Any]:
     reply = model.ask(PROMPT, SCHEMA, group.content())
     said = reply["answer"] or {}
     why = str(said.get("why") or reply["why"] or "")[:300]
-    return {**entry, "by": "model", "prompt": _asked_how(), "answer": SAME if said.get("answer") == "same" else LEFT, "why": why or "the AI is not sure"}
+    return {**entry, "by": "model", "prompt": _asked_how(), "answer": SAME if said.get("answer") == "same" else LEFT, "why": why or "the AI gave no clear answer"}
 
 
 def ready(found: list[Group], kept: Kept) -> list[tuple[Group, dict[str, Any]]]:

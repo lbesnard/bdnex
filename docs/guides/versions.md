@@ -87,15 +87,15 @@ AI is told). It uses the AI you set on the [AI page](checking-matches.md): nothi
 
 1. bdnex applies its rules: the files are on one album, their covers are alike (it compares the first pages itself), their page counts are within 10%, and the best score is kept, so a good copy replaces a
    damaged one. **Different covers may be a wrong match: such a group is left for you**, and so is one with a file that is not on the disk, or that must not go to the trash.
-2. The AI is asked, for the others, whether the names and the tags speak of one book (a *noir et blanc*, another volume, half of a book do not). It answers yes, no
-   or unsure, and only a yes is taken. Copies with the very same bytes are not asked about. No picture is sent.
+2. For the others, the AI looks for what contradicts that in the names and the tags: another volume, title, edition or language, or half of a book. A group where it finds something is
+   left for you. Missing tags or a short name contradict nothing. Copies with the very same bytes are not asked about. No picture is sent.
 3. You get the list: what is kept, what goes to the trash and why. Untick what you do not want, and confirm. **Nothing moves before that.**
 
 The covers are compared as pictures for every group, which takes a second or two for each: two volumes drawn on one layout can have nearly the same fingerprint. Two editions of a
 book, or a much darker scan, may then look different, and come to you.
 
 The answers are kept in `<library>.ai-duplicates.jsonl`: you can close the list and come back, and no group is paid for twice. An answer is dropped when one of its files
-changed, and a group the AI was not sure of is asked about again when an update of bdnex changes what it is told. The page says how many groups are left for you, and why. In a terminal:
+changed, and a group the AI left for you is asked about again when an update of bdnex changes what it is told. The page says how many groups are left for you, and why. In a terminal:
 
 ```bash
 bdnex duplicates --ai -n          # how many groups, and about what it costs; nothing is sent

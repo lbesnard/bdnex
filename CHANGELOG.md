@@ -33,9 +33,10 @@ One interface: the web page. The command line stays the core, and the page runs 
 - **Duplicates: a few more pages no longer win over a much better scan.** The number of pages is worth 5 points of 100 (it was 15, and 3 pages fewer put a file out), the size 25 (it was 15).
   More than 10% apart, the group is left for you, and the AI is not asked. A scan whose name says `UpScale` no longer counts as sharper for its enlarged pictures.
 - **Duplicates, "✨ Resolve with AI…": the reasons are in English.** Half of them came in French. The answers you already have keep their words, and are not paid for again.
-- **Duplicates, "✨ Resolve with AI…": a few pages more or fewer no longer make the AI unsure.** It does not see the page counts any more: bdnex checks them before (over 10% apart is left for you).
-  The groups it was not sure of are asked about again when what it is told changes, as here: press the button again. A yes is never paid for twice.
-- **Duplicates: the page says why groups are left for you** (page counts over 10% apart, different covers, the AI is not sure), beside the AI button.
+- **Duplicates, "✨ Resolve with AI…": the AI looks for what contradicts, it does not confirm.** bdnex has the evidence (one album, the same cover, page counts within 10%), and the AI doubted real copies
+  because a file had no tags or a few pages fewer. It now leaves a group for you only when a name or a tag says another volume, title, edition or language. It does not see the page counts any more.
+  The groups it left for you are asked about again when what it is told changes, as here: press the button again. A yes is never paid for twice.
+- **Duplicates: the page says why groups are left for you** (page counts over 10% apart, different covers, the names or tags disagree), beside the AI button.
 - **Duplicates: an enlarged scan (`UpScale`) no longer wins by a point or two**, as for being a CBZ: the scan that is not enlarged is kept when it is within 5 points.
 - **Duplicates, "✨ Resolve with AI…": the covers are always compared as pictures.** Close fingerprints used to be enough, and two volumes drawn on one layout can have those. The answers kept
   from before are asked again.

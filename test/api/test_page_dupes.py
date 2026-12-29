@@ -215,13 +215,13 @@ def test_the_ai_button_asks_first_with_the_price_and_starts_the_task(ai_twins, s
 def test_the_page_says_how_many_groups_are_left_for_you_and_why(ai_twins, show):  # noqa: F811
     from bdnex.library import Library, dupes_ai
 
-    with Library.for_settings(ai_twins) as lib:  # one it was not sure of (with the words it is told now), and one answered in other words, to ask about again
+    with Library.for_settings(ai_twins) as lib:  # one it left (with the words it is told now), and one answered in other words, to ask about again
         for group, prompt in zip(dupes_ai.groups(lib, ai_twins), (dupes_ai._asked_how(), "older")):
             dupes_ai.Kept(ai_twins).add({"key": group.key, "state": group.state, "by": "model", "with": ["openai", "gpt-6-luna", ""], "prompt": prompt, "answer": "left", "why": "?"})
     page = show("#/dupes")
     page.wait(f"{AI} && /to ask about/.test({AI}.textContent)")
     text = page.run(f"return {AI}.textContent;")
-    assert "1 group(s) to ask about" in text and "1 other(s) are for you to decide: 1 the AI is not sure." in text
+    assert "1 group(s) to ask about" in text and "1 other(s) are for you to decide: 1 the names or tags disagree." in text
     assert page.errors == []
 
 

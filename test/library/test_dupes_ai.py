@@ -185,7 +185,7 @@ def test_no_group_is_paid_for_twice_unless_asked_or_with_other_hints(env):
     assert len(model.asked) == 3
 
 
-def test_better_words_ask_again_about_what_it_was_not_sure_of_only(env, monkeypatch):
+def test_better_words_ask_again_about_what_it_left_only(env, monkeypatch):
     env.add("a.cbz"), env.add("b.cbz", extra=9), env.add("c.cbz", album=2, cover=2), env.add("d.cbz", album=2, cover=2, extra=9)
     model = Fake("same")
     env.run(model)
@@ -204,10 +204,10 @@ def test_better_words_ask_again_about_what_it_was_not_sure_of_only(env, monkeypa
 
 
 def test_why_the_groups_are_left_for_you(env):
-    env.add("a.cbz"), env.add("b.cbz", extra=9)  # not sure
+    env.add("a.cbz"), env.add("b.cbz", extra=9)  # the names
     env.add("c.cbz", album=2, cover=2), env.add("d.cbz", album=2, cover=3)  # covers
     env.add("e.cbz", album=3, cover=4, pages=3), env.add("f.cbz", album=3, cover=4, pages=5)  # pages
-    model = Fake("unsure")
+    model = Fake("different")
 
     def why():
         with Library.for_settings(env.settings, readonly=True) as library:
@@ -215,7 +215,7 @@ def test_why_the_groups_are_left_for_you(env):
 
     assert why() == {"page counts over 10% apart": 1}
     env.run(model)
-    assert why() == {"page counts over 10% apart": 1, "different covers": 1, "the AI is not sure": 1}
+    assert why() == {"page counts over 10% apart": 1, "different covers": 1, "the names or tags disagree": 1}
 
 
 def test_it_stops_at_the_limit_and_an_error_keeps_what_was_answered(env, capsys):
@@ -270,7 +270,7 @@ def test_the_price_counts_only_what_is_asked(env):
 
 
 def test_the_model_is_not_shown_the_page_counts(env):
-    """The rule on pages is bdnex's; shown a small gap, the model was "unsure" of real copies."""
+    """The rule on pages is bdnex's; shown a small gap, the model doubted real copies."""
     env.add("a.cbz"), env.add("b.cbz", extra=9)
     with Library.for_settings(env.settings) as library:
         library.conn.execute("UPDATE files SET page_count = 54 WHERE id = 1")
@@ -278,6 +278,12 @@ def test_the_model_is_not_shown_the_page_counts(env):
         [group] = dupes_ai.groups(library, env.settings)
         assert group.mine == "" and "a.cbz" in group.content() and "b.cbz" in group.content()
         assert "page" not in group.content() and "54" not in group.content()
+
+
+def test_it_is_asked_what_contradicts_and_not_to_confirm():
+    """Asked to be sure from the names, it left real copies as "unsure" because one of the files had no tags. There is no such answer any more."""
+    assert "look for what contradicts" in dupes_ai.PROMPT and "What is missing contradicts nothing" in dupes_ai.PROMPT
+    assert dupes_ai.SCHEMA["properties"]["answer"]["enum"] == ["same", "different"]
 
 
 def test_the_reason_is_asked_for_in_english():
