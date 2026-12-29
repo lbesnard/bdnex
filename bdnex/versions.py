@@ -5,8 +5,9 @@ the main file; the others are *spare versions* (placed in ``duplicates.versions_
 file for an album turns up, :func:`compare` lays the two side by side and says what they share, so the
 user can choose with the facts in front of them.
 
-Which one is suggested is a **score out of 100** (:func:`scores`, the one place that weighs files). A file that is gone, damaged or more than
-10% shorter than the others is out, whatever its other merits (and a person looks: :func:`pages_apart`), and so is a PDF that is not clearly bigger than the CBZ or CBR beside it. The rest get points for sharpness, format, size and pages, each measured against the
+Which one is suggested is a **score out of 100** (:func:`scores`, the one place that weighs files). A file that is gone or damaged is
+out, whatever its other merits, and so is a PDF that is not clearly bigger than the CBZ or CBR beside it. A best file that is over 10% shorter than another one is for a person to
+look at (:func:`lacks_pages`). The rest get points for sharpness, format, size and pages, each measured against the
 best file of the group, so a score means something only beside the others of its group.
 """
 
@@ -89,10 +90,10 @@ class Score:
     parts: dict[str, float] = field(default_factory=dict)  # points per name of WEIGHTS; one that is not known for every file is left out for all
 
 
-def pages_apart(pages: Optional[int], others: Optional[int]) -> bool:
-    """Whether two page counts are more than 10% apart. Up to there it is a cover, blank pages or a scanner's own page, and says nothing of which scan is
-    better; beyond, it may be a book with a hole in it or one whose double pages were cut in two, which only a person can tell."""
-    return bool(pages and others) and abs(pages - others) * 10 > max(pages, others)
+def lacks_pages(pages: Optional[int], others: Optional[int]) -> bool:
+    """Whether the first page count is over 10% under the second. Up to there it is a cover, blank pages or a scanner's own page. Beyond, a file worth keeping for its
+    score may have a hole in it, which only a person can tell; one that has the best score *and* more pages loses nothing."""
+    return bool(pages and others) and (others - pages) * 10 > others
 
 
 def _format_points(fmt: str, prefer: list[str]) -> int:
@@ -122,7 +123,6 @@ def scores(files: list[FileFacts], prefer: list[str]) -> list[Score]:
     leave({i: "not on the disk" for i in running if files[i].missing})
     leave({i: "damaged" for i in running if files[i].corrupted})
     most = max((files[i].pages or 0 for i in running), default=0)
-    leave({i: f"only {files[i].pages} of {most} pages" for i in running if pages_apart(files[i].pages, most)})
 
     before_pdf = prefer[:prefer.index("pdf")] if "pdf" in prefer else prefer
     rivals = [files[i] for i in running if files[i].format in before_pdf]
@@ -173,12 +173,13 @@ def best_of(files: list[FileFacts], prefer: list[str]) -> tuple[int, str, list[S
 
 def _why(better: FileFacts, worse: FileFacts, mine: Score, theirs: Score, worse_is: str) -> str:
     """Why ``better`` beats ``worse`` (``worse_is`` says which one that is: "existing", "new" or "other"): what gained it the most points, first."""
+    much_fuller = f"; {better.pages} pages against {worse.pages}" if lacks_pages(worse.pages, better.pages) else ""
     if theirs.total is None:
         if worse.missing and not better.missing:
             return f"the {worse_is} file is not on the disk"
         if worse.corrupted and not better.corrupted:
             return f"the {worse_is} file is damaged"
-        return f"{better.pages} pages against {worse.pages}" if theirs.out.startswith("only ") else f"the {worse_is} file is {theirs.out}"
+        return f"the {worse_is} file is {theirs.out}" + much_fuller
     if better.md5 and better.md5 == worse.md5 and mine.total == theirs.total:
         return "the same bytes: nothing tells them apart"
     said = {"sharpness": lambda: f"sharper: {quality_text(better)} against {quality_text(worse)}",
@@ -186,11 +187,12 @@ def _why(better: FileFacts, worse: FileFacts, mine: Score, theirs: Score, worse_
             "size": lambda: f"larger: {human_size(better.size)} against {human_size(worse.size)}",
             "pages": lambda: f"{better.pages} pages against {worse.pages}"}
     gains = sorted(((mine.parts[name] - theirs.parts[name], name) for name in mine.parts), reverse=True)
-    reasons = [said[name]() for gain, name in gains if gain >= 1][:2]
+    reasons = [said[name]() for gain, name in gains if gain >= 1 and not (name == "pages" and much_fuller)][:2]
     if mine.total == theirs.total:
         text = "nothing tells them apart" if mine.parts == theirs.parts else f"as good as each other ({mine.total} points each)"
     else:
         text = f"{mine.total} points against {theirs.total}" + (f": {', '.join(reasons)}" if reasons else "")
+    text += much_fuller
     if worse.enlarged and not better.enlarged:
         text += f"; the {worse_is} file is an enlarged scan (its name says so)"
     if "sharpness" not in mine.parts:
@@ -225,7 +227,11 @@ def compare(existing: list[FileFacts], new: FileFacts, prefer: list[str]) -> Com
     at = max(range(len(existing)), key=lambda i: _order(files[i], found[i]))
     best, best_score, new_score = existing[at], found[at], found[-1]
     kind = relation(best, new)
-    if _order(new, new_score)[:2] > _order(best, best_score)[:2]:
+    new_is_better = _order(new, new_score)[:2] > _order(best, best_score)[:2]
+    better, worse = (new, best) if new_is_better else (best, new)
+    if lacks_pages(better.pages, worse.pages) and not (worse.corrupted or worse.missing):  # (nothing is replaced on a doubt)
+        return Comparison(new, existing, kind, KEEP_EXISTING, f"the {'new' if new_is_better else 'existing'} file has the better score and fewer pages ({better.pages} against {worse.pages}): look at both")
+    if new_is_better:
         return Comparison(new, existing, kind, KEEP_NEW, _why(new, best, new_score, best_score, "existing"))
     return Comparison(new, existing, kind, KEEP_EXISTING, _why(best, new, best_score, new_score, "new"))
 

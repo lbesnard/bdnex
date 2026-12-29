@@ -31,12 +31,14 @@ One interface: the web page. The command line stays the core, and the page runs 
   rename or trip to the trash loses it (**library schema v30: back up the database first**; the upgrade is a few seconds, keeps a copy, and an older bdnex refuses the upgraded library). One you have not confirmed is therefore no longer left out of *Match again* and of the AI, as an album you chose is.
 - **Library: a Size filter.** Tick ranges (under 25 MB, 25 to 50 MB...) or type your own minimum, maximum or both.
 - **Duplicates: a few more pages no longer win over a much better scan.** The number of pages is worth 5 points of 100 (it was 15, and 3 pages fewer put a file out), the size 25 (it was 15).
-  More than 10% apart, the group is left for you, and the AI is not asked. A scan whose name says `UpScale` no longer counts as sharper for its enlarged pictures.
+  A scan whose name says `UpScale` no longer counts as sharper for its enlarged pictures.
 - **Duplicates, "✨ Resolve with AI…": the reasons are in English.** Half of them came in French. The answers you already have keep their words, and are not paid for again.
-- **Duplicates, "✨ Resolve with AI…": the AI looks for what contradicts, it does not confirm.** bdnex has the evidence (one album, the same cover, page counts within 10%), and the AI doubted real copies
+- **Duplicates, "✨ Resolve with AI…": the AI looks for what contradicts, it does not confirm.** bdnex has the evidence (one album, the same cover), and the AI doubted real copies
   because a file had no tags or a few pages fewer. It now leaves a group for you only when a name or a tag says another volume, title, edition or language. It does not see the page counts any more.
   The groups it left for you are asked about again when what it is told changes, as here: press the button again. A yes is never paid for twice.
-- **Duplicates: the page says why groups are left for you** (page counts over 10% apart, different covers, the names or tags disagree), beside the AI button.
+- **Duplicates: a file with the best score and more pages is the one to keep**, however many more. A group is left for you only when the best file has over 10% fewer pages than another one. A file with
+  fewer pages is weighed as any other: it used to be out, so a poor scan could win for its pages. At an import, a file with many fewer pages is never the one suggested in place of yours.
+- **Duplicates: the page says why groups are left for you** (another file has over 10% more pages, different covers, the names or tags disagree), beside the AI button.
 - **Duplicates: an enlarged scan (`UpScale`) no longer wins by a point or two**, as for being a CBZ: the scan that is not enlarged is kept when it is within 5 points.
 - **Duplicates, "✨ Resolve with AI…": the covers are always compared as pictures.** Close fingerprints used to be enough, and two volumes drawn on one layout can have those. The answers kept
   from before are asked again.

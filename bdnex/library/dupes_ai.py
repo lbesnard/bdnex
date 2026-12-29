@@ -27,13 +27,13 @@ logger = logging.getLogger(__name__)
 SAME, LEFT = "same", "left"  # what is kept of a group: can be settled, or is yours
 RULES = (  # what bdnex does by itself, shown beside the prompt
     "Only files linked to the same album, with the same cover (bdnex compares the pictures of the first pages). Different covers may be a wrong match: left for you.",
-    "The best score is kept: sharpness, size, format, and a little the pages. More than 10% more or fewer pages: left for you. A CBZ or CBR is preferred to a PDF, unless the PDF is at least 20% bigger.",
+    "The best score is kept: sharpness, size, format, and a little the pages. When another file has over 10% more pages than the best one: left for you. A CBZ or CBR is preferred to a PDF, unless the PDF is at least 20% bigger.",
     "A damaged file is never the one kept when there is a good copy.",
     "The AI looks for what contradicts that in the names and the tags (another volume, title, edition or language): then the group is left for you.",
     "Nothing goes to the trash before you confirm the list, and the Trash page restores it.",
 )
 PROMPT = """You help to tidy a library of French comics (bandes dessinées). You are given files that bdnex found to be copies of one book: they are linked to the same album of \
-Bédéthèque, the pictures of their covers agree and so do their numbers of pages. Your part is to look for what contradicts that, in their names and in what their own tags say.
+Bédéthèque and the pictures of their covers agree. bdnex compares their numbers of pages itself. Your part is to look for what contradicts that, in their names and in what their own tags say.
 "different": something says, or may well say, another series, another volume, another title, another edition (noir et blanc, édition spéciale, intégrale), another language, or only a \
 part of the book. Quote it in "why".
 "same": nothing does. What is missing contradicts nothing (no tags, a short name), and neither does another format, size, scanner's name, spelling or way to write the title.
@@ -78,10 +78,10 @@ class Group:
         album = dupes.album_json(library, self.best.get("album_id"), {})
         self.title = dupes.album_label(album) if album else os.path.basename(self.best["path"])
         self.same_bytes = bool(self.best.get("md5")) and all(row.get("md5") == self.best["md5"] for row in rows)
-        self.far = dupes.pages_far_apart(rows, self.best)
+        self.fuller = dupes.fuller_than(rows, self.best)
         self.mine = ("the files are not on one album" if album is None or len({row.get("album_id") for row in rows}) > 1
                      else "a file is not on the disk" if not all(os.path.exists(row["path"]) for row in rows)
-                     else self.far if self.far
+                     else self.fuller if self.fuller
                      else "not every copy may go to the trash (another edition, a source that is only copied from, or no good copy)" if set(self.answers.values()) != {"keep", "trash"}
                      else "")
 
@@ -161,11 +161,11 @@ def to_ask(found: list[Group], kept: Kept, model: Optional[ai.Model], again: boo
 
 def left_for_you(found: list[Group], kept: Kept, model: Optional[ai.Model]) -> dict[str, int]:
     """How many groups wait for a person and not for the model, by reason."""
-    count = {"page counts over 10% apart": 0, "different covers": 0, "the names or tags disagree": 0, "not all can go to the trash": 0}
+    count = {"another file has over 10% more pages": 0, "different covers": 0, "the names or tags disagree": 0, "not all can go to the trash": 0}
     for group in found:
         entry = kept.all.get(group.key)
         if group.mine:
-            count["page counts over 10% apart" if group.far else "not all can go to the trash"] += 1
+            count["another file has over 10% more pages" if group.fuller else "not all can go to the trash"] += 1
         elif entry and entry["answer"] == LEFT and _is_answered(entry, group, model):
             count["the names or tags disagree" if entry["by"] == "model" else "different covers"] += 1
     return {why: number for why, number in count.items() if number}

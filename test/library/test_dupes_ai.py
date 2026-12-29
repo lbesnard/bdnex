@@ -156,7 +156,9 @@ def test_what_the_rules_leave_to_you(env):
         mine = lambda *rows: dupes_ai.Group(library, env.settings, "k", list(rows)).mine  # noqa: E731
         assert mine(row[one], row[two]) == ""
         assert "not on one album" in mine(row[one], {**row[two], "album_id": env.albums[1]}) and "not on one album" in mine(*({**r, "album_id": None} for r in row.values()))
-        assert "more than 10% apart (3, 2)" in mine(row[one], {**row[two], "page_count": 2}) and mine(*({**r, "page_count": n} for r, n in zip(row.values(), (54, 49)))) == ""
+        low, high = {**row[one], "dpi": 100}, {**row[two], "dpi": 300}
+        assert "over 10% more pages (3 against 2)" in mine(low, {**high, "page_count": 2}) and mine({**low, "page_count": 2}, high) == ""  # (only when the best one has fewer)
+        assert mine({**low, "page_count": 54}, {**high, "page_count": 49}) == ""
         assert "not on the disk" in mine(row[one], {**row[two], "path": "/gone.cbz"})
         assert "not every copy" in mine({**row[one], "corrupted": 1}, {**row[two], "corrupted": 1})
 
@@ -206,16 +208,17 @@ def test_better_words_ask_again_about_what_it_left_only(env, monkeypatch):
 def test_why_the_groups_are_left_for_you(env):
     env.add("a.cbz"), env.add("b.cbz", extra=9)  # the names
     env.add("c.cbz", album=2, cover=2), env.add("d.cbz", album=2, cover=3)  # covers
-    env.add("e.cbz", album=3, cover=4, pages=3), env.add("f.cbz", album=3, cover=4, pages=5)  # pages
+    sharp, full = env.add("e.cbz", album=3, cover=4, pages=3), env.add("f.cbz", album=3, cover=4, pages=5)  # pages
+    env.change(sharp, dpi=300), env.change(full, dpi=50)
     model = Fake("different")
 
     def why():
         with Library.for_settings(env.settings, readonly=True) as library:
             return dupes_ai.left_for_you(dupes_ai.groups(library, env.settings), dupes_ai.Kept(env.settings), model)
 
-    assert why() == {"page counts over 10% apart": 1}
+    assert why() == {"another file has over 10% more pages": 1}
     env.run(model)
-    assert why() == {"page counts over 10% apart": 1, "different covers": 1, "the names or tags disagree": 1}
+    assert why() == {"another file has over 10% more pages": 1, "different covers": 1, "the names or tags disagree": 1}
 
 
 def test_it_stops_at_the_limit_and_an_error_keeps_what_was_answered(env, capsys):
