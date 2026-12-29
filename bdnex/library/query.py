@@ -417,4 +417,24 @@ def run_query(conn, terms: list[str], files_mode: bool = False, light: bool = Fa
     return [dict(row) for row in conn.execute(sql, params)]
 
 
-__all__ = ["QueryError", "compile_query", "run_query", "fold", "register_functions", "ALL_FIELDS", "split_query"]
+# what the library forgets of a file when it goes to the trash: a search there says so, rather than find nothing
+NOT_IN_TRASH = {*FILE_NUMERIC_FIELDS, *FILE_BOOL_FIELDS, "embedded", "edition", "files", "colour", "color"} - {"size", "tagged"}
+
+
+def trash_ids(conn, terms: list[str]) -> list[int]:
+    """The trash entries that match a query, in the order they were trashed (or the query's own sort): the same language, read on the trashed files. The album is the
+    one the file had; a file that never had one is found by its own name."""
+    groups, sort = split_query(terms)
+    for name in [_split(term)[1] for group in groups for term in group] + [SORT_TERM.match(term).group(1) for term in sort]:
+        if name in NOT_IN_TRASH:
+            raise QueryError(f"`{name}:` is not kept for a file in the trash")
+    compiled = compile_query(terms, files_mode=True)
+    # the trash takes the place of `files`: its own columns, and nothing for the others (no `id` either: it would be another file's)
+    kept = {row[1] for row in conn.execute("PRAGMA table_info(trash)")} - {"id"}
+    columns = ", ".join(f"t.{name}" if name in kept else f"NULL AS {name}" for name in [row[1] for row in conn.execute("PRAGMA table_info(files)")])
+    sql = (f"SELECT f.trash_id FROM (SELECT t.id AS trash_id, {columns} FROM trash t) f LEFT JOIN albums a ON a.id = f.album_id {FROM_JOINS} "
+           f"WHERE {compiled.where} ORDER BY {order_by(sort) + ', ' if sort else ''}f.trash_id")
+    return [row[0] for row in conn.execute(sql, compiled.params)]
+
+
+__all__ = ["QueryError", "trash_ids", "compile_query", "run_query", "fold", "register_functions", "ALL_FIELDS", "split_query"]

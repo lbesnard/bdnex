@@ -157,6 +157,10 @@ For a file that was converted or repaired, the Trash page (column *Size now*) an
 arrow and a percentage: ▲ in red when the conversion took a quarter more room or more (a PDF whose pages had to be drawn can), ▲ in orange for a few percent,
 ▼ in green when it is smaller, ≈ when it is about the same. It is the quick way to see that a conversion blew up before you empty the trash.
 
+**Search the trash** with the box above the list. It takes the same words as the Library: a word of the file's name, the title, the series or an author, or `series:nains year:2010..2015`,
+`path:inbox`, `format:pdf`. The album is the one the file had; a file that never had one is found by its name (`tagged:false` lists those). What the library forgets of a trashed file, as its
+colour or its edition, cannot be searched, and the page says so. The box of the header then ticks only what the search found.
+
 On the page, click a column header to sort by it (again to turn it round, a third time for the order of trashing); *Size now* sorts by the percentage, so the
 conversions that grew the most come last (or first, turned round). Ctrl/Cmd-click a row to tick it and Shift-click to tick everything from the last tick to it.
 
