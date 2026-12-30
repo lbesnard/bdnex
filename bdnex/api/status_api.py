@@ -104,7 +104,7 @@ def router(ctx: Context) -> APIRouter:
             "album_list": int(lib.get_meta("sitemap_albums") or 0),  # albums in the downloaded list (`init`): 0 = not downloaded yet; read every time, a download does not change the library
             "bootstrap": (settings.library_path.parent / "bootstrap.tar.gz").is_file(),  # a file from `bdnex export`, waiting to be used: the setup offers it
             "sources": [{"name": src.alias, "path": src.folder, "mode": src.mode} for src in settings.import_.sources],
-            "allow_changes": ctx.may(request), "access": request.state.access, "busy": jobs.busy(None), "queued": jobs.queued(None), "running": [{"id": j.id, "label": j.label, "started": j.started, "last": next((ln.strip() for ln in reversed(j.lines) if ln.strip()), ""), "progress": progress_of(j), "asking": bool(j.question)} for j in jobs.jobs.values() if j.status == "running"][:3], "waiting": jobs.waiting(), "login_required": bool(password) and not request.state.who.startswith("key "), "build": build,
+            "allow_changes": ctx.may(request, "library:write"), "rights": sorted(request.state.rights), "changes_on": ctx.allow_changes, "busy": jobs.busy(None), "queued": jobs.queued(None), "running": [{"id": j.id, "label": j.label, "started": j.started, "last": next((ln.strip() for ln in reversed(j.lines) if ln.strip()), ""), "progress": progress_of(j), "asking": bool(j.question)} for j in jobs.jobs.values() if j.status == "running"][:3], "waiting": jobs.waiting(), "login_required": bool(password) and not request.state.who.startswith("key "), "build": build,
             "watch": {"enabled": settings.watch.enabled, "every": settings.watch.interval, "last": watcher.last_job,
                       "sources": len(settings.import_.sources)},
         }
@@ -164,7 +164,7 @@ def router(ctx: Context) -> APIRouter:
                 "sources": [src.model_dump() for src in settings.import_.sources],
                 "write": settings.write.model_dump(), "api": {"host": settings.api.host, "port": settings.api.port,
                                                               "token_required": bool(token), "login_required": bool(password),
-                                                              "allow_changes": ctx.may(request), "access": request.state.access}}
+                                                              "allow_changes": ctx.may(request, "library:write"), "rights": sorted(request.state.rights)}}
 
     @router.get("/api/check/groups", dependencies=guarded, summary="The groups of checks the Health page runs one at a time")
     def check_groups():

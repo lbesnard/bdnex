@@ -152,7 +152,7 @@ def router(ctx: Context) -> APIRouter:
         p = settings.paths
         return {"series": p.series, "oneshot": p.oneshot, "rules": [{"match": list(r.match), "template": r.template} for r in p.rules],
                 "missing_field": p.missing_field, "placeholder": p.placeholder, "variables": list(tpl.FIELD_NAMES), "functions": list(tpl.FUNCTIONS),
-                "allow_changes": ctx.may(request, "full"), "collection": str(settings.collection_path or "")}
+                "allow_changes": ctx.may(request, "settings:write"), "collection": str(settings.collection_path or "")}
 
     @router.post("/api/paths/preview", dependencies=guarded,
               summary="Check templates and rules and show where every file of the library would go with them (offline: nothing is written or moved)")
@@ -171,7 +171,7 @@ def router(ctx: Context) -> APIRouter:
     @router.post("/api/paths", dependencies=guarded,
               summary="**Change:** save the templates and rules into your configuration file (checked first; no file is moved: `bdnex move` does that)")
     def paths_save(body: PathsBody, request: Request):
-        can_change(request, "full")
+        can_change(request)
         if jobs.busy():
             raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
         errors = problems_of(body)

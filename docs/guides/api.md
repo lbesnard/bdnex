@@ -96,14 +96,20 @@ To run it in a container, see [Docker](docker.md).
 ## API keys
 
 A script, a reading app or a reverse proxy does not need your password: give it a key of its own, made on the **Settings** page (*API keys*), with a name,
-what it may do and, if you like, an end (30 days, 90 days, a year). The key is shown **once**, when it is made. **Revoke** stops one key at once and
-leaves the others alone.
+the boxes of what it may do and, if you like, an end (30 days, 90 days, a year). The key is shown **once**, when it is made. **Revoke** stops one key at once
+and leaves the others alone. *Reading app*, *Read only* and *Everything* tick the boxes for you.
 
-| the key may | what that is |
-| --- | --- |
-| `read` | look, search, read and download, the reading catalogue (`/opds`), and previews. Changes nothing |
-| `change` | also edit the library and run the tasks (import, write, move...). What it removes goes to the trash |
-| `full` | what a login can do: also the settings, the path templates, the API keys, and what cannot be taken back (deleting from the trash for good, erasing converted originals, restoring or resetting the library) |
+| area | read | write |
+| --- | --- | --- |
+| **Reading apps (OPDS)** | `opds:read`: the catalogue at `/opds`, its covers, pages and downloads, and nothing else | |
+| **Library** | `library:read`: albums, files, series, people, wishlist, duplicates, review, trash, history | `library:write`: edit, link, confirm, move files to the trash, undo |
+| **Tasks and imports** | `tasks:read`: the tasks and their output, previews, the import folders, the backups there are | `tasks:write`: run them (import, write, move, convert, back up...) |
+| **Settings** | `settings:read`: the options and path templates (never a password or a key) | `settings:write`: change them |
+| **What cannot be undone** | | `delete:write`, beside the write box of the library or the tasks: delete from the trash for good, erase converted originals, restore or reset the library |
+| **API keys** | | `keys:write`: see, make and revoke keys; it makes none that may do more than itself |
+
+Writing brings reading of the same area. The web page needs *Library: read* at least; with fewer boxes, what the key may not see says so. A task run with
+`tasks:write` may change the library (an import does), whatever the library's boxes say.
 
 It is sent as `Authorization: Bearer bdnex_...`, or as the password of an app that only knows a user name and a password (any user name):
 
@@ -111,7 +117,7 @@ It is sent as `Authorization: Bearer bdnex_...`, or as the password of an app th
 curl -H "Authorization: Bearer bdnex_..." http://192.168.1.20:8765/api/stats
 ```
 
-- A key never opens more than the server does: without `api.allow_changes`, every key only reads. A change still needs the `X-Requested-With: bdnex` header.
+- A key never opens more than the server does: without `api.allow_changes`, no key writes. A change still needs the `X-Requested-With: bdnex` header.
 - Keys come beside a login, not instead of one: the server still needs `api.password` or `api.token` to be reached from the network, and with neither it lets
   everybody in, so it makes no key.
 - The history (`/api/history`) names the key that made a change.
@@ -225,8 +231,8 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | `GET /api/files/{file_id}/suggestion/cover`, `POST /api/files/{file_id}/suggestion/dismiss` | the cover of the album the AI suggests for a file it linked to nothing (`suggestion` in `GET /api/browse/file/{file_id}`), fetched once and kept; and **change:** forget the suggestion. To accept it, link the file with `POST /api/browse/link/apply` |
 | `GET /api/ai/export` | what the AI decided on each file and what you made of it since, as one file to download ([to improve its search](checking-matches.md#let-an-ai-do-the-first-look)): names of files and of albums, no path, no picture, no key |
 | `GET /api/backups` | the copies of the library file kept in `backups/` (`name`, `size`, `at`; newest first), the folder, `enabled`, `every_hours`, `keep_days` and `error` (the last try's, if it failed). The page's menu at the top right shows the last one; its *Back up the library now* is the `backup` task (`POST /api/jobs` with `{"command": "backup", "preview": false}`: it writes a file, so it needs `api.allow_changes` like the other tasks). *Restore this copy* is the `restore` task (`{"command": "restore", "backup": "<name>", "preview": false}`): the library as it is now is copied first, and it runs alone, after every other task |
-| `GET /api/keys` | the [API keys](#api-keys): `items` (`id`, `name`, `access`, `hint` the last 4 characters, `created`, `expires`, `used`, `expired`), never a key itself. Needs a login or a `full` key |
-| `POST /api/keys` | **change:** `{"name": "tablet", "access": "read", "days": 90}` (`access`: `read`, `change` or `full`; no `days`: no end) makes a key; `key` in the answer is the only time it is shown. 409 when the server has no login |
+| `GET /api/keys` | the [API keys](#api-keys): `items` (`id`, `name`, `rights`, `hint` the last 4 characters, `created`, `expires`, `used`, `expired`), never a key itself, and `areas`, the rights there are. Needs a login or `keys:write` |
+| `POST /api/keys` | **change:** `{"name": "tablet", "rights": ["opds:read"], "days": 90}` (no `days`: no end) makes a key; `key` in the answer is the only time it is shown. 409 when the server has no login |
 | `DELETE /api/keys/{id}` | **change:** revoke a key, at once |
 | `GET /api/settings`, `POST /api/settings` | every option with its kind, default and help (no token, password or fetcher address; `ai.api_key` can be set, and only `"set": true` is ever answered); **change (a preview is not):** `{"changes": {"write.pdf": "tag"}, "preview": true}`. The whole file is validated before it is written, the previous one is kept as `.bak`, comments stay, and the running server follows at once (except `api.*`: restart) |
 | `GET /api/files/{id}/editions` | the editions of the file's album (the original and its reprints), each with its facts and cover, the cover's score against the file's first page, the edition the cover clearly looks like (`suggestion`), the one chosen, and how many covers are not downloaded (`missing`) |

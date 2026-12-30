@@ -131,35 +131,65 @@ class Sessions:
                 self._save()
 
 
-# What a key may do, each level with those before it. A login (password or `api.token`) is always "full".
-ACCESS = {
-    "read": "Look, search, read and download. Changes nothing.",
-    "change": "Also edit the library and run tasks (import, write, move). What it removes goes to the trash.",
-    "full": "Everything a login can do: also the settings, the API keys, deleting for good, restoring and resetting the library.",
+# What an API key may do: one row of boxes on the Settings page per area, (title, what it covers, the boxes it has). A right is "area:read" or
+# "area:write"; writing brings reading. A login (password or `api.token`) has them all. Which route is in which area: `area_of`.
+AREAS = {
+    "opds": ("Reading apps (OPDS)", "The catalogue at /opds, its covers, pages and downloads. Enough for a tablet, and nothing else.", ("read",)),
+    "library": ("Library", "Albums, series, people, wishlist, duplicates, review and trash. Write: edit, link, confirm, move files to the trash.", ("read", "write")),
+    "tasks": ("Tasks and imports", "The tasks, their output and the import folders. Write: run them (import, write tags, move, convert, back up...).", ("read", "write")),
+    "settings": ("Settings", "The options and the path templates (never a password or a key). Write: change them.", ("read", "write")),
+    "delete": ("What cannot be undone", "Beside the write box of the library or of the tasks: delete from the trash for good, erase converted originals, restore or reset the library.", ("write",)),
+    "keys": ("API keys", "See, make and revoke keys. It can only make keys that may do no more than itself.", ("write",)),
 }
+RIGHTS = [f"{area}:{how}" for area, (_, _, boxes) in AREAS.items() for how in boxes]
+ANY = ("/", "/api/health", "/openapi.json", "/docs", "/redoc")  # the page itself, and what describes the API: any key
+WHERE = {  # the start of a route's address -> its area
+    "/opds": "opds", "/api/keys": "keys",
+    **dict.fromkeys(("/api/jobs", "/api/imports", "/api/backups"), "tasks"),
+    **dict.fromkeys(("/api/settings", "/api/paths", "/api/config"), "settings"),
+    **dict.fromkeys(("/api/ai", "/api/albumlist", "/api/albums", "/api/bdgest", "/api/browse", "/api/candidates", "/api/categories", "/api/check", "/api/collection", "/api/comicvine",
+                     "/api/dupes", "/api/duplicates", "/api/edit", "/api/favorites", "/api/fields", "/api/files", "/api/history", "/api/komga", "/api/marks", "/api/missing",
+                     "/api/overview", "/api/people", "/api/redo", "/api/review", "/api/series", "/api/stats", "/api/suggest", "/api/trash", "/api/undo", "/api/update",
+                     "/api/version-labels", "/api/wishlist"), "library"),
+}
+ALSO = {  # read with the right of another area too
+    **dict.fromkeys(("/api/albums/{album_id}/cover", "/api/files/{file_id}/cover", "/api/files/{file_id}/download"), "opds"),  # what the catalogue links to
+    **dict.fromkeys(("/api/jobs/{job_id}", "/api/jobs/{job_id}/events"), "library"),  # a change that waits behind a task is followed there
+}
+
+
+def area_of(route: str) -> Optional[str]:
+    """The area of a route (its address as declared: `/api/files/{file_id}`), ``None`` for one nobody listed: a key is then refused, never let in by default."""
+    return WHERE.get("/".join(route.split("/")[:2 if route.startswith("/opds") else 3]))
+
+
+def may_read(rights: frozenset, route: str) -> bool:
+    return route in ANY or any(f"{area}:{how}" in rights for area in (area_of(route), ALSO.get(route)) for how in ("read", "write"))
+
+
+def rights_of(asked: Any) -> list[str]:
+    """The boxes that were ticked, in order, with the reading that a writing brings. ``ValueError``: none, or one that does not exist."""
+    if not isinstance(asked, list) or not asked or not all(right in RIGHTS for right in asked):
+        raise ValueError(f"a key needs one right or more of: {', '.join(RIGHTS)}")
+    return [right for right in RIGHTS if right in asked or right.replace(":read", ":write") in asked]
+
+
 KEY_SHAPE = re.compile(r"bdnex_[A-Za-z0-9_-]{43}")
 USED_EVERY = 600  # seconds: "last used" is written at most this often (a page asks many things a minute)
 
 
-def covers(access: str, needed: str) -> bool:
-    levels = list(ACCESS)
-    return levels.index(access) >= levels.index(needed)
-
-
 class Keys:
-    """The API keys: random values made on the Settings page, each with a name, a level of :data:`ACCESS` and maybe an end. Only their hashes are kept."""
+    """The API keys: random values made on the Settings page, each with a name, some of :data:`RIGHTS` and maybe an end. Only their hashes are kept."""
 
     def __init__(self, path: Path, clock=time.time):
         self._path, self._clock = path, clock
         self._lock = threading.Lock()
-        self._keys: dict[str, dict[str, Any]] = {}  # hash -> id, name, access, hint, created, expires, used
+        self._keys: dict[str, dict[str, Any]] = {}  # hash -> id, name, rights, hint, created, expires, used
         self._written: dict[str, float] = {}        # hash -> the "last used" that is on the disk
         try:
             stored = json.loads(path.read_text(encoding="utf-8"))
             for digest, key in stored.items():
-                if key["access"] not in ACCESS:
-                    raise ValueError(f"unknown access {key['access']!r}")
-                self._keys[digest] = {name: key[name] for name in ("id", "name", "access", "hint", "created", "expires", "used")}
+                self._keys[digest] = {**{name: key[name] for name in ("id", "name", "hint", "created", "expires", "used")}, "rights": rights_of(key["rights"])}
         except FileNotFoundError:
             pass
         except (OSError, ValueError, AttributeError, KeyError, TypeError) as err:
@@ -174,20 +204,19 @@ class Keys:
         now = self._clock()
         return [{**key, "expired": key["expires"] is not None and key["expires"] <= now} for key in sorted(self._keys.values(), key=lambda k: -k["created"])]
 
-    def create(self, name: str, access: str, days: Optional[int] = None) -> tuple[str, dict[str, Any]]:
-        """``(the key, what is kept of it)``: the only time the key itself is known. Raises ``ValueError`` (a bad name or access), ``OSError`` (not saved: no key was made)."""
+    def create(self, name: str, rights: list[str], days: Optional[int] = None) -> tuple[str, dict[str, Any]]:
+        """``(the key, what is kept of it)``: the only time the key itself is known. Raises ``ValueError`` (a bad name or right), ``OSError`` (not saved: no key was made)."""
         name = " ".join(name.split())
         if not name or len(name) > 60 or not name.isprintable():
             raise ValueError("a key needs a name of 1 to 60 characters")
-        if access not in ACCESS:
-            raise ValueError(f"access is one of {', '.join(ACCESS)}")
+        rights = rights_of(rights)
         if days is not None and not 1 <= days <= 3650:
             raise ValueError("a key ends after 1 to 3650 days, or never")
         value, now = "bdnex_" + secrets.token_urlsafe(32), self._clock()
         with self._lock:
             if any(key["name"].casefold() == name.casefold() for key in self._keys.values()):
                 raise ValueError(f"there is already a key named {name}")
-            key = {"id": secrets.token_hex(6), "name": name, "access": access, "hint": value[-4:], "created": now,
+            key = {"id": secrets.token_hex(6), "name": name, "rights": rights, "hint": value[-4:], "created": now,
                    "expires": now + days * 86400 if days else None, "used": None}
             keys = {**self._keys, _digest(value): key}
             _keep(self._path, keys)

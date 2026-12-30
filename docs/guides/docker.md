@@ -211,7 +211,7 @@ middleware) and keep the page's own as a second lock.
 When the proxy already checks who you are, it can log in to bdnex for you: it adds an [API key](api.md#api-keys) to the requests it lets through, and the
 page opens with no second login. bdnex itself stays closed: somebody who reaches the container without the proxy still needs the login or a key.
 
-1. Keep a password (`BDNEX_PASSWORD`), log in once, and make a key on the **Settings** page: `full` to do everything from the page, `change` or `read` for less.
+1. Keep a password (`BDNEX_PASSWORD`), log in once, and make a key on the **Settings** page: *Everything* to do all from the page, or fewer boxes.
 2. Let the proxy send it, **after** its own check, and only on the bdnex site:
 
 ```

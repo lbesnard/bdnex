@@ -100,8 +100,8 @@ class Context:
                              headers=headers)
 
     def allowed(self, request: Request) -> None:
-        """Lets the request in, or raises. Notes on the request what it may do (`state.access`) and, for the history, who it is (`state.who`)."""
-        request.state.access, request.state.who = "full", self.username if self.password else "token" if self.token else "local"
+        """Lets the request in, or raises. Notes on the request what it may do (`state.rights`) and, for the history, who it is (`state.who`)."""
+        request.state.rights, request.state.who = frozenset(auth.RIGHTS), self.username if self.password else "token" if self.token else "local"
         if not self.token and not self.password:
             return
         who = self.client(request)
@@ -117,7 +117,9 @@ class Context:
             return
         key = self.keys.find(secret)  # before the cookie: what a key may not do, it may not do from a browser that is logged in either
         if key is not None:
-            request.state.access, request.state.who = key["access"], f"key {key['name']}"
+            request.state.rights, request.state.who = frozenset(key["rights"]), f"key {key['name']}"
+            if not auth.may_read(request.state.rights, request.scope["route"].path):
+                self.needs(request, f"{auth.area_of(request.scope['route'].path)}:read")
             return
         if self.password and self.sessions.valid(request.cookies.get(auth.COOKIE)):
             return
@@ -127,20 +129,22 @@ class Context:
             self.throttle.failed(who)
         raise self.refuse(request, bool(scheme))
 
-    def may(self, request: Request, needed: str = "change") -> bool:
-        """For what the page shows: would :meth:`can_change` let this (already allowed) request do it?"""
-        return self.allow_changes and auth.covers(request.state.access, needed)
+    def may(self, request: Request, right: str) -> bool:
+        """For what the page shows: would :meth:`can_change` let who asks do it?"""
+        return self.allow_changes and right in request.state.rights
 
-    def needs(self, request: Request, access: str) -> None:
-        """403 for an API key of a lower level."""
-        if not auth.covers(request.state.access, access):
-            raise HTTPException(403, f"this API key is `{request.state.access}`: this needs a `{access}` key, or a login")
+    def needs(self, request: Request, right: str) -> None:
+        """403 for an API key that has not this right."""
+        if right not in request.state.rights:
+            raise HTTPException(403, f"this API key may not do this: it needs `{right}`, or a login")
 
-    def can_change(self, request: Request, access: str = "change") -> None:
-        """A change needs: changes enabled, the login or a key of that level (if any login is set), our own header, and no foreign origin. ``access="full"``:
-        what cannot be taken back from the trash or by Undo, and what configures the server."""
+    def can_change(self, request: Request, forever: bool = False) -> None:
+        """A change needs: changes enabled, the login or a key that may write in the area of this route (if any login is set), our own header, and no foreign
+        origin. ``forever``: it cannot be taken back (from the trash or by Undo), so a key needs that right as well."""
         self.allowed(request)
-        self.needs(request, access)
+        self.needs(request, f"{auth.area_of(request.scope['route'].path)}:write")
+        if forever:
+            self.needs(request, "delete:write")
         request.state.change = True  # `protect` records it in the history once it went through
         if not self.allow_changes:
             raise HTTPException(403, "changes are disabled: set `api.allow_changes: true` in the configuration "
@@ -163,12 +167,12 @@ class Context:
         finally:
             lib.close()
 
-    def run_or_queue(self, request: Request, label: str, work, key: str = "", access: str = "change"):
+    def run_or_queue(self, request: Request, label: str, work, key: str = "", forever: bool = False):
         """Do a change now, or, while a task runs, queue it behind the running one (as linking, confirming and the duplicates do): it is done when its turn
         comes, in order, and the page follows the job. ``work()`` returns ``(answer, detail)``; a refusal that comes only at its turn fails the job and says why
         there. ``key``: the same change asked again while it waits queues nothing more (answers ``already``). Every change of the library that a task could
         be working on goes through here: a bare refusal ("a task is running") is for what cannot wait (see ``test_queue_is_not_forgotten``)."""
-        self.can_change(request, access)
+        self.can_change(request, forever)
         if self.jobs.busy() or self.jobs.queued():
             held = self.jobs.get(self.waiting[key]) if key and key in self.waiting else None
             if held is not None and held.status in ("queued", "running"):

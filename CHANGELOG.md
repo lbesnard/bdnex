@@ -24,7 +24,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
-- **API keys, on the Settings page.** Make a key for a script, a reading app or your reverse proxy, choose what it may do (read only, read and change, everything) and when it ends, and revoke it alone.
+- **API keys, on the Settings page.** Make a key for a script, a reading app or your reverse proxy, tick what it may do (reading apps, library, tasks, settings, what cannot be undone, keys; read or write) and when it ends, and revoke it alone.
   It is sent as `Authorization: Bearer`, or as the password of an app that asks for one. A proxy that already checks who you are (Authelia, Authentik) can add one to its requests, so the page
   opens with no second login (see the Docker guide). Your password and `api.token` work as before.
 - **An album's popup shows what a file's card shows.** The file's cover beside the album's, each with its caption, the heart, the read mark, **Read** (closing the reader comes back to the album),

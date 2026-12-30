@@ -195,7 +195,7 @@ def router(ctx: Context) -> APIRouter:
         path = user_config_path()
         text = path.read_text(encoding="utf-8") if path.exists() else ""
         prompts = ai.prompts(settings)
-        return {"path": str(path), "allow_changes": ctx.may(request, "full"), "sections": describe(settings, text),
+        return {"path": str(path), "allow_changes": ctx.may(request, "settings:write"), "sections": describe(settings, text),
                 "ai": {"provider": settings.ai.provider, "key_place": ai.key_place(settings), "kept": len(Kept(settings).all), 
                        "actions": [{"key": f"ai.{key}", "what": what, "prompt": prompts[key]} for key, what in ai.ACTIONS]}}
 
@@ -203,7 +203,7 @@ def router(ctx: Context) -> APIRouter:
               summary="**Change (unless a preview):** set options in your configuration file, checked as a whole before it is written")
     def settings_change(body: SettingsChange, request: Request):
         if not body.preview:
-            can_change(request, "full")
+            can_change(request)
             if jobs.busy():
                 raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
         path = user_config_path()

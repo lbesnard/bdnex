@@ -4,8 +4,8 @@
 and download the ones you want to read, or read them page by page without downloading if the app can. It is read-only.
 
 The address is the one you open bdnex at, with `/opds` at the end, for example `http://192.168.1.20:8787/opds`. User name and password
-are the ones of the bdnex login (`api.username` / `api.password`). Better, make a **read only** [API key](api.md#api-keys) for the tablet on the Settings page and type
-it as the password (any user name): it can change nothing, and you can revoke it if the tablet is lost.
+are the ones of the bdnex login (`api.username` / `api.password`). Better, make an [API key](api.md#api-keys) for the tablet on the Settings page
+(*Reading app*: only the **OPDS** box) and type it as the password, with any user name: it opens the catalogue and nothing else, and you can revoke it if the tablet is lost.
 
 ## KOReader
 
