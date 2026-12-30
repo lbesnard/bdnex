@@ -130,22 +130,31 @@ def query_from_filename(path: str) -> str:
     text = re.sub(r"[_\-.]+", " ", _drop_groups(stem))
     text = re.sub(r"(?<=\d)(?:lq|hq|hd|sd)\b", "", text, flags=re.I)  # a scan's quality tag glued to the number: `Death_Note_-_003lq`
     text = re.sub(r"\b(\d{1,3})\s+(?:of|de|sur)\s+\d{1,3}\b", r"\1", text, flags=re.I)  # "3 of 6" -> 3
-    # "T01" / "Tome 1" / "Vol. 3" -> "1": the sitemap slugs keep only the number
+    # "T01" / "Tome 1" / "Vol. 3" / "v02" -> a number: the sitemap slugs keep only the number
     text = VOLUME_MARKER.sub(lambda m: m.group(1) or m.group(2) or m.group(3), text)
     return re.sub(r"\s+", " ", text).strip()
 
 
-# `Tome 105`, `T01`, `Vol. 3`; a 3-digit number after the short markers `t` / `vol` only when glued to them (`T105`): `Vol 714 pour Sydney` is a title
-VOLUME_MARKER = re.compile(r"\b(?:tome\s*0*(\d{1,3})|(?:vol|t)\s*0*(\d{1,2})|(?:vol|t)0*(\d{3}))\b", re.I)
+# `Tome 105`, `T01`, `Vol. 3`, `v02`; v must touch the number, as must a 3-digit number after t / vol (`T105`): `Vol 714 pour Sydney` is a title
+VOLUME_MARKER = re.compile(r"\b(?:tome\s*0*(\d{1,3})|(?:vol|t)\s*0*(\d{1,2})|(?:vol|t|v)0*(\d{1,3}))\b", re.I)
+
+
+def preferred_volume_marker(text: str) -> Optional[re.Match]:
+    """The first marker of the highest priority: T/Tome, then Vol, then v."""
+    markers = list(VOLUME_MARKER.finditer(text))
+    for prefix in ("t", "vol", "v"):
+        for marker in markers:
+            if marker.group(0).lower().startswith(prefix):
+                return marker
+    return None
 
 
 def explicit_volume(path: str) -> Optional[int]:
-    """The volume a file name SAYS it is: ``T01``, ``Tome 1``, ``Vol. 3``. A bare number may be part of the title (``CYCLE 2 - Tome 01``
+    """The volume a file name SAYS it is: ``T01``, ``Tome 1``, ``Vol. 3``, ``v02``. A bare number may be part of the title (``CYCLE 2 - Tome 01``
     is volume 1 of a series whose second cycle this is), so when the name says it, that number wins. ``Tome`` and ``T`` are read before
-    ``Vol``: a series is often called ``Thor Vol2`` (its second run), and then ``Thor Vol2 - T05`` is volume 5. ``None``: it does not say."""
+    ``Vol``, then ``v``: a series is often called ``Thor Vol2`` (its second run), and then ``Thor Vol2 - T05`` is volume 5. ``None``: it does not say."""
     stem = os.path.splitext(os.path.basename(path))[0]
-    markers = list(VOLUME_MARKER.finditer(re.sub(r"[_\-.]+", " ", _drop_groups(stem))))
-    found = next((m for m in markers if not m.group(0).lower().startswith("vol")), markers[0] if markers else None)
+    found = preferred_volume_marker(re.sub(r"[_\-.]+", " ", _drop_groups(stem)))
     return int(found.group(1) or found.group(2) or found.group(3)) if found else None
 
 
@@ -236,6 +245,8 @@ CLOCK_TIME = re.compile(r"\b\d{1,2}[hm]\d{2}\b", re.I)  # `13m28`, `24h01`: a ti
 def volumes_in(query: str) -> list[int]:
     """Numbers that look like volume numbers in a file name (``T01``, ``Tome 3``, ``- 2 -``)."""
     found = [int(n) for n in re.findall(r"(?:\bt|\btome\s*|\bvol\.?\s*|\b#)\s*0*(\d{1,3})\b", query, re.I)]
+    if not found:
+        found = [int(n) for n in re.findall(r"\bv0*(\d{1,3})\b", _drop_groups(query), re.I)][:1]
     if not found:
         found = [int(n) for n in re.findall(r"(?<![\d\w])0*(\d{1,3})(?![\d\w])", query)]  # every number: the title may hold one (`Fantastic 4 20`) but so may what follows the volume (`07 - Les 3 crimes`); measured: no rule on the position does better
     if not found:  # last resort: the number glued to the title (``SOA1``, ``SonOfAnarchy6``), but not the end of a time (``13m28``)
@@ -489,6 +500,15 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     facts_of = getattr(source, "facts_of", None)
     if facts_of is not None:
         matches = adjust_by_facts(matches, path, embedded, facts_of, source)
+    # The source's word score may ignore small numbers. Keep the numbered title ahead of a tie,
+    # only when the file says which volume it is and the candidate starts with that exact title.
+    stem = re.sub(r"[_\-.]+", " ", _drop_groups(os.path.splitext(os.path.basename(path))[0]))
+    marker = preferred_volume_marker(stem)
+    if marker is not None:
+        prefix = _tokens(stem[:marker.start()])
+        if any(word.isdigit() and len(word) <= 3 for word in prefix):
+            said = explicit_volume(path)
+            matches.sort(key=lambda m: (m.score, m.candidate.volume == said and _tokens(m.candidate.name)[:len(prefix)] == prefix), reverse=True)
     before_model = {m.candidate.source_id: m.score for m in matches}
     word_order = sorted(matches, key=lambda m: m.score, reverse=True)
     matches = adjust_by_text_model(matches, path, source)

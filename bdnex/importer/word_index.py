@@ -15,7 +15,7 @@ from array import array
 from collections import defaultdict
 from typing import Optional
 
-from bdnex.importer.matching import VOLUME_MARKER, _drop_groups
+from bdnex.importer.matching import _drop_groups, preferred_volume_marker
 from bdnex.library.query import fold
 
 WORD = re.compile(r"[^\W_]+")
@@ -38,11 +38,10 @@ def words_of(folded: str) -> list[str]:
 
 def read_text(text: str) -> tuple[list[str], Optional[int], Optional[str]]:
     """What was typed (often a whole file name) as ``(words, volume, spelling)``: groups (``(Author) [2015]``) dropped, ``T05`` / ``Tome 5`` read
-    as 5. ``Tome`` and ``T`` win over ``Vol``, which is often part of the series' name (``Thor Vol2 - T05``). ``spelling``: the marker as it was typed
+    as 5. ``Tome`` and ``T`` win over ``Vol`` and then ``v``, which can be part of the series' name (``Thor Vol2 - T05``). ``spelling``: the marker as it was typed
     when it is one word (``vol2``), since a name may have that very word."""
     query = re.sub(r"_+", " ", fold(_drop_groups(text)))
-    markers = list(VOLUME_MARKER.finditer(query))
-    said = next((m for m in markers if not m.group(0).startswith("vol")), markers[0] if markers else None)
+    said = preferred_volume_marker(query)
     volume, spelling = None, None
     if said:
         volume = int(said.group(1) or said.group(2) or said.group(3))

@@ -48,6 +48,8 @@ One interface: the web page. The command line stays the core, and the page runs 
   (no author in common, and the album's page names the other) stay apart.
 - **A Status filter in the Library: ongoing, finished, suspended, abandoned.** The site says it on every series page, and bdnex did not read it there, so Komga never got it either. It is read now, with the series'
   genres, origin and language; the repair above fills them in from the stored pages, and `bdnex komga push` sends the status.
+- **Fixed: `v02` in a file name now says volume 2.** A number in the series name no longer hides it. `T` and `Tome` take priority over `Vol`, then `v`.
+  When albums tie, an exact numbered title before the volume marker comes first.
 - **An album's popup shows what a file's card shows.** The file's cover beside the album's, each with its caption, the heart, the read mark, **Read** (closing the reader comes back to the album),
   how the file was linked with its scores, and **Open the file's card**, where the match is confirmed or changed. An album with several files has them on each file. Both windows now draw these with the same code.
 - **Fixed: a file the watch imported no longer says "link: manual".** Its import score is written under the path it had in the import folder, and was lost once the file was put in the holding folder

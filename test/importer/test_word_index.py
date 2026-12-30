@@ -94,6 +94,11 @@ def test_the_look_alikes_kept_do_not_grow_for_ever(monkeypatch):
 
 
 @pytest.mark.parametrize("typed, words, volume, spelling", [
+    ("Agent 23 v02", ["agent", "23", "2"], 2, "v02"),
+    ("Thor v2 - T05", ["thor", "v2", "5"], 5, "t05"),
+    ("Thor v2 - Vol05", ["thor", "v2", "5"], 5, "vol05"),
+    ("Series 05 (v2)", ["series", "5"], 5, None),
+    ("Series v2015", ["series", "v2015"], None, None),
     ("Thor Vol2 - T05", ["thor", "vol2", "5"], 5, "t05"), ("thor vol2", ["thor", "2"], 2, "vol2"), ("Nains Tome 3", ["nains", "3"], 3, None),
     ("yoko tsuno 2", ["yoko", "tsuno", "2"], 2, None), ("1984", ["1984"], None, None), ("300", ["300"], None, None),
     ("Blake_et_Mortimer (Jacobs) [1950]", ["blake", "et", "mortimer"], None, None)])

@@ -63,8 +63,13 @@ of the library: `bdnex check` lists them (skipped, duplicate or never seen) and 
 3. **Identical file?** Same checksum as a file already in the library: handled by the
    duplicate action (below).
 4. **Match.** The file name, and the folder name, are fuzzy-matched against the album list
-   (no network). `T01`, `Tome 1`, `v3`… in the name are understood (and when a name says its volume that way, it wins over a bare number before it: `Apocalypse Mania - CYCLE 2 - Tome 01` is volume 1, `CYCLE 2` is part of the title), a matching volume number
-   raises the score and a different one caps it below *strong*. A second try uses the series and
+   (no network). `T01`, `Tome 1`, `Vol. 3` and `v03` (with no space after `v`) in the name say which volume it is.
+   They take priority over a bare number: `Apocalypse Mania - CYCLE 2 - Tome 01` is volume 1,
+   and `CYCLE 2` is part of the title. `T` and `Tome` take priority over `Vol`, then `v`.
+   A `v2` in parentheses or brackets is treated as a file version. A matching volume number
+   raises the score and a different one caps it below *strong*. If two albums with the requested volume have the same score,
+   the one whose name starts with the exact numbered title before the volume marker comes first. Both scores stay the same.
+   A second try uses the series and
    volume alone (`Loup Noir 5`): authors, years or a collection in the file name are not in the
    album's name. Those matches never count as strong.
    **The file's own tags help.** A file that already has a `ComicInfo.xml` (inside a CBZ or CBR, or attached to a PDF, where `write.pdf: tag` puts it) is read first. If its `Web` field is the
