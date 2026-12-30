@@ -517,10 +517,10 @@ options:
   --ai           ask the language model of the `ai` section of the configuration
                  (Claude or OpenAI) which groups are copies of one book, so that the
                  best file can be kept and the others trashed. Only for files of one
-                 album with the same cover, which bdnex compares itself; what it is
-                 not sure of is left for you. It changes no file: the answers are
-                 kept, for you to look at. Only names, tags and sizes are sent to the
-                 provider
+                 album with the same cover, which bdnex compares itself; when the
+                 names or the tags disagree, the group is left for you. It changes no
+                 file: the answers are kept, for you to look at. Only names, tags and
+                 sizes are sent to the provider
   --apply        with --ai: do what the kept answers say (the best file stays, its
                  copies go to the trash); the AI is not asked, nothing is paid
   --again        with --ai: also the groups it was already asked about

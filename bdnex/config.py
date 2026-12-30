@@ -333,6 +333,8 @@ class Paths(_Section):
     series_year: Literal["keep", "strip"] = "keep"  # `strip`: the year the site adds to some series names is left out of $series in paths
     replace: dict[str, str] = Field(default_factory=dict)  # beets' `replace`: REGEX -> replacement, in every folder and file name
     rewrite: dict[str, str] = Field(default_factory=dict)  # beets' `rewrite`: "FIELD REGEX" -> new value of that field, in the paths
+    site_collection: Literal["use", "ignore"] = "use"  # `ignore`: the site's own Collection (often the publisher's label) is never $collection in paths
+    families: bool = False  # $collection of the series of one family (`conf/families.yaml`): Aldébaran, Bételgeuse... in one folder
     collections: dict[str, str] = Field(default_factory=dict)  # "FIELD REGEX" -> the collection (`$collection`) of the albums that match
 
     @field_validator("replace", mode="before")

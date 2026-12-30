@@ -1,4 +1,4 @@
-"""Suggestions for the search boxes (the top of every page, and the Imports page's own): series, albums and people whose name looks like what is typed so far.
+"""Suggestions for the search boxes (the top of every page, the Imports page's own and the Trash page's): series, albums and people whose name looks like what is typed so far.
 
 The names are read once into memory (folded: no case, no accents) and every key typed is answered from there with the album list's own search
 (`album_search.search_folded`: every word, the letters in order as `fzf` does, a typo), so a key costs a few milliseconds and no query of the
@@ -24,6 +24,7 @@ from bdnex.library.query import fold
 REFRESH = 20.0  # seconds: the least time between two readings of the names
 REFRESH_WINDOW = 4.0  # (the inbox's names are few, and what was just imported should show)
 PER_KIND = 5  # suggestions of each kind: a longer list is not read
+TRASH = "trash"  # the window of the Trash page: the files that wait there, and the albums they had
 MIN_LETTERS = 2  # one letter matches thousands of names
 SURE = 82  # a name that does not hold every typed word is only suggested when the search is this sure of it (a typo), never as noise
 
@@ -38,14 +39,15 @@ class Entry(NamedTuple):
 
 
 class Names:
-    """The names of the library (or, with ``window``, of the files the Imports page lists: what came in from the inbox), folded, and what
+    """The names of the library (or, with ``window``, of the files the Imports page lists: what came in from the inbox; or of the files in the trash), folded, and what
     `search_folded` keeps while a word is typed. A window also lists the names of its files: a file nobody matched yet has no album to find."""
 
     def __init__(self, lib: Library, window: str | None = None):
         self.series, self.albums, self.people, self.albums_search, self.files = [], [], [], [], []
         self.series_name: dict[str, str] = {}  # album -> its series' name, folded
-        where, wp = browse.imported_where(window) if window else ("1", [])
-        join = "FROM files f JOIN albums a ON a.id = f.album_id" if window else "FROM albums a"
+        where, wp = browse.imported_where(window) if window and window != TRASH else ("1", [])
+        table = "trash" if window == TRASH else "files"
+        join = f"FROM {table} f JOIN albums a ON a.id = f.album_id" if window else "FROM albums a"
         for row in lib.conn.execute(f"SELECT s.id, s.name, COUNT(DISTINCT a.id) {join} JOIN series s ON s.id = a.series_id WHERE {where} GROUP BY s.id", wp):
             self.series.append(Entry(row[0], row[1], f"{row[2]} album(s)", None, f"s{row[0]}"))
         for row in lib.conn.execute("SELECT DISTINCT a.id, a.title, a.volume, a.year, s.name, " + ("0" if window else "NOT EXISTS (SELECT 1 FROM files x WHERE x.album_id = a.id)") + f" {join} LEFT JOIN series s ON s.id = a.series_id WHERE {where}", wp):
@@ -53,14 +55,13 @@ class Names:
             self.albums.append(Entry(row[0], row[1], note, row[2], f"a{row[0]}", bool(row[5])))
             self.albums_search.append(fold(f"{row[4] or ''} {row[1]}"))
             self.series_name[f"a{row[0]}"] = fold(row[4] or "")
-        people = ("SELECT DISTINCT p.id, p.name FROM files f JOIN album_credits c ON c.album_id = f.album_id JOIN people p ON p.id = c.person_id "
+        people = (f"SELECT DISTINCT p.id, p.name FROM {table} f JOIN album_credits c ON c.album_id = f.album_id JOIN people p ON p.id = c.person_id "
                   f"WHERE {where}") if window else "SELECT id, name FROM people"
         for row in lib.conn.execute(people, wp if window else []):
             self.people.append(Entry(row[0], row[1], "", None, f"p{row[0]}"))
         if window:
-            for row in lib.conn.execute(f"SELECT f.id, f.path FROM files f WHERE {where}", wp):
-                name = row[1].rsplit("/", 1)[-1]
-                self.files.append(Entry(row[0], name, "", None, f"f{row[0]}"))
+            names = {row[1].rsplit("/", 1)[-1]: row[0] for row in lib.conn.execute(f"SELECT f.id, f.path FROM {table} f WHERE {where}", wp)}
+            self.files = [Entry(number, name, "", None, f"f{number}") for name, number in names.items()]  # (a name once: choosing it finds every file that has it)
         self.series_search = [fold(e.label) for e in self.series]
         self.people_search = [fold(e.label) for e in self.people]
         self.files_search = [fold(e.label) for e in self.files]
@@ -111,9 +112,9 @@ def router(ctx: Context) -> APIRouter:
 
     @router.get("/api/suggest", dependencies=ctx.guarded, summary="Series, albums and people whose name looks like `q` (the search box's drop-down)")
     def suggest(q: str = Query("", description="what is typed so far; the words in any order, letters in order, a typo is forgiven"),
-                scope: str = Query("", description="only what the Imports page lists in this window (`to check`, `last 7 days`, `run:…`, as for `/api/browse/files`): its series, albums, people and file names"),
+                scope: str = Query("", description="only what the Imports page lists in this window (`to check`, `last 7 days`, `run:…`, as for `/api/browse/files`): its series, albums, people and file names; `trash`: only what is in the trash"),
                 lib: Library = Depends(ctx.library)):
-        window = parse_scope(scope, ctx.settings.import_.unsorted or "")
+        window = TRASH if scope == TRASH else parse_scope(scope, ctx.settings.import_.unsorted or "")
         text = q.strip()
         if len(text) < MIN_LETTERS:
             return {"series": [], "albums": [], "people": [], **({"files": []} if window else {})}

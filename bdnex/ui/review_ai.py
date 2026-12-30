@@ -125,13 +125,13 @@ class Kept:
     def add(self, path: str, question: str, answer: dict) -> None:
         self.all[path] = {"path": path, "question": question, "answer": answer}
         with self.path.open("a", encoding="utf-8") as out:
-            out.write(json.dumps(self.all[path], ensure_ascii=False) + "\n")
+            out.write(json.dumps(self.all[path]) + "\n")
 
     def drop(self, paths: list[str]) -> None:
         """Forget what was used."""
         if [path for path in paths if self.all.pop(path, None)]:
             with self.path.open("w", encoding="utf-8") as out:
-                out.writelines(json.dumps(entry, ensure_ascii=False) + "\n" for entry in self.all.values())
+                out.writelines(json.dumps(entry) + "\n" for entry in self.all.values())
 
 
 def _ask(model: ai.Model, finder: ai.Finder, path: str, link: str, row: dict) -> dict:
@@ -148,8 +148,12 @@ def _ask(model: ai.Model, finder: ai.Finder, path: str, link: str, row: dict) ->
         says = ", ".join(str(v) for v in (label(album), album.get("publisher"), album.get("year")) if v)
         alike = ai.alike(page, cover)
         reply = model.ask(ai.CHECK, ai.CHECK_SCHEMA, ai.check_content(_short(path), says, alike))
-        return {"wrong": (reply["answer"] or {}).get("answer") == "different", "before": album["source_id"], "cover": alike and round(alike)}
+        if reply["answer"] is None:
+            return {"unread": True, "why": f"the AI gave no answer ({reply['why'] or 'no reason given'})"}
+        return {"wrong": reply["answer"].get("answer") == "different", "before": album["source_id"], "cover": alike and round(alike)}
     decision = ai.choose(model, finder, path, page)
+    if decision.unanswered:
+        return {"unread": True, "why": f"the AI gave no answer ({decision.why})"}
     chosen = decision.choice
     return {"why": decision.why, "choice": chosen and _seen(chosen), "before": album and album["source_id"], "searches": decision.searches, "read": decision.read,
             "albums": [_seen(c) for c in sorted(decision.shown, key=lambda c: (c is not chosen, (c.cover or 0) < settings.match.cover_vote_import_min, -c.score))[:ai_history.ALBUMS]], "looked_at": len(decision.shown)}
@@ -169,6 +173,19 @@ def _has_a_file(library, source, source_id: str, path: str) -> bool:
     """Whether the album has another file than ``path``: a duplicate is yours to decide."""
     known = library.find_album(source.name, source_id)
     return known is not None and any(f["path"] != os.path.abspath(path) for f in library.files_for_album(known))
+
+
+def _confirmed(library, row: dict) -> bool:
+    return library.attrs_of("file", row["id"]).get("checked", "unlink") != "unlink"
+
+
+def _yours(library, path: str, listed: dict) -> bool:
+    """Whether you decided about the file since it was ``listed`` (its row then): you confirmed it, gave it another album, took its album away or moved it. A run lasts, and the page
+    does not wait for it, so this is asked before a question is paid for and again before its answer is used."""
+    now = library.get_file(path)
+    if now is None:
+        return bool(listed)
+    return _confirmed(library, now) or now.get("album_id") != listed.get("album_id")
 
 
 def _apply(library, source, path: str, link: str, row: dict, answer: dict, name: str, taken: dict | None, settings) -> tuple[str, str]:
@@ -232,6 +249,10 @@ def _apply(library, source, path: str, link: str, row: dict, answer: dict, name:
         linked = library.get_album(now["album_id"]) if now.get("album_id") is not None else None
         if linked is None or linked["source_id"] != choice["id"]:  # the library says so, not the import's exit code
             return "refused", f"{choice['name']}: the import refused it"
+        if _confirmed(library, now):  # (you did, while the import was linking it: what you confirmed is not this album, so it is not green)
+            library.remove_attr("file", now["id"], "checked")
+            library.flag_review(path, f"you decided about this file while the AI ({name}) was linking it: choose its album again")
+            return "yours", "it was being linked at that moment, so it is red: choose its album again"
         with library.change():
             library.clear_review(path)  # (the import may flag it for a cover that differs: the model saw that cover, and you will look at it in cyan)
             _mark(library, path, ai.MATCHED, name)
@@ -245,7 +266,8 @@ OUTCOMES = (  # (name, colour, what was done, what a dry run says)
     ("doubted", "bad", "turned red", "would turn red"), ("fine", "note", "cyan and look right", "cyan and look right"),
     ("suggested", "warn", "left red, with a suggestion", "would be left red, with a suggestion"),
     ("left", "warn", "left as they were", "would be left as they are"), ("duplicate", "warn", "left: the album has another file", "would be left: the album has another file"),
-    ("refused", "warn", "could not be linked", "could not be linked"), ("unread", "warn", "could not be looked at", "could not be looked at"))
+    ("refused", "warn", "could not be linked", "could not be linked"), ("unread", "warn", "could not be looked at", "could not be looked at"),
+    ("yours", "note", "left: you decided about it meanwhile", "left: you decided about it meanwhile"))
 
 
 def export_to(settings, name: str, out=sys.stdout) -> int:
@@ -282,9 +304,10 @@ def run_ai(args, settings, out=sys.stdout, model=None) -> int:
             files = files_to_ask(library, settings, args.query, args.again, args.only)
         except QueryError as err:
             return context.bad_query(err)
-        kept, questions, answers = Kept(settings), {}, {}
+        kept, questions, answers, listed = Kept(settings), {}, {}, {}
         for path, link in files:
-            questions[path] = Kept.question(model, settings, path, link, library.get_file(path) or {})
+            listed[path] = library.get_file(path) or {}
+            questions[path] = Kept.question(model, settings, path, link, listed[path])
             answer = None if args.again else kept.get(path, questions[path])
             if answer is not None:
                 answers[path] = answer
@@ -320,18 +343,19 @@ def run_ai(args, settings, out=sys.stdout, model=None) -> int:
                 if answer is None and model.spent >= settings.ai.max_cost:
                     stopped = f"Stopped at ${settings.ai.max_cost:.2f} (`ai.max_cost`), {len(files) - number + 1} file(s) left: the next run goes on."
                     break
-                row, spent, asked_now = library.get_file(path) or {}, model.spent, answer is None
-                if answer is None:
+                row, spent, asked_now, yours = library.get_file(path) or {}, model.spent, answer is None, _yours(library, path, listed[path])
+                if answer is None and not yours:
                     answer = _ask(model, finder, path, link, row)
                     if dry and not answer.get("unread"):
                         kept.add(path, questions[path], answer)
-                outcome, said = _apply(library, source, path, link, row, answer, model.name, taken, settings)
+                    yours = _yours(library, path, listed[path])
+                outcome, said = ("yours", "") if yours else _apply(library, source, path, link, row, answer, model.name, taken, settings)
                 count[outcome] += 1
                 if not dry:
                     used.append(path)
-                    if outcome not in ("unread", "refused"):  # (nothing was decided for those: the next run may try again)
+                    if outcome not in ("unread", "refused", "yours"):  # (nothing was decided for those: the next run may try again)
                         _mark(library, path, ai.ASKED, model.name)
-                if not answer.get("unread"):
+                if outcome not in ("unread", "yours"):
                     seen = library.get_file(path) or {}
                     ai_history.note(settings, seen.get("id"), _short(path), "dry" if dry else "real" if asked_now else "apply", outcome,
                                     {**answer, "added": seen.get("added"), "link": link, "model": model.name, "bdnex": ai_history.bdnex_version(), **({"cost": round(model.spent - spent, 6)} if asked_now else {})})

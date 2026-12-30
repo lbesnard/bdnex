@@ -24,7 +24,31 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **An album's popup shows what a file's card shows.** The file's cover beside the album's, each with its caption, the heart, the read mark, **Read** (closing the reader comes back to the album),
+  how the file was linked with its scores, and **Open the file's card**, where the match is confirmed or changed. An album with several files has them on each file. Both windows now draw these with the same code.
+- **Fixed: a file the watch imported no longer says "link: manual".** Its import score is written under the path it had in the import folder, and was lost once the file was put in the holding folder
+  or accepted. Such a file now says *auto matched* or *medium match*, with its score. The score is now kept with the file itself, so no move,
+  rename or trip to the trash loses it (**library schema v30: back up the database first**; the upgrade is a few seconds, keeps a copy, and an older bdnex refuses the upgraded library). One you have not confirmed is therefore no longer left out of *Match again* and of the AI, as an album you chose is.
+- **Paths: a series no longer has to be split by the publisher's label.** `paths.site_collection: ignore` leaves the site's own "Collection" out of `$collection`, and `paths.families: true` gives
+  one `$collection` to the series of a family (Aldébaran, Bételgeuse, Antarès...), from a list that comes with bdnex (`conf/families.yaml`). Both are off: nothing moves until you change them.
 - **Library: a Size filter.** Tick ranges (under 25 MB, 25 to 50 MB...) or type your own minimum, maximum or both.
+- **Duplicates: a few more pages no longer win over a much better scan.** The number of pages is worth 5 points of 100 (it was 15, and 3 pages fewer put a file out), the size 25 (it was 15).
+  A scan whose name says `UpScale` no longer counts as sharper for its enlarged pictures.
+- **Duplicates, "✨ Resolve with AI…": the reasons are in English.** Half of them came in French. The answers you already have keep their words, and are not paid for again.
+- **Duplicates, "✨ Resolve with AI…": the AI looks for what contradicts, it does not confirm.** bdnex has the evidence (one album, the same cover), and the AI doubted real copies
+  because a file had no tags or a few pages fewer. It now leaves a group for you only when a name or a tag says another volume, title, edition or language. It does not see the page counts any more.
+  The groups it left for you are asked about again when what it is told changes, as here: press the button again. A yes is never paid for twice.
+- **`review --ai`: a file you decide about while it runs stays yours.** The AI went by its list of the start: a file you confirmed or linked meanwhile could get the AI's album, and stay green.
+- **`review --ai`: an answer that never came (cut short, refused) decides nothing**, and the file is asked about again. It could turn a file red.
+- **The AI's text is cleaned before it is kept or shown.** Half an emoji stopped a paid run, and a line separator lost an answer that was paid for.
+- **Duplicates: a file whose number of pages is not known is left for you**, as the pages cannot be compared.
+- **Trash: a search box**, with the same words as the Library's search, and suggestions as you type (only what is in the trash). A file that never had an album is found by its name.
+- **Duplicates: a file with the best score and more pages is the one to keep**, however many more. A group is left for you only when the best file has over 10% fewer pages than another one. A file with
+  fewer pages is weighed as any other: it used to be out, so a poor scan could win for its pages. At an import, a file with many fewer pages is never the one suggested in place of yours.
+- **Duplicates: the page says why groups are left for you** (another file has over 10% more pages, different covers, the names or tags disagree), beside the AI button.
+- **Duplicates: an enlarged scan (`UpScale`) no longer wins by a point or two**, as for being a CBZ: the scan that is not enlarged is kept when it is within 5 points.
+- **Duplicates, "✨ Resolve with AI…": the covers are always compared as pictures.** Close fingerprints used to be enough, and two volumes drawn on one layout can have those. The answers kept
+  from before are asked again.
 - **Duplicates: "✨ Resolve with AI…"** (`bdnex duplicates --ai`), with **Show prompt** beside it. bdnex takes the groups whose files are on one album with the same cover and keeps the
   best score; the AI only says whether the names and tags speak of one book, and what it is not sure of is left for you, as is a group whose covers differ. You get a list, and nothing
   goes to the trash before you confirm it.
@@ -42,9 +66,9 @@ One interface: the web page. The command line stays the core, and the page runs 
   **Not this one**; the Library's filter **AI suggestion** (*Other*) lists them. The answers of a dry run made before give their suggestions too. An edition in another language than the file's name is not chosen any more.
 - **A reprint no longer keeps the original's cover when several reprints look alike**: the closest one is used, and the file still asks *which edition?*. The AI no longer takes that question off when it confirms the album.
   `bdnex check --editions` says which files are surely not the original.
-- **Which duplicate to keep is now a score out of 100** (the Duplicates page, and the question of `import` and `move`): sharpness 50 points, format 20, size 15, pages 15.
-  The size counted for nothing before, one page more beat a far sharper file, and a CBZ always beat a bigger CBR. Now a clearly sharper file wins, a CBZ or CBR beats
-  a PDF of about the same sharpness however big it is, and between a CBZ and a CBR the bigger one wins. A damaged file, or one that clearly lacks pages, is never suggested.
+- **Which duplicate to keep is now a score out of 100** (the Duplicates page, and the question of `import` and `move`): sharpness 50 points, size 25, format 20, pages 5.
+  The size counted for nothing before, one page more beat a far sharper file, and a CBZ always beat a bigger CBR. Now a clearly sharper file wins, between a CBZ and a CBR the bigger one does,
+  and a PDF can win only when it is at least 20% bigger than the CBZ or CBR beside it. A damaged file is never suggested.
   Each file shows its points on the page, with the reason and a warning when it is a close call. Run `bdnex check --quality` once so that old files have a sharpness to compare.
 - **"Settle identical copies" never keeps a file that is gone.** When one of two identical copies was no longer on the disk, it could be the one kept, and the real copy went to
   the trash. A group with none of its files on the disk (a drive that is not mounted) is now left alone.

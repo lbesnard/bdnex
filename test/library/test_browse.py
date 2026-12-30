@@ -29,7 +29,7 @@ def env(tmp_path):
                                            (name, album, spare)).lastrowid
     lib.set_attr("file", files["Series/Nains/1.cbz"], CHECKED, "keep")
     with lib.conn:
-        lib.conn.execute("INSERT INTO import_log(path, outcome, score, album_id) VALUES ('Series/Nains/1.cbz', 'tagged', 95.0, ?)", (a1,))
+        lib.conn.execute("INSERT INTO import_log(path, file_id, outcome, score, album_id) VALUES ('Series/Nains/1.cbz', ?, 'tagged', 95.0, ?)", (files["Series/Nains/1.cbz"], a1))
     lib.set_relation(shot, a1, "version")
     with lib.conn:
         lib.conn.execute("UPDATE files SET review = 'doubtful' WHERE id = ?", (files["Manga/Naruto/1.cbz"],))
@@ -252,3 +252,8 @@ def test_a_size_that_is_not_a_range_is_refused(env, value):
     settings, lib, files = env
     with pytest.raises(ValueError, match="no size"):
         browse.rows_for_many(lib, settings, [("facet", ("Size", value))])
+
+
+def test_the_rows_of_no_file_and_the_score_of_an_unknown_one_are_nothing(env):
+    settings, lib, files = env
+    assert browse.rows_of(lib, settings, []) == [] and browse.import_score(lib, 999999) is None

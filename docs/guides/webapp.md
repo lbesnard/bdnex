@@ -33,7 +33,7 @@ bar and a **Skip**, and the **Set up your library…** card on the Overview open
 | **AI** | [the AI](checking-matches.md#let-an-ai-do-the-first-look): what it does, its settings and key, and a run to start (count, dry run, for real) |
 | **Tasks** | the operations of the command line: [preview, then run](#tasks) |
 | **Files** | every file (`format:cbz corrupted:true`), with an **Actions** menu per file |
-| **Trash** | files that were replaced: **Restore**, or **Restore and place** |
+| **Trash** | files that were replaced: search them, **Restore**, or **Restore and place** |
 | **Paths** | where `bdnex move` would put your files; edit the templates and see where every file would go before you save |
 | **Settings** | your configuration, checked as a whole before it is saved |
 

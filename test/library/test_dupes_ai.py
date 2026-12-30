@@ -1,6 +1,7 @@
 """The AI on the duplicates: the rules that come before it, what it is asked, and that nothing moves before a yes. The model is a fake: nothing is sent."""
 
 import io
+import json
 import os
 import types
 import zipfile
@@ -114,6 +115,16 @@ def test_covers_whose_fingerprints_differ_are_compared_as_pictures(env, monkeypa
     assert env.settings.match.cover_vote_import_min == 40 and len(model.asked) == asked
 
 
+def test_close_fingerprints_are_not_enough_the_pictures_are_compared(env, monkeypatch):
+    """The volumes of a series drawn on one layout: T01 and T04 have nearly the same fingerprint, and are two books."""
+    first, second = env.add("Chimère 1.cbz"), env.add("Chimère 4.cbz", extra=9)
+    env.change(first, cover_hash="4b833db8c482c4ec"), env.change(second, cover_hash="4b2b3db8ccc8d6ec")
+    seen = []
+    monkeypatch.setattr(ai, "alike", lambda page, cover: seen.append((page, cover)) or 17.0)
+    model = Fake()
+    assert "is not the same (17% alike)" in env.run(model).text and len(seen) == 1 and model.asked == [] and env.ready() == []
+
+
 def test_a_blank_first_page_proves_nothing(env, monkeypatch):
     first, second = env.add("Nains 1.cbz"), env.add("Nains 1 bis.cbz", extra=9)
     env.change(first, cover_hash="0" * 16), env.change(second, cover_hash="0" * 16)
@@ -145,6 +156,9 @@ def test_what_the_rules_leave_to_you(env):
         mine = lambda *rows: dupes_ai.Group(library, env.settings, "k", list(rows)).mine  # noqa: E731
         assert mine(row[one], row[two]) == ""
         assert "not on one album" in mine(row[one], {**row[two], "album_id": env.albums[1]}) and "not on one album" in mine(*({**r, "album_id": None} for r in row.values()))
+        low, high = {**row[one], "dpi": 100}, {**row[two], "dpi": 300}
+        assert "over 10% more pages (3 against 2)" in mine(low, {**high, "page_count": 2}) and mine({**low, "page_count": 2}, high) == ""  # (only when the best one has fewer)
+        assert mine({**low, "page_count": 54}, {**high, "page_count": 49}) == ""
         assert "not on the disk" in mine(row[one], {**row[two], "path": "/gone.cbz"})
         assert "not every copy" in mine({**row[one], "corrupted": 1}, {**row[two], "corrupted": 1})
 
@@ -171,6 +185,40 @@ def test_no_group_is_paid_for_twice_unless_asked_or_with_other_hints(env):
     model.hints = "an Intégrale is another book"
     env.run(model)
     assert len(model.asked) == 3
+
+
+def test_better_words_ask_again_about_what_it_left_only(env, monkeypatch):
+    env.add("a.cbz"), env.add("b.cbz", extra=9), env.add("c.cbz", album=2, cover=2), env.add("d.cbz", album=2, cover=2, extra=9)
+    model = Fake("same")
+    env.run(model)
+    path = dupes_ai.Kept(env.settings).path
+    first, second = [json.loads(line) for line in path.read_text().splitlines()]
+    path.write_text("".join(json.dumps(entry) + "\n" for entry in (first, {**second, "answer": "left"})))
+    env.run(model)
+    assert len(model.asked) == 2  # (the same words: the same answer)
+    monkeypatch.setattr(dupes_ai, "PROMPT", dupes_ai.PROMPT + " Better.")
+    env.run(model)
+    assert len(model.asked) == 3 and len(env.ready()) == 2
+    old = {key: value for key, value in second.items() if key != "prompt"}  # kept by a bdnex that did not note its words
+    path.write_text("".join(json.dumps(entry) + "\n" for entry in ({k: v for k, v in first.items() if k != "prompt"}, {**old, "answer": "left"})))
+    env.run(model)
+    assert len(model.asked) == 4
+
+
+def test_why_the_groups_are_left_for_you(env):
+    env.add("a.cbz"), env.add("b.cbz", extra=9)  # the names
+    env.add("c.cbz", album=2, cover=2), env.add("d.cbz", album=2, cover=3)  # covers
+    sharp, full = env.add("e.cbz", album=3, cover=4, pages=3), env.add("f.cbz", album=3, cover=4, pages=5)  # pages
+    env.change(sharp, dpi=300), env.change(full, dpi=50)
+    model = Fake("different")
+
+    def why():
+        with Library.for_settings(env.settings, readonly=True) as library:
+            return dupes_ai.left_for_you(dupes_ai.groups(library, env.settings), dupes_ai.Kept(env.settings), model)
+
+    assert why() == {"another file has over 10% more pages": 1}
+    env.run(model)
+    assert why() == {"another file has over 10% more pages": 1, "different covers": 1, "the names or tags disagree": 1}
 
 
 def test_it_stops_at_the_limit_and_an_error_keeps_what_was_answered(env, capsys):
@@ -222,3 +270,60 @@ def test_the_price_counts_only_what_is_asked(env):
     assert 0 < dupes_ai.estimate(model, [group]) < 0.01
     group.same_bytes = True
     assert dupes_ai.estimate(model, [group]) == 0
+
+
+def test_the_model_is_not_shown_the_page_counts(env):
+    """The rule on pages is bdnex's; shown a small gap, the model doubted real copies."""
+    env.add("a.cbz"), env.add("b.cbz", extra=9)
+    with Library.for_settings(env.settings) as library:
+        library.conn.execute("UPDATE files SET page_count = 54 WHERE id = 1")
+        library.conn.execute("UPDATE files SET page_count = 50 WHERE id = 2")
+        [group] = dupes_ai.groups(library, env.settings)
+        assert group.mine == "" and "a.cbz" in group.content() and "b.cbz" in group.content()
+        assert "page" not in group.content() and "54" not in group.content()
+
+
+def test_it_is_asked_what_contradicts_and_not_to_confirm():
+    """Asked to be sure from the names, it left real copies as "unsure" because one of the files had no tags. There is no such answer any more."""
+    assert "look for what contradicts" in dupes_ai.PROMPT and "What is missing contradicts nothing" in dupes_ai.PROMPT
+    assert dupes_ai.SCHEMA["properties"]["answer"]["enum"] == ["same", "different"]
+
+
+def test_the_reason_is_asked_for_in_english():
+    """The names are French, and the model wrote its reason in French for one group and in English for the next."""
+    assert "always in English" in dupes_ai.PROMPT
+    assert "in English" in dupes_ai.SCHEMA["properties"]["why"]["description"]
+
+
+def test_a_file_whose_pages_are_not_known_is_left_to_you(env):
+    """A file recorded and never read (skipped by an import, then linked): the 10% rule says nothing of it."""
+    env.add("Nains 1 HD.cbz", extra=9000)
+    path = env.root / "Nains 1 long.cbz"
+    env.add(path.name, pages=30)
+    with Library.for_settings(env.settings) as library:
+        library.remove_file(str(path))
+        library.add_unread_file(str(path))
+        library.set_file_album(str(path), env.albums[0])
+    model = Fake()
+    done = env.run(model, "--again")
+    assert model.asked == [] and env.ready() == [] and path.exists(), done.text
+    with Library.for_settings(env.settings, readonly=True) as library:
+        (group,) = dupes_ai.groups(library, env.settings)
+        assert "the number of pages of Nains 1 long.cbz is not known" in group.mine and group.reason.endswith("look at both")
+        assert None in group.answers.values() and "trash" not in group.answers.values()  # (*Use the suggestion* too)
+        assert dupes_ai.left_for_you([group], dupes_ai.Kept(env.settings), model) == {"the pages of a file are not known": 1}
+
+
+def test_unknown_pages_do_not_hold_back_the_same_bytes_nor_a_damaged_file():
+    from bdnex.library.dupes import not_counted
+
+    one, two = {"path": "/a.cbz", "md5": "x", "page_count": None}, {"path": "/b.cbz", "md5": "x", "page_count": 48}
+    assert not_counted([one, two], two) == ""
+    assert not_counted([{**one, "md5": "y"}, two], two) and not_counted([{**one, "md5": "y", "page_count": 0}, two], two)
+    assert not_counted([{**one, "md5": "y", "corrupted": 1}, two], two) == ""
+
+
+def test_an_answer_with_odd_characters_is_kept(env):
+    env.add("Nains 1.cbz"), env.add("Nains 1 HD.cbz", extra=9000)
+    env.run(Fake(why="half \ud83d and\u2028two\u0085lines"))
+    assert len(env.ready()) == 1

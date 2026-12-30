@@ -100,6 +100,15 @@ def test_set_rules_replaces_the_block_keeps_the_comment_and_adds_a_missing_secti
     assert fresh["paths"]["rules"] == [{"match": ["a:b", "c:d e"], "template": "T"}]
 
 
+def test_the_series_decides_the_folder_when_a_family_gives_the_collection():
+    from bdnex.config import build_settings
+    from bdnex.organizer.template import form_fields_used
+
+    for template, families, expected in (("$collection/$title", True, True), ("$collection/$title", False, False), ("$title", True, False)):
+        paths = build_settings({"config_version": 2, "paths": {"series": template, "oneshot": "$title", "families": families}})[0].paths
+        assert ("series" in form_fields_used(paths)) is expected
+
+
 def test_the_fields_your_templates_use_are_given_to_the_forms(env, conf):
     from bdnex.organizer.template import form_fields_used
 

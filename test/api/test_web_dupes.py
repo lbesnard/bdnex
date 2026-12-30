@@ -268,6 +268,17 @@ def test_the_ai_list_is_applied_only_for_the_groups_named_and_only_as_it_was_sho
     for name in ("BDNEX_AI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     web = client(settings, allow_changes=True)
+    with Library.for_settings(settings) as lib:  # the better scan has 4 pages, the other one 7: a person looks, the AI is not asked
+        lib.conn.executemany("UPDATE files SET dpi = ? WHERE id = ?", [(300, ids[0]), (50, ids[1])])
+        lib.conn.commit()
+    first = web.get("/api/dupes/ai").json()
+    assert first["to_ask"] == 0 and first["yours"] == {"another file has over 10% more pages": 1}
+    with Library.for_settings(settings) as lib:
+        lib.conn.execute("UPDATE files SET dpi = NULL")
+        lib.conn.commit()
+    with Library.for_settings(settings) as lib:
+        lib.conn.execute("UPDATE files SET page_count = 7 WHERE id = ?", (ids[0],))
+        lib.conn.commit()
     got = web.get("/api/dupes/ai").json()
     assert got["off"].startswith("no AI is set") and got["ready"] == [] and got["prompt"].startswith("You help to tidy") and got["to_ask"] == 1
     settings.ai.provider, settings.ai.api_key, settings.ai.hints = "claude", "sk-ant-made-up", "my advice"

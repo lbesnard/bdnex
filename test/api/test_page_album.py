@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from api.page import demo, show  # noqa: E402,F401
+from api.page import bare, demo, show, twins  # noqa: E402,F401
 from browser import browse  # noqa: E402,F401
 
 OPEN = "document.querySelector('#dialog[open] h2')"
@@ -100,3 +100,87 @@ def test_the_popup_title_has_a_copy_button_that_copies_the_title(show):
     page.wait("window.__said !== null")
     assert page.run("return window.__said;") == title and title
     assert page.errors == []
+
+
+POPUP = "document.querySelector('#dialog[open] .d-body')"
+
+
+def popup(page, where="#/albums/1"):
+    page.run(f"location.hash = {where!r};")
+    page.wait(OPEN)
+
+
+def test_the_popup_shows_what_the_files_card_shows(show):
+    """The search box opens this popup: it had one cover with no caption, no heart and nothing to read."""
+    page = show("#/library")
+    page.wait("document.querySelectorAll('.lib-table tbody tr').length")
+    popup(page)
+    captions = page.run(f"return [...{POPUP}.querySelectorAll('.pair figcaption')].map(c => c.textContent);")
+    assert captions[0] == "the file" and captions[1].startswith("the album") and len(captions) == 2
+    page.wait(f"[...{POPUP}.querySelectorAll('.pair img')].filter(i => i.naturalWidth > 0).length === 2", 20)
+    assert page.run(f"return !!{POPUP}.querySelector('.pair .read-over') && {POPUP}.querySelectorAll('.heart').length === 1;")
+    assert page.run(f"return {POPUP}.querySelector('.link-line').textContent;").startswith("link: ")
+    page.click("#dialog h2 .heart")
+    page.wait("document.querySelector('#dialog h2 .heart.on')")
+    page.click("#dialog .d-close")
+    page.wait("!document.querySelector('#dialog[open]') && document.querySelectorAll('.lib-table .heart.on').length === 1")  # the list behind it knows
+    page.wait("location.hash === '#/library'")  # (closed, and its address gone: the same address again would not be a change)
+    popup(page)
+    assert page.run("return !!document.querySelector('#dialog h2 .heart.on');") and page.errors == []
+
+
+def test_closing_the_reader_comes_back_to_the_album(show):
+    page = show("#/series")
+    page.wait("document.querySelector('#view h1, #view h2')")
+    popup(page)
+    reading, album = "document.querySelector('#dialog.reader[open] #reader-box')", f"!document.querySelector('#dialog.reader') && {POPUP}"
+    page.click("#dialog .pair .read-over")
+    page.wait(reading)
+    page.click("#dialog .d-close")
+    page.wait(album)
+    press(page, "Read")
+    page.wait(reading)
+    page.run("document.querySelector('#dialog').dispatchEvent(new Event('cancel', { cancelable: true }));")  # (what Escape does)
+    page.wait(album)
+    assert page.run("return location.hash;") == "#/albums/1"
+    page.click("#dialog .d-close")  # and the album still closes, as one opened by its address does
+    page.wait("!document.querySelector('#dialog[open]') && location.hash === '#/library'")
+    popup(page)
+    press(page, "Read")
+    page.wait(reading)
+    page.run("history.back();")  # the browser's Back leaves both, and the next window is not a reader
+    page.wait("!document.querySelector('#dialog[open]') && !document.querySelector('#dialog.reader')")
+    assert page.run("return location.hash;") == "#/library" and page.errors == []
+
+
+@pytest.mark.parametrize("behind", ["#/series", "#/library"])
+def test_the_popup_opens_the_files_card(show, behind):
+    page = show(behind)
+    page.wait("document.querySelector('#view h1, #view h2')")
+    popup(page)
+    name = page.run("return document.querySelector('#dialog .read-over').getAttribute('aria-label').slice(5);")
+    page.run("[...document.querySelectorAll('#dialog a.btn')].find(a => a.textContent === \"Open the file's card\").click();")
+    page.wait("!document.querySelector('#dialog[open]') && document.querySelector('.lib-detail .lib-card .path')", 20)
+    assert page.run("return document.querySelector('.lib-detail .lib-card .path').textContent;").endswith("/" + name)
+    assert page.errors == []
+
+
+def test_an_album_with_several_files_has_a_heart_for_each(twins, show):  # noqa: F811
+    page = show("#/albums/1")
+    page.wait(OPEN)
+    assert page.run(f"return [{POPUP}.querySelectorAll('.d-file').length, {POPUP}.querySelectorAll('.d-file .heart').length, document.querySelectorAll('#dialog h2 .heart').length];") == [2, 2, 0]
+
+
+def test_an_album_with_no_file_shows_its_cover_only(bare, show):  # noqa: F811
+    page = show("#/albums/1")
+    page.wait(OPEN)
+    assert page.run(f"return [...{POPUP}.querySelectorAll('.pair figcaption')].map(c => c.textContent.slice(0, 9));") == ["the album"]
+    assert not page.run(f"return !!{POPUP}.querySelector('.heart, .read-over, .d-file');") and page.errors == []
+
+
+def test_the_popup_fits_a_phone(show):
+    page = show("#/albums/1", phone=True)
+    page.wait(OPEN)
+    assert page.run("const d = document.querySelector('#dialog'); return d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().width <= innerWidth;")
+    tops = page.run(f"return [...{POPUP}.querySelectorAll('.pair figure')].map(f => Math.round(f.getBoundingClientRect().top));")
+    assert len(tops) == 2 and tops[0] == tops[1]

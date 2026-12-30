@@ -19,6 +19,7 @@ import logging
 import os
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -287,7 +288,7 @@ class Model:
             answer, why = None, "unreadable answer"
         if answer is not None and not isinstance(answer, dict):
             answer, why = None, "unreadable answer"
-        return {"answer": answer, "why": why, **used}
+        return {"answer": plain(answer), "why": plain(why), **used}
 
     def _send(self, url: str, headers: dict, payload: dict) -> dict:
         said = ""
@@ -311,6 +312,19 @@ class Model:
             if response.status_code not in (408, 409, 429) and response.status_code < 500:
                 raise AiError(f"{self.provider} did not accept the question for {self.name} ({said}).")
         raise AiError(f"{self.provider} does not answer ({said}). What was decided is kept: run it again later.")
+
+
+def plain(said: Any) -> Any:
+    """What a model said (a text, or an object that holds some), fit to be stored, shown and printed: a model can write anything. Half a character (which no file can
+    hold) and a mark that hides or turns the text round go, and a line end or a terminal's control code is a space."""
+    if isinstance(said, dict):
+        return {key: plain(value) for key, value in said.items()}
+    if isinstance(said, list):
+        return [plain(value) for value in said]
+    if not isinstance(said, str):
+        return said
+    kinds = ((c, unicodedata.category(c)) for c in said)
+    return "".join(" " if kind in ("Cc", "Zl", "Zp") else c for c, kind in kinds if kind not in ("Cs", "Cf"))
 
 
 def model_for(settings, need_key: bool = True) -> Model:
@@ -562,6 +576,7 @@ class Decision:
     shown: list[Choice] = field(default_factory=list)  # the albums looked at, with their scores
     searches: list[str] = field(default_factory=list)
     read: str = ""  # what was read on the page
+    unanswered: bool = False  # no answer came (refused, or cut short): nothing is known of the file
 
 
 def winner(shown: list[Choice], enough: float) -> Optional[Choice]:
@@ -625,7 +640,7 @@ class _Hunt:
         settings = self.finder.settings
         reply = self.model.ask(choose_words(settings), CHOOSE_SCHEMA, choose_content(self.name, batch, self.shown, self.searches, self.read))
         if reply["answer"] is None:
-            return Decision(None, reply["why"] or "no answer")
+            return Decision(None, reply["why"] or "no answer", unanswered=True)
         give_scores(reply["answer"], batch)
         for choice in batch:
             if another_volume(self.path, choice):  # the file's name says another: covers of one series look alike, so it is not even compared

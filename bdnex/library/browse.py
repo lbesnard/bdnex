@@ -29,7 +29,10 @@ NONE = "(none)"
 # -- the two ideas a file has: how it was linked (bdnex's) and whether you confirmed it (yours), and the colour they make
 CONFIRMED_SQL = "EXISTS (SELECT 1 FROM file_attrs x WHERE x.file_id = f.id AND x.key = 'checked' AND x.value != 'unlink')"  # (an unlink is not a confirmation)
 AI_SQL = "EXISTS (SELECT 1 FROM file_attrs x WHERE x.file_id = f.id AND x.key = 'ai_matched')"  # (the mark goes when the file gets another album: `set_file_album`)
-SCORE_SQL = "(SELECT score FROM import_log il WHERE il.path = f.path ORDER BY il.id DESC LIMIT 1)"
+# The score the import gave the file: its newest line in the log, which follows the file wherever it moves (`import_log.file_id`). A line about another album than the one
+# it has scored nothing that still holds: you chose this one.
+SCORE_SQL = ("(SELECT CASE WHEN il.album_id IS NULL OR f.album_id IS NULL OR il.album_id = f.album_id THEN il.score END "
+             "FROM import_log il WHERE il.file_id = f.id ORDER BY il.id DESC LIMIT 1)")
 LINKS = (("auto matched", "a strong match with nothing against it"), ("medium match", "applied, but the score is not strong"),
          ("doubtful", "the match is flagged: something is against it"), ("no album", "linked to no album"),
          ("manual", "you chose it: an album written by hand, or given by its address or number (no score)"),
@@ -377,6 +380,18 @@ def select_sql(strong: float) -> str:
             f"(SELECT value FROM file_attrs x WHERE x.file_id = f.id AND x.key = 'checked') AS checked, {SCORE_SQL} AS score, "
             f"{link_sql(strong)} AS link, " + ", ".join(f"{sql} AS {key}" for key, sql in COLUMN_FIELDS.items() if key not in ("series", "title", "pages", "size"))
             + f", f.page_count AS pages {JOINS}")
+
+
+def import_score(library, file_id: int) -> Optional[float]:
+    """The score of the import that linked the file (:data:`SCORE_SQL`); ``None``: no import scored it, you chose the album."""
+    row = library.conn.execute(f"SELECT {SCORE_SQL} FROM files f WHERE f.id = ?", (file_id,)).fetchone()
+    return row[0] if row else None
+
+
+def rows_of(library, settings, file_ids: list[int]) -> Batch:
+    """The rows of these files, as the Library lists them (the files of one album: a handful)."""
+    rows = library.conn.execute(f"{select_sql(strong_of(settings))} WHERE f.id IN ({','.join('?' * len(file_ids))}) ORDER BY f.path", file_ids).fetchall() if file_ids else []
+    return _rows(library, rows, None)
 
 
 def prefix_range(folder: str) -> tuple[str, str]:

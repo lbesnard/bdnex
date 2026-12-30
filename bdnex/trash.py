@@ -73,7 +73,8 @@ def move_to_trash(library, settings, path: str, reason: str, row: Optional[dict]
         entry = library.add_trash(str(source), str(destination), reason,
                                   album_id=row["album_id"] if row else None, md5=row["md5"] if row else None,
                                   size=row["size"] if row else source.stat().st_size,
-                                  fmt=row["format"] if row else source.suffix.lstrip(".").lower())
+                                  fmt=row["format"] if row else source.suffix.lstrip(".").lower(),
+                                  import_id=library.newest_import_of(row["path"]) if row and forget else None)  # (its record goes: the score comes back with it)
         fileops.move(source, destination, settings=settings, replace=True, in_source=reason == CLEARED)  # (over the empty file that holds the name)
     except BaseException:
         if source.exists():  # nothing was moved: no record of a file that is not there, and the name is given back
@@ -151,6 +152,8 @@ def restore(library, entry_id: int, settings=None) -> Optional[str]:
             if analysed:  # a cleared original is a file of the source again, not a file of the library (its copy is)
                 library.add_analysed(*analysed, entry["album_id"])
                 library.restore_original_name(str(target), entry["path"])
+                if entry["import_id"] is not None:
+                    library.give_import(entry["import_id"], str(target))
             library.delete_trash(entry_id)
     except BaseException:
         fileops.move(target, trashed, settings=settings, in_source=cleared)  # not registered: back in the trash, where its record still is

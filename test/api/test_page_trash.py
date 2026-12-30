@@ -162,3 +162,90 @@ def test_the_table_has_no_column_for_the_trashed_file_but_flags_a_missing_one_an
     # nothing is cut off: the table is not wider than the box that holds it (the page was opened at the browser's own width)
     assert page.run("const b = document.querySelector('.panel.scroll'); return b.scrollWidth <= b.clientWidth + 1;")
     assert page.errors == []
+
+
+@pytest.fixture
+def mixed(env, make_cbz):
+    """Three entries: a file of *Nains 1*, a PDF of *Elfes 3 (2014)*, and a file that never had an album. A file of the library has the id of the last entry."""
+    from bdnex.library import AlbumInfo, SeriesInfo
+
+    settings, book, album = env
+    root = str(settings.collection_path)
+    with Library.for_settings(settings) as lib:
+        elves = lib.add_album(AlbumInfo("bedetheque", "11", "Elfe blanc", series=SeriesInfo("bedetheque", "2", "Elfes"), volume=3, year=2014))
+        second, never = make_cbz("scan 100% b.cbz", pages=2, directory=root), make_cbz("Été-inconnu.cbz", pages=4, directory=root)
+        lib.add_file(second, elves), lib.add_file(never, None)
+        ids = {name: trash.move_to_trash(lib, settings, path, "test") for name, path in (("nains", book), ("elfes", second), ("never", never))}
+        lib.add_file(make_cbz("still here.cbz", pages=5, directory=root), elves)
+        lib.conn.execute("UPDATE trash SET format = 'pdf', size = 5000000 WHERE id = ?", (ids["elfes"],))
+        lib.conn.execute("UPDATE files SET id = ?", (ids["never"],))
+        lib.conn.execute("INSERT INTO file_attrs (file_id, key, value) VALUES (?, 'checked', 'keep')", (ids["never"],))
+        lib.conn.commit()
+    return settings, ids
+
+
+@pytest.mark.parametrize("query, found", [
+    ("nains", ["nains"]), ("one.cbz", ["nains"]), ("series:elfes year:2010..2015", ["elfes"]), ("blanc", ["elfes"]),
+    ("ete inconnu", ["never"]), ("inconnu", ["never"]), ("tagged:false", ["never"]),  # (no album: by its name, without the accents)
+    ("inconnu nains", []), ("nains , inconnu", ["nains", "never"]), ("^nains", ["elfes", "never"]),
+    ("format:pdf", ["elfes"]), ("size:4000000..", ["elfes"]), ("100%", ["elfes"]), ("path:comics", []),  # (paths are read below the collection, as in the Library)
+    ("still", []), ("attr:checked", []),  # a file of the library is not in the trash, and its marks are not those of the entry with the same number
+    ("year- ", ["elfes", "nains", "never"]), ("", ["nains", "elfes", "never"]),
+])
+def test_the_trash_is_searched_as_the_library_is_and_a_file_with_no_album_by_its_name(mixed, query, found):
+    settings, ids = mixed
+    assert client(settings).get("/api/trash/search", params={"q": query}).json()["ids"] == [ids[name] for name in found]
+
+
+@pytest.mark.parametrize("query, said", [("colour:red", "not kept"), ("^dpi:300", "not kept"), ("dpi-", "not kept"), ("year:soon", "not a number"), ('"open', "bad query")])
+def test_a_search_the_trash_cannot_answer_says_so(mixed, query, said):
+    got = client(mixed[0]).get("/api/trash/search", params={"q": query})
+    assert got.status_code == 400 and said in got.json()["detail"]
+
+
+def test_the_search_box_filters_the_list_drops_hidden_ticks_and_stays_after_a_delete(browse, mixed):
+    page = browse(create_app(mixed[0], allow_changes=True))
+    names = "[...document.querySelectorAll('.trash-table tbody .trash-path b')].map(b => b.textContent).join('|')"
+    search = lambda q: page.run(f"const i = document.querySelector('.trash-search input'); i.value = {q!r}; i.form.requestSubmit();")  # noqa: E731
+    page.open(page.url + "/#/trash")
+    page.wait("document.querySelectorAll('tbody tr').length === 3")
+    page.click("thead input[type=checkbox]")  # the three are ticked
+    search("elfes")
+    page.wait(f"{names} === 'scan 100% b.cbz'")
+    assert "1 of 3 file(s)" in page.run("return document.querySelector('.trash-search').textContent;") and page.run("return location.hash;") == "#/trash?q=elfes"
+    assert "Delete the 1 ticked" in page.run("return document.body.textContent;")  # what the search hides is not deleted
+    search("colour:red")
+    page.wait("document.querySelector('.trash-search').textContent.includes('not kept')")
+    search("nothing like it")
+    page.wait("document.body.textContent.includes('Nothing in the trash matches this search.')")
+    search("inconnu")
+    page.wait(f"{names} === 'Été-inconnu.cbz'")
+    page.click("thead input[type=checkbox]")
+    page.click("button.danger", 1)
+    page.click("dialog[open] button.danger")
+    page.wait("document.querySelector('.tiles b').textContent === '2' && document.body.textContent.includes('Nothing in the trash matches this search.')")
+    page.run("const i = document.querySelector('.trash-search input'); i.value = ''; i.dispatchEvent(new Event('input'));")
+    page.wait(f"{names} === 'one.cbz|scan 100% b.cbz'")
+    assert page.run("return location.hash;") == "#/trash"
+    page.screenshot("/shots/trash.png") if os.path.isdir("/shots") else None
+    assert page.errors in ([], [e for e in page.errors if "400" in str(e)])
+
+
+def test_the_suggestions_are_what_is_in_the_trash_and_choosing_one_searches_it(browse, mixed, make_cbz):
+    settings, _ = mixed
+    web = client(settings)
+    def labels(q, **scope):  # noqa: E306
+        return {kind: [x["label"] for x in found] for kind, found in web.get("/api/suggest", params={"q": q, **scope}).json().items() if found}
+    assert labels("elfes", scope="trash") == {"series": ["Elfes"]} and labels("inconnu", scope="trash") == {"files": ["Été-inconnu.cbz"]}
+    assert labels("still", scope="trash") == {}  # a file of the library is not in the trash
+    page = browse(create_app(settings, allow_changes=True))
+    page.open(page.url + "/#/trash")
+    page.wait("document.querySelectorAll('tbody tr').length === 3")
+    typed = lambda q: page.run(f"const i = document.querySelector('.trash-search input'); i.focus(); i.value = {q!r}; i.dispatchEvent(new Event('input'));")  # noqa: E731
+    typed("inconnu")
+    page.wait("document.querySelector('.trash-search .s-row') && document.querySelector('.trash-search .suggest').textContent === 'FilesÉté-inconnu.cbz'")
+    page.screenshot("/shots/trash-suggest.png") if os.path.isdir("/shots") else None
+    page.click(".trash-search .s-row")
+    page.wait("[...document.querySelectorAll('.trash-table tbody .trash-path b')].map(b => b.textContent).join('|') === 'Été-inconnu.cbz'")
+    assert page.run("return location.hash;").startswith("#/trash?q=filename")  # (it stays on this page)
+    assert page.errors == []

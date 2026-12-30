@@ -33,10 +33,10 @@ def test_a_folder_is_green_when_confirmed_and_otherwise_takes_the_colour_of_its_
     put(lib, "Series/Klezmer/1.cbz", a, checked=True)
     put(lib, "Series/Klezmer/2.cbz", b)
     with lib.conn:
-        lib.conn.execute("INSERT INTO import_log(path, outcome, score, album_id) VALUES ('Series/Klezmer/2.cbz', 'tagged', 80.0, ?)", (b,))  # a medium match
+        lib.conn.execute("INSERT INTO import_log(path, file_id, outcome, score, album_id) SELECT path, id, 'tagged', 80.0, album_id FROM files WHERE path = 'Series/Klezmer/2.cbz'")  # a medium match
     put(lib, "Series/Bayou/1.cbz", a)
     with lib.conn:
-        lib.conn.execute("INSERT INTO import_log(path, outcome, score, album_id) VALUES ('Series/Bayou/1.cbz', 'tagged', 96.0, ?)", (a,))
+        lib.conn.execute("INSERT INTO import_log(path, file_id, outcome, score, album_id) SELECT path, id, 'tagged', 96.0, album_id FROM files WHERE path = 'Series/Bayou/1.cbz'")
     root = fo.build(fo.progress(lib))
     series = fo.find(root, "Series")
     assert (series.total, series.below_checked, series.status) == (5, 3, fo.MEDIUM)  # the worst file not confirmed is orange
@@ -63,7 +63,7 @@ def test_red_is_a_file_to_look_at_and_confirming_it_turns_it_green_even_without_
     for n in (1, 2):
         put(lib, f"Series/Aama/{n}.cbz", a)
         with lib.conn:
-            lib.conn.execute("INSERT INTO import_log(path, outcome, score, album_id) VALUES (?, 'tagged', 95.0, ?)", (f"Series/Aama/{n}.cbz", a))
+            lib.conn.execute("INSERT INTO import_log(path, file_id, outcome, score, album_id) SELECT path, id, 'tagged', 95.0, album_id FROM files WHERE path = ?", (f"Series/Aama/{n}.cbz",))
     put(lib, "Series/Loose/1.cbz")  # no album
     flagged = put(lib, "Series/Doubt/1.cbz", a)
     with lib.conn:

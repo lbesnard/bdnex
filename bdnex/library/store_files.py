@@ -40,16 +40,28 @@ class FilesStore:
         at once. The ``md5`` is a placeholder that matches nothing; the import that follows (``add_analysed``) fills in the rest."""
         stat = os.stat(path)
         with self.conn:
+            new = self._is_new(path)
             self.conn.execute(
                 "INSERT INTO files(path, album_id, md5, size, format, mtime, original_name) VALUES (?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(path) DO NOTHING",
                 (self._store(path), album_id, f"unread:{self._store(path)}", stat.st_size,
                  os.path.splitext(str(path))[1].lstrip(".").lower() or "unknown", stat.st_mtime, os.path.basename(str(path))))
-        return self.conn.execute("SELECT id FROM files WHERE path = ?", (self._store(path),)).fetchone()["id"]
+            return self._recorded(path, new)
+
+    def _is_new(self, path) -> bool:
+        return self.conn.execute("SELECT 1 FROM files WHERE path = ?", (self._store(path),)).fetchone() is None
+
+    def _recorded(self, path, new: bool) -> int:
+        """The number of the file just written at ``path``; one that is ``new`` takes what an import logged there before it was recorded."""
+        file_id = self.conn.execute("SELECT id FROM files WHERE path = ?", (self._store(path),)).fetchone()["id"]
+        if new:
+            self._own_imports(file_id, self._store(path))
+        return file_id
 
     def add_analysed(self, info, md5: str, album_id: Optional[int] = None, original_name: Optional[str] = None) -> int:
         """Register a file that was already inspected and hashed (see :func:`analyse_file`)."""
         with self.conn:
+            new = self._is_new(info.path)
             self.conn.execute(
                 """INSERT INTO files(path, album_id, md5, size, format, page_count,
                                      corrupted, has_metadata, mtime, embedded, dpi, original_name)
@@ -68,8 +80,7 @@ class FilesStore:
                  int(info.corrupted), int(info.has_metadata), info.mtime,
                  json.dumps(info.embedded, ensure_ascii=False) if info.embedded else None, getattr(info, "dpi", None),
                  original_name or os.path.basename(str(info.path))))
-        return self.conn.execute("SELECT id FROM files WHERE path = ?",
-                                 (self._store(info.path),)).fetchone()["id"]
+            return self._recorded(info.path, new)
 
     def set_dpi(self, path, dpi: Optional[int]) -> None:
         """The measured sharpness of a file (``bdnex check --quality``)."""
@@ -187,7 +198,7 @@ class FilesStore:
         new row, while its log line keeps the path it had in the import folder.)"""
         return [row[0] for row in self.conn.execute(
             "SELECT id FROM files WHERE checked >= datetime(?1, 'unixepoch') UNION "
-            "SELECT f.id FROM import_log l JOIN files f ON f.path = l.path WHERE l.at >= datetime(?1, 'unixepoch') ORDER BY 1", (int(when),))]
+            "SELECT l.file_id FROM import_log l WHERE l.file_id IS NOT NULL AND l.at >= datetime(?1, 'unixepoch') ORDER BY 1", (int(when),))]
 
     def unmatched(self, terms: Iterable[str] = ()) -> list[dict[str, Any]]:
         """Files with no album: registered but not linked, or skipped / failed at the last import.
@@ -365,12 +376,12 @@ class FilesStore:
 
     # ------------------------------------------------------------------ trash
     def add_trash(self, path, trash_path, reason: str, album_id: Optional[int] = None, md5: Optional[str] = None,
-                  size: Optional[int] = None, fmt: Optional[str] = None) -> int:
-        """Record a file that was moved to the trash (``trash_path`` is where it is now)."""
+                  size: Optional[int] = None, fmt: Optional[str] = None, import_id: Optional[int] = None) -> int:
+        """Record a file that was moved to the trash (``trash_path`` is where it is now; ``import_id``: its newest import-log line)."""
         with self.conn:
             return self.conn.execute(
-                "INSERT INTO trash(path, trash_path, album_id, md5, size, format, reason) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (self._store(path), self._store(trash_path), album_id, md5, size, fmt, reason)).lastrowid
+                "INSERT INTO trash(path, trash_path, album_id, md5, size, format, reason, import_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (self._store(path), self._store(trash_path), album_id, md5, size, fmt, reason, import_id)).lastrowid
 
     def trash_entries(self, older_than_days: Optional[int] = None) -> list[dict[str, Any]]:
         sql, params = "SELECT * FROM trash", []

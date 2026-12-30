@@ -12,7 +12,7 @@ from bdnex.config import build_settings
 from bdnex.library import AlbumInfo, Library, SeriesInfo
 from bdnex.ui import trash_cmd
 from bdnex.versions import (DIFFERENT, IDENTICAL, KEEP_EXISTING, KEEP_NEW, PROBABLY_SAME, SAME_BOOK, FileFacts,
-                            best_of, compare, facts_of, relation, table)
+                            best_of, compare, facts_of, lacks_pages, relation, scores, table)
 
 PREFER = ["cbz", "cbr", "pdf"]
 
@@ -294,17 +294,25 @@ MB = 1048576
     ([dict(size=50 * MB, format="cbr"), dict(size=100 * MB), dict(size=110 * MB, format="pdf")], 1, "larger"),  # (against the biggest of the others)
     ([dict(dpi=250, size=100 * MB), dict(dpi=150, size=130 * MB, format="pdf")], 0, "sharper"),  # bigger only lets it compete
     ([dict(size=100 * MB, corrupted=True), dict(size=90 * MB, format="pdf")], 1, "damaged"),  # a good PDF replaces a damaged CBZ
-    ([dict(size=100 * MB, pages=10), dict(size=90 * MB, format="pdf")], 1, "20 pages against 10"),
+    ([dict(size=100 * MB, pages=10), dict(size=90 * MB, format="pdf")], 0, "not 20% bigger"),  # (fewer pages: a person looks)
     ([dict(dpi=320, size=90 * MB), dict(dpi=600, size=80 * MB)], 0, "larger"),  # over 300 dpi, more is not a better read
     # then the size, which used to count for nothing
     ([dict(dpi=190, size=30 * MB), dict(dpi=185, size=200 * MB)], 1, "larger: 200.0 MiB against 30.0 MiB"),
     ([dict(size=30 * MB), dict(size=200 * MB, format="cbr")], 1, "larger"),  # CBZ or CBR: the same pictures, the size decides
-    # a page or two is a scanner's page: it does not beat a much better file; more pages than that is a book with a hole
+    # a few pages are a cover, blank pages or a scanner's own: they only settle what nothing else does; the best score wins, and with many more pages too it says so
     ([dict(pages=46, dpi=240), dict(pages=47, dpi=120)], 0, "sharper"),
     ([dict(pages=46), dict(pages=47)], 1, "47 pages against 46"),
-    ([dict(pages=43, dpi=300, size=300 * MB), dict(pages=46, dpi=120, size=20 * MB, format="pdf")], 1, "46 pages against 43"),
-    ([dict(pages=190, dpi=300), dict(pages=200, dpi=120)], 0, "sharper"),  # (of 200 pages, 10 may lack)
-    ([dict(pages=189, dpi=300), dict(pages=200, dpi=120)], 1, "200 pages against 189"),
+    ([dict(pages=54, dpi=165, size=43 * MB, format="cbr"), dict(pages=49, dpi=447, size=116 * MB, format="cbr")], 1, "sharper"),
+    ([dict(pages=56, dpi=96, size=8 * MB, format="pdf"), dict(pages=53, dpi=449, size=98 * MB, format="cbr")], 1, "a PDF"),
+    ([dict(pages=180, dpi=300), dict(pages=200, dpi=120)], 0, "sharper"),
+    ([dict(pages=179, dpi=300), dict(pages=200, dpi=120)], 0, "sharper"),  # (a poor scan does not win for its pages: a person looks)
+    ([dict(pages=60, dpi=300), dict(pages=53, dpi=200)], 0, "sharper: ~300 dpi (high) against ~200 dpi (good); 60 pages against 53"),
+    ([dict(pages=54, dpi=300, format="cbr"), dict(pages=46, format="pdf")], 0, "a PDF that is not 20% bigger than the CBR; 54 pages against 46"),
+    # an enlarged scan has more pixels and shows no more; alone or beside another one, it is weighed as any file
+    ([dict(dpi=490, size=190 * MB, enlarged=True), dict(dpi=245, size=222 * MB, format="cbr")], 1, "an enlarged scan"),
+    ([dict(dpi=330, enlarged=True), dict(dpi=330, format="cbr")], 1, "an enlarged scan"),  # (a point for the CBZ is not enough)
+    ([dict(dpi=240, enlarged=True), dict(dpi=120, enlarged=True)], 0, "sharper"),
+    ([dict(dpi=250, size=200 * MB, enlarged=True), dict(dpi=100, size=50 * MB)], 0, "larger"),
     # never a file that is damaged or gone
     ([dict(corrupted=True, dpi=300, pages=48), dict(dpi=100, pages=20)], 1, "damaged"),
     ([dict(missing=True, dpi=300), dict(dpi=100)], 1, "not on the disk"),
@@ -316,12 +324,46 @@ def test_the_file_with_the_best_score_is_the_one_to_keep(files, best, reason):
         assert "pdf is preferred" not in why
 
 
+@pytest.mark.parametrize("pages, others, lacks", [(49, 54, False), (45, 50, False), (48, 54, True), (225, 450, True), (450, 225, False), (None, 40, False), (0, 40, False), (40, None, False)])
+def test_a_file_lacks_pages_when_it_has_over_ten_percent_fewer(pages, others, lacks):
+    assert lacks_pages(pages, others) == lacks
+
+
+def test_an_import_never_offers_to_replace_a_file_by_one_with_many_fewer_pages():
+    short, full = facts(path="/n/a.cbz", pages=48, dpi=300, md5="b"), facts(pages=60, dpi=120)
+    for existing, new, which in ((full, short, "new"), (short, full, "existing")):
+        found = compare([existing], new, PREFER)
+        assert found.suggestion == KEEP_EXISTING and found.reason == f"the {which} file has the better score and fewer pages (48 against 60): look at both"
+    assert compare([short], facts(pages=60, dpi=400), PREFER).suggestion == KEEP_NEW  # (the better score and more pages)
+    assert compare([facts(pages=60, corrupted=True)], short, PREFER).suggestion == KEEP_NEW  # (the good copy of a damaged file)
+
+
+def test_an_enlarged_scan_is_known_by_the_name_it_has_or_had(make_cbz):
+    library = Library(":memory:")
+    path = make_cbz("Homicide (UpScale 3840px).cbz")
+    library.add_file(path)
+    tidy = os.path.join(os.path.dirname(path), "Homicide - T01.cbz")
+    os.rename(path, tidy)
+    library.move_file(path, tidy)
+    assert facts_of(library, tidy).enlarged and facts_of(library, make_cbz("b up-scaled.cbz")).enlarged
+    assert not facts_of(library, make_cbz("Upside down, scale 1.cbz")).enlarged
+
+
+def test_an_enlarged_scan_never_wins_by_a_point_or_two():
+    enlarged, original = facts(path="/n/a.cbz", dpi=330, enlarged=True), facts(path="/n/b.cbr", dpi=330, format="cbr")
+    assert [score.total for score in scores([enlarged, original], PREFER)] == [98, 99]
+    assert compare([original], enlarged, PREFER).suggestion == KEEP_EXISTING and compare([enlarged], original, PREFER).suggestion == KEEP_NEW  # (at an import)
+    # 5 points or more is another matter: size 25 against 20
+    for size, totals in ((80, [100, 95]), (84, [95, 96])):
+        assert [score.total for score in scores([facts(dpi=300, enlarged=True), facts(dpi=300, size=size * MB)], PREFER)] == totals
+
+
 def test_the_points_of_a_score():
     at, why, totals = pick(dict(dpi=200, size=100 * MB), dict(dpi=100, size=50 * MB, format="pdf", pages=19))
     assert (at, totals) == (0, [100, None])
     at, why, totals = pick(dict(dpi=200, size=100 * MB), dict(dpi=100, size=50 * MB, format="cbr", pages=19))
-    # sharpness 25 of 50, format 19 of 20, size 7.5 of 15, pages 10 of 15
-    assert (at, totals) == (0, [100, 62]) and why.startswith("100 points against 62: sharper: ~200 dpi (good) against ~100 dpi (low), larger: 100.0 MiB against 50.0 MiB")
+    # sharpness 25 of 50, format 19 of 20, size 12.5 of 25, pages 2.5 of 5
+    assert (at, totals) == (0, [100, 59]) and why.startswith("100 points against 59: sharper: ~200 dpi (good) against ~100 dpi (low), larger: 100.0 MiB against 50.0 MiB")
     assert pick(dict(), dict(format="cbr"))[2] == [100, 98]
 
 
@@ -335,7 +377,7 @@ def test_your_own_order_of_formats_is_followed():
 
 def test_what_is_not_known_for_every_file_is_not_counted():
     at, why, totals = pick(dict(size=100 * MB), dict(dpi=300, size=90 * MB))
-    assert at == 0 and totals == [100, 97] and "sharpness not compared" in why
+    assert at == 0 and totals == [100, 95] and "sharpness not compared" in why
     assert pick(dict(pages=None), dict(pages=30))[2] == [100, 100]
     # ... but one that is out anyway does not hide what the others are worth
     assert pick(dict(corrupted=True), dict(dpi=100), dict(dpi=250))[2] == [None, 70, 100]
@@ -350,9 +392,9 @@ def test_a_tie_keeps_the_main_file_then_the_first():
     assert pick(dict(spare=True), dict(), dict())[0] == 1
     assert pick(dict(), dict())[:2] == (0, "nothing tells them apart; sharpness not compared (not measured for every file)")
     assert "the same bytes" in pick(dict(md5="x"), dict(md5="x"))[1]
-    even = pick(dict(dpi=300, size=67 * MB), dict(dpi=270, size=100 * MB))
+    even = pick(dict(dpi=300, size=80 * MB), dict(dpi=270, size=100 * MB))
     assert even[2][0] == even[2][1] and "as good as each other" in even[1]
-    assert "as good as each other" in pick(dict(size=95 * MB, format="cbr", dpi=200), dict(size=90 * MB, dpi=200))[1]  # (each better at one small thing)
+    assert "as good as each other" in pick(dict(size=100 * MB, format="cbr", dpi=200), dict(size=96 * MB, dpi=200))[1]  # (each better at one small thing)
     assert pick(dict())[:2] == (0, "the only file")
 
 

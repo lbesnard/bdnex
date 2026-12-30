@@ -781,9 +781,11 @@ const VIEWS = {
     // The rows in the order they are shown. Click a header to sort (again to turn it round, a third time for the order they were trashed in); "Size now" sorts by the
     // percentage the converted file grew or shrank, not by its size. A row Ctrl/Cmd-click ticks or unticks, Shift-click ticks everything from the last tick to it (as in the Library).
     const sort = { key: "", desc: false };
+    let found = null;  // what the search found: the ids of the entries, in order (null: no search, everything is listed)
     const KEYS = { path: t => t.path, reason: t => t.reason, size: t => t.size || 0, made: t => t.made ? t.made.percent : null, trashed: t => t.trashed };
+    const byId = new Map(data.items.map(t => [t.id, t]));
     const shown = () => {
-      const rows = [...data.items];
+      const rows = found ? found.map(id => byId.get(id)).filter(Boolean) : [...data.items];
       if (!sort.key) return rows;
       const value = KEYS[sort.key], sign = sort.desc ? -1 : 1;
       return rows.sort((a, b) => {
@@ -821,9 +823,30 @@ const VIEWS = {
           el("td", {}, t.reason, t.in_trash ? "" : el("div", { class: "tag bad", title: t.trash_path }, "not in the trash folder")),
           el("td", { class: "nw" }, size(t.size)), el("td", { class: "nw" }, madeCell(t.made)), el("td", { title: t.trashed }, (t.trashed || "").slice(0, 16)),
           el("td", { class: "nw" }, canChange() ? el("div", { class: "row" }, el("button", { disabled: !t.in_trash, title: t.in_trash ? "" : "the trashed file is not there", onclick: () => restore(t, false) }, "Restore"),
-            el("button", { disabled: !t.in_trash, title: "Put it back and move it where its album belongs", onclick: () => restore(t, true) }, "Restore and place")) : ""))))) : "The trash is empty.");
+            el("button", { disabled: !t.in_trash, title: "Put it back and move it where its album belongs", onclick: () => restore(t, true) }, "Restore and place")) : ""))))) : found && data.items.length ? "Nothing in the trash matches this search." : "The trash is empty.");
       refreshBoxes();
     };
+    // The search of the Library, over the trash. It is kept in the address, so the page comes back to it after a delete or a restore. A tick of a file the search hides is
+    // dropped: what is deleted for good is always on screen.
+    const searchInput = el("input", { type: "search", value: new URLSearchParams(location.hash.split("?")[1] || "").get("q") || "", "aria-label": "search the trash",
+      placeholder: "Search: file name, title, author, or series:nains year:2010..2015", title: "The same words as in the Library: field:value, ranges, ::regex, ^ to exclude. A file that never had an album is found by its name" });
+    const searchNote = el("span", { class: "hint", role: "status" });
+    let searches = 0;
+    const search = async () => {
+      const q = searchInput.value.trim(), turn = ++searches;
+      history.replaceState(history.state, "", "#/trash" + (q ? "?q=" + encodeURIComponent(q) : ""));
+      let ids = null;
+      try { if (q) ids = (await api("/api/trash/search?q=" + encodeURIComponent(q))).ids; }
+      catch (e) { if (turn === searches) searchNote.textContent = e.message; return; }
+      if (turn !== searches) return;  // (a later search answered first)
+      found = ids;
+      if (found) { const seen = new Set(found); [...ticked].forEach(id => seen.has(id) || ticked.delete(id)); }
+      drawTable();
+      searchNote.textContent = found ? `${order.length} of ${data.count} file(s), ${size(order.reduce((a, t) => a + (t.size || 0), 0)) || "0"}` : "";
+    };
+    const searchForm = el("form", { class: "row trash-search", onsubmit: e => { e.preventDefault(); search(); } }, searchInput, el("button", { type: "submit" }, "Search"), searchNote);
+    suggestions(searchForm, searchInput, { scope: () => "trash", pick: query => { searchInput.value = query; search(); } });
+    searchInput.addEventListener("input", () => { if (!searchInput.value) search(); });  // (emptied: everything again)
     drawBar();
     const out = el("div", {}), days = el("input", { type: "number", min: 1, value: 30, "aria-label": "days", style: "width:5em" });
     const empty = async older => {
@@ -840,8 +863,8 @@ const VIEWS = {
         el("button", { type: "button", onclick: () => empty(Math.max(1, Number(days.value) || 30)) }, "Delete those…")) : null,
       canChange() && data.items.length ? deleteBar : null, out,
       gone ? el("div", { class: "panel warn" }, `${gone} record(s) point at a file that is not in the trash folder: it was trashed while another collection folder was set, or deleted by hand. Nothing here is lost or changed for those: the record is the only thing left. `, el("code", {}, "bdnex check --fix"), " removes such records.") : null,
-      tableBox);
-    drawTable();
+      data.items.length ? searchForm : null, tableBox);
+    if (searchInput.value && data.items.length) await search(); else drawTable();
   } },
 
   settings: { name: "Settings", icon: "⚙", async draw() {
@@ -1396,9 +1419,13 @@ async function albumDialog(id, note) {
   const dialog = $("#dialog");
   const wished = !!(a.marks && a.marks.wanted !== undefined), partial = !!(a.extra && a.extra.partial);
   const writeTags = () => { dialog.close(); startJob("write", { query: ["id:" + id], preview: false, interactive: true }); };
+  // the main file's cover beside the album's, and its heart, as on the file's card in the Library; an album with no file has only its own cover
+  const again = () => albumDialog(id).catch(e => { dialog.close(); alert(e.message); });
+  const main = a.files.find(f => f.row && !f.spare) || a.files.find(f => f.row), row = main && main.row, several = a.files.length > 1;
+  const cardOf = item => "#/library?folder=" + encodeURIComponent(item.folder) + "&file=" + item.file_id;
   dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
-    el("div", { class: "d-body" }, cover(`/api/albums/${id}/cover?width=400`, a.title),
-      el("div", {}, el("h2", { style: "margin-top:0" }, label(a), copyButton(label(a))), a.url ? el("a", { href: safeUrl(a.url), target: "_blank", rel: "noopener" }, "Open the album page") : null,
+    el("div", { class: "d-body" + (row ? " two" : "") }, el("div", { class: row ? "pair" : "pair one" }, row ? filePicture(row, again) : null, el("figure", {}, albumPicture(id, a.url, row && row.editions, 400))),
+      el("div", {}, el("h2", { style: "margin-top:0" }, label(a), copyButton(label(a)), row && !several ? fileMarks(row) : null), a.url ? el("a", { href: safeUrl(a.url), target: "_blank", rel: "noopener" }, "Open the album page") : null,
         canChange() ? el("div", { class: "row", style: "margin:8px 0" }, el("button", { onclick: () => dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"), el("div", { style: "padding:18px" }, el("h2", { style: "margin-top:0" }, label(a)), editForm(a, dialog))) }, "Edit"),
           a.files.length ? el("button", { onclick: writeTags, title: "Write this album's values into its files" }, "Write the tags into its files") : null) : null,
         note ? el("p", { class: "hint ok" }, note) : null,
@@ -1408,7 +1435,11 @@ async function albumDialog(id, note) {
           canChange() ? el("button", { type: "button", busy: "Removing…", onclick: async () => { await api(`/api/wishlist/${id}`, { method: "DELETE" }); dialog.close(); await addressBack(); route(); } }, "Take it off the wishlist") : null) : null,
         el("dl", {}, rows.filter(r => r[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, Array.isArray(v) || v instanceof Node ? v : String(v))])),
         a.summary ? el("p", {}, a.summary) : null, el("h3", {}, `Files (${a.files.length})`),
-        a.files.map(f => el("div", { style: "margin:4px 0" }, el("div", { class: "hint" }, formatBadge(f.format), ` ${size(f.size)} — ${f.path}`, f.id != null ? downloadButton(f.id, f.path.split("/").pop()) : null), editionLine(f, a), f.id != null ? komgaButton(f.id) : null)))));
+        a.files.map(f => el("div", { class: "d-file" }, el("div", { class: "hint" }, formatBadge(f.format), ` ${size(f.size)} — ${f.path}`, f.id != null ? downloadButton(f.id, f.path.split("/").pop()) : null, f.row && several ? fileMarks(f.row) : null),
+          f.row ? linkLine(f.row) : null, editionLine(f, a),
+          f.row ? el("div", { class: "row" }, el("button", { type: "button", title: "Read the file's pages here (it only reads)", onclick: () => readerDialog(f.row, again) }, "Read"),
+            el("a", { class: "btn", href: cardOf(f.row), title: "The file in the Library: confirm the match, choose a different album, move it to the trash" }, "Open the file's card")) : null,
+          f.id != null ? komgaButton(f.id) : null)))));
   if (!dialog.open) dialog.showModal();
   albumAddress(id, dialog);
 }
@@ -1463,7 +1494,7 @@ function heart(item, redraw) {
     onclick: async e => {
       if (modified(e)) return;
       e.stopPropagation();
-      try { const got = await api(`/api/files/${item.file_id}/favorite`, { method: "POST", body: { favorite: !on } }); item.favorite = !on; redraw(); if (got.queued) followQueued(got.queued, "the heart"); } catch (err) { alert(err.message); }
+      try { const got = await api(`/api/files/${item.file_id}/favorite`, { method: "POST", body: { favorite: !on } }); item.favorite = !on; redraw(); document.dispatchEvent(new CustomEvent("bdnex-heart", { detail: item })); if (got.queued) followQueued(got.queued, "the heart"); } catch (err) { alert(err.message); }
     } }, on ? "♥" : "♡");
 }
 
@@ -1482,6 +1513,26 @@ function readEye(item) {
   const eye = el("span", { class: "read-eye " + r.state, role: "img", "aria-label": title, title });
   eye.append(svg);
   return eye;
+}
+
+// What a file's card (the Library) and an album's popup both show of a file, so that the two always look and work the same. `item`: a row of the Library.
+// A "Read" button over a cover, as Komga does: it shows when the mouse is over the cover; a touch screen has no hover, so there it is a small
+// round badge that is always visible (a tap on the cover itself still opens the card). `back`: what closing the reader goes back to.
+const readOver = (item, back) => el("button", { type: "button", class: "read-over", title: "Read this file", "aria-label": "Read " + item.name,
+  onclick: e => { if (modified(e)) return; e.stopPropagation(); readerDialog(item, back); } }, el("span", { class: "ro-icon", "aria-hidden": "true" }, "\u25B6"), el("span", { class: "ro-text" }, " Read"));
+const filePicture = (item, back) => el("figure", { class: "has-read" }, el("div", { class: "thumb" }, cover(`/api/files/${item.file_id}/cover`, "file"), readOver(item, back)), el("figcaption", {}, "the file"));
+// The album's picture and what it is: the site's cover, or the one of the edition the file is said to be (`info`: its `editions`) once it is on disk.
+function albumPicture(albumId, url, info, width) {
+  const edition = info && info.chosen_id && info.chosen_cover, site = /^https?:\/\/(www\.)?bedetheque\.com\//.test(url || "") ? " on Bédéthèque" : "";
+  return [cover(!albumId ? null : edition ? `/api/albums/${albumId}/editions/${info.chosen_id}/cover` : `/api/albums/${albumId}/cover` + (width ? `?width=${width}` : ""), "?"),
+    el("figcaption", {}, !albumId ? "no album" : edition ? `the album${site}, edition ${info.chosen}` : `the album${site}` + (info && info.chosen ? ` (the ${info.chosen} cover is not downloaded)` : ""))];
+}
+const linkLine = item => el("p", { class: "hint link-line" }, [item.link ? `link: ${item.link}` : null, item.score != null ? `import score ${item.score.toFixed(0)}` : null,
+  item.cover != null ? `cover ${item.cover.toFixed(0)}` : null].filter(Boolean).join(" · "));
+function fileMarks(item) {  // the heart (it redraws itself) and the eye
+  const box = el("span", { class: "file-marks" }), draw = () => box.replaceChildren(...[heart(item, draw), readEye(item)].filter(Boolean));
+  draw();
+  return box;
 }
 
 // The heart of an album you miss (the Series page, the Missing page): on the wishlist (offline; its details are read afterwards by a task), and off it
@@ -1570,7 +1621,8 @@ function syncLine(f) {
 
 // A basic reader: the pages of a file one at a time (← → keys, taps on the sides, a swipe), and a grid of the first pages to look at the
 // credits at a glance. Read only: it asks the server for `/api/files/{id}/page/{n}` (the same pictures the review comparison reads).
-function readerDialog(file) {
+// `back`: what was in the window before (an album's popup): closing the reader draws it again, instead of closing the window.
+function readerDialog(file, back) {
   const dialog = $("#dialog");
   let page = 1, total = 0, grid = false, big = false, shown = 12, token_ = 0;
   const headers = () => ({ "X-Bdnex-Page": "1", ...(token ? { Authorization: "Bearer " + token } : {}) });
@@ -1642,8 +1694,14 @@ function readerDialog(file) {
     else if (e.key.toLowerCase() === "g") { grid = !grid; draw(); } else if (e.key.toLowerCase() === "z") { big = !big; draw(); }
   };
   dialog.classList.add("reader");
-  dialog.addEventListener("close", () => { dialog.classList.remove("reader"); for (const p of cache.values()) p.then(URL.revokeObjectURL, () => 0); cache.clear(); }, { once: true });
-  dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
+  const tidy = () => {
+    dialog.removeEventListener("close", tidy); dialog.removeEventListener("cancel", onEscape);
+    token_ += 1; dialog.classList.remove("reader"); for (const p of cache.values()) p.then(URL.revokeObjectURL, () => 0); cache.clear();
+  };
+  const leave = () => { if (!back) { dialog.close(); return; } tidy(); dialog.replaceChildren(el("p", { class: "hint", style: "padding:18px" }, "Loading…")); back(); };
+  const onEscape = e => { if (back && e.target === dialog) { e.preventDefault(); leave(); } };
+  dialog.addEventListener("close", tidy); dialog.addEventListener("cancel", onEscape);
+  dialog.replaceChildren(el("button", { class: "d-close", "aria-label": back ? "back to the album" : "close", title: back ? "Back to the album" : null, onclick: leave }, "×"),
     el("div", { class: "reader-box", tabindex: "-1", id: "reader-box", onkeydown: keys },
       el("h2", { class: "reader-title" }, file.name || "the file"), message, frame, gridBox,
       el("div", { class: "row d-actions reader-bar" }, prev, number, of, next, ranger.range, ranger.label, gridBtn, zoomBtn)));
@@ -2275,7 +2333,7 @@ async function route() {
 // The drop-down under the search box: series, albums and people whose name looks like what is typed, from the server's in-memory names (a few ms a key).
 // A request waits 120 ms after the last key and an older one is cancelled, so a fast typist sends few and never sees a late answer over a newer one.
 // Enter with nothing chosen is the search as before; a query with a field (`series:nains`) or a quote is the query language's, with no suggestions.
-// `scope()` (the Imports page): only the names of what that page lists, with its file names too; `pick(query)` then puts the choice in that page's own search
+// `scope()` (the Imports and Trash pages): only the names of what that page lists, with its file names too; `pick(query)` then puts the choice in that page's own search
 // (the box of the top of the page goes to the Library). Without them: every name of the library, and a choice opens its page.
 function suggestions(form, box, { scope = null, pick = null } = {}) {
   const list = el("div", { class: "suggest", role: "listbox", "aria-label": "suggestions" });

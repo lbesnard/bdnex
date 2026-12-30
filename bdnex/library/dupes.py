@@ -60,12 +60,13 @@ def facts_of(row: dict[str, Any]) -> versions.FileFacts:
 
     cover = covers.parse_hash(row["cover_hash"]) if row.get("cover_hash") else None
     return versions.FileFacts(row["path"], row["format"], row["size"], row.get("page_count"), bool(row.get("corrupted")), row.get("md5"),
-                              cover, bool(row.get("spare")), row.get("dpi"))
+                              cover, bool(row.get("spare")), row.get("dpi"), enlarged=versions.is_enlarged(os.path.basename(row["path"]), row.get("original_name")))
 
 
 def suggest(library, settings, rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Which file to keep and why: ``{"file_id", "reason", "close", "scores": {file id: {"total", "out", "parts": {name: [points, most]}}}}``.
-    All the files are weighed together; a tie keeps the main file, then the first. ``close``: the best two are about as good as each other."""
+    All the files are weighed together; a tie keeps the main file, then the first. ``close``: a person should
+    look, because the best two are about as good as each other or another file has many more pages."""
     facts = []
     for row in rows:
         known = facts_of(row)
@@ -74,14 +75,31 @@ def suggest(library, settings, rows: list[dict[str, Any]]) -> dict[str, Any]:
     best, reason, found = versions.best_of(facts, list(settings.duplicates.prefer))
     totals = sorted((s.total for s in found if s.total is not None), reverse=True)
     close = len(totals) > 1 and totals[0] - totals[1] < versions.CLOSE and len({f.md5 or f.path for f in facts}) > 1
+    if doubt := not_counted(rows, rows[best]) or fuller_than(rows, rows[best]):
+        close, reason = True, f"{reason}; {doubt}"
     return {"file_id": rows[best]["id"], "reason": reason, "close": close,
             "scores": {row["id"]: {"total": s.total, "out": s.out, "parts": {name: [round(points), versions.WEIGHTS[name]] for name, points in s.parts.items()}}
                        for row, s in zip(rows, found)}}
 
 
+def fuller_than(rows: list[dict[str, Any]], best: dict[str, Any]) -> str:
+    """Why a person must look at the pages of a group (empty: no need): another file has over 10% more of them than the one to keep. The other way round there is
+    nothing to look at: the best file has more."""
+    more = [row["page_count"] for row in rows if versions.lacks_pages(best.get("page_count"), row.get("page_count"))]
+    return f"another file has over 10% more pages ({max(more)} against {best['page_count']}): look at both" if more else ""
+
+
+def not_counted(rows: list[dict[str, Any]], best: dict[str, Any]) -> str:
+    """Why the pages of a group cannot be compared (empty: they can): a file was recorded and never read, or its pages could not be counted. Not a damaged one
+    beside a sound one, nor a copy of the same bytes."""
+    names = [os.path.basename(row["path"]) for row in rows if not row.get("page_count") and not (row.get("corrupted") and not best.get("corrupted"))]
+    alone = len({row.get("md5") or row["path"] for row in (*rows, best)}) == 1
+    return f"the number of pages of {', '.join(names)} is not known: look at both" if names and not alone else ""
+
+
 def answers(library, settings, rows: list[dict[str, Any]], best_id: int) -> dict[int, Optional[str]]:
     """What *Use the suggestion* answers for each file: the best is kept, and the other copies of the same edition go to the trash. ``None``: a person
-    says (the file is another album's, so it may be another book). A spare version instead of the trash when the file is another edition, when it is
+    says (the file is another album's, so it may be another book, or it has over 10% more pages than the best one, or an unknown number). A spare version instead of the trash when the file is another edition, when it is
     under a source that is only copied from, or when the best itself is damaged or gone (the others may be all there is)."""
     best = next(row for row in rows if row["id"] == best_id)
     album = library.get_album(best["album_id"]) if best.get("album_id") is not None else None
@@ -95,7 +113,7 @@ def answers(library, settings, rows: list[dict[str, Any]], best_id: int) -> dict
         same_book = same_bytes or (same_album and not editions.differ(library, album, row.get("edition"), best.get("edition")))
         source = settings.source_for(row["path"])
         if same_book and sound and not (source is not None and source.mode == "copy"):
-            found[row["id"]] = "trash"
+            found[row["id"]] = None if not same_bytes and (not_counted([row, best], best) or fuller_than([row], best)) else "trash"
         else:
             found[row["id"]] = "spare" if same_album else None
     return found

@@ -39,17 +39,23 @@ This album already has a file in the library.
 
 ### Which file is suggested
 
-First, some files are **out**, whatever else they have: one that is not on the disk any more, a damaged one, and one that clearly lacks pages
-(more than 2 pages fewer than the fullest file, or more than 5% of a long book). A PDF is out too, unless it is **at least 20% bigger** than the biggest CBZ or CBR
+First, some files are **out**, whatever else they have: one that is not on the disk any more, and a damaged one. A PDF is out too, unless it is **at least 20% bigger** than the biggest CBZ or CBR
 of the group (the formats before it in `duplicates.prefer`); from there it counts as they do. The others get a **score out of 100**, each thing measured against the best
 file of the group:
 
 | What | Points | How |
 |---|---|---|
 | sharpness | 50 | its dpi against the sharpest one (300 dpi and more all count as 300) |
+| size | 25 | its size against the biggest one |
 | format | 20 | the order of `duplicates.prefer`. CBZ and CBR hold the same pictures, so they are 1 point apart |
-| size | 15 | its size against the biggest one |
-| pages | 15 | all of them for the fullest file, fewer for a page or two less |
+| pages | 5 | all of them for the fullest file, down to none at 10% fewer: a few pages are a cover, blank pages or a scanner's own page |
+
+**When the best file has over 10% fewer pages than another one, the group is left for you**: it may be a book with a hole in it, or the other one may have its double pages cut in two. The card
+says so, *Use the suggestion* does not answer for that file, and the AI is not asked. The other way round there is nothing to look at: the file with the best score has more pages too.
+It is also left for you when the number of pages of a file is not known (it was recorded and not read yet).
+
+**An enlarged scan** (its name says, or said when it was imported, `UpScale`) has more pixels and shows no more: it never counts as sharper than the other files of its group, and when a scan that
+is not enlarged is within 5 points, that one is kept.
 
 So a clearly sharper file wins, and at about the same sharpness the bigger one does, CBZ or CBR. On a tie it keeps what you already have (the main file rather than a spare version). The Duplicates page shows
 each file's score with its points, and says when it is a **close call** (under 5 points between the best two). Something that is not known for every file is not counted.
@@ -79,14 +85,17 @@ You can decide in advance with `duplicates.action: skip | keep_both | replace` (
 **✨ Resolve with AI…**, at the top of the Duplicates page, goes through all the groups of the library at once (**Show prompt**, beside it, shows what bdnex does by itself and what the
 AI is told). It uses the AI you set on the [AI page](checking-matches.md): nothing works without a provider and a key, and it stops at `ai.max_cost`.
 
-1. bdnex applies its rules: the files are on one album, their covers are alike (it compares the first pages itself), and the best score is kept, so a good copy replaces a
+1. bdnex applies its rules: the files are on one album, their covers are alike (it compares the first pages itself), no other file has over 10% more pages than the best one, and the best score is kept, so a good copy replaces a
    damaged one. **Different covers may be a wrong match: such a group is left for you**, and so is one with a file that is not on the disk, or that must not go to the trash.
-2. The AI is asked, for the others, whether the names, the tags and the page counts speak of one book (a *noir et blanc*, another volume, half of a book do not). It answers yes, no
-   or unsure, and only a yes is taken. Copies with the very same bytes are not asked about. No picture is sent.
+2. For the others, the AI looks for what contradicts that in the names and the tags: another volume, title, edition or language, or half of a book. A group where it finds something is
+   left for you. Missing tags or a short name contradict nothing. Copies with the very same bytes are not asked about. No picture is sent.
 3. You get the list: what is kept, what goes to the trash and why. Untick what you do not want, and confirm. **Nothing moves before that.**
 
+The covers are compared as pictures for every group, which takes a second or two for each: two volumes drawn on one layout can have nearly the same fingerprint. Two editions of a
+book, or a much darker scan, may then look different, and come to you.
+
 The answers are kept in `<library>.ai-duplicates.jsonl`: you can close the list and come back, and no group is paid for twice. An answer is dropped when one of its files
-changed. In a terminal:
+changed, and a group the AI left for you is asked about again when an update of bdnex changes what it is told. The page says how many groups are left for you, and why. In a terminal:
 
 ```bash
 bdnex duplicates --ai -n          # how many groups, and about what it costs; nothing is sent
@@ -148,6 +157,11 @@ format and why it was trashed. Scans of your library folder never look inside hi
 For a file that was converted or repaired, the Trash page (column *Size now*) and `bdnex trash` also show the size of the file made from it, with an
 arrow and a percentage: ▲ in red when the conversion took a quarter more room or more (a PDF whose pages had to be drawn can), ▲ in orange for a few percent,
 ▼ in green when it is smaller, ≈ when it is about the same. It is the quick way to see that a conversion blew up before you empty the trash.
+
+**Search the trash** with the box above the list. It takes the same words as the Library: a word of the file's name, the title, the series or an author, or `series:nains year:2010..2015`,
+`path:inbox`, `format:pdf`. The album is the one the file had; a file that never had one is found by its name (`tagged:false` lists those). What the library forgets of a trashed file, as its
+colour or its edition, cannot be searched, and the page says so. The box of the header then ticks only what the search found.
+As you type, it suggests the series, albums, people and file names that are in the trash.
 
 On the page, click a column header to sort by it (again to turn it round, a third time for the order of trashing); *Size now* sorts by the percentage, so the
 conversions that grew the most come last (or first, turned round). Ctrl/Cmd-click a row to tick it and Shift-click to tick everything from the last tick to it.
