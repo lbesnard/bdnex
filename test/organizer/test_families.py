@@ -14,6 +14,7 @@ from bdnex.organizer import families
     ("Merlin - Le Prophète", "Merlin (Istin)"), ("Merlin (Sfar/Munuera)", ""), ("Antarès", ""),  # another author's book of the same name
     ("Secrets - Samsara", "Secrets"), ("Secrets bancaires USA", "Secrets bancaires"), ("Secrets", ""),
     ("I.R.$. - All Watcher", "I.R.$."), ("B.P.R.D. : Origines", "B.P.R.D."), ("Uchronie(s) - New York", "Uchronie(s)"),
+    ("Le siècle des ombres", "L'Univers des Stryges"), ("La loi des 12 tables", "L'Univers des Stryges"),
     ("Le donjon de Naheulbeuk", "Naheulbeuk"), ("Donjon Zénith", "Donjon"), ("Orbital", ""), ("", ""), (None, ""),
 ])
 def test_the_family_of_a_series(series, family):
