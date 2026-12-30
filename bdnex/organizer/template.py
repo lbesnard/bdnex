@@ -162,6 +162,8 @@ def form_fields_used(paths) -> frozenset[str]:
                 names.add(QUERY_TO_TEMPLATE.get(found.group(1), found.group(1)))
     for key in [*paths.rewrite, *paths.collections]:  # "FIELD REGEX"
         names.add(str(key).split(" ", 1)[0])
+    if paths.families and "collection" in names:
+        names.add("series")
     used: set[str] = set()
     for name in names:
         used |= set(TEMPLATE_TO_FORM.get(name, ()))

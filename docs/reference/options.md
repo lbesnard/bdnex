@@ -165,6 +165,8 @@ paths:
   series_year: keep                      # keep | strip: leave the year the site adds to some series names (`Batman: Dark Victory (1999)`) out of $series
   replace: {}                            # beets' `replace`: '[\u2010]': '-'   (REGEX: replacement, in every folder and file name)
   rewrite: {}                            # beets' `rewrite`: 'series .*Tintin.*': Tintin   ("FIELD REGEX": the new value of that field, in the paths)
+  site_collection: use                   # use | ignore: `ignore` leaves the site's own "Collection" (often the publisher's label) out of `$collection` in paths
+  families: false                        # true: the series of one family (Aldébaran, Bételgeuse, Antarès...) get one `$collection`, from bdnex's own list
   collections: {}                        # 'path .*/Astérix/.*': Astérix   ("FIELD REGEX": the collection of the albums that match: `$collection`)
 
 fetch:                                   # how web pages are fetched, for every source
