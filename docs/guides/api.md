@@ -281,6 +281,38 @@ for series in requests.get(f"{api}/series", params={"missing": "true"}, headers=
         print("   ", album["title"], album["url"])
 ```
 
+A script with an [API key](#api-keys), given in the environment (`BDNEX_KEY=bdnex_... python example.py`). Reading needs the box *Library: Read*; the heart needs
+*Library: Write*, and `api.allow_changes` on the server:
+
+```python
+import os
+import requests
+
+URL = "http://192.168.1.20:8765"  # the address you open bdnex at
+
+bdnex = requests.Session()
+bdnex.headers["Authorization"] = f"Bearer {os.environ['BDNEX_KEY']}"
+bdnex.headers["X-Requested-With"] = "bdnex"  # needed for every change
+
+
+def call(method, path, **options):
+    answer = bdnex.request(method, URL + path, timeout=30, **options)
+    if not answer.ok:
+        raise SystemExit(f"{answer.status_code}: {answer.text}")  # says which box is missing
+    return answer.json()
+
+
+# Read (box "Library: Read"): the first 5 files of a search
+found = call("GET", "/api/files", params={"q": "series:nains", "limit": 5})
+print(found["count"], "files found")
+for file in found["items"]:
+    print(file["file_id"], file["path"])
+
+# Write (box "Library: Write"): put the heart on the first one (Undo takes it back)
+if found["items"]:
+    print(call("POST", f"/api/files/{found['items'][0]['file_id']}/favorite", json={"favorite": True}))
+```
+
 To send the metadata to a Komga server, use [`bdnex komga push`](komga.md). To do it yourself, read `/api/files` for the paths and the album each belongs to
 (`album_id`), then call Komga's own API for the books. The bdnex side is one request:
 
