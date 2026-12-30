@@ -37,7 +37,7 @@ def trash_warning(settings, files: int, size: int) -> Optional[dict[str, int]]:
 
 def router(ctx: Context) -> APIRouter:
     router = APIRouter()
-    settings, jobs, watcher, history, allow_changes, token, password, version, build, guarded, library, can_change = ctx.settings, ctx.jobs, ctx.watcher, ctx.history, ctx.allow_changes, ctx.token, ctx.password, ctx.version, ctx.build, ctx.guarded, ctx.library, ctx.can_change
+    settings, jobs, watcher, history, token, password, version, build, guarded, library, can_change = ctx.settings, ctx.jobs, ctx.watcher, ctx.history, ctx.token, ctx.password, ctx.version, ctx.build, ctx.guarded, ctx.library, ctx.can_change
 
     @router.get("/api/history", dependencies=guarded, summary="What the page and the API changed: who, when, what (newest first)")
     def history_view(limit: int = Query(100, ge=1, le=MAX_LIMIT), offset: int = Query(0, ge=0)):
@@ -77,7 +77,7 @@ def router(ctx: Context) -> APIRouter:
                 "keep_days": settings.backup.keep_days, "error": state.get("error"), "copies": kept}
 
     @router.get("/api/overview", dependencies=guarded, summary="Counts and the state of the library, for the front page")
-    def overview(lib: Library = Depends(library)):
+    def overview(request: Request, lib: Library = Depends(library)):
         from bdnex.api import browse_api
 
         def counted() -> dict[str, Any]:  # what only a change of the library changes: it reads every file, so it is kept until then
@@ -104,7 +104,7 @@ def router(ctx: Context) -> APIRouter:
             "album_list": int(lib.get_meta("sitemap_albums") or 0),  # albums in the downloaded list (`init`): 0 = not downloaded yet; read every time, a download does not change the library
             "bootstrap": (settings.library_path.parent / "bootstrap.tar.gz").is_file(),  # a file from `bdnex export`, waiting to be used: the setup offers it
             "sources": [{"name": src.alias, "path": src.folder, "mode": src.mode} for src in settings.import_.sources],
-            "allow_changes": allow_changes, "busy": jobs.busy(None), "queued": jobs.queued(None), "running": [{"id": j.id, "label": j.label, "started": j.started, "last": next((ln.strip() for ln in reversed(j.lines) if ln.strip()), ""), "progress": progress_of(j), "asking": bool(j.question)} for j in jobs.jobs.values() if j.status == "running"][:3], "waiting": jobs.waiting(), "login_required": bool(password), "build": build,
+            "allow_changes": ctx.may(request), "access": request.state.access, "busy": jobs.busy(None), "queued": jobs.queued(None), "running": [{"id": j.id, "label": j.label, "started": j.started, "last": next((ln.strip() for ln in reversed(j.lines) if ln.strip()), ""), "progress": progress_of(j), "asking": bool(j.question)} for j in jobs.jobs.values() if j.status == "running"][:3], "waiting": jobs.waiting(), "login_required": bool(password) and not request.state.who.startswith("key "), "build": build,
             "watch": {"enabled": settings.watch.enabled, "every": settings.watch.interval, "last": watcher.last_job,
                       "sources": len(settings.import_.sources)},
         }
@@ -157,14 +157,14 @@ def router(ctx: Context) -> APIRouter:
         return turn(request, False)
 
     @router.get("/api/config", dependencies=guarded, summary="The settings that matter to the page (no secrets)")
-    def config():
+    def config(request: Request):
         return {"collection_path": settings.collection_path, "library": str(settings.library_path),
                 "cover_dir": str(settings.cover_path), "paths": {"series": settings.paths.series, "oneshot": settings.paths.oneshot,
                                                                  "rules": [r.model_dump() for r in settings.paths.rules]},
                 "sources": [src.model_dump() for src in settings.import_.sources],
                 "write": settings.write.model_dump(), "api": {"host": settings.api.host, "port": settings.api.port,
                                                               "token_required": bool(token), "login_required": bool(password),
-                                                              "allow_changes": allow_changes}}
+                                                              "allow_changes": ctx.may(request), "access": request.state.access}}
 
     @router.get("/api/check/groups", dependencies=guarded, summary="The groups of checks the Health page runs one at a time")
     def check_groups():

@@ -101,8 +101,8 @@
           el("p", { class: "hint" }, "Other templates for some albums, first match wins. A rule matches with the terms of ", el("code", {}, "bdnex ls"), " (", el("code", {}, "kind:oneshot"), ", ", el("code", {}, "category:manga"), ", ", el("code", {}, "publisher:dargaud"), ", ", el("code", {}, "series:/^(a|b)$/"), "); all the terms must match."),
           rulesBox, el("div", { class: "row" }, el("button", { type: "button", onclick: () => { state.rules.push({ match: "", template: "" }); drawRules(); } }, "Add a rule"))),
         el("div", { class: "row" }, el("button", { type: "button", onclick: check }, "Check now"),
-          el("button", { class: "primary", type: "button", disabled: !canChange(), busy: "Saving…", title: canChange() ? "" : "Read-only server: `api.allow_changes` lets you save", onclick: save }, "Save"),
-          canChange() ? null : el("span", { class: "hint" }, "Read-only server: you can look, not save.")),
+          el("button", { class: "primary", type: "button", disabled: !canManage(), busy: "Saving…", title: canManage() ? "" : "Read-only server: `api.allow_changes` lets you save", onclick: save }, "Save"),
+          canManage() ? null : el("span", { class: "hint" }, "Read-only server: you can look, not save.")),
         note, errors, result));
     check();
   }

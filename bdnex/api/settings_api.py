@@ -188,14 +188,14 @@ def change(settings: Settings, path: Path, changes: dict[str, Any], apply: bool)
 
 def router(ctx: Context) -> APIRouter:
     router = APIRouter()
-    settings, jobs, guarded, can_change, allow_changes = ctx.settings, ctx.jobs, ctx.guarded, ctx.can_change, ctx.allow_changes
+    settings, jobs, guarded, can_change = ctx.settings, ctx.jobs, ctx.guarded, ctx.can_change
 
     @router.get("/api/settings", dependencies=guarded, summary="Every option with its kind, default and help (no secrets)")
-    def settings_list():
+    def settings_list(request: Request):
         path = user_config_path()
         text = path.read_text(encoding="utf-8") if path.exists() else ""
         prompts = ai.prompts(settings)
-        return {"path": str(path), "allow_changes": allow_changes, "sections": describe(settings, text),
+        return {"path": str(path), "allow_changes": ctx.may(request, "full"), "sections": describe(settings, text),
                 "ai": {"provider": settings.ai.provider, "key_place": ai.key_place(settings), "kept": len(Kept(settings).all), 
                        "actions": [{"key": f"ai.{key}", "what": what, "prompt": prompts[key]} for key, what in ai.ACTIONS]}}
 
@@ -203,7 +203,7 @@ def router(ctx: Context) -> APIRouter:
               summary="**Change (unless a preview):** set options in your configuration file, checked as a whole before it is written")
     def settings_change(body: SettingsChange, request: Request):
         if not body.preview:
-            can_change(request)
+            can_change(request, "full")
             if jobs.busy():
                 raise HTTPException(409, "a task is running: wait for it to finish, or cancel it")
         path = user_config_path()

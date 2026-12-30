@@ -77,7 +77,7 @@ paths. With a **password** (`api.password`, or `BDNEX_PASSWORD` in the environme
 page shows a **login form** (and a *Log out* line in the menu at the top right), which works on a phone and with a password manager. A successful login
 sets a session cookie (HttpOnly, SameSite=Strict, Secure over HTTPS) that lasts `api.session_hours` (a week by default) when you tick **Remember me** on the login form (without it, the cookie goes when the browser closes and the session ends after 12 hours; a script that posts `/api/login` without `remember` gets the long one) and
 ends at once when you log out; a restart of the server (or of the Docker container) does not: the sessions are kept, as hashes, in `<library>.sessions.json` beside the library (a volume in Docker; delete the file to log everybody out). Scripts send the same login as HTTP Basic
-(`curl -u name:password`), or the **token** (`Authorization: Bearer ...`); any of them is accepted when several are set.
+(`curl -u name:password`), the **token** (`Authorization: Bearer ...`), or an [API key](#api-keys); any of them is accepted when several are set.
 Five wrong guesses from one place lock it out for five minutes (`429`, with `Retry-After`). Behind a reverse proxy set
 `api.behind_proxy: true` so that the place is the client the proxy forwards: the **last** `X-Forwarded-For` address, the one
 your proxy appended (the first ones are whatever the client chose to send); otherwise every visitor looks like the proxy and
@@ -92,6 +92,32 @@ policy (the page loads nothing from elsewhere), and a request body over 1 MB is 
 `/healthz` needs no login and shows nothing of the library, for a container's health check. There is no encryption
 (HTTP Basic sends the password as it is): put a reverse proxy with HTTPS in front of it if it leaves your home network.
 To run it in a container, see [Docker](docker.md).
+
+## API keys
+
+A script, a reading app or a reverse proxy does not need your password: give it a key of its own, made on the **Settings** page (*API keys*), with a name,
+what it may do and, if you like, an end (30 days, 90 days, a year). The key is shown **once**, when it is made. **Revoke** stops one key at once and
+leaves the others alone.
+
+| the key may | what that is |
+| --- | --- |
+| `read` | look, search, read and download, the reading catalogue (`/opds`), and previews. Changes nothing |
+| `change` | also edit the library and run the tasks (import, write, move...). What it removes goes to the trash |
+| `full` | what a login can do: also the settings, the path templates, the API keys, and what cannot be taken back (deleting from the trash for good, erasing converted originals, restoring or resetting the library) |
+
+It is sent as `Authorization: Bearer bdnex_...`, or as the password of an app that only knows a user name and a password (any user name):
+
+```
+curl -H "Authorization: Bearer bdnex_..." http://192.168.1.20:8765/api/stats
+```
+
+- A key never opens more than the server does: without `api.allow_changes`, every key only reads. A change still needs the `X-Requested-With: bdnex` header.
+- Keys come beside a login, not instead of one: the server still needs `api.password` or `api.token` to be reached from the network, and with neither it lets
+  everybody in, so it makes no key.
+- The history (`/api/history`) names the key that made a change.
+- Only a hash of each key is kept, in `<library>.api-keys.json` beside the library (a copy of that file opens nothing). Deleting the file and restarting the
+  server revokes them all.
+- To let a proxy that already checks who you are open the page with no second login, see [Docker](docker.md#one-login-only-authelia-authentik).
 
 ## Endpoints
 
@@ -199,6 +225,9 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | `GET /api/files/{file_id}/suggestion/cover`, `POST /api/files/{file_id}/suggestion/dismiss` | the cover of the album the AI suggests for a file it linked to nothing (`suggestion` in `GET /api/browse/file/{file_id}`), fetched once and kept; and **change:** forget the suggestion. To accept it, link the file with `POST /api/browse/link/apply` |
 | `GET /api/ai/export` | what the AI decided on each file and what you made of it since, as one file to download ([to improve its search](checking-matches.md#let-an-ai-do-the-first-look)): names of files and of albums, no path, no picture, no key |
 | `GET /api/backups` | the copies of the library file kept in `backups/` (`name`, `size`, `at`; newest first), the folder, `enabled`, `every_hours`, `keep_days` and `error` (the last try's, if it failed). The page's menu at the top right shows the last one; its *Back up the library now* is the `backup` task (`POST /api/jobs` with `{"command": "backup", "preview": false}`: it writes a file, so it needs `api.allow_changes` like the other tasks). *Restore this copy* is the `restore` task (`{"command": "restore", "backup": "<name>", "preview": false}`): the library as it is now is copied first, and it runs alone, after every other task |
+| `GET /api/keys` | the [API keys](#api-keys): `items` (`id`, `name`, `access`, `hint` the last 4 characters, `created`, `expires`, `used`, `expired`), never a key itself. Needs a login or a `full` key |
+| `POST /api/keys` | **change:** `{"name": "tablet", "access": "read", "days": 90}` (`access`: `read`, `change` or `full`; no `days`: no end) makes a key; `key` in the answer is the only time it is shown. 409 when the server has no login |
+| `DELETE /api/keys/{id}` | **change:** revoke a key, at once |
 | `GET /api/settings`, `POST /api/settings` | every option with its kind, default and help (no token, password or fetcher address; `ai.api_key` can be set, and only `"set": true` is ever answered); **change (a preview is not):** `{"changes": {"write.pdf": "tag"}, "preview": true}`. The whole file is validated before it is written, the previous one is kept as `.bak`, comments stay, and the running server follows at once (except `api.*`: restart) |
 | `GET /api/files/{id}/editions` | the editions of the file's album (the original and its reprints), each with its facts and cover, the cover's score against the file's first page, the edition the cover clearly looks like (`suggestion`), the one chosen, and how many covers are not downloaded (`missing`) |
 | `GET /api/albums/{id}/editions/{edition}/cover?width=` | the cover of one edition, once downloaded (404 before); `width` as for the album's cover |
