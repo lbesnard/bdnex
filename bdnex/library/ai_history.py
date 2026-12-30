@@ -54,7 +54,7 @@ class AiHistory:
         """``run``: ``dry``, ``real`` or ``apply``. ``file_id``: the file's number in the library, which stays when it is moved or renamed."""
         with self._open() as conn:
             conn.execute("INSERT INTO decisions (at, file_id, name, run, outcome, answer) VALUES (?, ?, ?, ?, ?, ?)",
-                         (time.time(), file_id, name, run, outcome, zlib.compress(json.dumps(answer, ensure_ascii=False).encode("utf-8"))))
+                         (time.time(), file_id, name, run, outcome, zlib.compress(json.dumps(answer).encode("utf-8"))))
 
     def last(self) -> list[dict[str, Any]]:
         """The last decision on each file, the oldest first."""

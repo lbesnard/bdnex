@@ -36,6 +36,10 @@ One interface: the web page. The command line stays the core, and the page runs 
 - **Duplicates, "✨ Resolve with AI…": the AI looks for what contradicts, it does not confirm.** bdnex has the evidence (one album, the same cover), and the AI doubted real copies
   because a file had no tags or a few pages fewer. It now leaves a group for you only when a name or a tag says another volume, title, edition or language. It does not see the page counts any more.
   The groups it left for you are asked about again when what it is told changes, as here: press the button again. A yes is never paid for twice.
+- **`review --ai`: a file you decide about while it runs stays yours.** The AI went by its list of the start: a file you confirmed or linked meanwhile could get the AI's album, and stay green.
+- **`review --ai`: an answer that never came (cut short, refused) decides nothing**, and the file is asked about again. It could turn a file red.
+- **The AI's text is cleaned before it is kept or shown.** Half an emoji stopped a paid run, and a line separator lost an answer that was paid for.
+- **Duplicates: a file whose number of pages is not known is left for you**, as the pages cannot be compared.
 - **Trash: a search box**, with the same words as the Library's search, and suggestions as you type (only what is in the trash). A file that never had an album is found by its name.
 - **Duplicates: a file with the best score and more pages is the one to keep**, however many more. A group is left for you only when the best file has over 10% fewer pages than another one. A file with
   fewer pages is weighed as any other: it used to be out, so a poor scan could win for its pages. At an import, a file with many fewer pages is never the one suggested in place of yours.
@@ -60,9 +64,9 @@ One interface: the web page. The command line stays the core, and the page runs 
   **Not this one**; the Library's filter **AI suggestion** (*Other*) lists them. The answers of a dry run made before give their suggestions too. An edition in another language than the file's name is not chosen any more.
 - **A reprint no longer keeps the original's cover when several reprints look alike**: the closest one is used, and the file still asks *which edition?*. The AI no longer takes that question off when it confirms the album.
   `bdnex check --editions` says which files are surely not the original.
-- **Which duplicate to keep is now a score out of 100** (the Duplicates page, and the question of `import` and `move`): sharpness 50 points, format 20, size 15, pages 15.
-  The size counted for nothing before, one page more beat a far sharper file, and a CBZ always beat a bigger CBR. Now a clearly sharper file wins, a CBZ or CBR beats
-  a PDF of about the same sharpness however big it is, and between a CBZ and a CBR the bigger one wins. A damaged file, or one that clearly lacks pages, is never suggested.
+- **Which duplicate to keep is now a score out of 100** (the Duplicates page, and the question of `import` and `move`): sharpness 50 points, size 25, format 20, pages 5.
+  The size counted for nothing before, one page more beat a far sharper file, and a CBZ always beat a bigger CBR. Now a clearly sharper file wins, between a CBZ and a CBR the bigger one does,
+  and a PDF can win only when it is at least 20% bigger than the CBZ or CBR beside it. A damaged file is never suggested.
   Each file shows its points on the page, with the reason and a warning when it is a close call. Run `bdnex check --quality` once so that old files have a sharpness to compare.
 - **"Settle identical copies" never keeps a file that is gone.** When one of two identical copies was no longer on the disk, it could be the one kept, and the real copy went to
   the trash. A group with none of its files on the disk (a drive that is not mounted) is now left alone.

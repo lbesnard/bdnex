@@ -52,6 +52,7 @@ file of the group:
 
 **When the best file has over 10% fewer pages than another one, the group is left for you**: it may be a book with a hole in it, or the other one may have its double pages cut in two. The card
 says so, *Use the suggestion* does not answer for that file, and the AI is not asked. The other way round there is nothing to look at: the file with the best score has more pages too.
+It is also left for you when the number of pages of a file is not known (it was recorded and not read yet).
 
 **An enlarged scan** (its name says, or said when it was imported, `UpScale`) has more pixels and shows no more: it never counts as sharper than the other files of its group, and when a scan that
 is not enlarged is within 5 points, that one is kept.
