@@ -188,6 +188,54 @@ def test_a_real_run_asks_then_patches_book_and_series(cmd_env):
     assert patches["api/v1/series/s1/metadata"]["title"] == "Nains"
 
 
+@pytest.mark.parametrize("configured, flags, keep", [
+    (None, [], False),
+    (True, [], True),
+    (False, ["--keep-locked"], True),
+    (True, ["--no-keep-locked"], False),
+])
+def test_push_respects_the_keep_locked_setting_and_cli_override(cmd_env, tmp_path, configured, flags, keep):
+    conf = tmp_path / "bdnex.yaml"
+    data = yaml.safe_load(conf.read_text())
+    if configured is not None:
+        data["komga"]["keep_locked"] = configured
+        conf.write_text(yaml.safe_dump(data))
+    session = locked_session(cmd_env)
+    assert komga_cmd.run(["push", "-y", *flags], out=io.StringIO(), session=session) == 0
+    assert_locked_push(session, keep)
+
+
+def locked_session(cmd_env):
+    metadata = {"title": "Chosen in Komga", "titleLock": True}
+    return FakeSession([book("b1", cmd_env["url"], cmd_env["size"], metadata=metadata)], series_meta=metadata)
+
+
+def assert_locked_push(session, keep):
+    patches = {p: body for m, p, body in session.calls if m == "PATCH"}
+    for kind, id_, title, other in (("books", "b1", "Redwin", "authors"), ("series", "s1", "Nains", "publisher")):
+        payload = patches[f"api/v1/{kind}/{id_}/metadata"]
+        assert other in payload  # unlocked fields are still sent
+        if keep:
+            assert "title" not in payload and "titleLock" not in payload
+        else:
+            assert payload["title"] == title and payload["titleLock"] is True
+
+
+def test_a_web_push_job_keeps_locked_fields_when_configured(cmd_env, tmp_path, monkeypatch):
+    from bdnex.api import jobs
+    from bdnex.config import load_config
+
+    conf = tmp_path / "bdnex.yaml"
+    data = yaml.safe_load(conf.read_text())
+    data["komga"]["keep_locked"] = True
+    conf.write_text(yaml.safe_dump(data))
+    session = locked_session(cmd_env)
+    monkeypatch.setattr(komga.net, "session", lambda: session)
+    run, words = jobs.SPECS["komga-push"].build({"preview": False}, load_config().settings)
+    assert run(io.StringIO()) == 0
+    assert_locked_push(session, True)
+
+
 def test_declining_sends_nothing_and_only_books_skips_the_series(cmd_env):
     code, _, session, _ = send(["push"], cmd_env, answer=False)
     assert code == 1 and not [c for c in session.calls if c[0] == "PATCH"]

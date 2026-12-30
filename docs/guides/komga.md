@@ -169,16 +169,17 @@ Only what differs from Komga's current value is sent, so a second run says `alre
 **locked** (`komga.lock`, `--no-lock` to skip) so that a Komga rescan does not replace them with what it reads in the
 file.
 
-Every field that differs is sent, **locked ones too**: a lock only keeps a Komga *rescan* from replacing a value with what the file says
+By default every field that differs is sent, **locked ones too**: a lock only keeps a Komga *rescan* from replacing a value with what the file says
 (Komga's own screens and API still change it), and bdnex's own earlier pushes set those locks, so a corrected value must be able to replace
-the old one. `--keep-locked` leaves a locked field that differs alone instead (to protect something you typed in Komga); the summary then says how
-many were left (`N field(s) locked in Komga left alone`). The flag older versions needed to change locked fields is still accepted and does nothing more. A push is not one transaction (Komga takes one request per book or series): what was sent stays, it stops after
+the old one. Set `komga.keep_locked: true` in the configuration to leave existing locked book and series fields alone in every push.
+On the command line, `--keep-locked` and `--no-keep-locked` override that setting for one run. The summary says how
+many were left (`N field(s) locked in Komga left alone`). A push is not one transaction (Komga takes one request per book or series): what was sent stays, it stops after
 five failures in a row (a server that is down), and running it again finishes the rest, since it only sends what still differs.
 
 Note that, for a book, the roles the library has names for (writer, penciller...) are replaced by the library's list (a role
 Komga holds that the library has no names for, a colorist added there, stays), and that your own edits in Komga for the same
-fields are overwritten and locked, **even a field you locked in Komga yourself** (that is the point: the library wins; bdnex
-can not tell your lock from its own). Use `-n` first. bdnex never follows a redirect from Komga (your key would go with it): if
+fields are overwritten and locked by default. With `komga.keep_locked` enabled, bdnex keeps all existing locks, including those from its own
+earlier pushes. Use `-n` first. bdnex never follows a redirect from Komga (your key would go with it): if
 Komga answers with one, set `komga.url` to the address it redirects to. `komga.url` can not be changed from the settings page.
 
 ## From the web page
@@ -192,7 +193,7 @@ In the Library view, the **Komga** button of a file opens its book in Komga: the
 
 In the Library, **Actions ▾ → Send the metadata to Komga** works on the ticked files, or on the whole view. It is `bdnex komga push`, so the same
 rules hold: **Preview** first, then **Run for real**; only what differs is sent; files whose match waits for a review are left out. It needs
-`komga.url` and a login in the configuration.
+`komga.url` and a login in the configuration. To keep locked fields in every push, turn on `komga.keep_locked` in Settings.
 
 Komga refuses a whole update for one invalid value, so an ISBN is sent only when it is a valid one (an ISBN-10 is sent as its ISBN-13); if Komga
 still refuses a field, that field is left out and every other valid field is still sent (when Komga does not say which field is bad, each is tried

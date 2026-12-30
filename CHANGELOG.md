@@ -24,6 +24,9 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **Komga: keep locked fields in every push.** Set `komga.keep_locked: true` in the configuration or Settings page. The default is off,
+  and `--keep-locked` / `--no-keep-locked` override it for one command-line run.
+
 - **An album's popup shows what a file's card shows.** The file's cover beside the album's, each with its caption, the heart, the read mark, **Read** (closing the reader comes back to the album),
   how the file was linked with its scores, and **Open the file's card**, where the match is confirmed or changed. An album with several files has them on each file. Both windows now draw these with the same code.
 - **Fixed: a file the watch imported no longer says "link: manual".** Its import score is written under the path it had in the import folder, and was lost once the file was put in the holding folder
