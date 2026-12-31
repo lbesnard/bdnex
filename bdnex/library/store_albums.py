@@ -529,6 +529,12 @@ class AlbumsStore:
                 changes.append(f"{key}: {old.get(key)!r} -> {getattr(new, key)!r}")
         if (new.series.name if new.series else None) != old["series"]:
             changes.append(f"series: {old['series']!r} -> {new.series.name if new.series else None!r}")
+        if new.series and new.series.summary:  # a record without one erases nothing (`add_series`), so it is no change
+            row = self.conn.execute("SELECT summary FROM series WHERE source = ? AND source_id = ?",
+                                    (new.series.source, new.series.source_id)).fetchone()
+            before = row["summary"] if row else None
+            if new.series.summary != before:
+                changes.append(f"series summary: {before!r} -> {new.series.summary!r}")
         for role in sorted(set(new.credits) | set(old["credits"])):
             if sorted(new.credits.get(role, [])) != sorted(old["credits"].get(role, [])):  # the order of a page is not a change
                 changes.append(f"{role}: {', '.join(old['credits'].get(role, [])) or '-'} -> "

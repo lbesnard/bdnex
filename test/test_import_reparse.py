@@ -214,3 +214,28 @@ def test_the_order_of_the_names_of_a_credit_is_not_a_change(tmp_path):
         lib.add_album(AlbumInfo("bedetheque", "1", "A", credits={"Colorist": ["Beuzelin, Boris", "Marty, Lionel"]}))
         again = AlbumInfo("bedetheque", "1", "A", credits={"Colorist": ["Marty, Lionel", "Beuzelin, Boris"]})
         assert lib.preview_merge(again) == []
+
+
+def test_a_series_summary_alone_is_worth_an_update(env):
+    """The album is as its page says; only its series lacks the text bdnex now reads (#593)."""
+    db, _ = env
+    album_url, series_url = "https://www.bedetheque.com/BD-Foo-Tome-1-Un-111.html", "https://www.bedetheque.com/serie-9-BD-Foo.html"
+    page = ('<section class="bdt-ah"><h1><a href="{}">Foo</a></h1><h2 class="bdt-ah-sub">1<span class="bdt-numa"></span>. Un</h2>'
+            '<meta itemprop="description" content="Le tome."></section>').format(series_url)
+    with Library(db) as lib:
+        lib.cache_put("bedetheque", "album", album_url, page.encode())
+        lib.cache_put("bedetheque", "series", series_url, b'<section class="bdt-sh"><h1>Foo</h1></section>')
+        source = Bedetheque(lib, fetch=lambda url: pytest.fail("network"), sleep=lambda s: None)
+        info = source.album_info(album_url)
+        assert info.series is not None and info.summary == "Le tome."
+        album_id = lib.add_album(info)
+        lib.cache_put("bedetheque", "series", series_url,
+                      '<section class="bdt-sh"><h1>Foo</h1><p class="bdt-sh-resume">La série.</p></section>'.encode())
+    code, text = run("-n", "series:foo")
+    assert code == 0 and "series summary None → 'La série.'" in text and "1 would be updated" in text
+    with Library(db) as lib:
+        assert lib.series_record(album_id)["summary"] is None
+    assert "1 updated" in run("series:foo")[1]
+    with Library(db) as lib:
+        assert lib.series_record(album_id)["summary"] == "La série." and lib.get_album(album_id)["summary"] == "Le tome."
+    assert "0 updated, 1 unchanged" in run("series:foo")[1]

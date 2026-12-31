@@ -140,7 +140,7 @@ ambiguous. The summary also counts the files Komga does not know yet: start a sc
 
 | Book (Komga) | From the library |
 |---|---|
-| title, summary | the album's title and summary |
+| title, summary | the album's title and summary (the series' summary when the album's page has none) |
 | number | the volume |
 | release date | year, month and day (January and the 1st when unknown) |
 | authors | writer, penciller, inker, colorist, letterer, cover artist, editor, translator and other credits, each with its role; names first name first (`Jean-Marc Rochette`), as in the `ComicInfo.xml` |

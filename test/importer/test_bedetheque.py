@@ -111,7 +111,7 @@ def test_parse_album_info(bdt):
     assert info.credits["Writer"] == ["Jarry, Nicolas"]
     assert info.credits["Penciller"] == ["Goux, Pierre-Denis"]
     assert info.genres == ["Fantasy"]
-    assert info.summary.startswith("Redwin,")  # series abstract prepended
+    assert info.series.summary.startswith("Redwin,")
     assert info.cover_url.endswith("Couv_245127.jpg")
 
 
@@ -179,6 +179,23 @@ def test_multiple_authors_and_genres_split():
     info = parser.build_album_info(base_fields(Scénario="A, B\nC", Style="Aventure, Humour"))
     assert info.credits["Writer"] == ["A, B", "C"]
     assert info.genres == ["Aventure", "Humour"]
+
+
+def test_the_summary_of_a_series_is_read_in_every_layout():
+    new = '<section class="bdt-sh"><h1>Astérix</h1><p class="bdt-sh-resume">\n Les albums <i>parus</i> à ce jour. </p></section>'
+    assert parser.parse_series_page(new) == "Les albums parus à ce jour."
+    assert parser.parse_series_details(new)["summary"] == "Les albums parus à ce jour."
+    assert parser.parse_series_page('<p itemprop="description">Un texte.</p>') == "Un texte."
+    assert parser.parse_series_page(read(SERIES_HTML)).startswith("Redwin,")
+    assert parser.parse_series_page('<p class="bdt-sh-resume"> </p>') is None
+
+
+def test_the_summary_of_the_series_only_stands_in_for_an_album_without_one():
+    fields = base_fields(**{"Série": "S", "Tome": "2"})
+    own = parser.build_album_info({**fields, "description": "Le tome."}, SERIES_URL, "La série.")
+    assert (own.summary, own.series.summary) == ("Le tome.", "La série.")
+    without = parser.build_album_info(fields, SERIES_URL, "La série.")
+    assert (without.summary, without.series.summary) == ("La série.", "La série.")
 
 
 def test_bad_date_ignored():
