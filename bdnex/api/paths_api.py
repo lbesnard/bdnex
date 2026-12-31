@@ -145,14 +145,14 @@ def save(settings, path, body: PathsBody) -> dict[str, Any]:
 
 def router(ctx: Context) -> APIRouter:
     router = APIRouter()
-    settings, guarded, library, can_change, jobs, allow_changes = ctx.settings, ctx.guarded, ctx.library, ctx.can_change, ctx.jobs, ctx.allow_changes
+    settings, guarded, library, can_change, jobs = ctx.settings, ctx.guarded, ctx.library, ctx.can_change, ctx.jobs
 
     @router.get("/api/paths", dependencies=guarded, summary="The path templates and rules now in use, and what a template may use")
-    def paths_get():
+    def paths_get(request: Request):
         p = settings.paths
         return {"series": p.series, "oneshot": p.oneshot, "rules": [{"match": list(r.match), "template": r.template} for r in p.rules],
                 "missing_field": p.missing_field, "placeholder": p.placeholder, "variables": list(tpl.FIELD_NAMES), "functions": list(tpl.FUNCTIONS),
-                "allow_changes": allow_changes, "collection": str(settings.collection_path or "")}
+                "allow_changes": ctx.may(request, "settings:write"), "collection": str(settings.collection_path or "")}
 
     @router.post("/api/paths/preview", dependencies=guarded,
               summary="Check templates and rules and show where every file of the library would go with them (offline: nothing is written or moved)")

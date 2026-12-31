@@ -57,6 +57,7 @@ class Spec:
     exclusive: Any = False  # acts on what the library holds (writes or moves the files, pushes to Komga, empties the library...): it must see the database in its final
                             # shape, so it waits until EVERY queue is done, those queued before it included, and nothing starts beside it. A function of
                             # the options (an import is exclusive unless it is `--database-only`)
+    forever: bool = False   # cannot be taken back (deletes for good, replaces the library): an API key needs `delete:write` too for the real run
 
 
 def _terms(options: dict) -> list[str]:
@@ -310,7 +311,7 @@ SPECS: dict[str, Spec] = {
     "backup": Spec("Back up the library now", True, _simple("backup_cmd", lambda o, s: {}), preview=False),
     # back to one of those copies: alone (every queue done, nothing beside it). The page asks before it starts the task, so the command does not (--force)
     "restore": Spec("Restore a backup of the library", True, _simple("backup_cmd", lambda o, s: {"restore": _backup_name(o), "force": True}),
-                    preview=False, listed=False, exclusive=True),
+                    preview=False, listed=False, exclusive=True, forever=True),
     # every match weighed against its album's page (offline): the preview lists the doubtful ones, a real run flags them for review (and settles
     # what `check --fix` settles)
     "matches": Spec("Check the matches against their album pages", True,
@@ -356,7 +357,7 @@ SPECS: dict[str, Spec] = {
     "trash-empty": Spec("Empty the trash (delete for good)", True,
                         _simple("trash_cmd", lambda o, s: {"empty": True, "older_than": _days(o), "pretend": _preview(o),
                                                             "yes": not _preview(o) and not o.get("interactive")}),
-                        fields=("older_than",), exclusive=True),
+                        fields=("older_than",), exclusive=True, forever=True),
     "trash-restore": Spec("Restore a file from the trash", True,
                           _simple("trash_cmd", lambda o, s: {"restore": _trash_id(o), "place": bool(o.get("place")), "pretend": _preview(o)}), listed=False, exclusive=True),
     # the edition of each file by its cover (`check --editions`): the preview lists what it would choose, a real run downloads the covers of the editions that
@@ -388,7 +389,7 @@ SPECS: dict[str, Spec] = {
     "komga-show": Spec("Compare the library with Komga (read only)", False, _komga_command("show"), fields=("query",)),
     "komga-push": Spec("Send the library's metadata to Komga", True, _komga_command("push"), fields=("query",), exclusive=True),
     "reset": Spec("Forget the whole library (reset)", True,
-                  _simple("reset_cmd", lambda o, s: {"pretend": _preview(o)}), asks=True, exclusive=True),
+                  _simple("reset_cmd", lambda o, s: {"pretend": _preview(o)}), asks=True, exclusive=True, forever=True),
 }
 
 

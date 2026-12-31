@@ -20,7 +20,7 @@ RISKY_METHODS = {"unlink", "rmdir", "rename", "write_bytes"}  # of a `Path`; `.r
 # one of them. A new call fails this test: if it can touch a user's file, use `bdnex.fileops`; if not, count it here.
 OWN_FILES = {
     "config.py": (2, "the configuration file"),
-    "api/auth.py": (1, "the login sessions"),
+    "api/auth.py": (1, "the login sessions and the API keys (as hashes)"),
     "api/bdgest_api.py": (1, "a downloaded cover"),
     "api/ai_api.py": (1, "the cover of an album the AI suggests"),
     "importer/covers.py": (8, "the cover cache"),
