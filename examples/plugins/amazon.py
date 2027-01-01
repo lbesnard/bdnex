@@ -215,7 +215,8 @@ def request_page(url: str) -> bytes:
                         raise SourceError(f"Amazon refused the page (HTTP {status}).")
                     target = joined(target, response.headers["Location"])
             except requests.RequestException as err:
-                net._answered(host, False)
+                if not isinstance(err, net.SiteResting):  # (then nothing was sent)
+                    net._answered(host, False)
                 raise SourceError(f"Amazon could not be read ({type(err).__name__}).") from None
             finally:
                 LAST_REQUEST = time.monotonic()

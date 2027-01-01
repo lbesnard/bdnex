@@ -286,3 +286,17 @@ def test_several_authors_keep_their_roles_and_a_kindle_book_needs_no_isbn(monkey
     serve(monkeypatch, plugin, page)
     info = plugin[0].book(URL)
     assert info.credits == {"Writer": ["Kim Example"], "Penciller": ["Lou Sample"]} and info.pages == 96
+
+
+def test_a_site_left_alone_is_not_counted_as_another_failure(monkeypatch, plugin):
+    from bdnex import net
+
+    counted = []
+    monkeypatch.setattr(net, "_answered", lambda host, ok, *more: counted.append(ok))
+    monkeypatch.setattr(plugin[1], "get", lambda *args, **more: (_ for _ in ()).throw(requests.ConnectionError()))
+    with pytest.raises(SourceError):
+        plugin[0].book(URL)
+    monkeypatch.setattr(net, "_wait_turn", lambda host: (_ for _ in ()).throw(net.SiteResting()))
+    with pytest.raises(SourceError, match="SiteResting"):
+        plugin[0].book(URL)
+    assert counted == [False]
