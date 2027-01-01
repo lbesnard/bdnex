@@ -112,6 +112,8 @@ def test_another_printing_has_the_authors_of_the_first_and_its_own_cover(gcd):
     assert (album.source_id, album.extra["printing"]) == ("12", "Deluxe") and album.credits == {"Writer": ["手塚治虫"], "CoverArtist": ["Anne Cover"]}
     shared, own = (gcd.says.update({f"issues/{n}/": issue("2", id=n, variant_of=11, cover_url=url)}) or gcd.album(f"{HOME}/issue/{n}/", "a.cbz").credits
                    for n, url in ((13, "https://files1.comics.org/11.jpg?verify=b"), (14, "https://files1.comics.org/14.jpg?verify=c")))
+    gcd.says.update({"issues/15/": issue("2", id=15, variant_of=11)})  # no cover at all
+    assert "CoverArtist" not in gcd.album(HOME + "/issue/15/", "a.cbz").credits
     assert shared == {"Writer": ["手塚治虫"], "CoverArtist": ["Other"]} and own == {"Writer": ["手塚治虫"]}  # (who drew its own cover is not said)
 
 

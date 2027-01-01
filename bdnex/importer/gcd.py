@@ -74,7 +74,7 @@ class Gcd(Site):
         if issue["variant_of"] and not any(story["type"]["name"] == "comic story" for story in inside):  # another printing: its story is told once, on the first
             first = self.ask(f"issues/{issue['variant_of']}")
             inside = first["stories"]
-            same_cover = first["cover_url"].split("?")[0] == issue["cover_url"].split("?")[0]  # (what follows `?` is a signature)
+            same_cover = issue["cover_url"] and first["cover_url"].split("?")[0] == issue["cover_url"].split("?")[0]  # (what follows `?` is a signature)
         stories = [story for story in inside if story["type"]["name"] == "comic story"]  # (not who wrote the preface or drew an advertisement)
         covers = [story for story in issue["stories"] or (inside if same_cover else []) if story["type"]["name"] == "cover"]
         credits = {role: list(dict.fromkeys(name for story in stories for name in names(story[key]))) for key, role in ROLES.items()}
