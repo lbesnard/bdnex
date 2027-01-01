@@ -124,14 +124,21 @@ def _folded_words(text: str) -> set[str]:
     return set(unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower().split())
 
 
+def _plain_name(path: str) -> str:
+    """The file's name as words: no extension, no groups, and no quality tag of a scan glued to a number (`Death_Note_-_003lq`)."""
+    text = re.sub(r"[_\-.]+", " ", _drop_groups(os.path.splitext(os.path.basename(path))[0]))
+    return re.sub(r"(?<=\d)(?:lq|hq|hd|sd)\b", "", text, flags=re.I)
+
+
 def query_from_filename(path: str) -> str:
     """``/x/Nains - T01 - Redwin (Author) [2015].cbz`` -> ``Nains 1 Redwin``."""
-    stem = os.path.splitext(os.path.basename(path))[0]
-    text = re.sub(r"[_\-.]+", " ", _drop_groups(stem))
-    text = re.sub(r"(?<=\d)(?:lq|hq|hd|sd)\b", "", text, flags=re.I)  # a scan's quality tag glued to the number: `Death_Note_-_003lq`
+    text = _plain_name(path)
     text = re.sub(r"\b(\d{1,3})\s+(?:of|de|sur)\s+\d{1,3}\b", r"\1", text, flags=re.I)  # "3 of 6" -> 3
     # "T01" / "Tome 1" / "Vol. 3" / "v02" -> a number: the sitemap slugs keep only the number
-    text = VOLUME_MARKER.sub(lambda m: m.group(1) or m.group(2) or m.group(3), text)
+    # (but when `T05` says the volume, a `v2` is a word of the title)
+    said = preferred_volume_marker(text)
+    title_v = said is not None and not re.match(r"v\d", said.group(0), re.I)
+    text = VOLUME_MARKER.sub(lambda m: m.group(0) if title_v and re.match(r"v\d", m.group(0), re.I) else m.group(1) or m.group(2) or m.group(3), text)
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -153,8 +160,7 @@ def explicit_volume(path: str) -> Optional[int]:
     """The volume a file name SAYS it is: ``T01``, ``Tome 1``, ``Vol. 3``, ``v02``. A bare number may be part of the title (``CYCLE 2 - Tome 01``
     is volume 1 of a series whose second cycle this is), so when the name says it, that number wins. ``Tome`` and ``T`` are read before
     ``Vol``, then ``v``: a series is often called ``Thor Vol2`` (its second run), and then ``Thor Vol2 - T05`` is volume 5. ``None``: it does not say."""
-    stem = os.path.splitext(os.path.basename(path))[0]
-    found = preferred_volume_marker(re.sub(r"[_\-.]+", " ", _drop_groups(stem)))
+    found = preferred_volume_marker(_plain_name(path))
     return int(found.group(1) or found.group(2) or found.group(3)) if found else None
 
 
@@ -502,10 +508,10 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
         matches = adjust_by_facts(matches, path, embedded, facts_of, source)
     # The source's word score may ignore small numbers. Keep the numbered title ahead of a tie,
     # only when the file says which volume it is and the candidate starts with that exact title.
-    stem = re.sub(r"[_\-.]+", " ", _drop_groups(os.path.splitext(os.path.basename(path))[0]))
+    stem = _plain_name(path)
     marker = preferred_volume_marker(stem)
     if marker is not None:
-        prefix = _tokens(stem[:marker.start()])
+        prefix = _tokens(re.sub(r"^\s*(?:l['’ ]|(?:les?|la|the)\s)", "", stem[:marker.start()], flags=re.I))  # (the album list leaves the article out)
         if any(word.isdigit() and len(word) <= 3 for word in prefix):
             said = explicit_volume(path)
             matches.sort(key=lambda m: (m.score, m.candidate.volume == said and _tokens(m.candidate.name)[:len(prefix)] == prefix), reverse=True)

@@ -22,6 +22,7 @@ from bdnex.importer.matching import explicit_volume, query_from_filename, series
     ("Agent 23 V2.cbz", 2),
     ("Agent 23 v101.cbz", 101),
     ("Thor v2 T05.cbz", 5),
+    ("Cyborg 009 v02HD.cbz", 2),  # a scan's quality tag
     ("Series v02 - Subtitle - Tome 2-2.cbz", 2),
     ("Series T03 v2.cbz", 3),
     ("Series v2 Vol05.cbz", 5),
@@ -134,3 +135,17 @@ def test_only_small_title_numbers_change_the_order_of_equal_scores(title):
 
     match = find_matches(Source(), f"/comics/{title} v04.cbz")[0]
     assert match.candidate == first and match.doubt
+
+
+@pytest.mark.parametrize("name, wanted, other", [("V2 T05", "v2", "2"), ("V2 Vol05", "v2", "2"), ("Les 100 Signal v04", "100 signal", "signal"), ("The 100 Signal T04", "100 signal", "signal")])
+def test_the_title_as_it_is_written_wins_a_tie(name, wanted, other):
+    from bdnex.importer.bedetheque import Bedetheque
+    from bdnex.importer.matching import find_matches
+    from bdnex.importer.source import Candidate
+    from bdnex.library import Library
+
+    volume = int(name[-1])
+    with Library(":memory:") as library:
+        source = Bedetheque(library)
+        source._index = [Candidate(str(n), f"https://www.bedetheque.com/BD-X-Tome-{volume}-{n}.html", f"{title} {volume}", volume) for n, title in enumerate((other, wanted))]
+        assert find_matches(source, f"/comics/{name}.cbz")[0].candidate.source_id == "1"
