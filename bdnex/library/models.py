@@ -54,6 +54,7 @@ class AlbumInfo:
     credits: dict[str, list[str]] = field(default_factory=dict)  # role -> names
     genres: list[str] = field(default_factory=list)
     extra: dict[str, Any] = field(default_factory=dict)  # raw source fields
+    site_series: Optional[str] = None  # the address of the series its page names, also for an album with no number (a one-shot here); kept only under a series of your own
 
     @property
     def kind(self) -> str:

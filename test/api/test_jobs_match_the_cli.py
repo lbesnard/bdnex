@@ -34,7 +34,7 @@ def settings(tmp_path):
 
 
 MODULE_OF = {"write": "write_cmd", "move": "write_cmd", "convert": "write_cmd", "repair": "write_cmd",
-             "reparse": "import_reparse", "relink": "relocate_find"}  # (the tasks that are one option of a command)
+             "reparse": "import_reparse", "series-summaries": "import_reparse", "relink": "relocate_find"}  # (the tasks that are one option of a command)
 
 
 def module_of(name):

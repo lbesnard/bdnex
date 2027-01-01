@@ -86,6 +86,9 @@ def regexp(pattern: str, value: Any) -> bool:
 def register_functions(conn) -> None:
     conn.create_function("fold", 1, fold, deterministic=True)
     conn.create_function("regexp", 2, regexp, deterministic=True)
+    from bdnex.library.series_status import status_of
+
+    conn.create_function("series_status", 1, status_of, deterministic=True)
     conn.create_function("basename", 1, lambda p: (p or "").rsplit("/", 1)[-1], deterministic=True)
 
 

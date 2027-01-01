@@ -75,6 +75,18 @@ def test_a_facet_finds_its_files(env, group, value, expected):
     assert got.total == expected == len(got)
 
 
+def test_the_status_filter_reads_the_sites_words(env):
+    settings, lib, files = env
+    series = lib.conn.execute("SELECT id FROM series WHERE name = 'Nains'").fetchone()[0]
+    for words, value in ((None, "not known"), ("Série en cours", "ongoing"), ("Série finie", "finished"), ("Série suspendue", "suspended"), ("Série abandonnée", "abandoned"), ("One shot", "not known")):
+        with lib.change():
+            lib.store_series_facts(series, {"status": words})
+        found = dict(browse.facets(lib)["Status"])
+        assert sum(found.values()) == 4 and found[value] >= 3  # the three files of the series (the other is in a series with no status)
+        for name, count in found.items():
+            assert browse.rows_for_many(lib, settings, [("facet", ("Status", name))]).total == count
+
+
 def test_the_facets_list_their_values_with_the_number_of_files(env):
     settings, lib, files = env
     found = browse.facets(lib)

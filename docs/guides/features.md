@@ -62,6 +62,7 @@ Read more: [Querying the library](queries.md), [Maintaining](maintaining.md#seri
 | Wishlist: albums you want and do not have yet (offline; their details are read afterwards, and a file you get for one clears it) | `wish` | ✅ Wishlist view |
 | Statistics (formats, sizes, by genre, year...) | `stats --by` | ✅ Overview |
 | Health report (damaged files, doubtful covers, albums to fetch) | `check` | ✅ Health view |
+| Series status (ongoing, finished, suspended, abandoned) | – | ✅ Status filter |
 | Quality (low resolution files) | `check --quality` | ✅ Quality filter, and a task that measures |
 
 ## Change the library

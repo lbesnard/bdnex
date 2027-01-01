@@ -77,7 +77,7 @@ def test_nothing_else_is(env):
         if table not in allowed:
             assert conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] == 0, table
     assert {r for r in conn.execute("SELECT source, kind FROM source_cache")} == {("bedetheque", k) for k in ("sitemap", "index", "letter", "series", "album")}
-    assert {r[0] for r in conn.execute("SELECT key FROM meta")} <= {"paths", "sitemap_albums", "sitemaps_at"}
+    assert {r[0] for r in conn.execute("SELECT key FROM meta")} <= {"paths", "sitemap_albums", "sitemaps_at", "series_summaries_filled"}
     conn.close()
     assert SECRET.encode() not in (env / "unzipped" / "bdnex.sqlite").read_bytes()  # not even in a free page of the file
 
