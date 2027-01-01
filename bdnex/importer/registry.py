@@ -4,6 +4,7 @@ A source is selected by the ``source`` option of the configuration. It can be:
 
 * a built-in name (``bedetheque``),
 * the name of an installed package's entry point in the ``bdnex.sources`` group,
+* the name of a file of the plugins folder (``plugins/`` beside the configuration file) that has a ``create_source``,
 * a dotted path ``package.module:factory``.
 
 The factory is called as ``factory(library, settings)`` and returns a
@@ -14,9 +15,13 @@ The factory is called as ``factory(library, settings)`` and returns a
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import logging
 from importlib.metadata import entry_points
+from pathlib import Path
+from typing import Callable, Optional
 
+from bdnex.config import user_config_path
 from bdnex.importer.source import ADDRESS_REQUIRED, AddressSource, MetadataSource, check_source
 
 ENTRY_POINT_GROUP = "bdnex.sources"
@@ -24,11 +29,39 @@ BUILTIN = {"bedetheque": "bdnex.importer.bedetheque:create_source"}
 ADDRESS_ENTRY_POINT_GROUP = "bdnex.address_sources"
 ADDRESS_BUILTIN = {"comicvine": "bdnex.importer.comicvine:create_addresses", "bdtheque": "bdnex.importer.bdtheque:create_addresses"}
 
+RESERVED = {*BUILTIN, "manual"}  # names albums are stored under already: an address source can not take them
+
 logger = logging.getLogger(__name__)
+_modules: dict[tuple[str, int], object] = {}  # (file, when it was written) -> its module: run once, and again when the file is changed
 
 
 class UnknownSource(Exception):
     """The configured source can not be found."""
+
+
+def plugins_folder() -> Path:
+    """Where your own plugins are: beside the configuration file (``/config/plugins`` in Docker). Not an option: a plugin is a program, and nothing the web page
+    can change may say where one is read from."""
+    return user_config_path().parent / "plugins"
+
+
+def _plugin_files() -> dict[str, Path]:
+    """name -> file, for every ``NAME.py`` of the folder (one that starts with ``_`` or ``.`` is not a plugin)."""
+    try:
+        return {path.stem: path for path in sorted(plugins_folder().glob("*.py")) if not path.name.startswith(("_", "."))}
+    except OSError:
+        return {}
+
+
+def _factory_in(path: Path, attr: str) -> Optional[Callable]:
+    """The factory called ``attr`` in a file of the plugins folder, ``None`` when it has none. Raises whatever running the file raises."""
+    key = (str(path), path.stat().st_mtime_ns)
+    if key not in _modules:
+        spec = importlib.util.spec_from_file_location(f"bdnex_plugin_{path.stem}", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _modules[key] = module
+    return getattr(_modules[key], attr, None)
 
 
 def available_sources() -> dict[str, str]:
@@ -53,6 +86,17 @@ def _load(spec: str):
 def create_source(name: str, library, settings) -> MetadataSource:
     """Instantiate the source called ``name`` (or located by a dotted path)."""
     spec = name if ":" in name else available_sources().get(name)
+    if spec is None and name in _plugin_files():
+        path = _plugin_files()[name]
+        try:
+            factory = _factory_in(path, "create_source")
+        except Exception as err:  # (a plugin's own error, whatever it is)
+            raise UnknownSource(f"can not load source {name!r} ({path}): {err}") from err
+        if factory is None:
+            raise UnknownSource(f"{path} has no `create_source(library, settings)`")
+        source = factory(library, settings)
+        check_source(source, name)
+        return source
     if spec is None:
         known = ", ".join(sorted(available_sources())) or "none"
         raise UnknownSource(f"unknown source {name!r} (available: {known}; or use 'package.module:factory')")
@@ -61,22 +105,40 @@ def create_source(name: str, library, settings) -> MetadataSource:
     return source
 
 
-def address_sources(settings) -> dict[str, AddressSource]:
-    """name -> source, for every source you give an address to: the built-in ones, then the installed ones. A plugin that does
-    not load is left out with a warning: it must not take the others with it."""
-    installed = {ep.name: ep.value for ep in entry_points(group=ADDRESS_ENTRY_POINT_GROUP)}
+def load_address_sources(settings) -> tuple[dict[str, AddressSource], list[str]]:
+    """``(name -> source, problems)``, for every source you give an address to: the built-in ones, then those of the plugins folder, then the installed
+    ones (the first of a name wins). A plugin that does not load is left out and said in ``problems``: it must not take the others with it."""
+    factories = [(name, lambda spec=spec: _load(spec)) for name, spec in ADDRESS_BUILTIN.items()]
+    factories += [(path.name, lambda path=path: _factory_in(path, "create_addresses")) for path in _plugin_files().values()]
+    factories += [(ep.name, lambda spec=ep.value: _load(spec)) for ep in entry_points(group=ADDRESS_ENTRY_POINT_GROUP) if ep.name not in ADDRESS_BUILTIN]
     found: dict[str, AddressSource] = {}
-    for name, spec in {**ADDRESS_BUILTIN, **{n: v for n, v in installed.items() if n not in ADDRESS_BUILTIN}}.items():
+    problems: list[str] = []
+    for label, load in factories:
         try:
-            source = _load(spec)(settings)
+            factory = load()
+            if factory is None:  # (a file of the folder that is a matching source only)
+                continue
+            source = factory(settings)
             missing = [member for member in ADDRESS_REQUIRED if not hasattr(source, member)]
             if missing:
                 raise TypeError(f"missing: {', '.join(missing)}")
+            if source.name in RESERVED or source.name in found:
+                raise ValueError(f"the name {source.name!r} is taken by another source")
         except Exception as err:  # (a plugin's own error, whatever it is)
-            logger.warning("address source %s can not be used: %s", name, err)
+            logger.warning("address source %s can not be used: %s", label, err)
+            problems.append(f"{label} can not be used: {err}")
             continue
-        found[name] = source
-    return found
+        found[source.name] = source  # (its own name: what its albums are stored under, and what a plan gives back)
+    return found, problems
+
+
+def address_sources(settings) -> dict[str, AddressSource]:
+    """name -> source (see :func:`load_address_sources`)."""
+    return load_address_sources(settings)[0]
+
+
+def title_of(source: AddressSource) -> str:
+    return getattr(source, "title", None) or source.name
 
 
 def address_source_for(settings, text: str) -> AddressSource | None:

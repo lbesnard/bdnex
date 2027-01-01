@@ -17,7 +17,8 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
   split in `session_series.py`, `session_report.py`, `session_early.py`, `session_covers.py`, `session_vote.py`; its options are
   `ImportOptions` in `session_types.py`), `confirm.py`, `covers.py`,
   `candidates.py`, `album_search.py`, `mirror.py`, `source.py` + `registry.py` (the plugin contracts: matching sources, and sources you
-  give an address to, as `bdtheque.py` and `comicvine.py`;
+  give an address to or search by hand, as `bdtheque.py` and `comicvine.py`, or a file of the `plugins` folder beside the configuration;
+  `plugin.py` is the base of a plugin, `library/plugin_store.py` what plugins keep: a file of its own, never a table in the library;
   `docs/dev/plugins.md`), `bedetheque/` (the built-in source).
 - `bdnex/organizer/`: `organizer.py` (write/move/repair; `process` is a few small steps, keep it that way), `archive.py`
   (lossless CBZ/CBR/PDF), `comicinfo.py`, `template.py`. Also `bdnex/fileops.py` (see Safety rules), `bdnex/trash.py`, `versions.py`, `komga.py`, `parallel.py`.

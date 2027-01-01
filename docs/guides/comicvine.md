@@ -32,10 +32,9 @@ Comic Vine's terms are for non-commercial use.
 
 ## Search by name
 
-No address at hand? In the `o` window (or the `a` window), press **F4** (or the button **Search Comic Vine instead**): a box asks for the name of the
-series. **Enter** searches (one request, not one per letter: the limit is 200 an hour), the arrows move, **Enter** picks, **Ctrl-O** opens the page
-in your browser. The list says the year, the publisher and the number of issues of each volume. The volume you pick is used exactly like a pasted
-volume address: every **marked** file gets the issue with the number in its name (with `o` and no mark: the file under the cursor). An album picked in `o` from Bédéthèque's list is still only for the file under the cursor: that is `a`'s job for a series. Answers are kept
+No address at hand? In the Library, **Match with a different album…** → **Search for an album**: pick **Comic Vine** in the list, type the name of the
+series, and press **Search** (one request: the limit is 200 an hour). The list says the year, the publisher and the number of issues of each series.
+**Link by volume** then works as with a pasted volume address: every file gets the issue with the number in its name. Answers are kept
 (`comicvine.cache_days`), so the same search again costs nothing. Only volumes are searched, not issues.
 
 ## Link files

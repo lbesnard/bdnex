@@ -147,7 +147,7 @@ WHERE = {  # the start of a route's address -> its area
     "/opds": "opds", "/api/keys": "keys",
     **dict.fromkeys(("/api/jobs", "/api/imports", "/api/backups"), "tasks"),
     **dict.fromkeys(("/api/settings", "/api/paths", "/api/config"), "settings"),
-    **dict.fromkeys(("/api/ai", "/api/albumlist", "/api/albums", "/api/bdgest", "/api/browse", "/api/candidates", "/api/categories", "/api/check", "/api/collection", "/api/comicvine",
+    **dict.fromkeys(("/api/ai", "/api/albumlist", "/api/albums", "/api/bdgest", "/api/browse", "/api/candidates", "/api/categories", "/api/check", "/api/collection",
                      "/api/dupes", "/api/duplicates", "/api/edit", "/api/favorites", "/api/fields", "/api/files", "/api/history", "/api/komga", "/api/marks", "/api/missing",
                      "/api/overview", "/api/people", "/api/redo", "/api/review", "/api/series", "/api/stats", "/api/suggest", "/api/trash", "/api/undo", "/api/update",
                      "/api/version-labels", "/api/wishlist"), "library"),

@@ -10,7 +10,7 @@ pytest.importorskip("httpx")
 
 from api.test_web_more import FILE, HEADERS, client, env, wait  # noqa: E402,F401
 from bdnex.api import link_api  # noqa: E402
-from bdnex.importer import comicvine  # noqa: E402
+from bdnex.importer import comicvine, registry  # noqa: E402
 from bdnex.library import AlbumInfo, Library, SeriesInfo  # noqa: E402
 from bdnex.library import review_batch as batch  # noqa: E402
 
@@ -151,10 +151,14 @@ def test_comicvine_without_a_key_says_what_to_put(env, monkeypatch):
     settings, path, _ = env
     monkeypatch.delenv("BDNEX_COMICVINE_API_KEY", raising=False)
     web = client(settings, allow_changes=True)
-    got = web.get("/api/comicvine/volumes", params={"q": "batman"})
+    got = web.get("/api/browse/sources/search", params={"source": "comicvine", "q": "batman"})
     assert got.status_code == 409 and "comicvine.api_key" in got.json()["detail"]
+    listed = {s["name"]: s for s in web.get("/api/browse/sources").json()["items"]}
+    assert list(listed)[0] == "bedetheque" and "comicvine.api_key" in listed["comicvine"]["missing"] and not listed["bdtheque"]["missing"]
     plan = web.post("/api/browse/link/plan", json={"file_ids": [file_id(settings, path)], "text": "https://comicvine.gamespot.com/x/4050-1234/"}, headers=HEADERS)
     assert plan.status_code == 409 and "comicvine.api_key" in plan.json()["detail"]
+    monkeypatch.setenv("BDNEX_COMICVINE_API_KEY", "k")
+    assert not {s["name"]: s for s in web.get("/api/browse/sources").json()["items"]}["comicvine"]["missing"]
 
 
 def test_a_comicvine_volume_is_planned_with_its_issues_and_linked_one_by_one(env, monkeypatch):
@@ -175,6 +179,54 @@ def test_a_comicvine_volume_is_planned_with_its_issues_and_linked_one_by_one(env
     assert done.status_code == 200, done.text
     with Library.for_settings(settings, readonly=True) as lib:
         assert lib.get_album(lib.get_file(path)["album_id"])["source"] == "comicvine"
+
+
+PLUGIN = """
+from bdnex.importer.source import Hit, Offer, Proposal
+from bdnex.library import AlbumInfo
+
+class Shop:
+    name = title = "shop"
+    def __init__(self, settings): self.settings = settings
+    def claims(self, text): return text.startswith("https://shop.test/")
+    def canonical(self, text): return text
+    def propose(self, text, paths): return Proposal("A book", {paths[0]: Offer(text, "A book")})
+    def album(self, target, path): return AlbumInfo("shop", target.rsplit("/", 1)[-1], "A book", url=target)
+    def search(self, text):
+        if text == "boom": raise KeyError("no such page")
+        return [Hit("https://shop.test/7", "A book", "2001"), Hit("https://shop.test/s/1", "Books", series=True), Hit("https://elsewhere.test/1", "Not ours")]
+
+def create_addresses(settings):
+    return Shop(settings)
+"""
+
+
+def test_a_file_in_the_plugins_folder_is_searched_planned_and_linked_like_a_built_in_source(env):
+    settings, path, _ = env
+    web = client(settings, allow_changes=True)
+    assert [s["name"] for s in web.get("/api/browse/sources").json()["items"]] == ["bedetheque", "comicvine", "bdtheque"]
+    registry.plugins_folder().mkdir(parents=True)
+    (registry.plugins_folder() / "shop.py").write_text(PLUGIN)
+    (registry.plugins_folder() / "bad.py").write_text("import nothing_like_this")
+    got = web.get("/api/browse/sources").json()
+    assert got["items"][-1] == {"name": "shop", "title": "shop", "search": True, "help": "", "missing": ""}
+    assert len(got["problems"]) == 1 and got["problems"][0].startswith("bad.py can not be used: No module named")
+    assert [s["name"] for s in got["items"] if s["search"]] == ["bedetheque", "comicvine", "shop"]  # bdtheque.com has no search
+    found = web.get("/api/browse/sources/search", params={"source": "shop", "q": " a book "})
+    assert [(i["url"], i["label"], i["about"], i["type"]) for i in found.json()["items"]] == [  # (an address it does not know is left out: it could not be linked)
+        ("https://shop.test/7", "A book", "2001", "album"), ("https://shop.test/s/1", "Books", "", "series")]
+    failed = web.get("/api/browse/sources/search", params={"source": "shop", "q": "boom"})
+    assert failed.status_code == 409 and failed.json()["detail"] == "shop: 'no such page'"
+    for other in ("bdtheque", "nope", "bedetheque"):
+        assert web.get("/api/browse/sources/search", params={"source": other, "q": "x"}).status_code == 404, other
+    fid = file_id(settings, path)
+    plan = web.post("/api/browse/link/plan", json={"file_ids": [fid], "text": "https://shop.test/7"}, headers=HEADERS).json()
+    assert plan["source"] == "shop"
+    done = web.post("/api/browse/link/apply", json={"source": "shop", "links": [{"file_id": fid, "target": plan["rows"][0]["target"]["id"]}]}, headers=HEADERS)
+    assert done.status_code == 200 and done.json()["linked"] == 1, done.text
+    with Library.for_settings(settings, readonly=True) as lib:
+        album = lib.get_album(lib.get_file(path)["album_id"])
+    assert (album["source"], album["source_id"]) == ("shop", "7")
 
 
 @pytest.mark.parametrize("entry", ["web", "cli"])

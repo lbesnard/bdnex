@@ -374,6 +374,26 @@ def find_cover(directory, source: str, source_id: str) -> Optional[str]:
     return None
 
 
+def keep_cover(settings, info, timeout: float = 30, headers: Optional[dict] = None) -> Optional[str]:
+    """Keep the cover of an album a source gave (``info``: an ``AlbumInfo``) as a file, and return its relative path: the one kept before, else a plain request to
+    ``cover_url``, checked to be a picture. ``None`` when downloads are off, there is no address, or the picture did not come: a help, never a reason to fail."""
+    if not info.cover_url or not getattr(settings.cover, "download", False):
+        return None
+    from bdnex import net
+
+    try:
+        kept = find_cover(settings.cover_path, info.source, info.source_id)
+        if kept:
+            return kept
+        response = net.get(info.cover_url, headers=headers or {"User-Agent": "bdnex"}, timeout=timeout)
+        response.raise_for_status()
+        check_cover_image(response.content)
+        return save_cover(settings.cover_path, info.source, info.source_id, response.content)
+    except Exception as err:
+        logger.debug("%s: no cover (%s)", info.cover_url, err)
+        return None
+
+
 def migrate_flat_covers(library, directory) -> int:
     """Move covers saved by earlier versions (``<source>/<id>.<ext>``) into their own folders
     (``<source>/<id>/cover.<ext>``) and point the albums at the new place. Returns how many were moved."""

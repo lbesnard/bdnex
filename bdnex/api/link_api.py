@@ -1,10 +1,10 @@
-"""Choose the album of a file on the page: search the album list, a page address, a whole series by volume, Comic Vine.
+"""Choose the album of a file on the page: search the album list or another source, a page address, a whole series by volume.
 
 What it does is in the library (``library/review_batch``: ``link_now``, ``link_info``, ``propose_for_series_address``;
-``importer/album_search``; ``importer/comicvine``), as two steps so nothing is written before you have seen the pairing:
+``importer/album_search``; ``importer/registry`` for the other sources), as two steps so nothing is written before you have seen the pairing:
 
 * **plan** (``POST /api/browse/link/plan``): what the address or the picked album stands for, and which album each file would get. It may read
-  a series page (fetched once, stored) or ask Comic Vine, so it is a change like any that reaches the site.
+  a series page (fetched once, stored) or ask another site, so it is a change like any that reaches the site.
 * **apply** (``POST /api/browse/link/apply``): link the files you kept. The links are written at once from what the plan knows; the pages of the
   albums are read afterwards by an ``import --fetch`` task.
 """
@@ -19,8 +19,7 @@ from typing import Any
 from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from bdnex.importer import comicvine  # (its search by name is Comic Vine's own)
-from bdnex.importer.registry import address_source_for, address_sources
+from bdnex.importer.registry import address_source_for, address_sources, load_address_sources, title_of
 from bdnex.importer.source import SourceError
 from bdnex.library import AlbumInfo, Library, journal, review_batch as batch
 from bdnex.library.recheck import store_saved_cover_score
@@ -28,6 +27,8 @@ from fastapi import APIRouter
 from bdnex.api.context import Context
 
 MAX_FILES = 500
+MAIN = "bedetheque"  # the source the files are matched with: its search is the album list's
+MAX_HITS = 50
 _lock = threading.Lock()
 _index: dict[str, Any] = {"key": None, "list": None}
 
@@ -40,11 +41,11 @@ class Plan(BaseModel):
 
 class Link(BaseModel):
     file_id: int
-    target: str  # bedetheque: the album's address; comicvine: the issue id; bdtheque: the series page address
+    target: str  # bedetheque: the album's address; any other source: the `id` its plan gave (Comic Vine: the issue; bdtheque: the series page address)
 
 
 class Apply(BaseModel):
-    source: str  # bedetheque | comicvine | bdtheque
+    source: str  # bedetheque, or the name of an address source: comicvine, bdtheque, a plugin's
     links: list[Link] = Field(min_length=1, max_length=MAX_FILES)
     fetch: bool = True  # read the pages of the new links afterwards (a task)
 
@@ -174,14 +175,26 @@ def router(ctx: Context) -> APIRouter:
             raise HTTPException(409, str(err)) from err
         return {"items": items[0]["candidates"] if items else []}
 
-    @router.get("/api/comicvine/volumes", dependencies=guarded,
-             summary="Search Comic Vine for a volume (a series) by name: one request (cached); needs `comicvine.api_key`")
-    def comicvine_volumes(q: str = Query(..., min_length=1, max_length=200)):
+    @router.get("/api/browse/sources", dependencies=guarded,
+             summary="Where an album can come from: the sites an address is known of, and which of them can be searched")
+    def sources():
+        found, problems = load_address_sources(settings)
+        main = {"name": MAIN, "title": "Bédéthèque", "search": True, "help": "Offline, over every series and album of Bédéthèque: words in any order, a typo is forgiven.", "missing": ""}
+        return {"items": [main, *({"name": s.name, "title": title_of(s), "search": hasattr(s, "search"), "help": getattr(s, "search_help", ""),
+                                   "missing": s.missing() if hasattr(s, "missing") else ""} for s in found.values())], "problems": problems}
+
+    @router.get("/api/browse/sources/search", dependencies=guarded,
+             summary="**Reaches the site:** search a source other than Bédéthèque by words (`/api/albumlist/search` is Bédéthèque's, offline)")
+    def source_search(source: str = Query(..., max_length=100), q: str = Query(..., min_length=1, max_length=200)):
+        asked = address_sources(settings).get(source)
+        if asked is None or not hasattr(asked, "search"):
+            raise HTTPException(404, f"no source called {source!r} can be searched")
         try:
-            hits = comicvine.search_volumes(settings, q)
-        except comicvine.ComicvineError as err:
-            raise HTTPException(409, str(err)) from err
-        return {"items": [{"id": h.url, "label": h.name, "year": h.year, "publisher": h.publisher, "issues": h.issues, "url": h.url} for h in hits]}
+            hits = [hit for hit in asked.search(q.strip()) if asked.claims(hit.address)][:MAX_HITS]  # (one it would not know again could not be linked)
+        except Exception as err:  # (a plugin's own error, whatever it is, is said and not a crash of the page)
+            logging.getLogger(__name__).warning("the search of %s failed: %s", source, err)
+            raise HTTPException(409, str(err) if isinstance(err, SourceError) else f"{title_of(asked)}: {err or type(err).__name__}") from err
+        return {"items": [{"id": h.address, "label": h.label, "url": h.address, "about": h.detail, "type": "series" if h.series else "album"} for h in hits]}
 
     @router.post("/api/browse/link/plan", dependencies=guarded,
               summary="**Reaches the site:** what an address, an album or a Comic Vine volume stands for, and the album each file would get (nothing is linked yet)")
@@ -201,7 +214,7 @@ def router(ctx: Context) -> APIRouter:
                 raise
             except batch.NoVolumeFound as err:  # (the page has no album to pick from: with some, the plan offers them)
                 raise HTTPException(409, str(err) + by_hand(err, files)) from err
-            except (SourceError, ValueError) as err:
+            except (SourceError, ValueError, OSError) as err:  # (OSError: a plugin's own request that failed)
                 raise HTTPException(409, str(err)) from err
         request.state.detail = {"files": len(files), "plan": result["source"], "text": text[:120]}
         return result
@@ -210,7 +223,7 @@ def router(ctx: Context) -> APIRouter:
               summary="**Change:** link the files to the albums of a plan (written at once; the pages are read by a task)")
     def link_apply(body: Apply, request: Request):
         can_change(request)
-        known = ["bedetheque", *address_sources(settings)]
+        known = [MAIN, *address_sources(settings)]
         if body.source not in known:
             raise HTTPException(400, f"`source` is {', '.join(known[:-1])} or {known[-1]}")
         if jobs.busy() or jobs.queued():

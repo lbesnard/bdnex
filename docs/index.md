@@ -72,6 +72,7 @@ reference/options
 reference/import
 changelog
 roadmap
+dev/first-plugin
 dev/plugins
 dev/library
 dev/ai-tests

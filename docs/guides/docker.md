@@ -161,6 +161,8 @@ a volume (the commented `INBOX_DIR` line) and add it to `import.sources` as `/in
 CBR files are read with `unar`, which the image has (and `bsdtar` as a last resort: it fails on many RAR files, so a CBR whose first page does not show on the web page is usually a missing `unar`). A page that `unar` cannot read (it stops some RAR 5 pages at 512 KiB) is read again with `bsdtar` (or `unrar` / `7z` when there is one) and checked against the page's stored CRC32, so such a file is read, not reported as damaged. The cover check works in the image: OpenCV is a normal
 dependency (about 100 MB of the image).
 
+Your own sources (`mysource.py`, [step by step](../dev/first-plugin.md)) go in `./config/plugins/`: they stay when the image is updated, and need no restart.
+
 ## Using a library you already have on the host
 
 You can start the container on the library, covers and comics that the command line on the host already uses, and run

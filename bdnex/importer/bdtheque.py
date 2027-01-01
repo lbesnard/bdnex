@@ -179,6 +179,7 @@ class Addresses:
     """bdtheque.com as an :class:`~bdnex.importer.source.AddressSource`: the address of a series page is one album."""
 
     name = SOURCE
+    title = "bdtheque.com"
 
     def __init__(self, settings):
         self.settings = settings
