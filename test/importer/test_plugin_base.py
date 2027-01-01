@@ -12,7 +12,7 @@ from bdnex.config import build_settings
 from bdnex.importer import registry
 from bdnex.importer.source import SourceError
 from bdnex.library import plugin_store
-from test.helpers import _a_cover as picture
+from helpers import _a_cover as picture
 
 GUIDE = Path(__file__).parents[2] / "docs" / "dev" / "plugins.md"
 SERIES, BOOK = "https://mysite.example/series/4", "https://mysite.example/book/{}"
