@@ -306,6 +306,8 @@ def _show(plan, found, args, out, on) -> None:
         if step.get("skipped"):
             print(results.block("skipped", f"series  {step['label']}", [step["skipped"]], on), file=out)
             continue
+        if step.get("locked") and (args.verbose > 0 or args.pretend):  # a correction that does not reach Komga is said, with its field
+            print(results.block("skipped", f"{step['kind']}  {step['label']}", [f"locked in Komga, left alone: {', '.join(step['locked'])}"], on), file=out)
         if not step["differing"] and not step["payload"]:
             continue
         lines = [f"{key}: {_short(step['current'].get(key))} -> {_short(step['payload'][key])}"
@@ -315,7 +317,7 @@ def _show(plan, found, args, out, on) -> None:
     n_books = sum(1 for s in plan if s["kind"] == "book" and s["payload"])
     n_series = sum(1 for s in plan if s["kind"] == "series" and s["payload"])
     held = sum(len(s.get("locked") or []) for s in plan)
-    same = sum(1 for s in plan if not s["payload"] and not s.get("skipped"))
+    same = sum(1 for s in plan if not s["payload"] and not s.get("skipped") and not s.get("locked"))
     parts = [(f"{n_books} book(s) and {n_series} series to update", "would update"),
              (f"{same} already up to date", "unchanged")]
     if held:

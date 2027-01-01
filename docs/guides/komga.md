@@ -173,13 +173,14 @@ By default every field that differs is sent, **locked ones too**: a lock only ke
 (Komga's own screens and API still change it), and bdnex's own earlier pushes set those locks, so a corrected value must be able to replace
 the old one. Set `komga.keep_locked: true` in the configuration to leave existing locked book and series fields alone in every push.
 On the command line, `--keep-locked` and `--no-keep-locked` override that setting for one run. The summary says how
-many were left (`N field(s) locked in Komga left alone`). A push is not one transaction (Komga takes one request per book or series): what was sent stays, it stops after
+many were left (`N field(s) locked in Komga left alone`), and a preview names them. A push is not one transaction (Komga takes one request per book or series): what was sent stays, it stops after
 five failures in a row (a server that is down), and running it again finishes the rest, since it only sends what still differs.
 
 Note that, for a book, the roles the library has names for (writer, penciller...) are replaced by the library's list (a role
 Komga holds that the library has no names for, a colorist added there, stays), and that your own edits in Komga for the same
 fields are overwritten and locked by default. With `komga.keep_locked` enabled, bdnex keeps all existing locks, including those from its own
-earlier pushes. Use `-n` first. bdnex never follows a redirect from Komga (your key would go with it): if
+earlier pushes: a field it sent and locked once is not corrected any more. So use it with `komga.lock: false`, which leaves your locks as the only ones (the
+locks of earlier pushes stay until you take them off in Komga). Use `-n` first. bdnex never follows a redirect from Komga (your key would go with it): if
 Komga answers with one, set `komga.url` to the address it redirects to. `komga.url` can not be changed from the settings page.
 
 ## From the web page
