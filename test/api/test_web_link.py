@@ -177,6 +177,76 @@ def test_a_comicvine_volume_is_planned_with_its_issues_and_linked_one_by_one(env
         assert lib.get_album(lib.get_file(path)["album_id"])["source"] == "comicvine"
 
 
+@pytest.mark.parametrize("entry", ["web", "cli"])
+@pytest.mark.parametrize("case,expected", [("same", 100.0), ("different", "low"), ("off", None), ("missing", None),
+                                            ("unreadable", None), ("bad-saved", None), ("no-opencv", None), ("error", None),
+                                            ("relink", 100.0), ("other-album", None), ("changed-link", None)])
+def test_address_link_compares_saved_cover(env, monkeypatch, entry, case, expected):
+    import io
+    import zipfile
+
+    from bdnex.importer import covers
+    from bdnex.ui import import_cmd
+    from importer.test_covers import art, jpeg
+
+    settings, path, _ = env
+    settings.cover.check = case != "off"
+    settings.cover.match_percentage = 40
+    monkeypatch.setattr(covers, "opencv_installed", lambda: case != "no-opencv")
+    picture = jpeg(art(1))
+    if case == "error":
+        def fail(*args):
+            raise RuntimeError("comparison failed")
+        monkeypatch.setattr(covers, "sift_similarity", fail)
+    if case == "changed-link":
+        def change_link(*args):
+            with Library.for_settings(settings) as lib:
+                another = lib.add_album(AlbumInfo("site", "2", "Another album"))
+                lib.set_file_album(path, another)
+            return 100.0
+        monkeypatch.setattr(covers, "sift_similarity", change_link)
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("page.jpg", b"broken" if case in ("unreadable", "relink", "other-album") else picture)
+    address = "https://comicvine.gamespot.com/x/4000-111/"
+    info = AlbumInfo("comicvine", "111", "Example", url=address)
+    monkeypatch.setattr(comicvine, "read_issue", lambda settings, text: info)
+    if case in ("relink", "other-album"):  # not comparable now: the score of the same album stays, one of another album goes
+        with Library.for_settings(settings) as lib:
+            album_id = lib.add_album(info if case == "relink" else AlbumInfo("site", "2", "Another album"))
+            lib.set_file_album(path, album_id)
+            lib.set_file_fields(path, cover_score=100.0)
+    downloads = []
+
+    def fetch_cover(settings, info):
+        downloads.append(info.source_id)
+        if case != "missing":
+            saved = jpeg(art(2)) if case == "different" else picture
+            kept = covers.save_cover(settings.cover_path, info.source, info.source_id, saved)
+            if case == "bad-saved":
+                (settings.cover_path / kept).write_bytes(b"broken")
+            return kept
+        return None
+
+    monkeypatch.setattr(comicvine, "fetch_cover", fetch_cover)
+    if entry == "web":
+        web = client(settings, allow_changes=True)
+        done = web.post("/api/browse/link/apply", json={"source": "comicvine", "links": [
+            {"file_id": file_id(settings, path), "target": "111"}]}, headers=HEADERS)
+        assert done.status_code == 200 and done.json()["linked"] == 1, done.text
+    else:
+        monkeypatch.setattr(import_cmd.context, "settings", lambda *a, **kw: settings)
+        assert import_cmd.run(["--database-only", "--album", address, path], out=io.StringIO()) == 0
+    assert downloads == ["111"]
+    with Library.for_settings(settings, readonly=True) as lib:
+        file = lib.get_file(path)
+        assert lib.get_album(file["album_id"])["source"] == ("site" if case == "changed-link" else "comicvine")
+        if expected == "low":
+            assert 0 <= file["cover_score"] < settings.cover.match_percentage
+        else:
+            assert file["cover_score"] == expected
+        assert not file["review"]
+
+
 def test_linking_needs_the_same_gates_as_every_change(env):
     settings, path, _ = env
     fid = file_id(settings, path)

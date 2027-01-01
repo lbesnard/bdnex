@@ -321,6 +321,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 - **Fix: the folder link on a file's card** listed nothing for a file more than two folders deep (or only one): it kept the last two folder names of the path.
 
+- **Fix: a file linked by the address of a page (Comic Vine, a plugin) gets its cover score.** The album's cover was saved and not compared with the file's. It is compared now, on the web page and with `import --album`. When the covers cannot be compared, a file linked again to the same album keeps the score it has.
 - **Fix: choosing an album by hand now picks the edition by the cover**, as an import does. A file moved to another album kept the old album's cover score, so its cover was never compared again; and `import --album` never chose an edition. For files already linked by hand: `bdnex check --editions --fetch --fix`.
 
 - **Restore a backup** from the web page (top-right menu, *Database*: pick a copy, *Restore this copy*) or with `bdnex backup --restore NAME`. The copy is checked and the library as it is now is copied first.
