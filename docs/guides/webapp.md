@@ -135,8 +135,8 @@ A file that already has an edition is left alone. See [Editions](checking-matche
 ### Choose the album of a file
 
 **Match with a different album…** (on a card), or **Match the N ticked with an album…** (toolbar) opens one window with: **likely albums** (best first, with a score),
-a **search of the whole album list** (offline, words in any order), an **address or number** (an album, a whole series: each file gets its volume), and **Comic Vine**
-([setup](comicvine.md)). A table shows the album each file would get; untick a file to leave it, then **Link N files**.
+**Search for an album** (Bédéthèque's whole list, offline, words in any order; or pick **Comic Vine**, [setup](comicvine.md), or one of your
+[plugins](../dev/plugins.md) in the list beside the box), and **Paste a link** (the page of an album, or of a whole series: each file gets its volume). A table shows the album each file would get; untick a file to leave it, then **Link N files**.
 
 ### Write to the files, move them, send to Komga: Actions
 

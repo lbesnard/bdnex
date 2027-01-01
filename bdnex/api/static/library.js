@@ -392,7 +392,7 @@ function libraryDialogs(host) {
     if (!dialog.open) dialog.showModal();
   }
 
-  // ---------------------------------------------------------------- choose the album of the file(s): search, address, a series, Comic Vine
+  // ---------------------------------------------------------------- choose the album of the file(s): the likely ones, a search of a source, a link
   function linkDialog(ids) {
     const dialog = $("#dialog"), many = ids.length > 1;
     const out = el("div", { class: "link-form" });
@@ -417,8 +417,7 @@ function libraryDialogs(host) {
     };
     // a line with a spinning wheel, in the place the answer will come (the strip at the top of the window says it too, but may be scrolled away)
     const thinking = text => el("p", { class: "hint thinking", role: "status" }, el("span", { class: "spin small", "aria-hidden": "true" }), " ", text);
-    const askingAbout = text => /comicvine|comic vine/i.test(text) ? "Asking Comic Vine… (each issue read is one request)"
-      : /bdtheque\.com/i.test(text) ? "Reading the bdtheque.com page…"
+    const askingAbout = text => !/bedetheque\.com|^\d+$/i.test(text) ? "Reading the page…"
       : /serie[-s]/i.test(text) ? "Reading the series page and each of its albums on Bédéthèque… (a few seconds: pages come through your page fetcher)"
       : "Reading the album on Bédéthèque… (a few seconds: the page comes through your page fetcher)";
     const plan = async (text, asSeries) => {
@@ -427,7 +426,8 @@ function libraryDialogs(host) {
       catch (e) { problem.textContent = e.message; return false; } finally { stop(); }
     };
     // a result is a card: its name and what we know of it on the left, ITS buttons on the right (never read as the next card's)
-    const hitRow = (h, extra) => el("div", { class: "hit" + (h.type === "series" ? " is-series" : "") },
+    // `elsewhere`: a result of another source than Bédéthèque, which has no "series of this album"
+    const hitRow = (h, extra, elsewhere) => el("div", { class: "hit" + (h.type === "series" ? " is-series" : "") },
       el("div", { class: "hit-label" }, el("strong", {}, h.label), h.score != null ? el("span", { class: "tag" }, `score ${h.score}`) : null,
         h.type === "series" ? el("span", { class: "tag" }, "series") : null,
         extra && extra !== "series" ? el("div", { class: "hint" }, extra) : null),
@@ -435,22 +435,53 @@ function libraryDialogs(host) {
       h.type === "series" ? null : (!many ? el("button", { type: "button", busy: "Fetching metadata…", onclick: () => plan(h.url, false) }, "Use for this file") : null),
       h.type === "series"
         ? el("button", { type: "button", title: "Each file gets the album of this series with the volume number in its name", busy: "Fetching metadata…", onclick: () => plan(h.url, false) }, many ? "Link by volume to this series" : "Link by volume")
+        : elsewhere ? (many ? el("span", { class: "hint" }, "one book: tick one file to use it") : null)
         : el("button", { type: "button", title: "Link the file(s) to the albums of this album's series, by the volume number in the file name", busy: "Fetching metadata…", onclick: () => plan(h.url, true) }, many ? "Link by volume to its series" : "Its series, by volume")));
-    // `extra()`: more parameters for each search (the two tick boxes of the album list); `box` is where they are drawn
-    const search = (placeholder, path, render, extra, box, initial) => {
-      const list = el("div", { class: "hits" }), input = el("input", { type: "search", placeholder, value: initial || "" });
-      const go = async () => {
-        if (!input.value.trim()) return;
-        list.replaceChildren(thinking(path.includes("comicvine") ? "Searching Comic Vine…" : "Searching the album list…"));
-        const stop = working(path.includes("comicvine") ? "Searching Comic Vine…" : "Searching the album list… (right after the server started, the list is still being loaded: a few seconds)");
-        try { const got = await api(path, { params: { q: input.value.trim(), ...(extra ? extra() : {}) } }); list.replaceChildren(...(got.items.length ? got.items.map(render) : [el("p", { class: "hint" }, "Nothing found.")])); }
-        catch (e) { list.replaceChildren(el("p", { class: "err" }, e.message)); } finally { stop(); }
-      };
-      if (box) box.forEach(b => b.addEventListener("change", go));  // a tick box asks again
-      return [el("form", { class: "row", onsubmit: e => { e.preventDefault(); go(); } }, input, el("button", { class: "primary", type: "submit" }, "Search")), list];
-    };
-    // what the album list search looks in: the series (a series gives each file its volume) and the albums (one book)
+    // what the search of the album list looks in: the series (a series gives each file its volume) and the albums (one book)
     const showSeries = el("input", { type: "checkbox", checked: true }), showAlbums = el("input", { type: "checkbox", checked: true });
+    // the sources: Bédéthèque at once, the others when the server has named them. One box for all: the words stay when another one is picked
+    const main = { name: "bedetheque", title: "Bédéthèque", search: true, help: "", missing: "" };
+    let sources = [main];
+    const where = el("select", { class: "where", "aria-label": "Where to search" });
+    const words = el("input", { type: "search", placeholder: "series, title…" });
+    const searchHelp = el("p", { class: "hint" }), found = el("div", { class: "hits" }), linkHelp = el("p", { class: "hint" }), broken = el("p", { class: "err" });
+    const ticks = el("div", { class: "row" }, el("label", { class: "tick" }, showSeries, " Series"), el("label", { class: "tick" }, showAlbums, " Albums"));
+    const picked = () => sources.find(s => s.name === where.value) || main;
+    let asked = 0;  // (an answer that comes after another search was started, or another source picked, is not shown)
+    const describe = () => {
+      ticks.style.display = picked() === main ? "" : "none";
+      searchHelp.textContent = picked().missing ? `${picked().title}: ${picked().missing}.` : picked().help;
+    };
+    const turnTo = () => { asked++; found.replaceChildren(); describe(); };
+    const drawSources = () => {
+      const before = where.value;
+      where.replaceChildren(...sources.filter(s => s.search).map(s => el("option", { value: s.name }, s.title)));
+      where.value = before || main.name;
+      const names = sources.map(s => s.title);
+      linkHelp.textContent = `The page of an album or a series, from ${names.length > 1 ? names.slice(0, -1).join(", ") + " or " + names[names.length - 1] : names[0]}.`
+        + sources.filter(s => s.missing).map(s => ` ${s.title}: ${s.missing}.`).join("");
+      describe();
+    };
+    drawSources();
+    api("/api/browse/sources").then(got => {
+      sources = [Object.assign(main, got.items[0]), ...got.items.slice(1)];
+      broken.textContent = got.problems.join(" ");
+      drawSources();
+    }).catch(() => {});  // (Bédéthèque alone is still there)
+    const lookFor = async () => {
+      if (!words.value.trim()) return;
+      const source = picked(), mine = ++asked, q = words.value.trim(), here = source === main;
+      found.replaceChildren(thinking(here ? "Searching the album list…" : `Searching ${source.title}…`));
+      const stop = working(here ? "Searching the album list… (right after the server started, the list is still being loaded: a few seconds)" : `Searching ${source.title}…`);
+      try {
+        // the two boxes go as words: api() leaves a `false` out, and the server's default for `albums` is on
+        const got = here ? await api("/api/albumlist/search", { params: { q, series: String(showSeries.checked), albums: String(showAlbums.checked) } })
+          : await api("/api/browse/sources/search", { params: { q, source: source.name } });
+        if (mine === asked) found.replaceChildren(...(got.items.length ? got.items.map(h => hitRow(h, h.about || "", !here)) : [el("p", { class: "hint" }, "Nothing found.")]));
+      } catch (e) { if (mine === asked) found.replaceChildren(el("p", { class: "err" }, e.message)); } finally { stop(); }
+    };
+    where.addEventListener("change", turnTo);
+    [showSeries, showAlbums].forEach(box => box.addEventListener("change", lookFor));  // a tick box asks again
     const likely = el("div", { class: "hits" }, thinking("Looking for the likely albums…"));
     if (!many) api("/api/browse/candidates", { params: { file_id: ids[0] } }).then(got => likely.replaceChildren(...(got.items.length ? got.items.map(c =>
       hitRow({ label: c.album, url: c.url, score: c.score }, [c.verdict, c.year, c.publisher].filter(Boolean).join(" · "))) : [el("p", { class: "hint" }, "No likely album.")])))
@@ -458,21 +489,17 @@ function libraryDialogs(host) {
     // the file name, shown again: it is what you search with. A single file's name, cleaned of its extension and separators, fills the search.
     const names = ids.map(id => (state.items.find(i => i.file_id === id) || {}).name).filter(Boolean);
     const guess = names.length === 1 ? names[0].replace(/\.[A-Za-z0-9]{2,4}$/, "").replace(/[_.]+/g, " ").replace(/\s+/g, " ").trim() : "";
+    words.value = guess;
     const nameBox = names.length ? el("div", { class: "file-names" }, el("small", { class: "hint" }, names.length > 1 ? "The files:" : "The file:"),
       ...names.slice(0, 8).map(n => el("div", { class: "file-name" }, n)), names.length > 8 ? el("small", { class: "hint" }, `…and ${names.length - 8} more`) : null) : null;
     const lookupNote = el("div");  // where "Reading the page…" spins under the address box
-    const address = el("input", { type: "text", placeholder: "an album or series address, an album number, a bdtheque.com or Comic Vine address" });
+    const address = el("input", { type: "text", placeholder: "https://www.bedetheque.com/…" });
     const draw = () => { sections.length = 0; fill(out, close, el("h2", { style: "margin-top:0" }, many ? `${ids.length} files: choose their album` : "Choose the album of this file"), nameBox,
       !many ? section("Likely albums", el("p", { class: "hint" }, "What the matcher thinks, best first, with the score."), likely) : null,
-      section("Search the album list", el("p", { class: "hint" }, "Offline, over every series and album of Bédéthèque: words in any order, a typo is forgiven. A series gives each file its volume; an album is just that one book."),
-        el("div", { class: "row" }, el("label", { class: "tick" }, showSeries, " Series"), el("label", { class: "tick" }, showAlbums, " Albums")),
-        ...search("series, title…", "/api/albumlist/search", h => hitRow(h, h.about || ""),
-          // as words: api() leaves a `false` out, and the server's default for `albums` is on
-          () => ({ series: String(showSeries.checked), albums: String(showAlbums.checked) }), [showSeries, showAlbums], guess)),
-      section("An address or a number", el("p", { class: "hint" }, "Bédéthèque: an album's page or number, or a series page (the files get their volumes). bdtheque.com: a series page. Comic Vine: an issue, or a volume (needs `comicvine.api_key`)."),
+      section("Search for an album", el("form", { class: "row", onsubmit: e => { e.preventDefault(); lookFor(); } }, where, words, el("button", { class: "primary", type: "submit" }, "Search")),
+        searchHelp, ticks, found, broken),
+      section("Paste a link", linkHelp,
         el("form", { class: "row", onsubmit: async e => { e.preventDefault(); if (!address.value.trim()) return; lookupNote.replaceChildren(thinking("Reading the page…")); try { await plan(address.value.trim(), false); } finally { lookupNote.replaceChildren(); } } }, address, el("button", { class: "primary", type: "submit" }, "Look it up")), lookupNote),
-      section("Search Comic Vine", el("p", { class: "hint" }, "A volume is a series on Comic Vine; the files are paired with its issues by number."),
-        ...search("a series name, e.g. Batman", "/api/comicvine/volumes", v => hitRow({ label: v.label, url: v.url }, [v.year, v.publisher, v.issues != null ? v.issues + " issues" : null].filter(Boolean).join(" · ")))),
       problem);
       sections[0].open = true; };
     function showPlan(p) {

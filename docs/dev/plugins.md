@@ -7,6 +7,21 @@ links the file. A source never writes to the library itself (except for its resp
 
 Bédéthèque is the built-in source. Anyone can add another one, in or outside this repository.
 
+**New to this? Start with [Write a plugin, step by step](first-plugin.md)**: it has an example that works.
+
+There are two kinds: a **matching source** has a list to match file names against, and one is in use (`source`, below); a
+[source you give an address to](#sources-you-give-an-address-to) is for the files it does not know, chosen by hand, and there can be many.
+
+## The plugins folder
+
+Put `mysource.py` in the `plugins` folder beside your configuration file (`~/.config/bdnex/plugins/`, `/config/plugins/` in Docker): nothing to
+install, it stays when the image is updated, and it is yours alone. The file has a `create_addresses(settings)`, a `create_source(library, settings)` or
+both (the contracts are below). It is read when it is needed and again when you change it: no restart. A file whose name starts with `_` is left alone, each
+file stands by itself (no import of its neighbours), and a built-in source keeps its name. One that fails is left out, and the window where you choose an album says why.
+
+A plugin is a program: it can do everything bdnex can, to your files too. Put there only what you wrote or read. Nothing on the web page can add one
+or say where they are read from.
+
 ## Choosing a source
 
 ```yaml
@@ -18,7 +33,7 @@ source: bedetheque                       # the default
 | Value | Meaning |
 |---|---|
 | `bedetheque` | a built-in source |
-| a name | a plugin installed with an entry point in the `bdnex.sources` group |
+| a name | a file of [the plugins folder](#the-plugins-folder), or a plugin installed with an entry point in the `bdnex.sources` group |
 | `package.module:factory` | a factory found on the Python path, no installation needed |
 
 Options of a third-party source go under `plugins:`, keyed by the source's name. They are free-form
@@ -152,8 +167,77 @@ After `pip install`, `source: mysource` works. A built-in source with the same n
 ## Sources you give an address to
 
 A second, smaller kind of source has no list to match file names against: the person gives the address of a page (**Match with a different
-album…** on the web page, or `bdnex import --album ADDRESS FILE`). bdtheque.com and Comic Vine are built on it
-(`bdnex.importer.source.AddressSource`). The factory is called as `factory(settings)` and returns an object with:
+album…** → **Paste a link** on the web page, or `bdnex import --album ADDRESS FILE`), or finds it with the source's own search.
+
+Start from `Site` (`bdnex.importer.plugin`): you write how to read a page and how to search, it does the rest. A whole plugin:
+
+```python
+# plugins/mysite.py
+from bdnex.importer.plugin import Book, Site
+from bdnex.importer.source import Hit
+from bdnex.library import AlbumInfo, SeriesInfo
+
+API = "https://api.mysite.example"
+
+
+class MySite(Site):
+    name = "mysite"    # what the albums are stored under: never change it
+    title = "My site"  # what people read
+    address = r"https://mysite\.example/(book|series)/\d+"  # its pages
+
+    def missing(self):
+        return "" if self.options.get("key") else "set plugins.mysite.key in your configuration"
+
+    def ask(self, path, **params):
+        return self.json(API + path, params, secret={"key": self.options.get("key")})
+
+    def search(self, text):
+        return [Hit(s["url"], s["name"], str(s["year"]), series=True) for s in self.ask("/search", q=text)]
+
+    def books(self, address):
+        if "/series/" not in address:
+            return None  # one book
+        return [Book(b["url"], b["title"], b["number"]) for b in self.ask("/series/" + address.rsplit("/", 1)[-1])]
+
+    def book(self, address):
+        b = self.ask("/book/" + address.rsplit("/", 1)[-1])
+        return AlbumInfo(self.name, str(b["id"]), b["title"], volume=b["number"], year=b["year"], isbn=b["isbn"], cover_url=b["cover"],
+                         series=SeriesInfo(self.name, str(b["series_id"]), b["series"]), credits={"Writer": b["writers"]})
+
+
+def create_addresses(settings):
+    return MySite(settings)
+```
+
+What you write:
+
+| Member | Role |
+| --- | --- |
+| `name`, `title`, `address` | above; `address` is a regular expression |
+| `book(address)` | the [`AlbumInfo`](#what-to-put-in-albuminfo) of one book |
+| `books(address)` (optional) | the books of a series page, `None` when the page is one book. Each file gets the one with the number in its name |
+| `search(text)` (optional) | the pages these words find, best first: a list of `Hit` (an `address`, a `label`, a `detail` that tells two of the same name apart, `series` for the page of a series). The source is then in the list of **Search for an album**. Called only when the person presses **Search** |
+| `search_help` (optional) | a line about that search, shown under the box |
+| `missing()` (optional) | what has to be set up first, in a sentence (a key...), or `""` |
+
+What is done for you:
+
+| | |
+| --- | --- |
+| **The cover** | give `cover_url`: it is downloaded (once, checked to be a picture), kept with the other covers and compared with the file's. That gives the score |
+| **The link** | the preview, the choice of the files, the album in the library, your corrections, the tags: as for any source |
+| `self.json(url, params)`, `self.get(url, params)` | a request with a time limit, a size limit and a pause between two. The answer is kept `keep_days` (30), so the same question costs nothing. `secret=` holds the parameters that are never stored or shown (a key), `headers=` what goes in the headers |
+| `self.page(url)` | the same for a web page that refuses programs: it goes through the person's page fetcher (`fetch`). Most sites with an API do not need it |
+| `self.store.put(name, bytes)`, `self.store.get(name, days)` | keep something of your own between two runs, in place of a table |
+| `self.options` | what the configuration has under `plugins: mysite:` |
+| `raise SourceError("…")` | say what is wrong to the person, in a sentence (`bdnex.importer.source`) |
+
+**No table of your own in the library.** An album of your source is a row like the others, and the fields that have no column go in `AlbumInfo.extra`. What
+you keep with `store` is in `<library>.plugins.sqlite`, beside the library: the library file stays out of it, and this one can be deleted at any time.
+
+### Without the base
+
+`Site` is a help, not a rule. Any object with these members is a source (`AddressSource` in `bdnex.importer.source`), plus the optional ones above:
 
 | Member | What it does |
 |---|---|
@@ -164,14 +248,14 @@ album…** on the web page, or `bdnex import --album ADDRESS FILE`). bdtheque.co
 | `album(target, path)` | the `AlbumInfo` of an offer (or of the address of one album) |
 | `cover(info)` (optional) | save the album's cover in `cover.dir`, return its relative path |
 
-Raise `ValueError` or `SourceError` with a sentence for the person. Declare the factory in the `bdnex.address_sources` group:
+Raise `ValueError` or `SourceError` with a sentence for the person. In a package of your own, declare the factory in the `bdnex.address_sources` group:
 
 ```toml
 [project.entry-points."bdnex.address_sources"]
 mysite = "mypackage.mysite:create_addresses"
 ```
 
-A plugin that does not load is left out with a warning.
+A plugin that does not load, or takes the name of another source, is left out with a warning.
 
 ## The Bédéthèque source
 

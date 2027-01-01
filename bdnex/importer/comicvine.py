@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Optional
 
-from bdnex.importer.source import Offer, Proposal, SourceError
+from bdnex.importer.source import Hit, Offer, Proposal, SourceError
 from bdnex.library.models import AlbumInfo, SeriesInfo
 
 SOURCE = "comicvine"
@@ -193,23 +193,9 @@ def fetch_cover(settings, info: AlbumInfo) -> Optional[str]:
     """Keep the cover of ``info`` as a file (``cover.dir``), so that it can be compared with the file's. A plain request to
     the picture's address (not the API: it does not count against the hourly limit), checked to be a picture. Returns the relative path, or
     ``None`` (downloads are off, no cover address, or the picture did not come): a cover is a help, never a reason for a link to fail."""
-    if not info.cover_url or not getattr(settings.cover, "download", False):
-        return None
-    from bdnex.importer import covers
+    from bdnex.importer.covers import keep_cover
 
-    try:
-        kept = covers.find_cover(settings.cover_path, SOURCE, info.source_id)
-        if kept:
-            return kept
-        from bdnex import net
-
-        response = net.get(info.cover_url, headers={"User-Agent": USER_AGENT}, timeout=settings.comicvine.timeout)
-        response.raise_for_status()
-        covers.check_cover_image(response.content)
-        return covers.save_cover(settings.cover_path, SOURCE, info.source_id, response.content)
-    except Exception as err:
-        logger.debug("%s: no cover (%s)", info.cover_url, err)
-        return None
+    return keep_cover(settings, info, timeout=settings.comicvine.timeout, headers={"User-Agent": USER_AGENT})
 
 
 @dataclass
@@ -238,9 +224,18 @@ class Addresses:
     (each file gets the issue with the number in its name)."""
 
     name = SOURCE
+    title = "Comic Vine"
+    search_help = "Searches the series of Comic Vine (one request); the files are paired with the issues of the one you choose, by number."
 
     def __init__(self, settings):
         self.settings = settings
+
+    def missing(self) -> str:
+        return "" if api_key(self.settings) else f"set comicvine.api_key in your configuration (or {KEY_ENV}) to use it"
+
+    def search(self, text: str) -> list[Hit]:
+        return [Hit(h.url, h.name, " · ".join(str(part) for part in (h.year, h.publisher, f"{h.issues} issues" if h.issues is not None else None) if part), series=True)
+                for h in search_volumes(self.settings, text)]
 
     def claims(self, text: str) -> bool:
         return is_address(text)

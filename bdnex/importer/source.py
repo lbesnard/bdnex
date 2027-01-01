@@ -79,8 +79,8 @@ def display_name(candidate: Candidate) -> str:
 
 
 # -------------------------------------------------------------------------------------------- sources you give an address to
-# A second kind of source: it has no list to match file names against. The person gives the address of a page, and the
-# source says which album each file would get. Plugins: the ``bdnex.address_sources`` entry point group.
+# A second kind of source: it has no list to match file names against. The person gives the address of a page (or finds it with the source's own
+# search), and the source says which album each file would get. Plugins: a file in the plugins folder, or the ``bdnex.address_sources`` entry point group.
 
 
 class SourceError(RuntimeError):
@@ -105,6 +105,16 @@ class Proposal:
     note: str = ""
 
 
+@dataclass(frozen=True)
+class Hit:
+    """One answer of a source's search: a page to choose, used exactly as if the person had pasted its address."""
+
+    address: str  # an address the source :meth:`~AddressSource.claims`
+    label: str
+    detail: str = ""  # what tells it from the others of the same name: the year, the publisher...
+    series: bool = False  # the page of a series (each file gets the album with its number), not of one book
+
+
 @runtime_checkable
 class AddressSource(Protocol):
     """Built as ``factory(settings)``."""
@@ -125,6 +135,10 @@ class AddressSource(Protocol):
         """The album of an :class:`Offer` (or of the address of one album), for the file at ``path``."""
 
 
+# Optional: ``title``: the name people know it by ("Comic Vine"); without it, ``name``.
+# Optional: ``search(text) -> list[Hit]``: the pages these words find, best first. May use the network; asked only when the person presses Search.
+# ``search_help``: a line about it, shown under the box.
+# Optional: ``missing() -> str``: what has to be set up before it can be used, in a sentence ("" when nothing is).
 # Optional: ``cover(info) -> str | None`` saves the album's cover (``cover.dir``) and returns its relative path.
 ADDRESS_REQUIRED = ("name", "claims", "canonical", "propose", "album")
 

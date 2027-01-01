@@ -42,10 +42,35 @@ def test_the_album_choice_shows_the_file_name_and_searches_the_album_list_with_i
 def test_each_way_of_choosing_is_a_folded_section_and_opening_one_folds_the_others(dialog):
     page = dialog
     state = "return [...document.querySelectorAll('#dialog details.link-sec')].map(d => d.open);"
-    assert page.run(state) == [True, False, False, False]
+    assert page.run(state) == [True, False, False]
     page.click("#dialog details.link-sec:nth-of-type(3) summary")
     page.wait("document.querySelector('#dialog details.link-sec:nth-of-type(3)[open]') && document.querySelectorAll('#dialog details.link-sec[open]').length === 1")
-    assert page.run(state) == [False, False, True, False]
+    assert page.run(state) == [False, False, True]
+    help_ = page.wait("document.querySelector('#dialog details.link-sec[open] .hint').textContent.includes(' or ') && document.querySelector('#dialog details.link-sec[open] .hint').textContent")
+    assert help_.startswith("The page of an album or a series, from Bédéthèque, Comic Vine or bdtheque.com.") and "comicvine.api_key" in help_
+
+
+def test_one_search_box_asks_the_source_that_is_picked_and_keeps_the_words(dialog):
+    page = dialog
+    page.run("""window.asked = []; const real = window.fetch;
+        window.fetch = (u, o) => { const at = String(u.url || u); if (!at.includes('/sources/search')) return real(u, o); window.asked.push(at);
+          return Promise.resolve(new Response(JSON.stringify({items: [{id: 'a', url: 'https://comicvine.gamespot.com/fell/4050-18040/', label: 'Fell', about: '2005', type: 'series'}]}),
+            {status: 200, headers: {'Content-Type': 'application/json'}})); };""")
+    page.click("#dialog details.link-sec:nth-of-type(2) summary")
+    where, hits = "document.querySelector('#dialog select.where')", "document.querySelectorAll('#dialog details.link-sec[open] .hit')"
+    page.wait(f"{where}.options.length === 2")
+    assert page.run(f"return [{where}.value, ...[...{where}.options].map(o => o.textContent)];") == ["bedetheque", "Bédéthèque", "Comic Vine"]  # (bdtheque.com has no search)
+    page.run("document.querySelector('#dialog details.link-sec[open] input[type=search]').value = 'nains';")
+    page.click("#dialog details.link-sec[open] form.row button")
+    page.wait(f"{hits}.length > 1")
+    shown = "getComputedStyle(document.querySelector('#dialog details.link-sec[open] .tick').parentElement).display"
+    assert page.run(f"return {shown};") != "none"
+    page.run(f"{where}.value = 'comicvine'; {where}.dispatchEvent(new Event('change'));")
+    assert page.run(f"return [{hits}.length, {shown}, window.asked.length];") == [0, "none", 0]  # picking a source asks it nothing: a search is a request
+    page.click("#dialog details.link-sec[open] form.row button")
+    page.wait(f"{hits}.length === 1")
+    assert "source=comicvine" in page.run("return window.asked[0];") and "q=nains" in page.run("return window.asked[0];")
+    assert page.run(f"return [...{hits}[0].querySelectorAll('button')].map(b => b.textContent);") == ["Link by volume"]  # a series is not one book
 
 
 def test_a_result_is_a_card_with_its_own_buttons_and_the_two_boxes_choose_series_or_albums(dialog):

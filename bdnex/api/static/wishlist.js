@@ -3,7 +3,7 @@
 // Adding is offline (the record comes from the album list); a task then reads the pages and covers. A file linked to the album grants the wish and
 // the server takes it off the list, so there is nothing to tick off here. Everything from the server goes through textContent.
 (() => {
-  // the same window as "Choose the album of a file": search the album list, or give an address or a number. Each hit adds one album and stays open.
+  // the same window as "Choose the album of a file": search the album list, or paste a link (the number of an album is taken too). Each hit adds one album and stays open.
   function addDialog(redraw) {  // `redraw(jobId)`: the page again, following the task that reads the new albums
     const dialog = $("#dialog"), problem = el("p", { class: "err" }), done = el("p", { class: "hint ok" });
     let added = 0, job = null;
@@ -46,7 +46,7 @@
       el("p", { class: "hint" }, "Nothing is downloaded now: the albums are written down from the album list, and a task reads their pages and covers afterwards. When you get a file for one, it leaves the list by itself."),
       section("Search the album list", el("p", { class: "hint" }, "Offline, over every album of Bédéthèque: words in any order, a typo is forgiven."),
         el("form", { class: "row", onsubmit: e => { e.preventDefault(); search(); } }, input, el("button", { class: "primary", type: "submit" }, "Search")), list),
-      section("An address or a number", el("p", { class: "hint" }, "An album's page on Bédéthèque (…-123456.html) or its number."),
+      section("Paste a link", el("p", { class: "hint" }, "The page of an album on Bédéthèque."),
         el("form", { class: "row", onsubmit: async e => { e.preventDefault(); const t = address.value.trim(); if (t && await wish([t])) address.value = ""; } },
           address, el("button", { class: "primary", type: "submit", disabled: !canChange() }, "Want it"))),
       done, problem, el("div", { class: "row d-actions" }, el("button", { type: "button", onclick: () => dialog.close() }, "Close"))));

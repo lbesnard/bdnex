@@ -27,7 +27,7 @@ NOT_ASKED = {
 # a refusal that says why, on a library with no downloaded album list, no Comic Vine key and no import folder: what the page shows as a sentence
 REFUSED = {
     "/api/albumlist/search": (409, "not downloaded"), "/api/browse/candidates": (409, "not downloaded"), "/api/candidates": (409, "not downloaded"),
-    "/api/comicvine/volumes": (409, "Comic Vine API key"), "/api/imports/compare": (404, "import folder"), "/api/imports/cover": (404, "import folder"),
+    "/api/browse/sources/search": (409, "Comic Vine API key"), "/api/imports/compare": (404, "import folder"), "/api/imports/cover": (404, "import folder"),
 }
 # answers that are not a failure: a picture a file does not have, a page nobody stored
 MAY_BE_404 = {
@@ -51,7 +51,7 @@ def smoke(tmp_path_factory):
     samples = {"file_id": file_id, "album_id": one(f"SELECT album_id FROM files WHERE id = {file_id}"), "series_id": one("SELECT id FROM series LIMIT 1"),
                "person_id": one("SELECT id FROM people LIMIT 1") or 1, "edition_id": 1, "number": 1, "site_id": "1"}
     queries = {"q": "series:Nains", "path": path, "folder": os.path.dirname(path), "series": "Les Nains du Nord", "name": "Les Nains du Nord",
-               "limit": 20, "offset": 0, "album_id": samples["album_id"], "file_id": file_id, "id": file_id, "key": "x"}
+               "limit": 20, "offset": 0, "album_id": samples["album_id"], "file_id": file_id, "id": file_id, "key": "x", "source": "comicvine"}
     con.close()
     client = TestClient(create_app(settings), base_url="http://localhost")
     client.headers["X-Bdnex-Page"] = "1"

@@ -24,7 +24,7 @@ What exists, and what is planned. bdnex is pre-1.0: see the [changelog](changelo
 | Komga: `komga show` and `push` | available |
 | Comic Vine as a third place to take an album from | available |
 | The web page and JSON API (`bdnex serve`), with tasks, questions and a login | available |
-| Source plugins for other sites | available |
+| Source plugins for other sites, installed or as a file in the plugins folder, with their own search on the web page | available |
 
 ## Planned
 
