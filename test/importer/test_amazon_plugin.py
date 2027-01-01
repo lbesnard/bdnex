@@ -193,3 +193,86 @@ def test_search_distinguishes_empty_results_from_invalid_pages(monkeypatch, plug
         assert source.search("moon") == []
     assert len(calls) == 1
     assert source.store.get(calls[0][0]) == (None if error else reply)
+
+
+def test_product_identity_checks_page_metadata_without_an_asin_input(monkeypatch, plugin):
+    source, _, _ = plugin
+    for metadata in (
+        b'<link rel="canonical" href="/dp/B000000002?ref=example">',
+        b'<meta property="og:url" content="https://www.amazon.fr/dp/B000000002">',
+    ):
+        serve(monkeypatch, plugin, SPARSE + metadata)
+        with pytest.raises(SourceError, match="different product"):
+            source.book(URL)
+        assert source.store.get(URL) is None
+    serve(monkeypatch, plugin, SPARSE + b'<link rel="canonical" href="/title/gp/product/B000000001">')
+    assert source.book(URL).source_id == "www.amazon.fr-B000000001"
+
+
+def test_series_proposal_keeps_the_opened_product_for_its_own_volume(monkeypatch, plugin):
+    source, _, _ = plugin
+    page = BOOK + b"""
+    <ol id="series-list">
+    <li>Book 1 <a href="/dp/B000000003">Other edition of A Paper Moon</a></li>
+    <li>Book 2 <a href="/dp/B000000002">Second Moon</a></li>
+    </ol>
+    """
+    serve(monkeypatch, plugin, page)
+    plan = source.propose(URL, ["Moon - T01.cbz", "Moon - T02.cbz"])
+    assert plan.rows["Moon - T01.cbz"].id == URL
+    assert plan.rows["Moon - T02.cbz"].id == SECOND
+
+
+def test_series_identity_keeps_the_search_filter(monkeypatch, plugin):
+    source, _, _ = plugin
+
+    def page(name):
+        return SPARSE + f'<div id="seriesBulletWidget"><a href="/s?rh=p_27%3A{name}&amp;ref=example#{name}">{name}</a></div>'.encode()
+
+    serve(monkeypatch, plugin, page("Moon"), page("Sun"))
+    assert [source.book(url).series.source_id for url in (URL, SECOND)] == [
+        "https://www.amazon.fr/s?rh=p_27%3AMoon",
+        "https://www.amazon.fr/s?rh=p_27%3ASun",
+    ]
+
+
+def test_search_refuses_error_messages_inside_an_empty_search_frame(monkeypatch, plugin):
+    source, session, _ = plugin
+    session.cookies.set("session-id", "test", domain=".amazon.fr")
+    for message in (b"Sorry! Something went wrong!", b"Continue shopping"):
+        page = b'<div id="search"><div class="s-main-slot"><div class="s-no-results">' + message + b"</div></div></div>"
+        calls = serve(monkeypatch, plugin, page)
+        with pytest.raises(SourceError, match="refused"):
+            source.search("moon")
+        assert len(calls) == 1 and source.store.get(calls[0][0]) is None
+
+
+def test_search_redirect_preserves_words_and_department(monkeypatch, plugin):
+    source, session, _ = plugin
+    session.cookies.set("session-id", "test", domain=".amazon.fr")
+    for destination in (b"/s?k=toaster", b"/s?k=toaster&i=stripbooks", b"/s?k=moon&i=electronics"):
+        calls = serve(monkeypatch, plugin, (302, destination), SEARCH)
+        with pytest.raises(SourceError, match="redirected away"):
+            source.search("moon")
+        assert len(calls) == 1 and source.store.get(calls[0][0]) is None
+    calls = serve(monkeypatch, plugin, (302, b"/s?i=stripbooks&ref=example&k=moon"), SEARCH)
+    assert source.search("moon")[0].address == URL
+    assert len(calls) == 2
+
+
+def test_kindle_in_a_subtitle_does_not_make_an_accessory_a_book(monkeypatch, plugin):
+    source, _, _ = plugin
+    page = b'<h1 id="productTitle">A protective case</h1><p id="productSubtitle">Accessory for Kindle</p>'
+    serve(monkeypatch, plugin, page)
+    with pytest.raises(SourceError, match="readable book"):
+        source.book(URL)
+    assert source.store.get(URL) is None
+
+
+def test_print_length_accepts_thousands_separators(monkeypatch, plugin):
+    source, _, _ = plugin
+    asins = ["B000000001", "B000000002", "B000000003", "B000000004"]
+    pages = [BOOK.replace(b"B000000001", asin.encode()).replace(b"96 pages", f"{count} pages".encode())
+             for asin, count in zip(asins, ("1,024", "1.024", "1 024", "1\u202f024"))]
+    serve(monkeypatch, plugin, *pages)
+    assert [source.book(asin).pages for asin in asins] == [1024] * len(asins)
