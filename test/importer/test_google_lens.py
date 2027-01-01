@@ -47,12 +47,13 @@ def test_one_press_is_one_search_with_a_small_picture_and_no_file_name(lens):
     assert name == "cover.png" and picture.startswith(b"\x89PNG") and len(picture) <= 500_000 and "private" not in repr(lens.asked)
 
 
-def test_a_cover_that_lens_does_not_know_gives_nothing(lens):
-    lens.says.append((200, {"error": "Google Lens hasn't returned any results for this query."}))
+@pytest.mark.parametrize("said", [{"error": "Google Lens hasn't returned any results for this query."}, {"visual_matches": None}])
+def test_a_cover_that_lens_does_not_know_gives_nothing(lens, said):
+    lens.says.append((200, said))
     assert lens.look(make_image_bytes()).hits == []
 
 
-@pytest.mark.parametrize("said, message", [((401, {"error": "SECRET"}), "refused the key"), ((429, {}), "used up"), ((500, {}), "error 500"), ((200, b"<html>"), "no answer"),
+@pytest.mark.parametrize("said, message", [((401, {"error": "SECRET"}), "refused the key"), ((429, b"<html>"), "used up"), ((200, {"error": "down SECRET"}), "could not search"), ((500, {}), "error 500"), ((200, b"<html>"), "no answer"),
                                            (requests.ConnectionError("…?api_key=SECRET"), "no answer"), ((200, {}), "did not take")])
 def test_what_goes_wrong_is_said_once_and_without_the_key(lens, said, message):
     lens.says = [said]
