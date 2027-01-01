@@ -13,6 +13,7 @@ from bdnex.importer.source import SourceError, link_file
 from bdnex.importer.session import (ALREADY, DUPLICATE, FAILED, OUTCOME_LABELS, PARTIAL, PRETEND, SKIPPED, TAGGED,
                                     ImportSession, NeedsTerminal)
 from bdnex.library import Library
+from bdnex.library.recheck import store_saved_cover_score
 from bdnex import describe
 from bdnex.ui import color, context, results
 from bdnex.ui.output import Bar, add_pretend, add_verbosity, add_workers, banner, progress, setup_logging
@@ -144,7 +145,7 @@ def _under_collection(path: str, settings) -> str:
     return candidate if os.path.exists(candidate) else path
 
 
-def _link_by_address(args, source, library, out) -> int:
+def _link_by_address(args, source, library, settings, out) -> int:
     """``--album`` with the address of a page of a source that is given addresses (bdtheque.com, Comic Vine, a plugin): the page is read, the
     file is linked to its album."""
     path = args.paths[0]
@@ -164,6 +165,7 @@ def _link_by_address(args, source, library, out) -> int:
         kept = source.cover(info)
         if kept:
             library.set_cover_file(album_id, kept)
+    store_saved_cover_score(library, settings, path, args.cover_check)
     print(f"{path} -> {info.title} ({info.url}); `bdnex write` puts the metadata in the file.", file=out)
     return 0
 
@@ -248,7 +250,7 @@ def execute(args: argparse.Namespace, out=sys.stdout, configure_logging: bool = 
         if args.album:
             by_address = address_source_for(settings, args.album)
             if by_address:
-                return _link_by_address(args, by_address, library, out)
+                return _link_by_address(args, by_address, library, settings, out)
         try:
             source = create_source(settings.source, library, settings)
         except (UnknownSource, FetcherError, TypeError) as err:

@@ -58,6 +58,25 @@ def _cover_against_saved(library: Library, settings, path: str, album: dict, row
         return None
 
 
+def store_saved_cover_score(library: Library, settings, path: str, check: Optional[bool] = None) -> None:
+    """Keep the cover score of a link chosen by address, without weighing or changing the link itself."""
+    if (settings.cover.check if check is None else check) is False:
+        return
+    row = library.get_file(path)
+    if not row or row["album_id"] is None:
+        return
+    album = library.get_album(row["album_id"])
+    if album is None:
+        return
+    try:
+        score = _cover_against_saved(library, settings, path, album, row)
+    except Exception as err:  # an optional comparison must not fail the link (including errors from native image libraries)
+        logger.debug(f"{path}: cover not compared ({err})")
+        return
+    if score is not None:
+        library.set_file_fields(path, cover_score=score)
+
+
 def weak_matches(library: Library, settings, terms: list[str], compare: bool = True, store: bool = True,
                  flagged: bool = False, weak: bool = True) -> list[Verdict]:
     """Each linked file whose match was applied under ``match.strong_threshold`` (``weak``) or is flagged for review
