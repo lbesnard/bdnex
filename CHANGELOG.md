@@ -31,6 +31,7 @@ One interface: the web page. The command line stays the core, and the page runs 
   `bdnex serve` repairs your library by itself, once, from the stored pages (no download), as a task you see in the menu and on the Tasks page; the other tasks wait for it
   (without the web page: `bdnex import --reparse --summaries`, `-n` previews it). It changes only the series with no summary, the albums with none, and the albums that had the series' text before their own;
   what you typed is kept. Your files and Komga are not touched: `bdnex write` and `bdnex komga push` send it when you want. An album's own summary now stands alone: the series' text is no longer put before it, and is used only for an album that has none.
+  A series you named by hand for some albums now keeps the site's address and summary under your name (it had neither), when its albums come from one series of the site, or from several of which one has that name.
 - **An album's popup shows what a file's card shows.** The file's cover beside the album's, each with its caption, the heart, the read mark, **Read** (closing the reader comes back to the album),
   how the file was linked with its scores, and **Open the file's card**, where the match is confirmed or changed. An album with several files has them on each file. Both windows now draw these with the same code.
 - **Fixed: a file the watch imported no longer says "link: manual".** Its import score is written under the path it had in the import folder, and was lost once the file was put in the holding folder

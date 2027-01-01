@@ -326,7 +326,8 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
 
     def repair_series_summaries(self, apply: bool = True, tick=lambda done, total: None) -> dict[str, int]:
         """What the bdnex that did not know where www.bedetheque.com keeps a series' summary left wrong (#593), put right from the stored pages, with no request; once
-        (the mark is in ``meta``; the schema is the same). Only three things are touched: a series with no summary whose page has one; an album read
+        (the mark is in ``meta``). Only this is touched: a series with no summary whose page has one; a series of your own, which takes the address and
+        summary of the site's series its albums come from (an older bdnex forgot which: :meth:`_site_of_own_series`); an album read
         from its page that has none of its own, which takes the series' text as an import does; and an album where the series' text was put before
         its own, which keeps its own. What you typed (``edits``) is never changed.
 
@@ -343,23 +344,41 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
             if text := parse_series_page(page):
                 texts[row["id"]] = text
             tick(number, len(empty))
+        mine, addresses = self._albums_of_own_series(), {}  # (the series of your own: no address of theirs, so not among `empty`)
+        for album_id, (series_id, url) in mine.items():
+            addresses.setdefault(series_id, {})[album_id] = url
+        texts.update({ident: text for ident, urls in addresses.items() if (text := self._site_of_own_series(ident, urls)[1])})
+        site_texts = {url: self._summary_at(url) for _, url in mine.values()}
+        own_texts = {album_id: site_texts[url] for album_id, (_, url) in mine.items()}
         found = {"pages": pages, "series": len(texts), "albums": 0, "done": int(bool(texts) or pages < UNKNOWN_LAYOUT_AFTER)}
         if not apply:
-            return {**found, "albums": len(self._albums_to_repair(texts))}
+            return {**found, "albums": len(self._albums_to_repair(texts, own_texts))}
         with self.change():
-            albums = self._albums_to_repair(texts)
+            albums = self._albums_to_repair(texts, own_texts)
             self.conn.executemany("UPDATE series SET summary = ? WHERE id = ? AND COALESCE(summary, '') = ''", [(text, ident) for ident, text in texts.items()])
             self.conn.executemany("UPDATE albums SET summary = ? WHERE id = ?", [(text, ident) for ident, text in albums.items()])
+            for album_id, (_, url) in mine.items():
+                self._store_site_series(album_id, url)
+            for series_id in addresses:
+                self._follow_the_site(series_id)
             if found["done"]:
                 self.set_meta(SUMMARIES_FILLED)
         return {**found, "albums": len(albums)}
 
-    def _albums_to_repair(self, texts: dict[int, str]) -> dict[int, str]:
-        """``{album id: its right summary}`` for those that have another; ``texts``: the summaries just read, by series id."""
+    def _albums_of_own_series(self) -> dict[int, tuple[int, str]]:
+        """``{album id: (its series, the address of the site's series)}`` for the albums put in a series of your own that do not remember it: their stored page says it."""
+        rows = self.conn.execute(
+            """SELECT a.id, a.series_id, a.url FROM albums a JOIN series s ON s.id = a.series_id
+               WHERE a.source = 'bedetheque' AND s.source = 'manual' AND json_extract(a.extra, '$.site_series') IS NULL""").fetchall()
+        return {row["id"]: (row["series_id"], url) for row in rows if (url := self._site_series_on_page(row["url"]))}
+
+    def _albums_to_repair(self, texts: dict[int, str], own_texts: dict[int, Optional[str]]) -> dict[int, str]:
+        """``{album id: its right summary}`` for those that have another; ``texts``: the summaries just read, by series id; ``own_texts``: the text of the
+        site's series by album id, for those in a series of your own (which has none when it mixes several)."""
         rows = self.conn.execute(
             """SELECT a.id, a.summary, a.series_id, s.summary AS series_summary, json_extract(a.extra, '$.description') AS own
                FROM albums a JOIN series s ON s.id = a.series_id
-               WHERE a.source = 'bedetheque' AND s.source = 'bedetheque'
+               WHERE a.source = 'bedetheque' AND s.source IN ('bedetheque', 'manual')
                  AND json_extract(a.extra, '$.partial') IS NULL AND json_type(a.extra, '$.edits.summary') IS NULL
                  AND json_extract(a.extra, '$.album_url') IS NOT NULL""").fetchall()  # (`album_url`: its page was read)
         found = {}
@@ -367,7 +386,7 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
             if row["own"]:
                 wanted = row["own"] if (row["summary"] or "").endswith(f"\n {row['own']}") else row["summary"]
             else:
-                wanted = row["summary"] or row["series_summary"] or texts.get(row["series_id"])
+                wanted = row["summary"] or own_texts.get(row["id"]) or row["series_summary"] or texts.get(row["series_id"])
             if wanted and wanted != row["summary"]:
                 found[row["id"]] = wanted
         return found

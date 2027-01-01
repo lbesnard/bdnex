@@ -622,7 +622,8 @@ def build_album_info(fields: dict[str, Any], series_url: Optional[str] = None,
         format=fields.get("Format") or None, summary=summary,
         rating=note if isinstance(note, float) else None,
         cover_url=fields.get("cover_url"), url=fields["album_url"],
-        credits=credits, genres=genres, extra=fields)
+        credits=credits, genres=genres, extra=fields,
+        site_series=series_url if series_name and not str(series_name).startswith(("(AUT)", "(DOC)")) else None)
 
 
 def partial_album_info(candidate) -> AlbumInfo:

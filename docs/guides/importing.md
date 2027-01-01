@@ -708,6 +708,8 @@ bdnex import --reparse --select series:nains  # only some albums (same terms as 
 - It changes the library, not your files: run `bdnex write` afterwards to put new details into them.
 - `bdnex import --reparse --summaries` only fills in the series summaries that an older bdnex did not find in the site's pages.
   `bdnex serve` does it by itself, once, when it starts with changes allowed: a task in the menu and on the Tasks page, which the other tasks wait for.
+- A series name you gave by hand lies over the site's: reading the pages again updates the series' address and summary, and your name stays. When the albums you put under one
+  name come from several series of the site, it takes those of the one that has this name; when none has, it has no summary (no one text is right for all of them).
 - Parsing the pages is the slow part, so it is done in several processes (`--workers N`, default one fewer than the cores), one series to a task,
   and the library is written afterwards. A whole library of 16,000 albums takes a few minutes.
 
