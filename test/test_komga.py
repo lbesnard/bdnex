@@ -221,6 +221,18 @@ def assert_locked_push(session, keep):
             assert payload["title"] == title and payload["titleLock"] is True
 
 
+@pytest.mark.parametrize("flags, named", [(["-n"], True), (["-y", "-v"], True), (["-y"], False)])
+def test_a_field_left_alone_is_named_and_its_book_is_not_called_up_to_date(cmd_env, flags, named):
+    assert komga_cmd.run(["push", "-y"], out=io.StringIO(), session=(first := locked_session(cmd_env))) == 0
+    sent = {p.split("/")[2]: body for m, p, body in first.calls if m == "PATCH"}  # Komga holds all of it, locked; then a title is another one there
+    session = FakeSession([book("b1", cmd_env["url"], cmd_env["size"], metadata={**sent["books"], "title": "Chosen in Komga"})], series_meta=sent["series"])
+    out = io.StringIO()
+    assert komga_cmd.run(["push", "--keep-locked", *flags], out=out, session=session) == 0
+    assert not [c for c in session.calls if c[0] == "PATCH"]
+    assert "1 already up to date" in out.getvalue() and "1 field(s) locked in Komga left alone" in out.getvalue()  # the series is, the book is not
+    assert ("locked in Komga, left alone: title" in out.getvalue()) is named
+
+
 def test_a_web_push_job_keeps_locked_fields_when_configured(cmd_env, tmp_path, monkeypatch):
     from bdnex.api import jobs
     from bdnex.config import load_config

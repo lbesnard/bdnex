@@ -267,7 +267,7 @@ class Komga(_Section):
     username: Optional[str] = None
     password: Optional[str] = None
     lock: bool  # lock the fields bdnex sets, so a Komga rescan does not undo them
-    keep_locked: bool = False  # leave fields already locked in Komga alone
+    keep_locked: bool = False  # a push leaves the fields locked in Komga alone, bdnex's own locks too
     timeout: float = Field(gt=0, le=600)  # seconds to wait for each answer of Komga
     scan: bool = True  # after a write / move task, ask Komga to scan its library (only when url and a login are set)
     scan_libraries: list[str] = []  # the Komga libraries to scan, by name or id; empty: the ones your files are in
