@@ -276,3 +276,13 @@ def test_print_length_accepts_thousands_separators(monkeypatch, plugin):
              for asin, count in zip(asins, ("1,024", "1.024", "1 024", "1\u202f024"))]
     serve(monkeypatch, plugin, *pages)
     assert [source.book(asin).pages for asin in asins] == [1024] * len(asins)
+
+
+def test_several_authors_keep_their_roles_and_a_kindle_book_needs_no_isbn(monkeypatch, plugin):
+    page = b"""<h1 id="productTitle">A Paper Moon</h1><span id="productSubtitle">Kindle Edition</span>
+<div id="bylineInfo"><span class="author"><a>Kim Example</a> <span class="contribution">(Auteur), </span></span>
+<span class="author"><a>Lou Sample</a> <span class="contribution">(Illustrations)</span></span></div>
+<div id="detailBullets_feature_div"><ul><li><span class="a-text-bold">Print length:</span> 96 pages</li></ul></div>"""
+    serve(monkeypatch, plugin, page)
+    info = plugin[0].book(URL)
+    assert info.credits == {"Writer": ["Kim Example"], "Penciller": ["Lou Sample"]} and info.pages == 96

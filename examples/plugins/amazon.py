@@ -162,7 +162,7 @@ def parse_album(soup, url: str) -> AlbumInfo:
         role = value(author.select_one(".contribution"))
         if not name or not role:
             continue
-        words = re.split(r",|/(?!in\b)", role.strip("() ").casefold())
+        words = re.split(r",|/(?!in\b)", role.strip("(), ").casefold())
         for word in filter(None, map(str.strip, words)):
             names = (credits if word in ROLES else unknown).setdefault(ROLES.get(word, word), [])
             if name not in names:
@@ -183,7 +183,7 @@ def parse_album(soup, url: str) -> AlbumInfo:
                       if (value(span) or "").rstrip(": ").casefold() == "format"), None)
         format_name = value(label.find_next_sibling("span")) if label else None
     kind = re.search(r"kindle|broché|relié|paperback|hardcover|taschenbuch|gebunden|tapa dura|tapa blanda|単行本", format_name or "", re.I)
-    print_format = kind and kind[0].casefold() != "kindle"
+    print_format = kind and (kind[0].casefold() != "kindle" or raw_pages)
     if not title or not ((isbn := get("isbn-13", "isbn-10", "isbn")) or print_format or soup.select_one(BOOK_MARKERS)):
         raise SourceError("Amazon did not return a readable book product page.")
     series, volume = series_data(soup, url, title)
