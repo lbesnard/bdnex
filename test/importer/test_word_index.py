@@ -200,4 +200,5 @@ def test_a_name_that_opens_with_v2_keeps_it_as_a_word():
 
     for name in ("V2 T05.cbz", "V2 Vol05.cbz"):
         assert read_text(query_from_filename(name)) == (["v2", "5"], 5, None)
+    assert read_text(query_from_filename("V2 Vol05 - Chapitre 7.cbz"))[1] == 5
     assert read_text(query_from_filename("Thor v2 T05.cbz"))[1] == 5 and read_text("v02")[1] == 2

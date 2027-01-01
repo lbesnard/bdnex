@@ -42,10 +42,11 @@ def read_text(text: str) -> tuple[list[str], Optional[int], Optional[str]]:
     when it is one word (``vol2``), since a name may have that very word."""
     query = re.sub(r"_+", " ", fold(_drop_groups(text)))
     said = preferred_volume_marker(query)
-    if said and re.match(r"\s*v\d+ +\d{1,3}\b", query) and not query[:said.start()].strip():
-        said = None  # `V2 5`: volume 5 of the series `V2`
     volume, spelling = None, None
-    if said:
+    opening = re.match(r"\s*v\d+ +0*(\d{1,3})\b", query)
+    if opening and said and not query[:said.start()].strip():  # `V2 5`: volume 5 of the series `V2`
+        volume = int(opening.group(1))
+    elif said:
         volume = int(said.group(1) or said.group(2) or said.group(3))
         spelling = said.group(0) if " " not in said.group(0) else None
         query = f"{query[:said.start()]} {volume} {query[said.end():]}"
