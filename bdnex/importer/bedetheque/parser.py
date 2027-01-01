@@ -13,6 +13,7 @@ from typing import Any, Optional
 import bs4
 import dateutil.parser
 from bs4 import BeautifulSoup
+from lxml import etree
 
 from bdnex.library.models import AlbumInfo, SeriesInfo
 
@@ -342,17 +343,21 @@ def _parse_album_page_mobile(html: str, album_url: str) -> tuple[dict[str, Any],
     return fields, series_href
 
 
-SERIES_SUMMARY_MARKS = ("full-commentaire", 'itemprop="description"', "bdt-sh-resume")  # a page with none of these has no summary: nothing to parse
+SERIES_SUMMARY_MARKS = ("full-commentaire", "itemprop", "bdt-sh-resume")  # a page with none of these has no summary: nothing to parse
 
 
 def parse_series_page(html: str) -> Optional[str]:
-    """Return the series abstract, if any."""
-    soup = BeautifulSoup(html, "lxml")
-    node = soup.find(id="full-commentaire")
-    if node is not None and node.get("value"):
-        return node.attrs["value"]
-    node = soup.find(attrs={"itemprop": "description"}) or soup.select_one(".bdt-sh-resume")  # the second: the layout of late 2026
-    return (node.get_text(" ", strip=True) or None) if node is not None else None
+    """Return the series abstract, if any. (Read with lxml alone: a library holds thousands of these pages, and BeautifulSoup takes twenty times as long.)"""
+    if not any(mark in html for mark in SERIES_SUMMARY_MARKS):
+        return None
+    page = etree.fromstring(html.encode("utf-8", "replace"), etree.HTMLParser(encoding="utf-8", huge_tree=True))
+    if page is None:
+        return None
+    for value in page.xpath('//*[@id="full-commentaire"]/@value')[:1]:
+        if value:
+            return str(value)
+    nodes = page.xpath('//*[@itemprop="description"]') or page.xpath('//*[contains(concat(" ", normalize-space(@class), " "), " bdt-sh-resume ")]')  # the second: www.bedetheque.com (#593)
+    return (" ".join(text.strip() for text in nodes[0].xpath(".//text()") if text.strip()) or None) if nodes else None
 
 
 META_KEYS = ("description", "keywords", "author", "category")

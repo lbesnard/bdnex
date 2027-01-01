@@ -25,7 +25,8 @@ from bdnex.library.store_pages import PagesStore
 from bdnex.library.schema import AUTHOR_IDS_IN, IMPORT_FILES_IN, MIGRATIONS, ORIGINAL_NAMES_IN
 
 SCHEMA_VERSION = len(MIGRATIONS)
-SUMMARIES_FILLED = "series_summaries_filled"  # the `meta` mark of `Library._fill_series_summaries`: done, never again
+SUMMARIES_FILLED = "series_summaries_filled"  # the `meta` mark of `Library.repair_series_summaries`: done, never again
+UNKNOWN_LAYOUT_AFTER = 50  # stored series pages without one summary among them: a layout bdnex does not know, rather than 50 series without a text
 PAGES_COMPRESSED_IN = 11  # the schema version whose upgrade compresses the stored pages (see `_compress_stored_pages`)
 
 logger = logging.getLogger(__name__)
@@ -318,48 +319,58 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
             self._fill_import_files()
         if not current:  # a new library: nothing was read by the parser that missed them
             self.set_meta(SUMMARIES_FILLED)
-        elif self.get_meta(SUMMARIES_FILLED) is None:
-            try:
-                self._fill_series_summaries()
-            except sqlite3.OperationalError as err:  # held by another program, a full disk: a repair never keeps the library from opening
-                logger.warning(f"The missing series summaries were not filled in ({err}): the next start tries again")
 
-    def _fill_series_summaries(self) -> None:
-        """Once per library (the mark is in ``meta``; the schema is the same): what the bdnex that could not read the site's new series pages left
-        wrong (#593), put right from the stored pages, with no request. Only three things are touched: a series with no summary whose page has one;
-        an album read from its page that has none of its own, which takes the series' text as an import does; and an album where the series' text was
-        put before its own, which keeps its own. What you typed (``edits``) is never changed."""
-        from bdnex.importer.bedetheque.parser import SERIES_SUMMARY_MARKS, parse_series_page
+    def summaries_to_repair(self) -> bool:
+        """Whether :meth:`repair_series_summaries` has still to be run on this library."""
+        return self.get_meta(SUMMARIES_FILLED) is None
+
+    def repair_series_summaries(self, apply: bool = True, tick=lambda done, total: None) -> dict[str, int]:
+        """What the bdnex that did not know where www.bedetheque.com keeps a series' summary left wrong (#593), put right from the stored pages, with no request; once
+        (the mark is in ``meta``; the schema is the same). Only three things are touched: a series with no summary whose page has one; an album read
+        from its page that has none of its own, which takes the series' text as an import does; and an album where the series' text was put before
+        its own, which keeps its own. What you typed (``edits``) is never changed.
+
+        Returns ``pages`` (looked at), ``series`` and ``albums`` (put right, or that would be), and ``done``: 0 when many pages were read and not one
+        had a summary. That is a layout this bdnex does not know, not a collection without summaries: no mark is left, so a later bdnex tries again."""
+        from bdnex.importer.bedetheque.parser import parse_series_page
 
         empty = self.conn.execute("SELECT id, url FROM series WHERE source = 'bedetheque' AND url IS NOT NULL AND COALESCE(summary, '') = ''").fetchall()
-        if len(empty) >= 500:
-            print(f"bdnex: reading the summaries of {len(empty):,} series from their stored pages, once (this can take a minute)", file=sys.stderr)
-        texts = {}
-        for row in empty:  # read before anything is written: the slow part holds nobody up
+        texts, pages = {}, 0
+        for number, row in enumerate(empty, start=1):  # read before anything is written: the slow part holds nobody up
             page = self.cache_get("bedetheque", "series", row["url"])
             page = page.decode("utf-8", "replace") if isinstance(page, bytes) else page or ""
-            if any(mark in page for mark in SERIES_SUMMARY_MARKS) and (text := parse_series_page(page)):
+            pages += bool(page)
+            if text := parse_series_page(page):
                 texts[row["id"]] = text
-        albums = 0
+            tick(number, len(empty))
+        found = {"pages": pages, "series": len(texts), "albums": 0, "done": int(bool(texts) or pages < UNKNOWN_LAYOUT_AFTER)}
+        if not apply:
+            return {**found, "albums": len(self._albums_to_repair(texts))}
         with self.change():
-            for series_id, text in texts.items():
-                self.conn.execute("UPDATE series SET summary = ? WHERE id = ? AND COALESCE(summary, '') = ''", (text, series_id))
-            rows = self.conn.execute(
-                """SELECT a.id, a.summary, s.summary AS series_summary, json_extract(a.extra, '$.description') AS own
-                   FROM albums a JOIN series s ON s.id = a.series_id
-                   WHERE a.source = 'bedetheque' AND s.source = 'bedetheque' AND COALESCE(s.summary, '') != ''
-                     AND json_extract(a.extra, '$.partial') IS NULL AND json_type(a.extra, '$.edits.summary') IS NULL
-                     AND json_extract(a.extra, '$.album_url') IS NOT NULL""").fetchall()  # (`album_url`: its page was read)
-            for row in rows:
-                if row["own"]:
-                    wanted = row["own"] if (row["summary"] or "").endswith(f"\n {row['own']}") else row["summary"]
-                else:
-                    wanted = row["summary"] or row["series_summary"]
-                if wanted != row["summary"]:
-                    albums += self.conn.execute("UPDATE albums SET summary = ? WHERE id = ?", (wanted, row["id"])).rowcount
-            self.set_meta(SUMMARIES_FILLED)
-        if texts or albums:
-            logger.info(f"Filled in the summary of {len(texts):,} series from the stored pages, and put right that of {albums:,} album(s)")
+            albums = self._albums_to_repair(texts)
+            self.conn.executemany("UPDATE series SET summary = ? WHERE id = ? AND COALESCE(summary, '') = ''", [(text, ident) for ident, text in texts.items()])
+            self.conn.executemany("UPDATE albums SET summary = ? WHERE id = ?", [(text, ident) for ident, text in albums.items()])
+            if found["done"]:
+                self.set_meta(SUMMARIES_FILLED)
+        return {**found, "albums": len(albums)}
+
+    def _albums_to_repair(self, texts: dict[int, str]) -> dict[int, str]:
+        """``{album id: its right summary}`` for those that have another; ``texts``: the summaries just read, by series id."""
+        rows = self.conn.execute(
+            """SELECT a.id, a.summary, a.series_id, s.summary AS series_summary, json_extract(a.extra, '$.description') AS own
+               FROM albums a JOIN series s ON s.id = a.series_id
+               WHERE a.source = 'bedetheque' AND s.source = 'bedetheque'
+                 AND json_extract(a.extra, '$.partial') IS NULL AND json_type(a.extra, '$.edits.summary') IS NULL
+                 AND json_extract(a.extra, '$.album_url') IS NOT NULL""").fetchall()  # (`album_url`: its page was read)
+        found = {}
+        for row in rows:
+            if row["own"]:
+                wanted = row["own"] if (row["summary"] or "").endswith(f"\n {row['own']}") else row["summary"]
+            else:
+                wanted = row["summary"] or row["series_summary"] or texts.get(row["series_id"])
+            if wanted and wanted != row["summary"]:
+                found[row["id"]] = wanted
+        return found
 
     def _fill_author_ids(self) -> None:
         """Part of the upgrade to the schema with ``people.bedetheque_id`` (once): every album page already stored says who its credits are (each name links to

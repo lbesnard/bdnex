@@ -87,6 +87,9 @@ def build_parser() -> argparse.ArgumentParser:
                     "Values already in the library are never erased; run `bdnex write` afterwards to put "
                     "them into the files.")
     parser.add_argument("query", nargs="*", help="albums to update, same terms as `bdnex ls` (default: all)")
+    parser.add_argument("--summaries", action="store_true",
+                        help="only fill in the series summaries an older bdnex could not read, and put right the albums they belong to "
+                             "(`bdnex serve` does it by itself, once)")
     add_pretend(parser, "change")
     add_workers(parser, "album pages read", "import.workers")
     add_verbosity(parser)
@@ -108,6 +111,11 @@ def execute(args: argparse.Namespace, out=sys.stdout) -> int:
     # and without the politeness delays (nothing is requested, so there is nothing to be polite about)
     offline = offline_settings(settings)
 
+    if args.summaries:
+        if args.query:
+            print("--summaries looks at the whole library: it takes no search terms", file=sys.stderr)
+            return 2
+        return _repair_summaries(settings, args.pretend, out)
     on = color.enabled(out)
     updated = unchanged = missing = failed = 0
     with Library.for_settings(settings) as library:
@@ -171,3 +179,22 @@ def execute(args: argparse.Namespace, out=sys.stdout) -> int:
     if updated and not args.pretend:
         print("Run `bdnex write` to put the new details into the files.", file=out)
     return 1 if failed else 0
+
+
+def _repair_summaries(settings, pretend: bool, out) -> int:
+    def tick(done: int, total: int) -> None:
+        if done % 50 == 0 or done == total:
+            print(f"[{done}/{total}] series looked at", file=out)  # (the web page makes its bar of these)
+
+    print("Filling in the series summaries from the stored pages (no download; your files are not touched)", file=out)
+    with Library.for_settings(settings, readonly=pretend) as library:
+        found = library.repair_series_summaries(apply=not pretend, tick=tick)
+    would = "would be " if pretend else ""
+    print(f"{found['series']:,} of {found['pages']:,} stored series page(s) without a summary in the library have one: {would}filled in", file=out)
+    print(f"{found['albums']:,} album summaries {would}put right", file=out)
+    if not found["done"]:
+        print("Not one page has a summary where bdnex looks for it: these pages have a layout it does not know. This will be tried again at the next start.", file=out)
+        return 1
+    if (found["series"] or found["albums"]) and not pretend:
+        print("Run `bdnex write` and `bdnex komga push` to send them to the files and to Komga.", file=out)
+    return 0

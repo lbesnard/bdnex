@@ -186,8 +186,11 @@ def test_the_summary_of_a_series_is_read_in_every_layout():
     assert parser.parse_series_page(new) == "Les albums parus à ce jour."
     assert parser.parse_series_details(new)["summary"] == "Les albums parus à ce jour."
     assert parser.parse_series_page('<p itemprop="description">Un texte.</p>') == "Un texte."
-    assert parser.parse_series_page(read(SERIES_HTML)).startswith("Redwin,")
+    assert parser.parse_series_page(read(SERIES_HTML, "r")).startswith("Redwin,")
     assert parser.parse_series_page('<p class="bdt-sh-resume"> </p>') is None
+    assert parser.parse_series_page("") is None and parser.parse_series_page("itemprop") is None
+    assert parser.parse_series_page('<p class="big bdt-sh-resume x">Un<br>deux <!-- non --><b>trois</b></p><p class="bdt-sh-resume">Non</p>') == "Un deux trois"
+    assert parser.parse_series_page('<p class="bdt-sh-resume-more">Non</p>') is None
 
 
 def test_the_summary_of_the_series_only_stands_in_for_an_album_without_one():

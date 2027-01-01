@@ -70,10 +70,11 @@ Match comic files to Bédéthèque albums and record them in the library.
 ```text
 usage: bdnex import [-h] [-m] [-f] [--skipped] [--sources] [-s TERM] [--as-is]
                     [--unattended] [--force] [--auto [=all]] [--no-auto] [--reparse]
-                    [-n] [-W] [--move | --copy | --no-move] [--album ADDRESS|NUMBER]
-                    [--keep-both] [--database-only] [--park] [--clear-sources]
-                    [--settled SECONDS] [--cover-check | --no-cover-check]
-                    [--series | --no-series] [--workers N] [-v] [--log-file PATH]
+                    [--summaries] [-n] [-W] [--move | --copy | --no-move]
+                    [--album ADDRESS|NUMBER] [--keep-both] [--database-only] [--park]
+                    [--clear-sources] [--settled SECONDS]
+                    [--cover-check | --no-cover-check] [--series | --no-series]
+                    [--workers N] [-v] [--log-file PATH]
                     [paths ...]
 
 ``bdnex import``: match files to Bédéthèque albums and record them in the library.
@@ -91,8 +92,7 @@ options:
   --sources             the folders of `import.sources` in the configuration: what is
                         new in them is copied or moved into the collection, each
                         source in its own mode. Added to the paths, if any
-  -s TERM, --select TERM
-                        work on the files already in the library that match this
+  -s, --select TERM     work on the files already in the library that match this
                         `bdnex ls --files` term (repeatable, all must match):
                         `--select tagged:false`, `--select 'author:uderzo'`. Added to
                         the paths, if any
@@ -119,6 +119,8 @@ options:
                         read more of a page. `--select TERM` limits it to some albums
                         (same terms as `bdnex ls`); values already in the library are
                         never erased
+  --summaries           with --reparse: only fill in the series summaries an older
+                        bdnex could not read (`bdnex serve` does it by itself, once)
   -n, --pretend         show what would be done; change nothing
   -W, --write           afterwards, write ComicInfo.xml into the imported files (in
                         place)
@@ -188,6 +190,7 @@ Examples:
                                                                   the album already has a file: link this one too, as a spare version
   bdnex import --match --force ~/comics/Nains-T01.cbz             choose the album of one file again
   bdnex import --reparse --select series:nains                    rebuild some albums from the pages already stored (offline)
+  bdnex import --reparse --summaries                              only fill in the series summaries an older bdnex could not read
 ```
 
 ### `bdnex candidates`

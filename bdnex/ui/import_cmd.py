@@ -61,6 +61,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="rebuild albums from the pages already stored in the library, offline (no request, no file "
                              "read): after bdnex learned to read more of a page. `--select TERM` limits it to some albums "
                              "(same terms as `bdnex ls`); values already in the library are never erased")
+    parser.add_argument("--summaries", action="store_true",
+                        help="with --reparse: only fill in the series summaries an older bdnex could not read (`bdnex serve` does it by itself, once)")
     add_pretend(parser)
     parser.add_argument("-W", "--write", action="store_true",
                         help="afterwards, write ComicInfo.xml into the imported files (in place)")
@@ -193,13 +195,15 @@ def execute(args: argparse.Namespace, out=sys.stdout, configure_logging: bool = 
         args.no_move = True  # nothing from outside the collection is moved or copied either
     if configure_logging:
         setup_logging(args.verbose)
+    if args.summaries and not args.reparse:
+        parser.error("--summaries goes with --reparse")
     if args.reparse:
         if args.paths or args.sources or args.skipped or args.album or args.fetch:
             parser.error("--reparse works on the library, offline: limit it with --select TERM, not with files or folders")
         from bdnex.ui import import_reparse
 
         return import_reparse.run([*(["-n"] if args.pretend else []), *(["--workers", str(args.workers)] if args.workers is not None else []),
-                                *(["-v"] * args.verbose), *args.select], out)
+                                *(["--summaries"] if args.summaries else []), *(["-v"] * args.verbose), *args.select], out)
     if args.album:
         if len(args.paths) != 1 or os.path.isdir(args.paths[0]) or args.sources or args.select or args.skipped:
             parser.error("--album names the album of ONE file: give exactly that file (not a folder, --select or --sources)")
