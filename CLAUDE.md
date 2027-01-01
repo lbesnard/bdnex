@@ -17,7 +17,7 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
   split in `session_series.py`, `session_report.py`, `session_early.py`, `session_covers.py`, `session_vote.py`; its options are
   `ImportOptions` in `session_types.py`), `confirm.py`, `covers.py`,
   `candidates.py`, `album_search.py`, `mirror.py`, `source.py` + `registry.py` (the plugin contracts: matching sources, and sources you
-  give an address to or search by hand, as `bdtheque.py` and `comicvine.py`, or a file of the `plugins` folder beside the configuration;
+  give an address to or search by hand, as `bdtheque.py`, `comicvine.py` and `bnf.py`, or a file of the `plugins` folder beside the configuration;
   `plugin.py` is the base of a plugin, `library/plugin_store.py` what plugins keep: a file of its own, never a table in the library;
   `cover_readers.py` who can look at one cover when asked (OCR, AI, plugins): it only reads, and `checked` drops what the quoted words do not hold;
   `docs/dev/plugins.md`), `bedetheque/` (the built-in source).

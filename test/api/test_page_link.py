@@ -47,7 +47,7 @@ def test_each_way_of_choosing_is_a_folded_section_and_opening_one_folds_the_othe
     page.wait("document.querySelector('#dialog details.link-sec:nth-of-type(4)[open]') && document.querySelectorAll('#dialog details.link-sec[open]').length === 1")
     assert page.run(state) == [False, False, False, True]
     help_ = page.wait("document.querySelector('#dialog details.link-sec[open] .hint').textContent.includes(' or ') && document.querySelector('#dialog details.link-sec[open] .hint').textContent")
-    assert help_.startswith("The page of an album or a series, from Bédéthèque, Comic Vine or bdtheque.com.") and "comicvine.api_key" in help_
+    assert help_.startswith("The page of an album or a series, from Bédéthèque, Comic Vine, BnF or bdtheque.com.") and "comicvine.api_key" in help_
 
 
 def test_one_search_box_asks_the_source_that_is_picked_and_keeps_the_words(dialog):
@@ -58,8 +58,8 @@ def test_one_search_box_asks_the_source_that_is_picked_and_keeps_the_words(dialo
             {status: 200, headers: {'Content-Type': 'application/json'}})); };""")
     page.click("#dialog details.link-sec:nth-of-type(2) summary")
     where, hits = "document.querySelector('#dialog select.where')", "document.querySelectorAll('#dialog details.link-sec[open] .hit')"
-    page.wait(f"{where}.options.length === 2")
-    assert page.run(f"return [{where}.value, ...[...{where}.options].map(o => o.textContent)];") == ["bedetheque", "Bédéthèque", "Comic Vine"]  # (bdtheque.com has no search)
+    page.wait(f"{where}.options.length === 3")
+    assert page.run(f"return [{where}.value, ...[...{where}.options].map(o => o.textContent)];") == ["bedetheque", "Bédéthèque", "Comic Vine", "BnF"]  # (bdtheque.com has no search)
     page.run("document.querySelector('#dialog details.link-sec[open] input[type=search]').value = 'nains';")
     page.click("#dialog details.link-sec[open] form.row button")
     page.wait(f"{hits}.length > 1")

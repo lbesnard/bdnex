@@ -1,6 +1,4 @@
-"""examples/plugins/bnf.py over records the catalogue really gave (shortened)."""
-import shutil
-from pathlib import Path
+"""The BnF (bdnex.importer.bnf) over records the catalogue really gave (shortened)."""
 from types import SimpleNamespace
 
 import pytest
@@ -30,8 +28,6 @@ def answer(**records):
 @pytest.fixture
 def bnf(monkeypatch, tmp_path):
     settings = build_settings({"config_version": 2, "library": str(tmp_path / "lib.sqlite")})[0]
-    registry.plugins_folder().mkdir(parents=True)
-    shutil.copy(Path(__file__).parents[2] / "examples" / "plugins" / "bnf.py", registry.plugins_folder())
     sources, problems = registry.load_address_sources(settings)
     assert not problems
     source = sources["bnf"]

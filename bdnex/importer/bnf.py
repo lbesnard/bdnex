@@ -1,8 +1,9 @@
 """The French national library (https://catalogue.bnf.fr) as a source of bdnex: nearly every book published in France, so also the ones that are not comics.
 
-To use it, copy this file to the `plugins` folder beside your bdnex.yaml (`/config/plugins` in Docker). It is free and needs no key. What it gives: title, series,
-volume, authors, publisher, year, ISBN, pages, and often the cover. No rating and no genre. It refuses programs that ask too fast: one search is one request, and
-the book you choose then needs none.
+It is free and needs no key. What it gives: title, series, volume, authors, publisher, year, ISBN, pages, and often the cover. No rating and no genre. It refuses
+programs that ask too fast: one search is one request, and the book you choose then needs none (but for its cover). Chosen by hand only, never by an import.
+
+It is written like a plugin, on :class:`~bdnex.importer.plugin.Site`: a good start for another one (``docs/dev/first-plugin.md``).
 
 The records are in UNIMARC, the format of libraries: numbered fields (200 is the title) made of parts with a letter ($a, $e...).
 """

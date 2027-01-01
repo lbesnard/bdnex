@@ -72,8 +72,8 @@ book with the number in its name. The example of [the reference](plugins.md#sour
 
 ## A bigger example: the BnF
 
-[`examples/plugins/bnf.py`](https://github.com/lbesnard/bdnex/blob/main/examples/plugins/bnf.py) searches the French national library, which has nearly every book published in
-France: useful for the ones Bédéthèque does not list. It is used the same way, free and without a key. It also shows how to read XML, to tell who wrote from who drew,
+[`bdnex/importer/bnf.py`](https://github.com/lbesnard/bdnex/blob/main/bdnex/importer/bnf.py) is the source of the French national library that comes with bdnex, written exactly like a
+plugin. It also shows how to read XML, to tell who wrote from who drew,
 to clean the words before a search, and to keep the records of a search with `self.store` so that the book you choose asks the site nothing more.
 
 ## When something is wrong

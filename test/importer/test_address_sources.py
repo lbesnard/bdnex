@@ -51,7 +51,7 @@ def installed(monkeypatch, **plugins):
 def test_the_two_built_in_sources_follow_the_contract(settings, monkeypatch):
     installed(monkeypatch)
     sources = registry.address_sources(settings)
-    assert set(sources) == {"comicvine", "bdtheque"}
+    assert set(sources) == {"comicvine", "bnf", "bdtheque"}
     for source in sources.values():
         assert isinstance(source, AddressSource) and all(hasattr(source, member) for member in ADDRESS_REQUIRED)
 
@@ -69,7 +69,7 @@ def test_a_plugin_that_does_not_load_or_is_incomplete_is_left_out_with_a_warning
     installed(monkeypatch, broken=f"{__name__}:broken", half=f"{__name__}:half", gone="no.such.module:factory", site=f"{__name__}:Site")
     with caplog.at_level(logging.WARNING, logger="bdnex.importer.registry"):
         sources = registry.address_sources(settings)
-    assert set(sources) == {"comicvine", "bdtheque", "site"}
+    assert set(sources) == {"comicvine", "bnf", "bdtheque", "site"}
     assert all(name in caplog.text for name in ("broken", "half", "gone"))
 
 
@@ -109,7 +109,7 @@ def test_a_file_of_the_folder_is_a_source_and_is_read_again_once_changed(setting
     (folder / "notes.txt").write_text("not a program")
     (folder / "matching.py").write_text("def create_source(library, settings): return None")  # a matching source only: nothing to say
     sources, problems = registry.load_address_sources(settings)
-    assert set(sources) == {"comicvine", "bdtheque", "one"} and problems == []
+    assert set(sources) == {"comicvine", "bnf", "bdtheque", "one"} and problems == []
     first = type(sources["one"])
     assert type(registry.address_sources(settings)["one"]) is first  # run once
     (folder / "one.py").write_text(SITE.format(name="other"))
@@ -121,7 +121,7 @@ def test_a_file_of_the_folder_is_a_source_and_is_read_again_once_changed(setting
 def test_a_plugin_can_not_take_the_name_of_another_source(settings, folder, name):
     (folder / "mine.py").write_text(SITE.format(name=name))
     sources, problems = registry.load_address_sources(settings)
-    assert set(sources) == {"comicvine", "bdtheque"} and type(sources["comicvine"]).__module__ == "bdnex.importer.comicvine"
+    assert set(sources) == {"comicvine", "bnf", "bdtheque"} and type(sources["comicvine"]).__module__ == "bdnex.importer.comicvine"
     assert len(problems) == 1 and "is taken by another source" in problems[0]
 
 
