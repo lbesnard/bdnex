@@ -19,6 +19,7 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
   `candidates.py`, `album_search.py`, `mirror.py`, `source.py` + `registry.py` (the plugin contracts: matching sources, and sources you
   give an address to or search by hand, as `bdtheque.py` and `comicvine.py`, or a file of the `plugins` folder beside the configuration;
   `plugin.py` is the base of a plugin, `library/plugin_store.py` what plugins keep: a file of its own, never a table in the library;
+  `cover_readers.py` who can look at one cover when asked (OCR, AI, plugins): it only reads, and `checked` drops what the quoted words do not hold;
   `docs/dev/plugins.md`), `bedetheque/` (the built-in source).
 - `bdnex/organizer/`: `organizer.py` (write/move/repair; `process` is a few small steps, keep it that way), `archive.py`
   (lossless CBZ/CBR/PDF), `comicinfo.py`, `template.py`. Also `bdnex/fileops.py` (see Safety rules), `bdnex/trash.py`, `versions.py`, `komga.py`, `parallel.py`.
@@ -119,7 +120,7 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
 - **The AI** (`importer/ai.py`: providers Claude and OpenAI through `net.post_json`, the `ACTIONS` table, one switch each in the `ai` section;
   `ui/review_ai.py`: `review --ai`): what it links is marked `ai_matched` and is **cyan**. It never sets `checked` (green is the user's, and the answer key of the
   eval tools), never unlinks or touches a file; what it cannot confirm is red (never orange). `ai.after_import` queues it after a `watch` job (`watch.ai_after_import`), for that run's files only. It reads **names only**: the covers are compared here (`ai.winner`, the rule of the import's cover vote) and no album is linked without that; `ocr.py` reads the title on this
-  computer, and one small first page is sent only with `ai.read_picture` (off). Test it on a real library as in `docs/dev/ai-tests.md`, never otherwise. A new action = a row in `ACTIONS`, a config switch, a test that it is off when the switch is.
+  computer, and one small first page is sent only with `ai.read_picture` (off), or by the button of **Search by the cover** (`ai.read_cover`). Test it on a real library as in `docs/dev/ai-tests.md`, never otherwise. A new action = a row in `ACTIONS`, a config switch, a test that it is off when the switch is.
   An album that is likely and not sure enough is **suggested** (`ai.suggestion`, `ai.weak`, the mark `ai_suggests`), never linked: a red file is not held back from `write` / `move`.
   Each decision is noted in `<library>.ai-history.sqlite` (`library/ai_history.py`, a file of its own: never in the library); `export` puts the user's review beside it (`GET /api/ai/export`,
   `review --ai --export`), so a mistake is read there and replayed, never guessed.

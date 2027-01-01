@@ -3,7 +3,7 @@
 Two providers, Claude and OpenAI, asked through ``bdnex/net.py`` with one key each and nothing to install. A question is a few lines of text (the name of the file, the
 names of the albums); the answer is a small JSON object whose form the provider enforces. The covers are compared here, by bdnex itself (``covers.sift_similarity``),
 and a file is linked only when that comparison agrees. No picture is sent, unless ``ai.read_picture`` is on: then the first page of a file that nothing else found, made small, to
-have its title read.
+have its title read. The other one is the cover of the file a person asks about, by a button (``importer/cover_readers.py``).
 
 What the model may do is the table :data:`ACTIONS`: one switch each in the ``ai`` section of the configuration, so also on the Settings page. What it can
 **never** do has no switch, because there is no code for it: confirm a file (green is yours), unlink one, change or delete a comic file.
@@ -41,7 +41,8 @@ ACTIONS = (  # (the switch in the `ai` section, what it lets the model do)
     ("search_oneshot", "search the one-shots alone, by title"),
     ("open_pages", "have bdnex open an album's page on Bédéthèque when the cover of a likely album is missing"),
     ("read_ocr", "read the title on the first page, on this computer (OCR), when the names find nothing"),
-    ("read_picture", "as a last resort, look at a small picture of the first page to read its title: the only picture that is ever sent"),
+    ("read_picture", "as a last resort, look at a small picture of the first page to read its title: the only picture that is sent without you asking"),
+    ("read_cover", "when you press the button for one file: read the title and the details printed on its cover"),
 )
 SEARCHES = {"any": "search_again", "series": "search_series", "oneshot": "search_oneshot"}  # how the list is searched again -> the switch it needs
 
@@ -116,11 +117,13 @@ def choose_words(settings) -> str:
 
 def prompts(settings) -> dict[str, str]:
     """The words sent for each action, as they are now (the hints included), for the page: a search is a part of the first ones."""
+    from bdnex.importer import cover_readers
+
     model = Model("", "", "", hints=settings.ai.hints)
     find, check = model.instructions(choose_words(settings)), model.instructions(CHECK)
     out = dict.fromkeys(("find_missing", "change_doubtful", "check_medium"), find) | {"doubt_strong": check, "open_pages": "(nothing is sent to the AI for this: bdnex opens the page and compares the cover by itself)",
                                                                                                                 "read_ocr": "(nothing more is sent than the words read, "
-                                                                                                                            "with the next question)", "read_picture": model.instructions(READ)}
+                                                                                                                            "with the next question)", "read_picture": model.instructions(READ), "read_cover": model.instructions(cover_readers.READ + cover_readers.WITH_NAME)}
     return out | {switch: f"(added to the words that find an album, when this is on)\n\n{SEARCH}\n{WAYS[way]}" for way, switch in SEARCHES.items()}
 
 
@@ -180,9 +183,14 @@ def _media(picture: bytes) -> str:
     return "image/png" if picture.startswith(b"\x89PNG") else "image/gif" if picture.startswith(b"GIF8") else "image/jpeg"
 
 
-def _claude_request(model: str, key: str, instructions: str, schema: dict, content: str | bytes) -> tuple[str, dict, dict]:
-    if isinstance(content, bytes):
-        content = [{"type": "image", "source": {"type": "base64", "media_type": _media(content), "data": base64.standard_b64encode(content).decode()}}]
+Question = str | bytes | tuple[bytes, str]  # a text, a picture, or a picture and a text
+
+
+def _claude_request(model: str, key: str, instructions: str, schema: dict, content: Question) -> tuple[str, dict, dict]:
+    picture, text = content if isinstance(content, tuple) else (content, "")
+    if isinstance(picture, bytes):
+        content = [{"type": "image", "source": {"type": "base64", "media_type": _media(picture), "data": base64.standard_b64encode(picture).decode()}}]
+        content += [{"type": "text", "text": text}] if text else []
     return "https://api.anthropic.com/v1/messages", {"x-api-key": key, "anthropic-version": "2023-06-01"}, {
         "model": model, "max_tokens": MAX_TOKENS, "system": instructions, "messages": [{"role": "user", "content": content}],
         "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": schema}}}
@@ -195,10 +203,12 @@ def _claude_answer(reply: dict) -> tuple[Optional[str], str]:
     return (texts[-1], "") if texts else (None, "empty answer")
 
 
-def _openai_request(model: str, key: str, instructions: str, schema: dict, content: str | bytes) -> tuple[str, dict, dict]:
-    if isinstance(content, bytes):
-        address = f"data:{_media(content)};base64,{base64.standard_b64encode(content).decode()}"
-        content = [{"role": "user", "content": [{"type": "input_image", "detail": "high", "image_url": address}]}]
+def _openai_request(model: str, key: str, instructions: str, schema: dict, content: Question) -> tuple[str, dict, dict]:
+    picture, text = content if isinstance(content, tuple) else (content, "")
+    if isinstance(picture, bytes):
+        address = f"data:{_media(picture)};base64,{base64.standard_b64encode(picture).decode()}"
+        parts = [{"type": "input_image", "detail": "high", "image_url": address}, *([{"type": "input_text", "text": text}] if text else [])]
+        content = [{"role": "user", "content": parts}]
     return "https://api.openai.com/v1/responses", {"Authorization": f"Bearer {key}"}, {
         "model": model, "max_output_tokens": MAX_TOKENS, "instructions": instructions, "input": content, "store": False,
         "reasoning": {"effort": "low"}, "text": {"format": {"type": "json_schema", "name": "answer", "strict": True, "schema": schema}}}
@@ -273,8 +283,8 @@ class Model:
     def cost(self, tokens_in: int, tokens_out: int) -> float:
         return (tokens_in * self.prices[0] + tokens_out * self.prices[1]) / 1e6
 
-    def ask(self, instructions: str, schema: dict, content: str | bytes) -> dict:
-        """``content``: the text of the question, or a picture. ``{"answer": the object or None, "why": why there is none, "in": tokens, "out": tokens}``. Raises :class:`AiError` when it is no use to go on."""
+    def ask(self, instructions: str, schema: dict, content: Question) -> dict:
+        """``content``: the text of the question, a picture, or both. ``{"answer": the object or None, "why": why there is none, "in": tokens, "out": tokens}``. Raises :class:`AiError` when it is no use to go on."""
         make, read = PROVIDERS[self.provider]
         url, headers, payload = make(self.name, self.key, self.instructions(instructions), schema, content)
         reply = self._send(url, headers, payload)
@@ -327,17 +337,21 @@ def plain(said: Any) -> Any:
     return "".join(" " if kind in ("Cc", "Zl", "Zp") else c for c, kind in kinds if kind not in ("Cs", "Cf"))
 
 
-def model_for(settings, need_key: bool = True) -> Model:
-    """The model the configuration names. Raises :class:`AiError` with what is missing. ``need_key=False``: for a preview, which asks nothing."""
-    provider = settings.ai.provider
+def model_for(settings, need_key: bool = True, provider: str = "") -> Model:
+    """The model the configuration names. Raises :class:`AiError` with what is missing. ``need_key=False``: for a preview, which asks nothing. ``provider``: this one,
+    chosen for one question (when it is not the one of the configuration: its small model, and the key of its usual variable)."""
+    chosen = provider in ("", settings.ai.provider)
+    provider = provider or settings.ai.provider
     if provider == "none":
         raise AiError("no AI is set: put `ai.provider: claude` or `openai` in your configuration (or on the Settings page).")
     key = key_of(settings, provider)
+    if need_key and not key and not chosen:
+        raise AiError(f"no API key for {provider}: choose it on the AI page, or set {PROVIDER_KEY_ENV[provider]}.")
     if need_key and not key:
         raise AiError(f"no API key for {provider}: type it on the Settings page, or set {KEY_ENV} (or `ai.api_key` in your configuration file).")
     if need_key and _is_of_the_other(key, provider):
         raise AiError(f"the API key in {key_place(settings)} is not one of {provider}: nothing was sent. Change the key or `ai.provider`.")
-    return Model(provider, settings.ai.model.strip() or SMALL[provider], key, hints=settings.ai.hints)
+    return Model(provider, chosen and settings.ai.model.strip() or SMALL[provider], key, hints=settings.ai.hints)
 
 
 # ------------------------------------------------------------------------------------------------------- the albums and their covers

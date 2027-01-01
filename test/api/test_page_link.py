@@ -42,10 +42,10 @@ def test_the_album_choice_shows_the_file_name_and_searches_the_album_list_with_i
 def test_each_way_of_choosing_is_a_folded_section_and_opening_one_folds_the_others(dialog):
     page = dialog
     state = "return [...document.querySelectorAll('#dialog details.link-sec')].map(d => d.open);"
-    assert page.run(state) == [True, False, False]
-    page.click("#dialog details.link-sec:nth-of-type(3) summary")
-    page.wait("document.querySelector('#dialog details.link-sec:nth-of-type(3)[open]') && document.querySelectorAll('#dialog details.link-sec[open]').length === 1")
-    assert page.run(state) == [False, False, True]
+    assert page.run(state) == [True, False, False, False]
+    page.click("#dialog details.link-sec:nth-of-type(4) summary")
+    page.wait("document.querySelector('#dialog details.link-sec:nth-of-type(4)[open]') && document.querySelectorAll('#dialog details.link-sec[open]').length === 1")
+    assert page.run(state) == [False, False, False, True]
     help_ = page.wait("document.querySelector('#dialog details.link-sec[open] .hint').textContent.includes(' or ') && document.querySelector('#dialog details.link-sec[open] .hint').textContent")
     assert help_.startswith("The page of an album or a series, from Bédéthèque, Comic Vine or bdtheque.com.") and "comicvine.api_key" in help_
 
@@ -144,3 +144,43 @@ def test_another_version_asks_for_a_name_shows_the_title_it_gives_and_remembers_
     page.wait(f"{VERSION}")
     assert "Édition du centenaire ★" in page.run(f"return [...{VERSION}.options].map(o => o.textContent);")
     assert page.errors == []
+
+
+READ = """window.sent = []; const real = window.fetch;
+    window.fetch = (u, o) => { const at = String(u.url || u); if (!at.includes('/cover/read')) return real(u, o); window.sent.push(JSON.parse(o.body));
+      return Promise.resolve(new Response(JSON.stringify({words: 'nains', cost: 0.001, items: [], left_out: 0, fields: {
+          title: {value: 'Another title', printed: 'ANOTHER TITLE', agrees: true}, people: {value: 'Jarry, Nicolas', printed: 'JARRY', agrees: false}, publisher: {value: '<b>Soleil</b>', printed: 'x', agrees: false}}}),
+        {status: 200, headers: {'Content-Type': 'application/json'}})); };"""
+HERE = "document.querySelector('#dialog details.link-sec:nth-of-type(3)')"
+
+
+def read_cover(page):
+    page.run(READ)
+    page.click("#dialog details.link-sec:nth-of-type(3) summary")
+    page.wait(f"{HERE}.querySelector('select').options.length === 3")
+    assert page.run(f"return [{HERE}.querySelector('select').value, window.sent.length];") == ["ocr", 0]
+    page.click("#dialog details.link-sec:nth-of-type(3) button.primary")
+    page.wait(f"{HERE}.querySelectorAll('.cover-read tr').length === 3")
+
+
+def test_what_was_read_on_the_cover_is_searched_and_nothing_is_sent_before_the_button(dialog):
+    page = dialog
+    read_cover(page)
+    assert page.run(f"return {HERE}.querySelector('.cover-read').textContent.includes('<b>Soleil</b>');")
+    page.click("#dialog details.link-sec:nth-of-type(3) form button")
+    page.wait("document.querySelector('#dialog details.link-sec:nth-of-type(2)').open && document.querySelectorAll('#dialog details.link-sec:nth-of-type(2) .hit').length")
+    sent = page.run("return window.sent;")
+    assert len(sent) == 1 and sent[0]["service"] == "ocr" and sent[0]["with_name"] is True
+
+
+def test_the_details_of_the_cover_only_fill_what_is_empty_in_the_form_and_a_name_needs_its_part(dialog):
+    page = dialog
+    read_cover(page)
+    ticks = f"return [...{HERE}.querySelectorAll('.cover-read input[type=checkbox]')].map(b => b.checked);"
+    assert page.run(ticks) == [True, False, True]  # a name whose part is not known is left out
+    page.run(f"const part = {HERE}.querySelector('.cover-read select'); part.value = 'artist'; part.dispatchEvent(new Event('change'));")
+    assert page.run(ticks) == [True, True, True]
+    page.run(f"[...{HERE}.querySelectorAll('button')].pop().click();")
+    page.wait("document.querySelector('#dialog .bulk-form')")
+    form = page.run("""return Object.fromEntries([...document.querySelectorAll('#dialog .bulk-row')].map(r => [r.querySelector('label').textContent, (r.querySelector('input,textarea') || {}).value]));""")
+    assert form["Publisher"] == "<b>Soleil</b>" and "Jarry, Nicolas" in form["Artist(s)"] and not form["Title"]  # (its album has a title: it stays)

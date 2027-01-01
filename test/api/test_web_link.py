@@ -503,3 +503,49 @@ def test_a_search_result_says_who_wrote_it_once_its_page_was_read(env):
                                 credits={"Writer": ["Jarry, Nicolas"]}))
     after = next(i for i in web.get("/api/albumlist/search", params={"q": "nains redwin"}).json()["items"] if i["url"] == NAINS)
     assert "Jarry" in after["about"] and "2016" in after["about"]
+
+
+FINDER = """
+from bdnex.importer.source import Hit, Printed, Reading
+
+class Finder:
+    name, sends = "finder", "Finder Inc."
+    title = "Finder"
+    def __init__(self, settings): pass
+    def look(self, page, name=""):
+        if name == "boom.cbz": raise KeyError("gone")
+        assert page
+        return Reading("words", {"title": Printed("A", "A", True)}, [Hit("https://www.bedetheque.com/BD-Nains-Tome-1-Redwin-de-la-Forge-245127.html", "Nains"),
+            Hit("https://comicvine.gamespot.com/fell/4050-18040/", "Fell", series=True), Hit("https://nobody.test/1", "?")], cost=0.01)
+
+def create_cover_reader(settings):
+    return Finder(settings)
+"""
+
+
+def test_a_plugin_that_looks_at_covers_is_offered_and_only_pages_bdnex_can_read_are_given(env):
+    settings, path, album = env
+    registry.plugins_folder().mkdir(parents=True)
+    (registry.plugins_folder() / "finder.py").write_text(FINDER)
+    (registry.plugins_folder() / "bad.py").write_text("import nothing_like_this")
+    web = client(settings, allow_changes=True)
+    got = web.get("/api/browse/sources").json()
+    assert [c["name"] for c in got["covers"]] == ["ocr", "openai", "claude", "finder"] and got["covers"][-1]["sends"] == "Finder Inc."
+    assert len(got["problems"]) == 1  # said once, though the file was tried as both kinds
+    fid = file_id(settings, path)
+    ask = lambda **body: web.post("/api/browse/cover/read", json={"file_id": fid, "service": "finder", **body}, headers=HEADERS)  # noqa: E731
+    found = ask().json()
+    assert [i["label"] for i in found["items"]] == ["Nains", "Fell"] and found["left_out"] == 1
+    assert found["fields"] == {"title": {"value": "A", "printed": "A", "agrees": True}} and (found["words"], found["cost"]) == ("words", 0.01)
+    assert ask(service="nope").status_code == 404 and ask(file_id=9999).status_code == 404
+    off = ask(service="openai")
+    assert off.status_code == 409 and "no API key" in off.json()["detail"]
+    with Library.for_settings(settings, readonly=True) as lib:
+        assert lib.get_file(path)["album_id"] == album  # nothing was linked
+
+
+def test_a_cover_is_never_sent_when_changes_are_off_or_by_another_site(env):
+    settings, path, _ = env
+    body = {"file_id": file_id(settings, path), "service": "ocr"}
+    assert client(settings).post("/api/browse/cover/read", json=body, headers=HEADERS).status_code == 403
+    assert client(settings, allow_changes=True).post("/api/browse/cover/read", json=body).status_code == 403

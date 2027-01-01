@@ -243,7 +243,8 @@ function versionControl({ labels = [], remembered = [], base = "", none = null }
 function libraryDialogs(host) {
   const { state, status, reloadAll, drawTable, drawBar, followOperation, followJob } = host;
   // ---------------------------------------------------------------- one form for the ticked files
-  async function bulkDialog(ids) {
+  // `found`: details to start with (read on the cover), each only where there is nothing yet: nothing is saved before Save, like all that is typed here
+  async function bulkDialog(ids, found) {
     const dialog = $("#dialog");
     let form;
     try { form = await api("/api/browse/bulk/form", { method: "POST", body: { file_ids: ids } }); } catch (e) { alert(e.message); return; }
@@ -298,6 +299,12 @@ function libraryDialogs(host) {
     // files of the same album outside the selection: a change would reach them too, so the selection can take an album of its own (a copy) first
     const only = el("input", { type: "checkbox", checked: form.shared_with > 0 });
     let markTouched = false;
+    if (found) {
+      for (const f of form.fields) if (found[f.key] && f.shared === "" && inputs[f.key] && f.key !== "volume") inputs[f.key].value = found[f.key];
+      if (!form.kind && form.without_album) kindBox.value = found.series ? "series" : "oneshot";
+      if (found.volume && numbers.length === 1 && !form.files[0].number) numbers[0].value = found.volume;
+      syncSeries();
+    }
     mark.addEventListener("change", () => { markTouched = true; });
     const refreshMark = () => {
       if (markTouched) return;
@@ -346,6 +353,7 @@ function libraryDialogs(host) {
     dialog.replaceChildren(el("button", { class: "d-close", "aria-label": "close", onclick: () => dialog.close() }, "×"),
       el("div", { class: "bulk-form", oninput: refreshMark, onchange: refreshMark },
         el("h2", { style: "margin-top:0" }, `${ids.length} file(s): set what they share, the kind, a volume each`),
+        found ? el("p", { class: "hint" }, "Filled with what you ticked from the cover, only where there was nothing. Check it, then Save.") : null,
         el("p", { class: "hint" }, "A field you leave as it is stays as it is on every file; one you type is set on all of them (`-` or Clear empties it). Grey: what they all have; orange: they differ. Everything is checked first: one refused value writes nothing."),
         pathNote((form.path_fields || []).length),
         el("div", { class: "bulk-row in-paths", title: PATH_HINT }, el("label", {}, "Kind"), kindBox), ...rows,
@@ -463,7 +471,63 @@ function libraryDialogs(host) {
       describe();
     };
     drawSources();
+    // ---- the cover of one file, looked at only when the button is pressed: by this computer, an AI, a plugin
+    let readers = [];
+    const reader = el("select", { class: "where", "aria-label": "Who reads the cover" }), coverHelp = el("p", { class: "hint" }), coverFound = el("div");
+    const sendName = el("input", { type: "checkbox", checked: true }), sendRow = el("label", { class: "tick" }, sendName, " Also send the name of the file");
+    const readIt = el("button", { class: "primary", type: "button", busy: "Reading the cover…", onclick: () => lookAtCover() }, "Read the cover");
+    const turnReader = () => {
+      const r = readers.find(x => x.name === reader.value);
+      coverFound.replaceChildren();
+      if (!r) return;
+      readIt.disabled = !!r.missing || !canChange();
+      sendRow.style.display = r.sends && !r.missing ? "" : "none";
+      coverHelp.textContent = r.missing ? `Not ready: ${r.missing}.` : r.help + (r.sends ? ` The cover is sent to ${r.sends} when you press the button.` : "");
+    };
+    reader.addEventListener("change", turnReader);
+    const LABELS = { series: "Series", volume: "Volume", title: "Title", writer: "Writer", artist: "Artist", people: "Names", publisher: "Publisher", collection: "Collection" };
+    const lookAtCover = async () => {
+      const r = readers.find(x => x.name === reader.value), stop = working(r.sends ? `${r.sends} is reading the cover…` : "Reading the cover…");
+      coverFound.replaceChildren(thinking("Reading the cover…"));
+      try {
+        const got = await api("/api/browse/cover/read", { method: "POST", body: { file_id: ids[0], service: r.name, with_name: sendName.checked } });
+        if (reader.value === r.name) showReading(got);
+      } catch (e) { coverFound.replaceChildren(el("p", { class: "err" }, e.message)); } finally { stop(); }
+    };
+    const showReading = got => {
+      const read = el("input", { type: "search", value: got.words, "aria-label": "Words read on the cover" });
+      const rows = Object.entries(got.fields).map(([key, f]) => {
+        // a name whose part the cover does not say: the person says it, or it is left out
+        const part = key === "people" ? el("select", { "aria-label": "What they did" }, el("option", { value: "" }, "(their part?)"), el("option", { value: "writer" }, "writer"), el("option", { value: "artist" }, "artist")) : null;
+        const tick = el("input", { type: "checkbox", checked: key !== "people", "aria-label": "use " + LABELS[key] });
+        if (part) part.addEventListener("change", () => { tick.checked = !!part.value; });
+        return { key, f, tick, part, node: el("tr", {}, el("td", {}, tick), el("th", {}, LABELS[key] || key), el("td", {}, f.value, part ? el("div", {}, part) : null),
+          el("td", { class: "hint" }, f.printed ? `“${f.printed}”` : ""), el("td", {}, f.agrees ? el("span", { class: "ok", title: "This computer read it on the cover too" }, "✓ read twice") : el("span", { class: "hint" }, "please check"))) };
+      });
+      const use = () => {
+        const values = {};
+        for (const r of rows) {
+          const key = r.part ? r.part.value : r.key;
+          if (r.tick.checked && key) values[key] = values[key] && values[key] !== r.f.value ? `${values[key]}; ${r.f.value}` : r.f.value;
+        }
+        bulkDialog(ids, values);
+      };
+      const item = state.items.find(i => i.file_id === ids[0]) || {};
+      coverFound.replaceChildren(
+        got.items.length ? el("div", { class: "hits" }, got.items.map(h => hitRow(h, h.about || "", true))) : "",
+        got.left_out ? el("p", { class: "hint" }, `${got.left_out} page(s) of sites bdnex does not read are left out.`) : "",
+        got.words ? el("div", {}, el("p", { class: "hint" }, "Correct what was read, then search it:"),
+          el("form", { class: "row", onsubmit: e => { e.preventDefault(); words.value = read.value; words.closest("details").open = true; lookFor(); } }, read, el("button", { class: "primary", type: "submit" }, "Search these words"))) : "",
+        rows.length ? el("div", {}, el("table", { class: "cover-read" }, el("tbody", {}, rows.map(r => r.node))),
+          el("p", { class: "hint" }, "Only what is printed on the cover. If no site has the book, start from this: a form opens, and nothing is saved before you check it."),
+          el("button", { type: "button", onclick: use }, item.album_id ? "Fill the empty fields of its album…" : "Create the album from the cover…")) : "",
+        !got.words && !rows.length && !got.items.length ? el("p", { class: "hint" }, "Nothing could be read on this cover.") : "",
+        got.cost ? el("p", { class: "hint" }, `Cost: $${got.cost.toFixed(4)}`) : "");
+    };
     api("/api/browse/sources").then(got => {
+      readers = got.covers || [];
+      reader.replaceChildren(...readers.map(r => el("option", { value: r.name }, r.title)));
+      turnReader();
       sources = [Object.assign(main, got.items[0]), ...got.items.slice(1)];
       broken.textContent = got.problems.join(" ");
       drawSources();
@@ -498,6 +562,8 @@ function libraryDialogs(host) {
       !many ? section("Likely albums", el("p", { class: "hint" }, "What the matcher thinks, best first, with the score."), likely) : null,
       section("Search for an album", el("form", { class: "row", onsubmit: e => { e.preventDefault(); lookFor(); } }, where, words, el("button", { class: "primary", type: "submit" }, "Search")),
         searchHelp, ticks, found, broken),
+      many ? null : section("Search by the cover", el("div", { class: "cover-look" }, cover(`/api/files/${ids[0]}/cover?width=260`, names[0] || ""),
+        el("div", {}, el("div", { class: "row" }, reader, readIt), sendRow, coverHelp, coverFound))),
       section("Paste a link", linkHelp,
         el("form", { class: "row", onsubmit: async e => { e.preventDefault(); if (!address.value.trim()) return; lookupNote.replaceChildren(thinking("Reading the page…")); try { await plan(address.value.trim(), false); } finally { lookupNote.replaceChildren(); } } }, address, el("button", { class: "primary", type: "submit" }, "Look it up")), lookupNote),
       problem);

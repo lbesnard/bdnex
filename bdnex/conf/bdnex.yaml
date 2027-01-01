@@ -71,7 +71,8 @@ ai:                                     # let a language model review the matche
   search_oneshot: true                  # the AI may: search the one-shots alone, by title (a name that says OS, or has no volume)
   open_pages: true                      # the AI may: have bdnex open an album's page on Bédéthèque when the cover of a likely album is missing
   read_ocr: true                        # when the names find nothing: read the title on the first page, on this computer (OCR; a language file of 1 MB is downloaded once)
-  read_picture: false                   # the AI may, as a last resort: look at a small picture of the first page to read its title. The only picture that is ever sent
+  read_picture: false                   # the AI may, as a last resort: look at a small picture of the first page to read its title. The only picture that is sent without you asking
+  read_cover: true                      # when you press the button for one file (Match with a different album…): the AI may read what is printed on its cover. Nothing is sent before
 
 trash:
   dir: .bdnex-trash                     # replaced files wait here, inside `collection_path` (see `bdnex trash`)

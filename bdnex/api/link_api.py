@@ -12,6 +12,8 @@ What it does is in the library (``library/review_batch``: ``link_now``, ``link_i
 from __future__ import annotations
 
 import logging
+import os
+import re
 import threading
 import time
 from typing import Any
@@ -19,7 +21,8 @@ from typing import Any
 from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from bdnex.importer.registry import address_source_for, address_sources, load_address_sources, title_of
+from bdnex.importer import covers
+from bdnex.importer.registry import address_source_for, address_sources, load_address_sources, load_cover_readers, title_of
 from bdnex.importer.source import SourceError
 from bdnex.library import AlbumInfo, Library, journal, review_batch as batch
 from bdnex.library.recheck import store_saved_cover_score
@@ -29,6 +32,7 @@ from bdnex.api.context import Context
 MAX_FILES = 500
 MAIN = "bedetheque"  # the source the files are matched with: its search is the album list's
 MAX_HITS = 50
+ON_MAIN = re.compile(r"https?://(www\.|m\.)?bedetheque\.com/", re.I)
 _lock = threading.Lock()
 _index: dict[str, Any] = {"key": None, "list": None}
 
@@ -42,6 +46,12 @@ class Plan(BaseModel):
 class Link(BaseModel):
     file_id: int
     target: str  # bedetheque: the album's address; any other source: the `id` its plan gave (Comic Vine: the issue; bdtheque: the series page address)
+
+
+class Look(BaseModel):
+    file_id: int
+    service: str = Field(max_length=100)  # the `name` of one of the `covers` of /api/browse/sources
+    with_name: bool = False  # the file's name is sent too
 
 
 class Apply(BaseModel):
@@ -176,12 +186,15 @@ def router(ctx: Context) -> APIRouter:
         return {"items": items[0]["candidates"] if items else []}
 
     @router.get("/api/browse/sources", dependencies=guarded,
-             summary="Where an album can come from: the sites an address is known of, and which of them can be searched")
+             summary="Where an album can come from: the sites an address is known of, and which of them can be searched; and who can look at a cover (`covers`)")
     def sources():
         found, problems = load_address_sources(settings)
+        readers, unread = load_cover_readers(settings)
         main = {"name": MAIN, "title": "Bédéthèque", "search": True, "help": "Offline, over every series and album of Bédéthèque: words in any order, a typo is forgiven.", "missing": ""}
         return {"items": [main, *({"name": s.name, "title": title_of(s), "search": hasattr(s, "search"), "help": getattr(s, "search_help", ""),
-                                   "missing": s.missing() if hasattr(s, "missing") else ""} for s in found.values())], "problems": problems}
+                                   "missing": s.missing() if hasattr(s, "missing") else ""} for s in found.values())], "problems": problems + [p for p in unread if p not in problems],
+                "covers": [{"name": r.name, "title": title_of(r), "sends": r.sends, "help": getattr(r, "help", ""), "missing": r.missing() if hasattr(r, "missing") else ""}
+                           for r in readers.values()]}
 
     @router.get("/api/browse/sources/search", dependencies=guarded,
              summary="**Reaches the site:** search a source other than Bédéthèque by words (`/api/albumlist/search` is Bédéthèque's, offline)")
@@ -195,6 +208,33 @@ def router(ctx: Context) -> APIRouter:
             logging.getLogger(__name__).warning("the search of %s failed: %s", source, err)
             raise HTTPException(409, str(err) if isinstance(err, SourceError) else f"{title_of(asked)}: {err or type(err).__name__}") from err
         return {"items": [{"id": h.address, "label": h.label, "url": h.address, "about": h.detail, "type": "series" if h.series else "album"} for h in hits]}
+
+    @router.post("/api/browse/cover/read", dependencies=guarded,
+              summary="**Sends the cover** of one file to the service that is named (nothing leaves with `ocr`): what it read or found. Nothing is linked or written")
+    def cover_read(body: Look, request: Request):
+        can_change(request)  # it may cost money, and the picture leaves
+        reader = load_cover_readers(settings)[0].get(body.service)
+        if reader is None:
+            raise HTTPException(404, f"nothing called {body.service!r} can look at a cover")
+        missing = reader.missing() if hasattr(reader, "missing") else ""
+        if missing:
+            raise HTTPException(409, f"{title_of(reader)}: {missing}.")
+        with Library.for_settings(settings, readonly=True) as lib:
+            file, = files_of(lib, [body.file_id])
+            kind = lib.file_by_id(body.file_id)["format"]
+        page = covers.front_cover(file["path"], kind) if os.path.exists(file["path"]) else None
+        if not page:
+            raise HTTPException(409, "No first page could be read from this file.")
+        try:
+            found = reader.look(page, file["name"] if body.with_name and reader.sends else "")
+        except Exception as err:  # (a plugin's own error, whatever it is)
+            logging.getLogger(__name__).warning("%s could not look at a cover: %s", body.service, err)
+            raise HTTPException(409, str(err) if isinstance(err, SourceError) else f"{title_of(reader)}: {err or type(err).__name__}") from err
+        known = [hit for hit in found.hits if ON_MAIN.match(hit.address) or address_source_for(settings, hit.address)][:MAX_HITS]
+        request.state.detail = {"service": body.service, "cost": round(found.cost, 5)}
+        return {"words": found.words, "cost": found.cost, "fields": {key: {"value": f.value, "printed": f.printed, "agrees": f.agrees} for key, f in found.fields.items()},
+                "items": [{"id": h.address, "label": h.label, "url": h.address, "about": h.detail, "type": "series" if h.series else "album"} for h in known],
+                "left_out": len(found.hits) - len(known)}  # (pages of a site no source reads)
 
     @router.post("/api/browse/link/plan", dependencies=guarded,
               summary="**Reaches the site:** what an address, an album or a Comic Vine volume stands for, and the album each file would get (nothing is linked yet)")

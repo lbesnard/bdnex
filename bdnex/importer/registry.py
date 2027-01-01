@@ -22,11 +22,13 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from bdnex.config import user_config_path
-from bdnex.importer.source import ADDRESS_REQUIRED, AddressSource, MetadataSource, check_source
+from bdnex.importer.source import ADDRESS_REQUIRED, AddressSource, COVER_REQUIRED, CoverReader, MetadataSource, check_source
 
 ENTRY_POINT_GROUP = "bdnex.sources"
 BUILTIN = {"bedetheque": "bdnex.importer.bedetheque:create_source"}
 ADDRESS_ENTRY_POINT_GROUP = "bdnex.address_sources"
+COVER_BUILTIN = {name: f"bdnex.importer.cover_readers:create_{name}" for name in ("ocr", "openai", "claude")}
+COVER_ENTRY_POINT_GROUP = "bdnex.cover_readers"
 ADDRESS_BUILTIN = {"comicvine": "bdnex.importer.comicvine:create_addresses", "bdtheque": "bdnex.importer.bdtheque:create_addresses"}
 
 RESERVED = {*BUILTIN, "manual"}  # names albums are stored under already: an address source can not take them
@@ -105,31 +107,41 @@ def create_source(name: str, library, settings) -> MetadataSource:
     return source
 
 
-def load_address_sources(settings) -> tuple[dict[str, AddressSource], list[str]]:
-    """``(name -> source, problems)``, for every source you give an address to: the built-in ones, then those of the plugins folder, then the installed
-    ones (the first of a name wins). A plugin that does not load is left out and said in ``problems``: it must not take the others with it."""
-    factories = [(name, lambda spec=spec: _load(spec)) for name, spec in ADDRESS_BUILTIN.items()]
-    factories += [(path.name, lambda path=path: _factory_in(path, "create_addresses")) for path in _plugin_files().values()]
-    factories += [(ep.name, lambda spec=ep.value: _load(spec)) for ep in entry_points(group=ADDRESS_ENTRY_POINT_GROUP) if ep.name not in ADDRESS_BUILTIN]
-    found: dict[str, AddressSource] = {}
+def _load_all(settings, kind: str, builtin: dict[str, str], attr: str, group: str, required: tuple, taken: set) -> tuple[dict, list[str]]:
+    """``(name -> plugin, problems)``: the built-in ones, then those of the plugins folder (``attr`` of each file), then the installed ones (the first of a name
+    wins). One that does not load is left out and said in ``problems``: it must not take the others with it."""
+    factories = [(name, lambda spec=spec: _load(spec)) for name, spec in builtin.items()]
+    factories += [(path.name, lambda path=path: _factory_in(path, attr)) for path in _plugin_files().values()]
+    factories += [(ep.name, lambda spec=ep.value: _load(spec)) for ep in entry_points(group=group) if ep.name not in builtin]
+    found: dict = {}
     problems: list[str] = []
     for label, load in factories:
         try:
             factory = load()
-            if factory is None:  # (a file of the folder that is a matching source only)
+            if factory is None:  # (a file of the folder that is another kind of plugin only)
                 continue
-            source = factory(settings)
-            missing = [member for member in ADDRESS_REQUIRED if not hasattr(source, member)]
+            plugin = factory(settings)
+            missing = [member for member in required if not hasattr(plugin, member)]
             if missing:
                 raise TypeError(f"missing: {', '.join(missing)}")
-            if source.name in RESERVED or source.name in found:
-                raise ValueError(f"the name {source.name!r} is taken by another source")
+            if plugin.name in taken or plugin.name in found:
+                raise ValueError(f"the name {plugin.name!r} is taken by another source")
         except Exception as err:  # (a plugin's own error, whatever it is)
-            logger.warning("address source %s can not be used: %s", label, err)
+            logger.warning("%s %s can not be used: %s", kind, label, err)
             problems.append(f"{label} can not be used: {err}")
             continue
-        found[source.name] = source  # (its own name: what its albums are stored under, and what a plan gives back)
+        found[plugin.name] = plugin  # (its own name: what its albums are stored under, and what a plan gives back)
     return found, problems
+
+
+def load_address_sources(settings) -> tuple[dict[str, AddressSource], list[str]]:
+    """``(name -> source, problems)``, for every source you give an address to."""
+    return _load_all(settings, "address source", ADDRESS_BUILTIN, "create_addresses", ADDRESS_ENTRY_POINT_GROUP, ADDRESS_REQUIRED, RESERVED)
+
+
+def load_cover_readers(settings) -> tuple[dict[str, CoverReader], list[str]]:
+    """``(name -> reader, problems)``, for all that can look at a cover."""
+    return _load_all(settings, "cover reader", COVER_BUILTIN, "create_cover_reader", COVER_ENTRY_POINT_GROUP, COVER_REQUIRED, set())
 
 
 def address_sources(settings) -> dict[str, AddressSource]:
@@ -137,7 +149,7 @@ def address_sources(settings) -> dict[str, AddressSource]:
     return load_address_sources(settings)[0]
 
 
-def title_of(source: AddressSource) -> str:
+def title_of(source: AddressSource | CoverReader) -> str:
     return getattr(source, "title", None) or source.name
 
 
