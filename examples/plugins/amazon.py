@@ -197,8 +197,7 @@ def parse_album(soup, url: str) -> AlbumInfo:
 
 def request_page(url: str) -> bytes:
     global LAST_REQUEST
-    origin = urlsplit(url)
-    host = origin.netloc
+    host = (origin := urlsplit(url)).netloc
     headers = BROWSER_HEADERS | {"Accept-Language": LOCALES[HOST.fullmatch(host)[1]], "Referer": f"https://{host}/"}
     target = url
     for _ in range(4):  # Same-market redirects of this page only.
@@ -216,6 +215,7 @@ def request_page(url: str) -> bytes:
                         raise SourceError(f"Amazon refused the page (HTTP {status}).")
                     target = joined(target, response.headers["Location"])
             except requests.RequestException as err:
+                net._answered(host, False)
                 raise SourceError(f"Amazon could not be read ({type(err).__name__}).") from None
             finally:
                 LAST_REQUEST = time.monotonic()
