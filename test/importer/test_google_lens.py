@@ -68,3 +68,13 @@ def test_a_picture_that_can_not_be_read_is_not_sent_and_the_key_is_asked_for(len
     assert lens.asked == [] and lens.missing() == ""
     lens.key = None
     assert "api_key" in lens.missing()
+
+
+def test_the_key_is_not_in_the_debug_log(lens, caplog):
+    import logging
+
+    with caplog.at_level(logging.DEBUG):
+        log = logging.getLogger("urllib3.connectionpool")
+        log.debug('%s "GET %s"', "https://serpapi.com", "/search.json?api_key=SECRET")
+        log.debug("another site")
+    assert "SECRET" not in caplog.text and "another site" in caplog.text

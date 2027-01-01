@@ -12,6 +12,7 @@ from bdnex import net, pictures
 from bdnex.importer.source import Hit, Reading, SourceError
 
 HOME = "https://serpapi.com"
+logging.getLogger("urllib3.connectionpool").addFilter(lambda line: "/search.json" not in line.getMessage())  # (a debug line has the whole address, the key included)
 LARGEST = 500_000  # bytes: SerpApi takes no bigger picture
 
 
@@ -28,16 +29,11 @@ class GoogleLens:
         return "" if self.key else "set plugins.google_lens.api_key in your configuration"
 
     def ask(self, method, path, **more):
-        log = logging.getLogger("urllib3.connectionpool")
-        level = log.level
-        log.setLevel(logging.INFO)  # (its debug lines have the whole address, the key included)
         try:
             with net.session() as session:
                 answer = session.request(method, HOME + path, timeout=60, allow_redirects=False, **more)
         except requests.RequestException as err:  # (its text can have the key: only its kind is said)
             raise SourceError(f"SerpApi gave no answer ({type(err).__name__})") from None
-        finally:
-            log.setLevel(level)
         if answer.status_code in (401, 403):
             raise SourceError("SerpApi refused the key: check plugins.google_lens.api_key")
         if answer.status_code == 429:
