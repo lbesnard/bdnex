@@ -405,3 +405,29 @@ def test_a_move_refused_for_another_reason_is_not_tried_as_a_copy(tmp_path, monk
     with pytest.raises(PermissionError):
         fileops.move(source, tmp_path / "b.cbz")
     assert source.read_text() == "new"
+
+
+@pytest.mark.parametrize("code", [errno.EBADF, errno.EINVAL, errno.ENOSYS, errno.ENOTSUP])
+def test_a_system_that_cannot_flush_the_file_does_not_stop_a_write(tmp_path, monkeypatch, code):
+    """EBADF is what Windows answers for a file opened for reading."""
+    def refused(fd):
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(os, "fsync", refused)
+    (tmp_path / "a.cbz").write_bytes(b"comic")
+    fileops.copy(tmp_path / "a.cbz", tmp_path / "b.cbz")
+    fileops.build(tmp_path / "c.cbz", lambda tmp: Path(tmp).write_bytes(b"built"))
+    assert (tmp_path / "b.cbz").read_bytes() == b"comic" and (tmp_path / "c.cbz").read_bytes() == b"built"
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EIO])
+def test_a_copy_that_does_not_reach_the_disk_is_not_kept(tmp_path, monkeypatch, code):
+    def failed(fd):
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(os, "fsync", failed)
+    (tmp_path / "a.cbz").write_bytes(b"comic")
+    with pytest.raises(OSError) as caught:
+        fileops.copy(tmp_path / "a.cbz", tmp_path / "b.cbz")
+    assert caught.value.errno == code
+    assert [path.name for path in tmp_path.iterdir()] == ["a.cbz"]
