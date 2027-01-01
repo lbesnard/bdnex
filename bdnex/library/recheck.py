@@ -59,7 +59,8 @@ def _cover_against_saved(library: Library, settings, path: str, album: dict, row
 
 
 def store_saved_cover_score(library: Library, settings, path: str, check: Optional[bool] = None) -> None:
-    """Keep the cover score of a link chosen by address, without weighing or changing the link itself."""
+    """Keep the cover score of a link chosen by address, without weighing or changing the link itself. When the covers cannot be compared (no saved
+    cover, a disk that is away) the score the file has stays: it is of this album, as a link to another one clears it (``set_file_album``)."""
     if (settings.cover.check if check is None else check) is False:
         return
     row = library.get_file(path)
@@ -72,7 +73,9 @@ def store_saved_cover_score(library: Library, settings, path: str, check: Option
         score = _cover_against_saved(library, settings, path, album, row)
     except Exception as err:  # an optional comparison must not fail the link (including errors from native image libraries)
         logger.debug(f"{path}: cover not compared ({err})")
-        score = None
+        return
+    if score is None:
+        return
     with library.change():  # the file may have been linked elsewhere while its cover was being read
         current = library.get_file(path)
         if current and current["id"] == row["id"] and current["album_id"] == row["album_id"]:

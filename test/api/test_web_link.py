@@ -180,7 +180,7 @@ def test_a_comicvine_volume_is_planned_with_its_issues_and_linked_one_by_one(env
 @pytest.mark.parametrize("entry", ["web", "cli"])
 @pytest.mark.parametrize("case,expected", [("same", 100.0), ("different", "low"), ("off", None), ("missing", None),
                                             ("unreadable", None), ("bad-saved", None), ("no-opencv", None), ("error", None),
-                                            ("relink", None), ("changed-link", None)])
+                                            ("relink", 100.0), ("other-album", None), ("changed-link", None)])
 def test_address_link_compares_saved_cover(env, monkeypatch, entry, case, expected):
     import io
     import zipfile
@@ -206,13 +206,13 @@ def test_address_link_compares_saved_cover(env, monkeypatch, entry, case, expect
             return 100.0
         monkeypatch.setattr(covers, "sift_similarity", change_link)
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr("page.jpg", b"broken" if case in ("unreadable", "relink") else picture)
+        archive.writestr("page.jpg", b"broken" if case in ("unreadable", "relink", "other-album") else picture)
     address = "https://comicvine.gamespot.com/x/4000-111/"
     info = AlbumInfo("comicvine", "111", "Example", url=address)
     monkeypatch.setattr(comicvine, "read_issue", lambda settings, text: info)
-    if case == "relink":
+    if case in ("relink", "other-album"):  # not comparable now: the score of the same album stays, one of another album goes
         with Library.for_settings(settings) as lib:
-            album_id = lib.add_album(info)
+            album_id = lib.add_album(info if case == "relink" else AlbumInfo("site", "2", "Another album"))
             lib.set_file_album(path, album_id)
             lib.set_file_fields(path, cover_score=100.0)
     downloads = []
