@@ -342,6 +342,9 @@ def _parse_album_page_mobile(html: str, album_url: str) -> tuple[dict[str, Any],
     return fields, series_href
 
 
+SERIES_SUMMARY_MARKS = ("full-commentaire", 'itemprop="description"', "bdt-sh-resume")  # a page with none of these has no summary: nothing to parse
+
+
 def parse_series_page(html: str) -> Optional[str]:
     """Return the series abstract, if any."""
     soup = BeautifulSoup(html, "lxml")

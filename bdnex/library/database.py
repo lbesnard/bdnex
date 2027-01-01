@@ -25,6 +25,7 @@ from bdnex.library.store_pages import PagesStore
 from bdnex.library.schema import AUTHOR_IDS_IN, IMPORT_FILES_IN, MIGRATIONS, ORIGINAL_NAMES_IN
 
 SCHEMA_VERSION = len(MIGRATIONS)
+SUMMARIES_FILLED = "series_summaries_filled"  # the `meta` mark of `Library._fill_series_summaries`: done, never again
 PAGES_COMPRESSED_IN = 11  # the schema version whose upgrade compresses the stored pages (see `_compress_stored_pages`)
 
 logger = logging.getLogger(__name__)
@@ -315,6 +316,50 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
             self._fill_author_ids()
         if current and current < IMPORT_FILES_IN <= SCHEMA_VERSION:
             self._fill_import_files()
+        if not current:  # a new library: nothing was read by the parser that missed them
+            self.set_meta(SUMMARIES_FILLED)
+        elif self.get_meta(SUMMARIES_FILLED) is None:
+            try:
+                self._fill_series_summaries()
+            except sqlite3.OperationalError as err:  # held by another program, a full disk: a repair never keeps the library from opening
+                logger.warning(f"The missing series summaries were not filled in ({err}): the next start tries again")
+
+    def _fill_series_summaries(self) -> None:
+        """Once per library (the mark is in ``meta``; the schema is the same): what the bdnex that could not read the site's new series pages left
+        wrong (#593), put right from the stored pages, with no request. Only three things are touched: a series with no summary whose page has one;
+        an album read from its page that has none of its own, which takes the series' text as an import does; and an album where the series' text was
+        put before its own, which keeps its own. What you typed (``edits``) is never changed."""
+        from bdnex.importer.bedetheque.parser import SERIES_SUMMARY_MARKS, parse_series_page
+
+        empty = self.conn.execute("SELECT id, url FROM series WHERE source = 'bedetheque' AND url IS NOT NULL AND COALESCE(summary, '') = ''").fetchall()
+        if len(empty) >= 500:
+            print(f"bdnex: reading the summaries of {len(empty):,} series from their stored pages, once (this can take a minute)", file=sys.stderr)
+        texts = {}
+        for row in empty:  # read before anything is written: the slow part holds nobody up
+            page = self.cache_get("bedetheque", "series", row["url"])
+            page = page.decode("utf-8", "replace") if isinstance(page, bytes) else page or ""
+            if any(mark in page for mark in SERIES_SUMMARY_MARKS) and (text := parse_series_page(page)):
+                texts[row["id"]] = text
+        albums = 0
+        with self.change():
+            for series_id, text in texts.items():
+                self.conn.execute("UPDATE series SET summary = ? WHERE id = ? AND COALESCE(summary, '') = ''", (text, series_id))
+            rows = self.conn.execute(
+                """SELECT a.id, a.summary, s.summary AS series_summary, json_extract(a.extra, '$.description') AS own
+                   FROM albums a JOIN series s ON s.id = a.series_id
+                   WHERE a.source = 'bedetheque' AND s.source = 'bedetheque' AND COALESCE(s.summary, '') != ''
+                     AND json_extract(a.extra, '$.partial') IS NULL AND json_type(a.extra, '$.edits.summary') IS NULL
+                     AND json_extract(a.extra, '$.album_url') IS NOT NULL""").fetchall()  # (`album_url`: its page was read)
+            for row in rows:
+                if row["own"]:
+                    wanted = row["own"] if (row["summary"] or "").endswith(f"\n {row['own']}") else row["summary"]
+                else:
+                    wanted = row["summary"] or row["series_summary"]
+                if wanted != row["summary"]:
+                    albums += self.conn.execute("UPDATE albums SET summary = ? WHERE id = ?", (wanted, row["id"])).rowcount
+            self.set_meta(SUMMARIES_FILLED)
+        if texts or albums:
+            logger.info(f"Filled in the summary of {len(texts):,} series from the stored pages, and put right that of {albums:,} album(s)")
 
     def _fill_author_ids(self) -> None:
         """Part of the upgrade to the schema with ``people.bedetheque_id`` (once): every album page already stored says who its credits are (each name links to

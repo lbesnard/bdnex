@@ -27,8 +27,9 @@ One interface: the web page. The command line stays the core, and the page runs 
 - **API keys, on the Settings page.** Make a key for a script, a reading app or your reverse proxy, tick what it may do (reading apps, library, tasks, settings, what cannot be undone, keys; read or write) and when it ends, and revoke it alone.
   It is sent as `Authorization: Bearer`, or as the password of an app that asks for one. A proxy that already checks who you are (Authelia, Authentik) can add one to its requests, so the page
   opens with no second login (see the Docker guide). Your password and `api.token` work as before.
-- **Fixed: the summary of a series is read again** (#593, found by flowcool). Bédéthèque's new pages keep it in another place, so series had none, and Komga got none. `bdnex import --reparse` fills it in
-  from the stored pages, with no download, then `bdnex komga push` sends it. An album's own summary now stands alone: the series' text is no longer put before it, and is used only for an album that has none.
+- **Fixed: the summary of a series is read again** (#593, found by flowcool). Bédéthèque's new pages keep it in another place, so series had none, and Komga got none.
+  The first start repairs your library by itself, once, from the stored pages (no download): only the series with no summary, the albums with none, and the albums that had the series' text before their own;
+  what you typed is kept. Your files and Komga are not touched: `bdnex write` and `bdnex komga push` send it when you want. An album's own summary now stands alone: the series' text is no longer put before it, and is used only for an album that has none.
 - **An album's popup shows what a file's card shows.** The file's cover beside the album's, each with its caption, the heart, the read mark, **Read** (closing the reader comes back to the album),
   how the file was linked with its scores, and **Open the file's card**, where the match is confirmed or changed. An album with several files has them on each file. Both windows now draw these with the same code.
 - **Fixed: a file the watch imported no longer says "link: manual".** Its import score is written under the path it had in the import folder, and was lost once the file was put in the holding folder
