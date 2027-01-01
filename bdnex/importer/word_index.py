@@ -42,6 +42,8 @@ def read_text(text: str) -> tuple[list[str], Optional[int], Optional[str]]:
     when it is one word (``vol2``), since a name may have that very word."""
     query = re.sub(r"_+", " ", fold(_drop_groups(text)))
     said = preferred_volume_marker(query)
+    if said and re.match(r"\s*v\d+ +\d{1,3}\b", query) and not query[:said.start()].strip():
+        said = None  # `V2 5`: volume 5 of the series `V2`
     volume, spelling = None, None
     if said:
         volume = int(said.group(1) or said.group(2) or said.group(3))

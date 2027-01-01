@@ -193,3 +193,11 @@ def test_the_index_is_made_again_when_the_list_is_replaced(albums):
 
 def test_an_empty_text_lists_nothing(albums):
     assert albums.search("  ") == ([], len(CATALOGUE)) and albums.search("- . (") [0] == []
+
+
+def test_a_name_that_opens_with_v2_keeps_it_as_a_word():
+    from bdnex.importer.matching import query_from_filename
+
+    for name in ("V2 T05.cbz", "V2 Vol05.cbz"):
+        assert read_text(query_from_filename(name)) == (["v2", "5"], 5, None)
+    assert read_text(query_from_filename("Thor v2 T05.cbz"))[1] == 5 and read_text("v02")[1] == 2

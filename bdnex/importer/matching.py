@@ -135,10 +135,10 @@ def query_from_filename(path: str) -> str:
     text = _plain_name(path)
     text = re.sub(r"\b(\d{1,3})\s+(?:of|de|sur)\s+\d{1,3}\b", r"\1", text, flags=re.I)  # "3 of 6" -> 3
     # "T01" / "Tome 1" / "Vol. 3" / "v02" -> a number: the sitemap slugs keep only the number
-    # (but when `T05` says the volume, a `v2` is a word of the title)
+    # (but a name that opens with `V2` and says its volume after it is of the series `V2`)
     said = preferred_volume_marker(text)
-    title_v = said is not None and not re.match(r"v\d", said.group(0), re.I)
-    text = VOLUME_MARKER.sub(lambda m: m.group(0) if title_v and re.match(r"v\d", m.group(0), re.I) else m.group(1) or m.group(2) or m.group(3), text)
+    text = VOLUME_MARKER.sub(lambda m: m.group(0) if said.start() and re.match(r"\s*v\d", text[:m.end()], re.I) and not text[:m.start()].strip()
+                             else m.group(1) or m.group(2) or m.group(3), text)
     return re.sub(r"\s+", " ", text).strip()
 
 
