@@ -40,6 +40,9 @@ LINKS = (("auto matched", "a strong match with nothing against it"), ("medium ma
 COLOURS = (("green", "confirmed: you decided (kept, linked, or no album online)"), ("cyan", "auto matched, not confirmed yet"),
            ("orange", "medium match, not confirmed yet"), ("red", "doubtful, or no album, not confirmed: look here first"))
 REVIEWS = (("confirmed", "you decided"), ("not confirmed", "not yet"), ("no album online", "confirmed with no album: nothing exists online for it"))
+SERIES_STATUS = (("ongoing", "on the site: Série en cours"), ("finished", "on the site: Série finie"), ("suspended", "on the site: Série suspendue"), ("abandoned", "on the site: Série abandonnée"),
+                 ("not known", "the site does not say, or its page was not read"))
+STATUS_SQL = "COALESCE(series_status(json_extract(extra, '$.status')), 'not known')"  # (asked of each series once: its `extra` is long, and a series has many files)
 OTHERS = (("duplicates", "several files for one album"), ("versions", "a version or child of another album"), ("damaged", "the file is damaged"), ("download again", "damaged, and a repair would lose pages (a repair never drops one): get a new copy"),
           ("AI suggestion", "the AI linked no album, and has one to suggest: accept or dismiss it on the file's card"),
           ("to inherit", "an album of a series whose other albums share a collection, cycle or category you set by hand, and it has none"),
@@ -116,8 +119,8 @@ def imported_where(scoped: str) -> tuple[str, list]:
     return "(" + " OR ".join(parts) + ")", params
 
 
-DESCRIBED = {name: text for group in (LINKS, COLOURS, REVIEWS, OTHERS, FAVORITE, READ, ADDED, RATING, QUALITY) for name, text in group}
-NO_LETTERS = ("Colour", "Link", "Review", "Favorite", "Read", "Other", "Added", "Rating", "Quality", "Size")  # short groups: always a plain list, with what each value means
+DESCRIBED = {name: text for group in (LINKS, COLOURS, REVIEWS, OTHERS, SERIES_STATUS, FAVORITE, READ, ADDED, RATING, QUALITY) for name, text in group}
+NO_LETTERS = ("Colour", "Link", "Review", "Favorite", "Read", "Other", "Added", "Rating", "Quality", "Size", "Status")  # short groups: always a plain list, with what each value means
 LATEST_CHANGE = ("(CASE WHEN a.changed_at IS NULL THEN f.changed_at WHEN f.changed_at IS NULL THEN a.changed_at "
                  "WHEN a.changed_at > f.changed_at THEN a.changed_at ELSE f.changed_at END)")  # when the album or the file last changed (NULL: not since schema v23)
 OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM files WHERE album_id IS NOT NULL GROUP BY album_id HAVING COUNT(*) > 1))",
@@ -128,7 +131,7 @@ OTHER_SQL = {"duplicates": "(f.spare = 1 OR f.album_id IN (SELECT album_id FROM 
              "tags to write": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.written_at IS NULL OR {LATEST_CHANGE} > f.written_at))",
              "Komga to update": f"(f.album_id IS NOT NULL AND {LATEST_CHANGE} IS NOT NULL AND (f.komga_at IS NULL OR {LATEST_CHANGE} > f.komga_at))"}
 JOINS = "FROM files f LEFT JOIN albums a ON a.id = f.album_id LEFT JOIN series s ON s.id = a.series_id"
-GROUPS = ("Colour", "Link", "Review", "Favorite", "Read", "Other", "Added", "Rating", "Quality", "Size", "Kind", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
+GROUPS = ("Colour", "Link", "Review", "Favorite", "Read", "Other", "Added", "Rating", "Quality", "Size", "Kind", "Status", "Category", "Collection", "Genre", "Author", "Series", "Publisher", "Format", "Language")
 COLOUR_OF = {"auto matched": "cyan", "manual": "cyan", "AI matched": "cyan", "medium match": "orange", "doubtful": "red", "no album": "red"}  # for a file not confirmed
 
 
@@ -198,6 +201,8 @@ def _text_condition(group: str, value: str, strong: float = 90.0) -> tuple[str, 
     if group == "Review":
         return {"confirmed": CONFIRMED_SQL, "not confirmed": f"NOT {CONFIRMED_SQL}",
                 "no album online": f"({CONFIRMED_SQL} AND f.album_id IS NULL)"}[value], []
+    if group == "Status":
+        return f"a.series_id IN (SELECT id FROM series WHERE {STATUS_SQL} = ?)", [value]
     if group == "Other":
         return OTHER_SQL[value], []
     if group == "Favorite":
@@ -266,6 +271,8 @@ def facets(library, strong: float = 90.0, scope: Optional[str] = None) -> dict[s
         found["Size"].append((name, execute(f"SELECT COUNT(*) {JOINS} WHERE {where} AND {condition}", *limits).fetchone()[0]))
     rows = lambda sql: [(r[0], r[1]) for r in execute(sql) if r[0] is not None]  # noqa: E731
     found["Kind"] = rows(f"SELECT a.kind, COUNT(*) {JOINS} WHERE a.id IS NOT NULL AND {where} GROUP BY a.kind ORDER BY 2 DESC")
+    status = dict(execute(f"SELECT {STATUS_SQL}, SUM(n) FROM (SELECT a.series_id, COUNT(*) AS n {JOINS} WHERE {where} GROUP BY 1) JOIN series ON id = series_id GROUP BY 1").fetchall())
+    found["Status"] = [(name, status.get(name, 0)) for name, _ in SERIES_STATUS]
     found["Category"] = rows(f"SELECT COALESCE(a.category, '{NONE}'), COUNT(*) {JOINS} WHERE a.id IS NOT NULL AND {where} GROUP BY 1 ORDER BY 2 DESC")
     found["Collection"] = rows(f"SELECT a.collection, COUNT(*) {JOINS} WHERE a.collection IS NOT NULL AND a.collection != '' AND {where} GROUP BY 1 ORDER BY 1 COLLATE NOCASE")
     found["Genre"] = rows("SELECT g.name, COUNT(DISTINCT f.id) FROM files f JOIN album_genres ag ON ag.album_id = f.album_id "

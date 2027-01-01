@@ -209,6 +209,9 @@ const label = a => {
 };
 const size = n => n == null ? "" : n > 1073741824 ? (n / 1073741824).toFixed(1) + " GiB" : n > 1048576 ? (n / 1048576).toFixed(1) + " MiB" : Math.ceil(n / 1024) + " KiB";
 const canChange = () => !!(app.overview && app.overview.allow_changes);
+// with an API key (a reverse proxy can send one) the page may do only what the key's boxes say: `canChange` is the library's, these are the others
+const hasRight = right => !!(app.overview && (app.overview.rights || []).includes(right)), mayDo = right => hasRight(right) && (app.overview.changes_on || right.endsWith(":read"));
+const canManage = () => mayDo("settings:write"), canDelete = () => mayDo("delete:write");
 // `text in backticks` becomes code
 const rich = text => String(text ?? "").split("`").map((part, i) => i % 2 ? el("code", {}, part) : part);
 const header = (title, lead) => [el("h1", {}, title), lead ? el("p", { class: "lead" }, rich(lead)) : null];
@@ -727,13 +730,13 @@ const VIEWS = {
       if (j.command === "review-ai") extras.unshift(el("p", { class: "hint" }, "Only the files you have not confirmed: no album, red or orange. The preview counts them and says about what it costs, and sends nothing. To choose more, or for its settings: the ",
         el("a", { href: "#/ai" }, "AI page"), "."), aiDry);
       const preview = j.preview ? el("button", { onclick: () => run(j.command, { ...opts(), preview: true }) }, j.writes ? "Preview" : "Run") : null;
-      const real = j.writes ? el("button", { class: "danger", disabled: !available.allow_changes,
+      const real = j.writes ? el("button", { class: "danger", disabled: !available.allow_changes || (j.forever && !available.allow_forever),
         onclick: async () => (await askYes(scary ? `“${j.label}” cannot be taken back. Go on?` : `Run “${j.label}”${onFiles ? " on " + scopeText() : ""} for real? It changes your files or your library.`, "Run for real", true)) && run(j.command, { ...opts(), preview: false }) }, "Run for real") : null;
       if (onFiles) watchers.push(() => {
         scope.replaceChildren("On ", el("b", {}, scopeText()));
         const none = pick.ids !== null && pick.ids.size === 0;
         if (preview) preview.disabled = none;
-        if (real) real.disabled = none || !available.allow_changes;
+        if (real) real.disabled = none || !available.allow_changes || (j.forever && !available.allow_forever);
       });
       // closed until it is chosen: twenty open forms hid what the page is for
       return el("details", { class: "panel job" }, el("summary", {}, el("b", {}, j.label)), scope, ...extras.flat().filter(Boolean).map(x => el("div", { class: "row" }, x)),
@@ -768,7 +771,7 @@ const VIEWS = {
     const figure = (value, text) => el("div", { class: "tile" }, el("b", {}, value), el("span", {}, text));
     // Emptying deletes the files for good: after a question that says how many and how much, as a task (it waits for the others), followed here
     const ticked = new Set(), boxes = [], deleteBar = el("div", { class: "row" });
-    const drawBar = () => deleteBar.replaceChildren(el("button", { class: "danger", type: "button", disabled: !ticked.size || !canChange(), onclick: async () => {
+    const drawBar = () => deleteBar.replaceChildren(el("button", { class: "danger", type: "button", disabled: !ticked.size || !canDelete(), onclick: async () => {
         const total = data.items.filter(t => ticked.has(t.id)).reduce((a, t) => a + (t.size || 0), 0);
         if (!(await askYes(`Delete the ${ticked.size} ticked file(s) (${size(total)}) for good? This cannot be undone.`, "Delete for good", true))) return;
         try {
@@ -858,10 +861,10 @@ const VIEWS = {
       el("div", { class: "tiles" }, figure(data.count, data.count === 1 ? "file in the trash" : "files in the trash"),
         figure(data.size ? size(data.size) : "0", "taken by the trash"), figure(data.free == null ? "?" : size(data.free), "free on its disk")),
       app.overview && app.overview.trash_warning ? el("div", { class: "panel disk-low-note", role: "alert" }, "\u25B2 " + trashWarning(app.overview.trash_warning)) : null,
-      canChange() && data.items.length ? el("div", { class: "row" }, el("button", { class: "danger", type: "button", onclick: () => empty(0) }, "Empty the trash…"),
+      canDelete() && data.items.length ? el("div", { class: "row" }, el("button", { class: "danger", type: "button", onclick: () => empty(0) }, "Empty the trash…"),
         el("span", { class: "hint" }, "or only what was trashed more than"), days, el("span", { class: "hint" }, "days ago"),
         el("button", { type: "button", onclick: () => empty(Math.max(1, Number(days.value) || 30)) }, "Delete those…")) : null,
-      canChange() && data.items.length ? deleteBar : null, out,
+      canDelete() && data.items.length ? deleteBar : null, out,
       gone ? el("div", { class: "panel warn" }, `${gone} record(s) point at a file that is not in the trash folder: it was trashed while another collection folder was set, or deleted by hand. Nothing here is lost or changed for those: the record is the only thing left. `, el("code", {}, "bdnex check --fix"), " removes such records.") : null,
       data.items.length ? searchForm : null, tableBox);
     if (searchInput.value && data.items.length) await search(); else drawTable();
@@ -871,8 +874,10 @@ const VIEWS = {
     const mine = ++drawToken;
     const data = await api("/api/settings");
     if (mine !== drawToken) return;
-    const edit = canChange(), sections = data.sections.map((section, n) => optionSection(section, n === 0, null, data.ai));
-    render(...header("Settings", edit ? `Your configuration file (${data.path}). A change is checked as a whole before it is written; secrets and folders are edited in the file.` : "Shown from your configuration file. Changes need `api.allow_changes`."), ...sections);
+    const edit = canManage(), sections = data.sections.map((section, n) => optionSection(section, n === 0, null, data.ai));
+    const keys = hasRight("keys:write") ? await keysPanel() : null;
+    if (mine !== drawToken) return;
+    render(...header("Settings", edit ? `Your configuration file (${data.path}). A change is checked as a whole before it is written; secrets and folders are edited in the file.` : app.overview && app.overview.changes_on ? "Shown from your configuration file. This API key may not change it." : "Shown from your configuration file. Changes need `api.allow_changes`."), keys, ...sections);
   } },
 };
 
@@ -882,7 +887,7 @@ function optionSection(section, open, saved, about) {
   const plain = section.name === "ai" ? AI_WORDS : {};  // the options that are told in plain words: their name, their help, the names of their choices
   const title = o => plain[o.key] ? el("b", { title: o.key }, plain[o.key].name) : el("code", {}, o.key);
   const help = o => plain[o.key] ? plain[o.key].help : o.help;
-  const edit = canChange(), actions = section.name === "ai" && about ? Object.fromEntries(about.actions.map(a => [a.key, a])) : {};
+  const edit = canManage(), actions = section.name === "ai" && about ? Object.fromEntries(about.actions.map(a => [a.key, a])) : {};
   // one control per option; `value()` is what it holds now, in the type the server wants
   const control = o => {
     let input, value;
@@ -998,7 +1003,7 @@ async function drawAi() {
   };
 
   // ---- the new files: a switch, saved at once
-  const auto = !!on("ai.after_import"), flip = el("input", { type: "checkbox", role: "switch", disabled: !canChange() || (!ready && !auto) }); flip.checked = auto;
+  const auto = !!on("ai.after_import"), flip = el("input", { type: "checkbox", role: "switch", disabled: !canManage() || (!ready && !auto) }); flip.checked = auto;
   flip.addEventListener("change", async () => {
     const wanted = flip.checked;
     flip.checked = auto;  // (until it is saved)
@@ -2148,7 +2153,7 @@ function drawAdmin() {
   // the way back to a copy: always there, grey while there is no copy (or the server is read-only)
   const pick = el("select", { class: "admin-restore-pick", "aria-label": "the copy to restore", disabled: true, onchange: e => { restoreChoice = e.target.value; } }, el("option", { value: "" }, "No copy yet"));
   const go = el("button", { type: "button", class: "admin-restore", disabled: true,
-    title: canChange() ? "Put the library back as the chosen copy has it. The library as it is now is copied first" : "Read-only server: `api.allow_changes` lets you do this",
+    title: canDelete() ? "Put the library back as the chosen copy has it. The library as it is now is copied first" : "Read-only server: `api.allow_changes` lets you do this",
     onclick: () => restoreBackup(pick.value, pick.options[pick.selectedIndex].textContent) }, "\u2B06 Restore this copy\u2026");
   adminRestore = { pick, go };
   const database = el("details", { class: "admin-sub", ...(databaseOpen ? { open: "" } : {}) }, el("summary", {}, "\u26C1 Database"),
@@ -2177,7 +2182,7 @@ function loadCopies() {
     if (!restore || !last) return;
     restore.pick.replaceChildren(...b.copies.map(c => el("option", { value: c.name }, `${when(c.at)} (${size(c.size)})`)));
     if (b.copies.some(c => c.name === restoreChoice)) restore.pick.value = restoreChoice;  // else the newest
-    restore.pick.disabled = restore.go.disabled = !canChange();
+    restore.pick.disabled = restore.go.disabled = !canDelete();
   }).catch(() => line.replaceChildren("The copies could not be listed"));
 }
 async function backupNow() {
@@ -2197,7 +2202,7 @@ async function backupNow() {
   }
 }
 async function restoreBackup(name, label) {
-  if (!name || !canChange()) return;
+  if (!name || !canDelete()) return;
   const menu = $("#admin-menu"); if (menu) menu.open = false;
   if (!(await askYes(`Put the library back as it was in the copy of ${label}?\n\nWhat changed in the library since then (matches, confirmations, edits) is no longer in it. Your comic files are not touched. The library as it is now is copied first, so you can come back.`, "Restore", true))) return;
   let job;

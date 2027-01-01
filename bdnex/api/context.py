@@ -59,6 +59,7 @@ class Context:
 
     def __post_init__(self) -> None:
         sessions_file = Path(str(self.settings.library_path) + ".sessions.json") if self.password else None  # beside the library (a volume in Docker): a restart keeps the logins
+        self.keys = auth.Keys(Path(str(self.settings.library_path) + ".api-keys.json"))
         self.throttle = auth.Throttle()
         self.sessions = auth.Sessions(self.settings.api.session_hours, path=sessions_file)
         loopback_server = self.settings.api.host in ("127.0.0.1", "localhost", "::1")
@@ -93,11 +94,14 @@ class Context:
         box would come up over the page's login form); other clients (curl) do."""
         headers = {"X-Bdnex-Login": "password" if self.password else "token"}
         if not request.headers.get("x-bdnex-page"):
-            headers["WWW-Authenticate"] = 'Basic realm="bdnex", charset="UTF-8"' if self.password else "Bearer"
+            basic = self.password or (self.keys and request.url.path.startswith("/opds"))  # (a reading app sends its API key as a password, once it is asked for one)
+            headers["WWW-Authenticate"] = 'Basic realm="bdnex", charset="UTF-8"' if basic else "Bearer"
         return HTTPException(401, "a login is required" if self.password else "a valid `Authorization: Bearer <token>` header is required",
                              headers=headers)
 
     def allowed(self, request: Request) -> None:
+        """Lets the request in, or raises. Notes on the request what it may do (`state.rights`) and, for the history, who it is (`state.who`)."""
+        request.state.rights, request.state.who = frozenset(auth.RIGHTS), self.username if self.password else "token" if self.token else "local"
         if not self.token and not self.password:
             return
         who = self.client(request)
@@ -108,19 +112,39 @@ class Context:
         scheme = scheme.lower()
         if self.token and scheme == "bearer" and auth.same(value, self.token):
             return
-        if self.password and scheme == "basic":
-            name, secret = auth.basic_credentials(value)
-            if auth.login_ok(name, secret, self.username, self.password):
-                return
+        name, secret = auth.basic_credentials(value) if scheme == "basic" else ("", value)
+        if self.password and scheme == "basic" and auth.login_ok(name, secret, self.username, self.password):
+            return
+        key = self.keys.find(secret)  # before the cookie: what a key may not do, it may not do from a browser that is logged in either
+        if key is not None:
+            request.state.rights, request.state.who = frozenset(key["rights"]), f"key {key['name']}"
+            if not auth.may_read(request.state.rights, request.scope["route"].path):
+                self.needs(request, f"{auth.area_of(request.scope['route'].path)}:read")
+            return
         if self.password and self.sessions.valid(request.cookies.get(auth.COOKIE)):
             return
-        if scheme in ("basic", "bearer"):  # a login was offered and is wrong
+        # a login was offered and is wrong. A revoked or ended key is not a guess (nobody guesses one): the script that still sends it must not lock out
+        # the people who share its address
+        if scheme in ("basic", "bearer") and not auth.KEY_SHAPE.fullmatch(secret):
             self.throttle.failed(who)
         raise self.refuse(request, bool(scheme))
 
-    def can_change(self, request: Request) -> None:
-        """A change needs: changes enabled, the token (if any), our own header, and no foreign origin."""
+    def may(self, request: Request, right: str) -> bool:
+        """For what the page shows: would :meth:`can_change` let who asks do it?"""
+        return self.allow_changes and right in request.state.rights
+
+    def needs(self, request: Request, right: str) -> None:
+        """403 for an API key that has not this right."""
+        if right not in request.state.rights:
+            raise HTTPException(403, f"this API key may not do this: it needs `{right}`, or a login")
+
+    def can_change(self, request: Request, forever: bool = False) -> None:
+        """A change needs: changes enabled, the login or a key that may write in the area of this route (if any login is set), our own header, and no foreign
+        origin. ``forever``: it cannot be taken back (from the trash or by Undo), so a key needs that right as well."""
         self.allowed(request)
+        self.needs(request, f"{auth.area_of(request.scope['route'].path)}:write")
+        if forever:
+            self.needs(request, "delete:write")
         request.state.change = True  # `protect` records it in the history once it went through
         if not self.allow_changes:
             raise HTTPException(403, "changes are disabled: set `api.allow_changes: true` in the configuration "
@@ -143,12 +167,12 @@ class Context:
         finally:
             lib.close()
 
-    def run_or_queue(self, request: Request, label: str, work, key: str = ""):
+    def run_or_queue(self, request: Request, label: str, work, key: str = "", forever: bool = False):
         """Do a change now, or, while a task runs, queue it behind the running one (as linking, confirming and the duplicates do): it is done when its turn
         comes, in order, and the page follows the job. ``work()`` returns ``(answer, detail)``; a refusal that comes only at its turn fails the job and says why
         there. ``key``: the same change asked again while it waits queues nothing more (answers ``already``). Every change of the library that a task could
         be working on goes through here: a bare refusal ("a task is running") is for what cannot wait (see ``test_queue_is_not_forgotten``)."""
-        self.can_change(request)
+        self.can_change(request, forever)
         if self.jobs.busy() or self.jobs.queued():
             held = self.jobs.get(self.waiting[key]) if key and key in self.waiting else None
             if held is not None and held.status in ("queued", "running"):

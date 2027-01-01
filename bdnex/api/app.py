@@ -22,19 +22,20 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from bdnex.api import ai_api, albums_api, bdgest_api, browse_api, dupes_api, edition_api, files_api, imports_api, jobs_api, komga_api, link_api, suggest_api, opds_api, paths_api, people_api, review_api, series_api, session_api, settings_api, status_api, wish_api
+from bdnex.api import ai_api, albums_api, bdgest_api, browse_api, dupes_api, edition_api, files_api, imports_api, jobs_api, keys_api, komga_api, link_api, suggest_api, opds_api, paths_api, people_api, review_api, series_api, session_api, settings_api, status_api, wish_api
 from bdnex.api.backup_keeper import BackupKeeper
 from bdnex.api.context import MAX_BODY, STATIC, Context, bare_name
 from bdnex.api.history import History
 from bdnex.api.jobs import JobManager
 from bdnex.api.plan_keeper import PlanKeeper
+from bdnex.api.repairs import queue_repairs
 from bdnex.api.watch import Watcher, ai_after_import
 from bdnex.config import Settings
 from bdnex.formatting import mebibytes, process_bytes, process_memory
 
 GROWTH_LOGGED = 20 << 20  # bytes: a request after which the server holds this much more than at the last one is logged even if it is a picture
 SLOW_REQUEST = 3.0  # seconds: a request slower than this is logged as a warning
-ROUTES = (session_api, status_api, settings_api, ai_api, albums_api, files_api, edition_api, series_api, people_api, komga_api, paths_api, link_api, imports_api, wish_api, bdgest_api, review_api, browse_api, dupes_api, opds_api, jobs_api, suggest_api)
+ROUTES = (session_api, status_api, settings_api, keys_api, ai_api, albums_api, files_api, edition_api, series_api, people_api, komga_api, paths_api, link_api, imports_api, wish_api, bdgest_api, review_api, browse_api, dupes_api, opds_api, jobs_api, suggest_api)
 
 
 def create_app(settings: Settings, token: Optional[str] = None, allow_changes: Optional[bool] = None,
@@ -65,6 +66,8 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
     app.router.on_startup.append(lambda: komga_api.warm(settings))  # the list of Komga's books is read before the first click (not for a test client)
     app.router.on_startup.append(lambda: link_api.warm(settings))  # the album list is built in the background: the first "Match with an album…" is as quick as the next (not for a test client)
     app.router.on_startup.append(lambda: suggest_api.warm(settings))  # the names of the search box's drop-down are read in the background (not for a test client)
+    if allow_changes:
+        app.router.on_startup.append(lambda: queue_repairs(settings, jobs))  # before the watch: an import waits for it (not for a test client)
     app.router.on_startup.append(watcher.start)  # looks at the import sources when `watch.enabled` (not for a test client)
     app.router.on_shutdown.append(watcher.stop)
     keeper = BackupKeeper(settings)
@@ -114,8 +117,7 @@ def create_app(settings: Settings, token: Optional[str] = None, allow_changes: O
         if took >= SLOW_REQUEST:  # what `docker logs` shows when the page "does not answer": which request, how long
             logging.getLogger("bdnex.api").warning("slow request: %s %s took %.1f s (status %s, server memory %s)", request.method, request.url.path, took, response.status_code, process_memory() or "?")
         if getattr(request.state, "change", False) and response.status_code < 400:
-            who = (username if password else "token" if token else "local") + "@" + ctx.client(request)
-            history.record(who, request.method, request.url.path, response.status_code, getattr(request.state, "detail", None))
+            history.record(f"{request.state.who}@{ctx.client(request)}", request.method, request.url.path, response.status_code, getattr(request.state, "detail", None))
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         if not request.url.path.startswith(("/docs", "/redoc", "/openapi.json")):  # the API docs page uses a CDN

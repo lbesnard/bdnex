@@ -192,6 +192,15 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 .opt { display: flex; flex-direction: column; gap: 3px; padding: 9px 0; border-top: 1px solid var(--line); } .optname { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .opt input[type=text], .opt input[type=password], .opt textarea, .opt input[type=number], .opt select { max-width: 420px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--text); font: inherit; flex: none; }
 
+/* the API keys (keys.js) */
+.key-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); } .key-what { min-width: 0; overflow-wrap: anywhere; } .key-what small { display: block; margin-top: 2px; }
+.key-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; } .key-opds { overflow-wrap: anywhere; }
+.key-form { border-top: 1px solid var(--line); padding-top: 12px; } .key-form h3 { margin: 0 0 8px; } .key-fields { display: flex; flex-wrap: wrap; gap: 12px; } .key-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 200px; max-width: 340px; } .key-presets { margin: 12px 0 4px; }
+.key-area { display: grid; grid-template-columns: 1fr 84px 84px; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); } .key-areas { margin-bottom: 12px; }
+@media (max-width: 640px) { .key-area { grid-template-columns: 84px 1fr; } .key-area .key-what { grid-column: 1 / -1; } .key-none { display: none; } }
+.key-field input, .key-field select { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--text); font: inherit; }
+.key-made { border: 1px solid var(--ok); border-radius: 9px; padding: 10px 12px; margin: 8px 0; } .key-made p { margin: 0 0 8px; } .key-value { overflow-wrap: anywhere; user-select: all; }
+
 /* the library browser (library.js) */
 .lib { display: grid; grid-template-columns: minmax(250px, 320px) 1fr; gap: 14px; align-items: start; }
 @media (max-width: 900px) { .lib { grid-template-columns: 1fr; } }

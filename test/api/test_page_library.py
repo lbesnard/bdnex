@@ -330,7 +330,7 @@ def test_on_a_phone_a_typed_size_counts_without_apply_and_comes_back_from_the_ad
     page.click(".lib-panel-btn")
     type_sizes(page, "", "50", "max.blur(); document.querySelector('.lib-side-foot button').click();")
     page.wait(f"{SIZE_CHIPS}.join() === 'Size: under 50 MB ×'")
-    page.run("window.__before = true; location.reload();")  # (the page before the reload shows the same rows and chip: it must not answer the wait)
-    page.wait(f"!window.__before && {ROWS}.length && {SIZE_CHIPS}.join() === 'Size: under 50 MB ×' && {SIZE}")
+    page.reload()
+    page.wait(f"{ROWS}.length && {SIZE_CHIPS}.join() === 'Size: under 50 MB ×' && {SIZE}")
     assert page.run(f"return [{SIZE}.open, ...[...{SIZE}.querySelectorAll('.lib-size input')].map(b => b.value)];") == [True, "", "50"]
     assert page.errors == []

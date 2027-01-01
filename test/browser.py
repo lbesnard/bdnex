@@ -133,6 +133,22 @@ class Page:
     def open(self, url: str) -> None:
         self._send("Page.navigate", url=url)
 
+    def reload(self, seconds: float = 10) -> None:
+        """Loads the page again and waits for the new one. (``location.reload()`` in a script returns before the page goes: the next script then
+        runs in the old page, or fails with "Inspected target navigated or closed" when the page goes under it.)"""
+        self.run("window.beforeReload = true;")
+        self._send("Page.reload")
+        deadline = time.monotonic() + seconds * PATIENCE
+        while True:
+            try:
+                if self.run("return !window.beforeReload && document.readyState === 'complete';"):
+                    return
+            except AssertionError as err:
+                if "navigated" not in str(err) and "context" not in str(err):
+                    raise
+            assert time.monotonic() < deadline, "the page did not load again"
+            time.sleep(0.05)
+
     def run(self, script: str):
         """``script`` is the body of an async function: what it returns."""
         got = self._send("Runtime.evaluate", expression=f"(async () => {{ {script} }})()", awaitPromise=True, returnByValue=True)

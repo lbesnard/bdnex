@@ -19,7 +19,7 @@ What each view does is in [The web page](webapp.md).
 ## Tasks, and what "allow changes" means
 
 Everything that changes your library or your files is a **task**: `check --fix`, download the album list (`init`), record
-files as they are, `park` (put files in the holding folder), `clear-sources` (move the originals of what was copied to the trash), **import** (match and read the pages of new files), `reparse`, write tags, move into the collection,
+files as they are, `park` (put files in the holding folder), `clear-sources` (move the originals of what was copied to the trash), **import** (match and read the pages of new files), `reparse`, `series-summaries` (the server starts it by itself, once: the series summaries an older bdnex could not read), write tags, move into the collection,
 `convert` PDFs, repair, undo a move, `relink` (the task of `bdnex relocate --find`: files moved by hand), `relocate`, `update` (read again the files that changed on the disk; `all`: every file, to check that the archives are whole; `check_formats`: `cbz` and / or `cbr` only; `not_read_for`: `30m`, `10h` or `2d`, skip what was read lately, to go on with a stopped run), `editions` (choose the edition of each file by its cover: `check --editions`), `editions-recheck` (the same, and change an edition already chosen when another's cover is clearly closer: `check --editions --recheck`), empty the trash (and restore a file from the Trash page), `wish-fetch` (read the pages of the wished albums) and `wish-covers` (their covers: a queue of its own), `review-ai` (let the AI look at the matches), `komga-show` / `komga-push` (compare with and send to [Komga](komga.md)), and `reset`. A task is
 one of these commands run in the background, with the same code as the terminal. Each has a **Preview** (changes
 nothing: `-n`) and **Run for real**. Only one task runs at a time; the next ones wait in a queue (status `queued`) and start by themselves, in the order they were asked. You can watch the output, and cancel a running or a queued task.
@@ -77,7 +77,7 @@ paths. With a **password** (`api.password`, or `BDNEX_PASSWORD` in the environme
 page shows a **login form** (and a *Log out* line in the menu at the top right), which works on a phone and with a password manager. A successful login
 sets a session cookie (HttpOnly, SameSite=Strict, Secure over HTTPS) that lasts `api.session_hours` (a week by default) when you tick **Remember me** on the login form (without it, the cookie goes when the browser closes and the session ends after 12 hours; a script that posts `/api/login` without `remember` gets the long one) and
 ends at once when you log out; a restart of the server (or of the Docker container) does not: the sessions are kept, as hashes, in `<library>.sessions.json` beside the library (a volume in Docker; delete the file to log everybody out). Scripts send the same login as HTTP Basic
-(`curl -u name:password`), or the **token** (`Authorization: Bearer ...`); any of them is accepted when several are set.
+(`curl -u name:password`), the **token** (`Authorization: Bearer ...`), or an [API key](#api-keys); any of them is accepted when several are set.
 Five wrong guesses from one place lock it out for five minutes (`429`, with `Retry-After`). Behind a reverse proxy set
 `api.behind_proxy: true` so that the place is the client the proxy forwards: the **last** `X-Forwarded-For` address, the one
 your proxy appended (the first ones are whatever the client chose to send); otherwise every visitor looks like the proxy and
@@ -92,6 +92,38 @@ policy (the page loads nothing from elsewhere), and a request body over 1 MB is 
 `/healthz` needs no login and shows nothing of the library, for a container's health check. There is no encryption
 (HTTP Basic sends the password as it is): put a reverse proxy with HTTPS in front of it if it leaves your home network.
 To run it in a container, see [Docker](docker.md).
+
+## API keys
+
+A script, a reading app or a reverse proxy does not need your password: give it a key of its own, made on the **Settings** page (*API keys*), with a name,
+the boxes of what it may do and, if you like, an end (30 days, 90 days, a year). The key is shown **once**, when it is made. **Revoke** stops one key at once
+and leaves the others alone. *Reading app*, *Read only* and *Everything* tick the boxes for you.
+
+| area | read | write |
+| --- | --- | --- |
+| **Reading apps (OPDS)** | `opds:read`: the catalogue at `/opds`, its covers, pages and downloads, and nothing else | |
+| **Library** | `library:read`: albums, files, series, people, wishlist, duplicates, review, trash, history | `library:write`: edit, link, confirm, move files to the trash, undo |
+| **Tasks and imports** | `tasks:read`: the tasks and their output, previews, the import folders, the backups there are | `tasks:write`: run them (import, write, move, convert, back up...) |
+| **Settings** | `settings:read`: the options and path templates (never a password or a key) | `settings:write`: change them |
+| **What cannot be undone** | | `delete:write`, beside the write box of the library or the tasks: delete from the trash for good, erase converted originals, restore or reset the library |
+| **API keys** | | `keys:write`: see, make and revoke keys; it makes none that may do more than itself |
+
+Writing brings reading of the same area. The web page needs *Library: read* at least; with fewer boxes, what the key may not see says so. A task run with
+`tasks:write` may change the library (an import does), whatever the library's boxes say.
+
+It is sent as `Authorization: Bearer bdnex_...`, or as the password of an app that only knows a user name and a password (any user name):
+
+```
+curl -H "Authorization: Bearer bdnex_..." http://192.168.1.20:8765/api/stats
+```
+
+- A key never opens more than the server does: without `api.allow_changes`, no key writes. A change still needs the `X-Requested-With: bdnex` header.
+- Keys come beside a login, not instead of one: the server still needs `api.password` or `api.token` to be reached from the network, and with neither it lets
+  everybody in, so it makes no key.
+- The history (`/api/history`) names the key that made a change.
+- Only a hash of each key is kept, in `<library>.api-keys.json` beside the library (a copy of that file opens nothing). Deleting the file and restarting the
+  server revokes them all.
+- To let a proxy that already checks who you are open the page with no second login, see [Docker](docker.md#one-login-only-authelia-authentik).
 
 ## Endpoints
 
@@ -155,7 +187,7 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | `/api/browse/tree` (to check) | each folder also has `check` (why it is to check by hand: more than one series name, more than one destination folder, series and one-shots mixed; else empty), `fine`, `below_check`, and for a folder to check `series` and `dests`; the root has `to_check` (folders not marked fine) and `checking` (true while the destinations are worked out in the background, about two seconds on a big library: ask again). `/api/overview` has `to_check` too (`null` until it is known) |
 | `POST /api/version-labels`, `POST /api/version-labels/forget` | **change:** `{"name": "Autres couleurs"}` remembers a name for *another version of this album* (kept in the library's `meta`; offered next time in the forms and on the Duplicates page; `added` is false when it was known) / stops offering a remembered one (the names of `duplicates.version_labels` are changed in the settings). `version_labels` (all the names) and `version_labels_remembered` come with `/api/browse/bulk/form` and `/api/dupes` |
 | `POST /api/browse/folder-fine` | **change:** `{"folder": "Series/Fell", "fine": true}` says a marked folder is fine as it is (stored in the library's `meta`); `false` looks at it again |
-| `/api/browse/facets?group=&q=` | the filters of the library browser: groups (Colour, Link, Review, Other, Added, Quality, Size, Kind, Category, Collection, Genre, Author, Series, Publisher, Format, Language) with the number of files for each value; a long group lists its biggest values, `group` and `q` narrow one |
+| `/api/browse/facets?group=&q=` | the filters of the library browser: groups (Colour, Link, Review, Other, Added, Quality, Size, Kind, Status, Category, Collection, Genre, Author, Series, Publisher, Format, Language) with the number of files for each value; a long group lists its biggest values, `group` and `q` narrow one |
 | `/api/browse/files?folder=&facet=&sort=&desc=&limit=&offset=` | the files of a selection (`sort=` one of `file album link score review colour rating`, `desc=true` the other way, files with no value last): `folder` (a stored folder, repeat it) and `facet=Group:value` (repeat it; a size is any range in MB: `Size:under 25 MB`, `Size:30 to 80 MB`, `Size:500 MB and more`). Folders are alternatives, the values of one group are alternatives, groups go together. Each file has its album, `link`, `score`, the `level` colour (`green` `cyan` `orange` `red`), what you decided (`review`) and where a move would put it (`dest`) |
 | `/api/browse/find?q=&limit=` | find files by a few letters, as fzf does (`gun t3`): the best matches with their folder, album and colour, and `folders` (every folder that holds a match, for the tree) |
 | `/api/browse/file/{id}` | what one file says (its tags, its pages) next to what its album says: the details of the Library view's card; `same_album` is what the file is linked to: its album, every file of that album (this one marked `current`, the main file first, each with `file_id` and `folder` to open it), what the album is a version of (`version_of`) and its own `versions`, each with its files |
@@ -199,6 +231,9 @@ JSON. The reading endpoints are `GET`; the ones that change something are marked
 | `GET /api/files/{file_id}/suggestion/cover`, `POST /api/files/{file_id}/suggestion/dismiss` | the cover of the album the AI suggests for a file it linked to nothing (`suggestion` in `GET /api/browse/file/{file_id}`), fetched once and kept; and **change:** forget the suggestion. To accept it, link the file with `POST /api/browse/link/apply` |
 | `GET /api/ai/export` | what the AI decided on each file and what you made of it since, as one file to download ([to improve its search](checking-matches.md#let-an-ai-do-the-first-look)): names of files and of albums, no path, no picture, no key |
 | `GET /api/backups` | the copies of the library file kept in `backups/` (`name`, `size`, `at`; newest first), the folder, `enabled`, `every_hours`, `keep_days` and `error` (the last try's, if it failed). The page's menu at the top right shows the last one; its *Back up the library now* is the `backup` task (`POST /api/jobs` with `{"command": "backup", "preview": false}`: it writes a file, so it needs `api.allow_changes` like the other tasks). *Restore this copy* is the `restore` task (`{"command": "restore", "backup": "<name>", "preview": false}`): the library as it is now is copied first, and it runs alone, after every other task |
+| `GET /api/keys` | the [API keys](#api-keys): `items` (`id`, `name`, `rights`, `hint` the last 4 characters, `created`, `expires`, `used`, `expired`), never a key itself, and `areas`, the rights there are. Needs a login or `keys:write` |
+| `POST /api/keys` | **change:** `{"name": "tablet", "rights": ["opds:read"], "days": 90}` (no `days`: no end) makes a key; `key` in the answer is the only time it is shown. 409 when the server has no login |
+| `DELETE /api/keys/{id}` | **change:** revoke a key, at once |
 | `GET /api/settings`, `POST /api/settings` | every option with its kind, default and help (no token, password or fetcher address; `ai.api_key` can be set, and only `"set": true` is ever answered); **change (a preview is not):** `{"changes": {"write.pdf": "tag"}, "preview": true}`. The whole file is validated before it is written, the previous one is kept as `.bak`, comments stay, and the running server follows at once (except `api.*`: restart) |
 | `GET /api/files/{id}/editions` | the editions of the file's album (the original and its reprints), each with its facts and cover, the cover's score against the file's first page, the edition the cover clearly looks like (`suggestion`), the one chosen, and how many covers are not downloaded (`missing`) |
 | `GET /api/albums/{id}/editions/{edition}/cover?width=` | the cover of one edition, once downloaded (404 before); `width` as for the album's cover |
@@ -244,6 +279,38 @@ for series in requests.get(f"{api}/series", params={"missing": "true"}, headers=
     print(series["name"], f"{series['owned']}/{series['known']}")
     for album in series["missing"]:
         print("   ", album["title"], album["url"])
+```
+
+A script with an [API key](#api-keys), given in the environment (`BDNEX_KEY=bdnex_... python example.py`). Reading needs the box *Library: Read*; the heart needs
+*Library: Write*, and `api.allow_changes` on the server:
+
+```python
+import os
+import requests
+
+URL = "http://192.168.1.20:8765"  # the address you open bdnex at
+
+bdnex = requests.Session()
+bdnex.headers["Authorization"] = f"Bearer {os.environ['BDNEX_KEY']}"
+bdnex.headers["X-Requested-With"] = "bdnex"  # needed for every change
+
+
+def call(method, path, **options):
+    answer = bdnex.request(method, URL + path, timeout=30, **options)
+    if not answer.ok:
+        raise SystemExit(f"{answer.status_code}: {answer.text}")  # says which box is missing
+    return answer.json()
+
+
+# Read (box "Library: Read"): the first 5 files of a search
+found = call("GET", "/api/files", params={"q": "series:nains", "limit": 5})
+print(found["count"], "files found")
+for file in found["items"]:
+    print(file["file_id"], file["path"])
+
+# Write (box "Library: Write"): put the heart on the first one (Undo takes it back)
+if found["items"]:
+    print(call("POST", f"/api/files/{found['items'][0]['file_id']}/favorite", json={"favorite": True}))
 ```
 
 To send the metadata to a Komga server, use [`bdnex komga push`](komga.md). To do it yourself, read `/api/files` for the paths and the album each belongs to

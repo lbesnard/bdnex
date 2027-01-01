@@ -130,7 +130,7 @@ def router(ctx: Context) -> APIRouter:
             with Library.for_settings(settings) as lib:
                 count, freed = trash.empty(lib, [e for e in lib.trash_entries() if e["id"] in wanted], settings, problems)
             return {"deleted": count, "freed": freed, "problems": problems[:10]}, {"deleted": count, "freed": freed}
-        return ctx.run_or_queue(request, f"Delete {len(body.ids)} file(s) of the trash for good", work)
+        return ctx.run_or_queue(request, f"Delete {len(body.ids)} file(s) of the trash for good", work, forever=True)
 
     @router.get("/api/trash", dependencies=guarded, summary="Files waiting in the trash, the room they take and the room left on that disk")
     def trash(lib: Library = Depends(library)):

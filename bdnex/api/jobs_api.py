@@ -64,10 +64,10 @@ def router(ctx: Context) -> APIRouter:
 
     # ------------------------------------------------------------------------- jobs
     @router.get("/api/jobs/available", dependencies=guarded, summary="The jobs that can be started")
-    def available():
+    def available(request: Request):
         return {"items": [{"command": name, "label": spec.label, "writes": spec.writes, "fields": list(spec.fields),
-                           "preview": spec.preview, "asks": spec.asks} for name, spec in SPECS.items() if spec.listed],
-                "allow_changes": allow_changes}
+                           "preview": spec.preview, "asks": spec.asks, "forever": spec.forever} for name, spec in SPECS.items() if spec.listed],
+                "allow_changes": ctx.may(request, "tasks:write"), "allow_forever": ctx.may(request, "delete:write")}
 
     @router.get("/api/jobs", dependencies=guarded, summary="The runs of tasks, newest first, a page at a time (`before`: the number the next page starts under)")
     def job_list(before: Optional[int] = Query(None, ge=1), limit: int = Query(50, ge=1, le=MAX_LIMIT)):
@@ -84,7 +84,8 @@ def router(ctx: Context) -> APIRouter:
     @router.post("/api/jobs", dependencies=guarded, summary="Start a job (a preview changes nothing)")
     def job_start(request: Request, body: JobRequest):
         if not body.preview:  # the real run is a change: all the safeguards apply
-            can_change(request)
+            spec = SPECS.get(body.command)
+            can_change(request, forever=body.erase_originals or (spec is not None and spec.forever))
         try:
             options = {"preview": body.preview, "query": body.query, "paths": body.paths, "copy": body.copy_files, "as_is": body.as_is,
                        "batch": body.batch,

@@ -217,6 +217,7 @@ def create(library: Library, path: str, values: dict[str, str], volume: Optional
         if row:
             info = dataclasses.replace(info, series=dataclasses.replace(info.series, source_id=row["source_id"]))
     album_id = library.add_album(info)
+    library.join_same_series(album_id)  # (the library may have that series from the site)
     if library.get_file(path) is None:  # a file the import skipped has no record yet: register it (read once) with the link
         library.add_file(path, album_id)
     library.set_file_album(path, album_id)

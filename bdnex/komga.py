@@ -16,6 +16,7 @@ from typing import Any, Iterable, Optional
 import requests
 
 from bdnex import net
+from bdnex.library import series_status
 
 logger = logging.getLogger(__name__)
 
@@ -300,21 +301,12 @@ def book_fields(album: dict[str, Any], current: Optional[dict[str, Any]] = None)
     return fields
 
 
-STATUSES = (("ONGOING", ("en cours", "continu")), ("ENDED", ("termin", "fini", "complet")),
-            ("ABANDONED", ("abandon", "interrompu", "arrete")), ("HIATUS", ("suspendu", "pause", "hiatus")))
+STATUSES = {"ongoing": "ONGOING", "finished": "ENDED", "abandoned": "ABANDONED", "suspended": "HIATUS"}
 
 
 def status_of(text: Optional[str]) -> Optional[str]:
     """Komga's series status from Bédéthèque's words (``Terminée``, ``En cours``...); ``None`` when not recognised."""
-    import unicodedata
-    import re
-
-    folded = "".join(c for c in unicodedata.normalize("NFKD", (text or "").lower()) if not unicodedata.combining(c))
-    if re.search(r"\b(?:non|pas)\s+(?:termin|fini|complet)", folded):  # `Non terminée` is not "ended"
-        return "ONGOING"
-    if "discontinu" in folded or re.search(r"\bnon\s+continu", folded):  # nor is `discontinuée` "ongoing"
-        return "ABANDONED"
-    return next((status for status, words in STATUSES if any(w in folded for w in words)), None)
+    return STATUSES.get(series_status.status_of(text))
 
 
 def series_fields(albums: list[dict[str, Any]], current: Optional[dict[str, Any]] = None) -> dict[str, Any]:

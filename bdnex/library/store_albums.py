@@ -15,6 +15,9 @@ from bdnex.library.models import AlbumInfo, LEGACY_ROLES, SeriesInfo
 from bdnex.library.query import fold
 from bdnex.library.series_list import special_kinds
 
+SERIES_FACTS = ("status", "genres", "origin", "language")  # what the head of a series page says, kept in `series.extra` (`parser.series_facts`)
+
+
 class AlbumsStore:
     """Series and albums: adding what a source says, edits made by hand, your own marks."""
 
@@ -28,6 +31,8 @@ class AlbumsStore:
             extra = {**json.loads(row["extra"]), **info.extra} if row else dict(info.extra)
             if row and info.extra.get("albums") is not None:
                 self._date_new_albums(json.loads(row["extra"]).get("albums"), extra["albums"])
+            if row:
+                self._status_changed(info, json.loads(row["extra"]).get("status"), extra.get("status"))
             if extra.get("renamed"):  # renamed by hand: the site's name does not come back with the next album of the series
                 info = dataclasses.replace(info, name=extra["renamed"])
             self.conn.execute(
@@ -41,6 +46,21 @@ class AlbumsStore:
                  json.dumps(extra, ensure_ascii=False, default=str, sort_keys=True)))
         return self.conn.execute("SELECT id FROM series WHERE source = ? AND source_id = ?",
                                  (info.source, info.source_id)).fetchone()["id"]
+
+    def _status_changed(self, series: SeriesInfo, before: Optional[str], now: Optional[str]) -> None:
+        """A status is sent to Komga: its albums are out of date there when it changes (no trigger sees it, it is in ``extra``)."""
+        if before != now:
+            self.conn.execute("UPDATE albums SET changed_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE series_id = (SELECT id FROM series WHERE source = ? AND source_id = ?)",
+                              (series.source, series.source_id))
+
+    def store_series_facts(self, series_id: int, facts: dict[str, Any]) -> None:
+        """Keep what the head of a series page says (:data:`SERIES_FACTS`); a fact that is not in ``facts`` goes."""
+        row = self.conn.execute("SELECT source, source_id, name, extra FROM series WHERE id = ?", (series_id,)).fetchone()
+        old = json.loads(row["extra"])
+        extra = {**{k: v for k, v in old.items() if k not in SERIES_FACTS}, **{k: facts[k] for k in SERIES_FACTS if facts.get(k)}}
+        if extra != old:
+            self.conn.execute("UPDATE series SET extra = ? WHERE id = ?", (json.dumps(extra, ensure_ascii=False, default=str, sort_keys=True), series_id))
+            self._status_changed(SeriesInfo(row["source"], row["source_id"], row["name"]), old.get("status"), extra.get("status"))
 
     @staticmethod
     def _date_new_albums(before: Optional[list], now: list) -> None:
@@ -175,6 +195,8 @@ class AlbumsStore:
                 self.conn.execute("DELETE FROM album_genres WHERE album_id = ?", (album_id,))
                 for genre_id in sorted(genres):
                     self.conn.execute("INSERT OR IGNORE INTO album_genres(album_id, genre_id) VALUES (?, ?)", (album_id, genre_id))
+            if info.series and info.series.source == "manual":
+                self._follow_the_site(series_id)
         self._absorb_alias_stub(info, album_id)
         return album_id
 
@@ -247,7 +269,10 @@ class AlbumsStore:
         if edits.get("kind") == "oneshot":  # made a one-shot by hand: the site's series does not come back with a re-read
             changes["series"] = None
         elif edits.get("kind") == "series" and edits.get("assigned") and edits.get("series"):  # put in a series of its own by hand
-            changes["series"] = SeriesInfo("manual", edits["assigned"], edits["series"])
+            changes["series"] = SeriesInfo(edits.get("assigned_source") or "manual", edits["assigned"], edits["series"])
+            site = info.site_series or (info.series.url if info.series is not None and info.series.source != "manual" else None)
+            if site:
+                info = dataclasses.replace(info, extra={**info.extra, "site_series": site})  # see `_site_of_own_series`
         elif "series" in edits and info.series is not None:
             changes["series"] = dataclasses.replace(info.series, name=edits["series"])
         if "credits" in edits:
@@ -310,6 +335,90 @@ class AlbumsStore:
         self.conn.execute("UPDATE albums SET extra = ? WHERE id = ?",
                           (json.dumps(extra, ensure_ascii=False, default=str, sort_keys=True), album_id))
 
+    # A series of your own (`assign_series`) is your name over a series of the site: each of its albums remembers which (`extra.site_series`, the address).
+    def _store_site_series(self, album_id: int, url: str) -> None:
+        self.conn.execute("UPDATE albums SET extra = json_set(extra, '$.site_series', ?) WHERE id = ?", (url, album_id))
+
+    def _site_of_own_series(self, series_id: int, addresses: Optional[dict[int, str]] = None) -> tuple[Optional[str], dict[str, Any]]:
+        """The address and the facts (``summary``, :data:`SERIES_FACTS`) a series of your own takes from the site: those of the series its albums come from. When they come from several, the
+        one that has the name you gave; ``(None, {})`` when none has (no one text is right for all). ``addresses``: by album id, those not noted yet."""
+        found, named = set(), set()
+        for row in self.conn.execute("""SELECT a.id, s.name, json_extract(a.extra, '$.site_series') AS site, json_extract(a.extra, '$."Série"') AS site_name
+                                        FROM albums a JOIN series s ON s.id = a.series_id WHERE a.series_id = ?""", (series_id,)):
+            url = row["site"] or (addresses or {}).get(row["id"])
+            if url:
+                found.add(url)
+                if fold(str(row["site_name"] or "")) == fold(row["name"]):
+                    named.add(url)
+        found = found if len(found) == 1 else named
+        if len(found) != 1:
+            return None, {}
+        url = found.pop()
+        return url, self._facts_at(url)
+
+    def _site_series_on_page(self, album_url: Optional[str]) -> Optional[str]:
+        """The address of the series the stored page of an album gives it (``None``: no page, or no series). An album with no number is a one-shot for bdnex
+        and has none in the library, yet its page names one."""
+        from bdnex.importer.bedetheque.parser import build_album_info, parse_album_page
+
+        page = self.cache_get("bedetheque", "album", album_url) if album_url else None
+        if not page:
+            return None
+        fields, href = parse_album_page(page.decode("utf-8", "replace") if isinstance(page, bytes) else page, album_url)
+        return build_album_info(fields, href).site_series if len(fields) > 1 else None  # (one: a page with no album in it)
+
+    def _facts_at(self, url: str) -> dict[str, Any]:
+        """What is known of the series at this address: its stored page says it, else a series of the library that has this address."""
+        from bdnex.importer.bedetheque.parser import series_facts
+
+        page = self.cache_get("bedetheque", "series", url)
+        if page:
+            return series_facts(page.decode("utf-8", "replace") if isinstance(page, bytes) else page)
+        row = self.conn.execute("SELECT summary, extra FROM series WHERE url = ? ORDER BY summary IS NULL", (url,)).fetchone()
+        return {"summary": row["summary"], **{k: v for k, v in json.loads(row["extra"]).items() if k in SERIES_FACTS}} if row else {}
+
+    def _follow_the_site(self, series_id: Optional[int]) -> None:
+        """Give a series of your own the address, summary and facts of :meth:`_site_of_own_series` (nothing for a series of the site, or one that is gone)."""
+        if self.conn.execute("SELECT 1 FROM series WHERE id = ? AND source = 'manual'", (series_id,)).fetchone():
+            url, facts = self._site_of_own_series(series_id)
+            self.conn.execute("UPDATE series SET url = ?, summary = ? WHERE id = ?", (url, facts.get("summary"), series_id))
+            self.store_series_facts(series_id, facts)
+
+    def _series_to_join(self, album_id: int) -> Optional[dict[str, Any]]:
+        """The site's series of the library that has the name of the series of your own this album is in, when it is the same one: a name alone is not enough
+        (`Deep` and `Deep (Mathieu)`, called `Deep` by hand, are two). It stays apart when its page names another series and they have no author in common; an album written by hand has no
+        page to say otherwise. Of several, the one the page names, then the one with the most albums. ``None``: the album stays where it is."""
+        album = self.conn.execute("""SELECT a.url, json_extract(a.extra, '$.site_series') AS site, s.name FROM albums a JOIN series s ON s.id = a.series_id
+                                     WHERE a.id = ? AND s.source = 'manual'""", (album_id,)).fetchone()
+        same = self.conn.execute("""SELECT s.id, s.source, s.source_id, s.name, s.url, (SELECT COUNT(*) FROM albums a WHERE a.series_id = s.id) AS albums
+                                    FROM series s WHERE s.source != 'manual' AND fold(s.name) = ? ORDER BY albums DESC, s.id""", (fold(album["name"]),)).fetchall() if album else []
+        same = [row for row in same if row["albums"]]
+        if not same:
+            return None
+        site = album["site"] or self._site_series_on_page(album["url"])
+        mine = {r[0] for r in self.conn.execute("SELECT person_id FROM album_credits WHERE album_id = ?", (album_id,))}
+        for row in sorted(same, key=lambda row: not (site and row["url"] == site)):  # (a stable sort: the others keep their order)
+            theirs = {r[0] for r in self.conn.execute("SELECT c.person_id FROM album_credits c JOIN albums a ON a.id = c.album_id WHERE a.series_id = ?", (row["id"],))}
+            if not site or row["url"] == site or mine & theirs:
+                return dict(row)
+        return None
+
+    def join_same_series(self, album_id: int) -> bool:
+        """Move an album from a series of your own to the site's series of the same name (:meth:`_series_to_join`), so that one series is not two in the
+        library. Kept across re-imports. Returns whether it moved."""
+        series = self._series_to_join(album_id)
+        if series is None:
+            return False
+        before = self.series_id_of(album_id)
+        with self.conn:
+            self.conn.execute("UPDATE albums SET series_id = ? WHERE id = ?", (series["id"], album_id))
+            edits = self._edits_of(album_id)
+            if edits.get("assigned"):
+                self._store_edits(album_id, {**edits, "series": series["name"], "assigned": series["source_id"], "assigned_source": series["source"]})
+            self._follow_the_site(before)
+        self.delete_series_if_unused(before)
+        return True
+
     def _rename_series(self, album: dict[str, Any], name: str) -> None:
         series_id = self.conn.execute("SELECT series_id FROM albums WHERE id = ?", (album["id"],)).fetchone()[0]
         row = self.conn.execute("SELECT extra FROM series WHERE id = ?", (series_id,)).fetchone()
@@ -320,8 +429,10 @@ class AlbumsStore:
 
     def assign_series(self, album_id: int, name: str) -> None:
         """Put an album in the series called ``name`` (a one-shot becomes a series album; an album of another series moves). The series is
-        one of your own, shared by every album given the same name, and the change survives a re-import like any hand edit. Only this
-        album moves: the others of its old series stay (``edit --set series=`` is what renames a whole series)."""
+        one of your own, shared by every album given the same name, and the change survives a re-import like any hand edit. It keeps the
+        address and summary of the site's series its albums come from (:meth:`_site_of_own_series`). When the library already has that series from the
+        site, the album joins it instead (:meth:`join_same_series`). Only this album moves: the others of its old series stay
+        (``edit --set series=`` is what renames a whole series)."""
         from bdnex.library.manual import MANUAL, series_key
 
         name = (name or "").strip()
@@ -334,13 +445,21 @@ class AlbumsStore:
                                   (MANUAL, name)).fetchone()
         key, name = (found["source_id"], found["name"]) if found else (series_key(name), name)  # the series keeps the name it was given first
         before = self.series_id_of(album_id)
+        row = self.conn.execute("SELECT url FROM series WHERE id = ? AND source != ?", (before, MANUAL)).fetchone()
+        site = (row["url"] if row else None) or album["extra"].get("site_series") or self._site_series_on_page(album["url"])
         series_id = self.add_series(SeriesInfo(MANUAL, key, name))
         with self.conn:
             self.conn.execute("UPDATE albums SET kind = 'series', series_id = ? WHERE id = ?", (series_id, album_id))
             edits = {**self._edits_of(album_id), "kind": "series", "series": name, "assigned": key}
+            edits.pop("assigned_source", None)
             self._store_edits(album_id, edits)
+            if site:
+                self._store_site_series(album_id, site)
+            self._follow_the_site(series_id)
+            self._follow_the_site(before)
         if before != series_id:
             self.delete_series_if_unused(before)
+        self.join_same_series(album_id)
 
     def make_oneshot(self, album_id: int) -> None:
         """Make an album a one-shot (it leaves its series); kept across re-imports."""
@@ -349,8 +468,9 @@ class AlbumsStore:
         before = self.series_id_of(album_id)
         with self.conn:
             self.conn.execute("UPDATE albums SET kind = 'oneshot', series_id = NULL WHERE id = ?", (album_id,))
-            edits = {k: v for k, v in self._edits_of(album_id).items() if k not in ("series", "assigned")}
+            edits = {k: v for k, v in self._edits_of(album_id).items() if k not in ("series", "assigned", "assigned_source")}
             self._store_edits(album_id, {**edits, "kind": "oneshot"})
+            self._follow_the_site(before)
         self.delete_series_if_unused(before)
 
     RELATIONS = ("version", "child")
@@ -511,7 +631,7 @@ class AlbumsStore:
         values = {key: getattr(info, key) if getattr(info, key) not in (None, "") or ((undo or numbered) and key in self.STRUCTURE) else old.get(key)
                   for key in self.SCALARS}
         merged = AlbumInfo(source=info.source, source_id=info.source_id, series=series, credits=credits,
-                           genres=info.genres or old["genres"], extra=extra,
+                           genres=info.genres or old["genres"], extra=extra, site_series=info.site_series,
                            publisher=values.pop("publisher"), **values)
         edits = old["extra"].get("edits")
         return self._apply_edits(merged, edits) if edits else merged
@@ -529,6 +649,17 @@ class AlbumsStore:
                 changes.append(f"{key}: {old.get(key)!r} -> {getattr(new, key)!r}")
         if (new.series.name if new.series else None) != old["series"]:
             changes.append(f"series: {old['series']!r} -> {new.series.name if new.series else None!r}")
+        if new.series:
+            row = self.conn.execute("SELECT id, url, summary, extra FROM series WHERE source = ? AND source_id = ?", (new.series.source, new.series.source_id)).fetchone()
+            had = {**json.loads(row["extra"]), "summary": row["summary"]} if row else {}
+            facts = {**new.series.extra, "summary": new.series.summary}
+            if row and new.series.source == "manual":  # a series of your own: what the site says, under your name
+                url, facts = self._site_of_own_series(row["id"])
+                if url != row["url"]:
+                    changes.append(f"series address: {row['url']!r} -> {url!r}")
+            for key in ("summary", *SERIES_FACTS):  # a record without one erases nothing (`add_series`), so it is no change
+                if facts.get(key) and facts[key] != had.get(key):
+                    changes.append(f"series {key}: {had.get(key)!r} -> {facts[key]!r}")
         for role in sorted(set(new.credits) | set(old["credits"])):
             if sorted(new.credits.get(role, [])) != sorted(old["credits"].get(role, [])):  # the order of a page is not a change
                 changes.append(f"{role}: {', '.join(old['credits'].get(role, [])) or '-'} -> "

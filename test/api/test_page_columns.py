@@ -24,7 +24,7 @@ def test_add_and_remove_a_column_and_the_choice_is_kept(show):  # noqa: F811
     assert "Nains" in page.run("return document.querySelector('.lib-table td[data-col=series]').textContent;")
     page.click(".col-choice[data-field=score]")  # the menu stays open: a second change
     page.wait("!document.querySelector('.lib-table th[data-col=score]')")
-    page.run("location.reload();")
+    page.reload()
     page.wait("document.querySelector('.lib-table td[data-col=series]') && !document.querySelector('.col-menu')")
     assert page.run(HEADS) == "album volume series link review dest"
     page.run("document.querySelector('.lib-table .col-pick').click();")

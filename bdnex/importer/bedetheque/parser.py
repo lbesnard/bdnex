@@ -13,6 +13,7 @@ from typing import Any, Optional
 import bs4
 import dateutil.parser
 from bs4 import BeautifulSoup
+from lxml import etree
 
 from bdnex.library.models import AlbumInfo, SeriesInfo
 
@@ -342,14 +343,44 @@ def _parse_album_page_mobile(html: str, album_url: str) -> tuple[dict[str, Any],
     return fields, series_href
 
 
+SERIES_MARKS = ("full-commentaire", "itemprop", "bdt-sh-")  # a page with none of these says nothing we read here: nothing to parse
+
+
 def parse_series_page(html: str) -> Optional[str]:
     """Return the series abstract, if any."""
-    soup = BeautifulSoup(html, "lxml")
-    node = soup.find(id="full-commentaire")
-    if node is not None and node.get("value"):
-        return node.attrs["value"]
-    node = soup.find(attrs={"itemprop": "description"})
-    return node.get_text(" ", strip=True) if node is not None else None
+    return series_facts(html).get("summary")
+
+
+def series_facts(html: str) -> dict[str, Any]:
+    """What the head of a series page says, only what it has: ``summary``, and for a page of www.bedetheque.com ``status`` (``Série finie``), ``genres``,
+    ``origin`` (``Franco-Belge``) and ``language`` (``Français``). (Read with lxml alone: a library holds thousands of these pages, and BeautifulSoup takes twenty times as long.)"""
+    if not any(mark in html for mark in SERIES_MARKS):
+        return {}
+    page = etree.fromstring(html.encode("utf-8", "replace"), etree.HTMLParser(encoding="utf-8", huge_tree=True))
+    if page is None:
+        return {}
+
+    def texts(path: str) -> list[str]:
+        found = [" ".join(text.strip() for text in node.xpath(".//text()") if text.strip()) for node in page.xpath(path)]
+        return [text for text in found if text]
+
+    def of_class(name: str) -> str:
+        return f'//*[contains(concat(" ", normalize-space(@class), " "), " {name} ")]'
+
+    facts = {"summary": _series_summary(page, of_class("bdt-sh-resume")),
+             "status": next(iter(texts(of_class("bdt-sh-parution"))), None),
+             "genres": list(dict.fromkeys(name for value in texts(of_class("bdt-sh-genre")) for name in SPLIT_NAMES.split(value) if name)),
+             "origin": next(iter(texts('//li[@title="Origine de la série"]')), None),
+             "language": next(iter(texts('//li[@title="Langue de parution"]')), None)}
+    return {key: value for key, value in facts.items() if value}
+
+
+def _series_summary(page, www: str) -> Optional[str]:
+    for value in page.xpath('//*[@id="full-commentaire"]/@value')[:1]:
+        if value:
+            return str(value)
+    nodes = page.xpath('//*[@itemprop="description"]') or page.xpath(www)  # the second: www.bedetheque.com (#593)
+    return (" ".join(text.strip() for text in nodes[0].xpath(".//text()") if text.strip()) or None) if nodes else None
 
 
 META_KEYS = ("description", "keywords", "author", "category")
@@ -474,13 +505,14 @@ def parse_series_details(html: str, name_slug: str = "") -> dict[str, Any]:
     series' name as its own address spells it, ``Fell``) then tells which links are its albums.
     """
     details: dict[str, Any] = {}
-    summary = parse_series_page(html)
-    if summary:
-        details["summary"] = summary
+    facts = series_facts(html)
+    if "summary" in facts:
+        details["summary"] = facts["summary"]
     soup = BeautifulSoup(html, "lxml")
     harvested = harvest(soup)
     details.update(harvested)
     details.update(_normalised(harvested))
+    details.update(facts)
     links = []
     for anchor in soup.find_all("a", href=True):
         match = ALBUM_LINK.search(anchor["href"])
@@ -585,11 +617,8 @@ def build_album_info(fields: dict[str, Any], series_url: Optional[str] = None,
 
     published = _parse_date(fields.get("Dépot_légal"))
 
-    summary = fields.get("description")
-    if series_abstract and summary:
-        summary = f"{series_abstract}\n {summary}"
-    elif series_abstract:
-        summary = series_abstract
+    # the series' text stands in for an album that has none; before each album's own, every volume would open with the same words
+    summary = fields.get("description") or series_abstract
 
     credits: dict[str, list[str]] = {}
     for label, role in CREDIT_LABELS.items():
@@ -617,7 +646,8 @@ def build_album_info(fields: dict[str, Any], series_url: Optional[str] = None,
         format=fields.get("Format") or None, summary=summary,
         rating=note if isinstance(note, float) else None,
         cover_url=fields.get("cover_url"), url=fields["album_url"],
-        credits=credits, genres=genres, extra=fields)
+        credits=credits, genres=genres, extra=fields,
+        site_series=series_url if series_name and not str(series_name).startswith(("(AUT)", "(DOC)")) else None)
 
 
 def partial_album_info(candidate) -> AlbumInfo:

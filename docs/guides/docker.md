@@ -206,6 +206,37 @@ labels shown in `compose.yaml` (router, entrypoint, TLS, port 8765). The proxy m
 page refuses a change that comes from another site. You can also let the proxy do the login (Traefik's `basicauth`
 middleware) and keep the page's own as a second lock.
 
+### One login only (Authelia, Authentik...)
+
+When the proxy already checks who you are, it can log in to bdnex for you: it adds an [API key](api.md#api-keys) to the requests it lets through, and the
+page opens with no second login. bdnex itself stays closed: somebody who reaches the container without the proxy still needs the login or a key.
+
+1. Keep a password (`BDNEX_PASSWORD`), log in once, and make a key on the **Settings** page: *Everything* to do all from the page, or fewer boxes.
+2. Let the proxy send it, **after** its own check, and only on the bdnex site:
+
+```
+# nginx, in the location that has `auth_request`
+proxy_set_header Authorization "Bearer bdnex_...";
+
+# Caddy, after `forward_auth`
+reverse_proxy bdnex:8765 {
+    header_up Authorization "Bearer bdnex_..."
+}
+```
+
+```yaml
+# Traefik: a middleware listed AFTER Authelia's on the router (`middlewares: authelia, bdnex-key`)
+http:
+  middlewares:
+    bdnex-key:
+      headers:
+        customRequestHeaders:
+          Authorization: "Bearer bdnex_..."
+```
+
+Everybody the proxy lets in then has the rights of that key, and the history shows its name. A route the proxy leaves open (a bypass of `/opds` for a
+reading app, say) must not add the key: the app sends its own.
+
 ```{important}
 A page that answers **"this name is not one the server answers to"** reached bdnex, but its name is not in `api.allowed_hosts`.
 Write the name as the browser shows it, without `https://` or a trailing `/`, then `docker compose restart bdnex`.

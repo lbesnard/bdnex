@@ -143,7 +143,8 @@ About 3100 tests; the whole suite takes ~3 minutes with `-n 4`, so run the tests
 - **Questions on the page**: `api/webprompter.py` replaces the four low-level prompts (`_select`, `_fuzzy`, `_text`, `_checkbox`) so a job
   can wait for an answer. Commands build their prompter with `prompts.new_prompter(...)`, never `InquirerPrompter(...)`; a new question goes
   through those four methods, not `inquirer.*`, and works with `fragments=None`.
-- **Login** (`auth.py`): form + session cookie for browsers, HTTP Basic / bearer token for scripts, `Throttle` after 5 wrong guesses. The
+- **Login** (`auth.py`): form + session cookie for browsers, HTTP Basic / bearer token for scripts, `Throttle` after 5 wrong guesses. **API keys** (`auth.Keys`, `keys_api.py`): hashes only, rights `area:read|write`;
+  a new route goes in an area of `auth.WHERE` (else every key is refused); what cannot be taken back passes `forever=True` to `can_change` / `run_or_queue` (a task: `Spec.forever`). The
   page's own requests carry `X-Bdnex-Page` so a 401 never opens the browser's Basic box. **Settings page**: the form is built from the
   packaged defaults and the pydantic model; a change goes through `config_template.set_value`; a secret goes in `HIDDEN` (`WRITE_ONLY`: it can be typed there, and never comes back out).
 - **Folder watch** (`watch.py`, started by the app's startup event, never by a test client) runs `import --sources --unattended`:
