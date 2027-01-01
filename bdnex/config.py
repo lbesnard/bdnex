@@ -180,6 +180,7 @@ class Ai(_Section):
     open_pages: bool = True
     read_ocr: bool = True
     read_picture: bool = False
+    read_cover: bool = True  # one file, and only when the person presses the button
 
 
 class Trash(_Section):

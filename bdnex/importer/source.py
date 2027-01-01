@@ -143,6 +143,42 @@ class AddressSource(Protocol):
 ADDRESS_REQUIRED = ("name", "claims", "canonical", "propose", "album")
 
 
+@dataclass(frozen=True)
+class Printed:
+    """One detail read on a cover."""
+
+    value: str
+    printed: str = ""  # the words of the cover it comes from, shown to the person
+    agrees: bool = False  # a second reading found it too
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What a :class:`CoverReader` found. Give what there is: any part may be empty."""
+
+    words: str = ""  # to put in the search box, for the person to correct
+    fields: dict[str, Printed] = field(default_factory=dict)  # a key of the edit form (``title``, ``series``, ``volume``, ``writer``...) -> the detail
+    hits: list[Hit] = field(default_factory=list)  # pages it found itself: of Bédéthèque, or of a source that is there
+    cost: float = 0.0  # dollars
+
+
+@runtime_checkable
+class CoverReader(Protocol):
+    """Looks at the cover of one file, only when the person presses the button. Built as ``factory(settings)``."""
+
+    name: str
+    sends: str
+    """Who receives the picture, in a word or two ("OpenAI"); ``""`` when it does not leave this computer. The person reads it before."""
+
+    def look(self, page: bytes, name: str = "") -> Reading:
+        """``page``: the first page as it is in the file (``bdnex.pictures.for_reading(page, 800)`` makes it small). ``name``: the file's, when the person lets it be
+        sent. Raises :class:`SourceError`."""
+
+
+# Optional: ``title``, ``help``, ``missing()``, as for an address source.
+COVER_REQUIRED = ("name", "sends", "look")
+
+
 def link_file(library, path: str, info: AlbumInfo) -> int:
     """The album in the library and the file linked to it (a file the library does not know is registered, read once). Returns the album id."""
     album_id = library.add_album(info)

@@ -135,8 +135,8 @@ A file that already has an edition is left alone. See [Editions](checking-matche
 ### Choose the album of a file
 
 **Match with a different album…** (on a card), or **Match the N ticked with an album…** (toolbar) opens one window with: **likely albums** (best first, with a score),
-**Search for an album** (Bédéthèque's whole list, offline, words in any order; or pick **Comic Vine**, [setup](comicvine.md), or one of your
-[plugins](../dev/plugins.md) in the list beside the box), and **Paste a link** (the page of an album, or of a whole series: each file gets its volume). A table shows the album each file would get; untick a file to leave it, then **Link N files**.
+**Search for an album** (Bédéthèque's whole list, offline, words in any order; or pick **Comic Vine**, [setup](comicvine.md), **BnF**, the French national library, or one of your
+[plugins](../dev/plugins.md) in the list beside the box), **Search by the cover** ([below](#search-by-the-cover)), and **Paste a link** (the page of an album, or of a whole series: each file gets its volume). A table shows the album each file would get; untick a file to leave it, then **Link N files**.
 
 ### Write to the files, move them, send to Komga: Actions
 
@@ -247,3 +247,21 @@ The screenshots use the demo library, not a real collection.
 A converted or replaced file waits in the trash, so the disk holds both until the trash is emptied. When the disk of the trash has less than 20 GB free (on a small disk:
 less than 5%) and the trash holds something, a red triangle appears next to **Trash** and the Trash page says how much is free and how much the trash takes. Nothing is
 deleted by itself.
+
+## Search by the cover
+
+For a file whose name says nothing. In **Match with a different album…**, for one file at a time and only when you press **Read the cover**:
+
+| Who reads it | What leaves | What you get |
+| --- | --- | --- |
+| **This computer (OCR)** | nothing (a language file of 1 MB is downloaded once) | the letters it could read: drawn ones are often missed |
+| **OpenAI**, **Claude** | the first page, made small, and the file's name when its box is ticked | the title, and the details printed on the cover |
+| a [plugin](../dev/plugins.md#looking-at-a-cover) | what it says | words, details or pages it found |
+
+The AI needs its key ([AI settings](checking-matches.md)); it uses the model chosen there. The price is shown before, and what it cost after. `ai.read_cover: false` turns it off.
+
+Correct the words if needed and press **Search these words**: you choose the album as always, and its cover is compared with the file's once it is linked.
+
+**When no site has the book**, tick the details to keep and press **Create the album from the cover…**: the edit form opens with them, and nothing is saved before you
+press Save. For a file that has an album, only its empty fields are filled. The AI is asked to copy what is printed and to leave the rest empty, and must give the words it
+read each detail from: bdnex drops a detail that those words do not hold. **✓ read twice** means that this computer read it too; check the others against the cover. It can still misread.

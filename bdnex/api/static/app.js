@@ -970,13 +970,14 @@ const AI_WORDS = {
   "ai.search_oneshot": { name: "Search among the one-shots alone", help: "" },
   "ai.open_pages": { name: "Open an album's page on Bédéthèque when its cover is missing", help: "bdnex opens it, not the AI." },
   "ai.read_ocr": { name: "Read the title on the first page, on this computer", help: "When the names find nothing. Nothing is sent." },
-  "ai.read_picture": { name: "Send a small picture of the first page to the AI", help: "The last resort, to read the title. The only picture that is ever sent." },
+  "ai.read_picture": { name: "Send a small picture of the first page to the AI", help: "The last resort, to read the title. The only picture that is sent without you asking." },
+  "ai.read_cover": { name: "Read a cover when I press the button", help: "For one file, in “Match with a different album…”. Nothing is sent before you press it." },
 };
 const AI_FIRST = ["ai.provider", "ai.api_key", "ai.max_cost"];  // all that is needed to begin; the rest is folded
 const AI_GROUPS = [
   { name: "New files", keys: ["ai.after_import"] },
   { name: "Files the AI is allowed to check", text: "For both: new files and your library. Untick a kind and the AI never checks it. The boxes on the library card only choose among these, for one run.", keys: AI_KINDS.map(k => k[1]) },
-  { name: "How it may search", text: "“Show prompt” shows what the AI is told, with the settings as they are saved.", keys: ["ai.search_again", "ai.search_series", "ai.search_oneshot", "ai.open_pages", "ai.read_ocr", "ai.read_picture"] },
+  { name: "How it may search", text: "“Show prompt” shows what the AI is told, with the settings as they are saved.", keys: ["ai.search_again", "ai.search_series", "ai.search_oneshot", "ai.open_pages", "ai.read_ocr", "ai.read_picture", "ai.read_cover"] },
   { name: "The model, and your advice", keys: ["ai.model", "ai.hints"] },
 ];
 

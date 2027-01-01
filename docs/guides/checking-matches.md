@@ -247,13 +247,14 @@ Each action has its own switch, in the `ai` section of the configuration and on 
 | `ai.open_pages` | on | have bdnex open an album's page when the cover of a likely album is missing, or its editions are not known |
 | `ai.read_ocr` | on | (nothing is sent) read the title on the first page on your computer, when the names find nothing |
 | `ai.read_picture` | **off** | as a last resort, look at a small picture of the first page to read its title |
+| `ai.read_cover` | on | read the cover of one file, when **you** press the button ([Search by the cover](webapp.md#search-by-the-cover)): never in a run |
 
 What it never does, whatever the switches: confirm a file, look at one you confirmed, unlink one, change, move or delete a comic file, or decide a
 duplicate (an album that already has a file is left to you). An album of another volume than the file's name says is never taken.
 
 - **The words it is given**: each switch has a **Show prompt** button on the page. They are fixed; your own advice goes in `ai.hints` ("an Intégrale is never a single volume") and is added at the end.
   Hints cannot make it do more than the switches allow, but bad ones can make it choose worse: measure them as below.
-- **Privacy**: the names of the files (with their folder) and of albums are sent to the provider. No picture, unless you turn `ai.read_picture` on: then the first page of the files that nothing else finds, made small.
+- **Privacy**: the names of the files (with their folder) and of albums are sent to the provider. No picture, unless you turn `ai.read_picture` on: then the first page of the files that nothing else finds, made small. **Search by the cover** sends the one you ask about, when you press its button.
 - **Cost**: a run stops at `ai.max_cost`, counted from the tokens the provider reports. A model bdnex does not know the price of counts as a dear one. A file is asked about once;
   `--again` asks about it again.
 - The page of each album it links is read from the site, with the usual pauses.

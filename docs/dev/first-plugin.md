@@ -70,6 +70,12 @@ Return a `Hit` for each answer. Its address is one that `book` can read, and the
 Write `books(address)`: the books of that page, or `None` when it is the page of one book. Let `address` accept both kinds of pages. Each file then gets the
 book with the number in its name. The example of [the reference](plugins.md#sources-you-give-an-address-to) does it, with a key as well.
 
+## A bigger example: the BnF
+
+[`bdnex/importer/bnf.py`](https://github.com/lbesnard/bdnex/blob/main/bdnex/importer/bnf.py) is the source of the French national library that comes with bdnex, written exactly like a
+plugin. It also shows how to read XML, to tell who wrote from who drew,
+to clean the words before a search, and to keep the records of a search with `self.store` so that the book you choose asks the site nothing more.
+
 ## When something is wrong
 
 | You see | Look at |
@@ -77,6 +83,7 @@ book with the number in its name. The example of [the reference](plugins.md#sour
 | the site is not in the list | does it have a `search`? A file that does not load is named in red under the search box, with the reason |
 | "… is taken by another source" | another plugin, or bdnex, has this `name` |
 | the same old answer | it is kept for 30 days. While you write, put `keep_days = 0` in the class |
+| "… was asked too much at once" | the site limits how often it may be asked: wait a minute, and make fewer requests |
 | no cover score | `cover_url` is empty or is not a picture, or `cover.download` is off. `bdnex serve -vv` says what happened |
 | "… asked for a proof that you are not a robot" | use `self.page(address)` in place of `self.get`: it goes through your page fetcher |
 

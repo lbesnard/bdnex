@@ -257,6 +257,34 @@ mysite = "mypackage.mysite:create_addresses"
 
 A plugin that does not load, or takes the name of another source, is left out with a warning.
 
+## Looking at a cover
+
+A third kind of plugin looks at the cover of one file, in **Search by the cover** on the web page: a search by picture, or another model that reads. It is called only when
+the person presses the button, never by itself. Like the others, it is a file of the plugins folder (`create_cover_reader(settings)`) or an entry point (`bdnex.cover_readers`).
+
+```python
+from bdnex import pictures
+from bdnex.importer.source import Hit, Reading
+
+
+class MyFinder:
+    name, title = "myfinder", "My finder"
+    sends = "My finder Inc."  # who gets the picture: the person reads it before. "" when it does not leave the computer
+
+    def look(self, page, name=""):
+        small, kind = pictures.for_reading(page, 800)  # a small picture, and its type
+        ...                                            # ask the service
+        return Reading(hits=[Hit("https://www.bedetheque.com/BD-…-123456.html", "The album", "2001")])
+
+
+def create_cover_reader(settings):
+    return MyFinder()
+```
+
+A `Reading` has what there is of: `words` (put in the search box), `hits` (pages; the ones of a site that no source reads are left out), `fields` (the edit form's `title`,
+`series`, `volume`, `writer`, `artist`, `publisher`, `collection`, each a `Printed(value, printed)`) and `cost` in dollars. `title`, `help` and `missing()` are as above, and
+`SourceError` says what is wrong. Nothing is linked from it: the person chooses, and the plan does the rest.
+
 ## The Bédéthèque source
 
 `bdnex.importer.bedetheque`:
