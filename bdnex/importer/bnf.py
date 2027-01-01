@@ -104,6 +104,11 @@ class Bnf(Site):
                             " · ".join(str(part) for part in (authors, album.publisher, album.year, record.first(["101"], "a") if album.language != "fr" else "") if part)))
         return hits
 
+    def propose(self, text, paths):
+        if text.strip()[:5].lower() == "isbn:":  # the plan keeps the address of the book it shows, so that very book is linked
+            text = self.book(text).url
+        return super().propose(text, paths)
+
     def book(self, address):
         address = address.strip()
         if address[:5].lower() == "isbn:":

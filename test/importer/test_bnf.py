@@ -100,3 +100,11 @@ def test_a_missing_or_invalid_isbn_is_said(bnf):
     with pytest.raises(SourceError, match="valid ISBN"):
         bnf.album("isbn:9780306406158", "a.cbz")
     assert len(bnf.asked) == 1
+
+
+def test_the_plan_of_an_isbn_keeps_the_book_it_shows(bnf):
+    bnf.says = answer(cb1q=[("200", "aShown")], cb2s=[("200", "aOther")])
+    plan = bnf.propose("isbn:9780306406157", ["a.cbz"])
+    assert plan.rows["a.cbz"].id == "https://catalogue.bnf.fr/ark:/12148/cb1q" and plan.title == "Shown"
+    with pytest.raises(SourceError, match="valid ISBN"):
+        bnf.propose("isbn:9780306406157#9780306406158", ["a.cbz"])
