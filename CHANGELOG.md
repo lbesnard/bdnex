@@ -28,6 +28,7 @@ One interface: the web page. The command line stays the core, and the page runs 
   book, the details printed on the cover can start the form of an album of your own; each comes with the words it was read from, and what those do not hold is dropped ([guide](guides/webapp.md)).
   Another service can be added as a plugin. New switch: `ai.read_cover`.
 - **The French national library (BnF) is a source**, free and without a key: in the list of **Search for an album**, for the books Bédéthèque does not have. By hand only: an import never asks it.
+- **BnF: search by ISBN-10 or ISBN-13**, or give an `isbn:…` address in **Paste a link** or `import --album`.
 - **One search for every source, on the web page.** *Choose the album of this file* has one box with a list beside it: Bédéthèque (offline, as before), Comic Vine, and any
   plugin that can search. **An address or a number** is now **Paste a link** (a number is still taken). A series of Comic Vine no longer offers *Use for this file*.
 - **Your own sources in a folder.** Put `mysource.py` in `plugins/`, beside `bdnex.yaml` (`/config/plugins` in Docker): nothing to install, and it stays when the
