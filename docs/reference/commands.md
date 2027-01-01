@@ -119,8 +119,9 @@ options:
                         read more of a page. `--select TERM` limits it to some albums
                         (same terms as `bdnex ls`); values already in the library are
                         never erased
-  --summaries           with --reparse: only fill in the series summaries an older
-                        bdnex could not read (`bdnex serve` does it by itself, once)
+  --summaries           with --reparse: only fill in the series summaries and statuses
+                        an older bdnex could not read (`bdnex serve` does it by
+                        itself, once)
   -n, --pretend         show what would be done; change nothing
   -W, --write           afterwards, write ComicInfo.xml into the imported files (in
                         place)
@@ -190,7 +191,7 @@ Examples:
                                                                   the album already has a file: link this one too, as a spare version
   bdnex import --match --force ~/comics/Nains-T01.cbz             choose the album of one file again
   bdnex import --reparse --select series:nains                    rebuild some albums from the pages already stored (offline)
-  bdnex import --reparse --summaries                              only fill in the series summaries an older bdnex could not read
+  bdnex import --reparse --summaries                              only fill in the series summaries and statuses an older bdnex could not read
 ```
 
 ### `bdnex candidates`

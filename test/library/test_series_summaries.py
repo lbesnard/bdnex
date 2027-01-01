@@ -11,6 +11,8 @@ from bdnex.library.database import SUMMARIES_FILLED
 
 NEW_PAGE = '<section class="bdt-sh"><h1>S</h1><p class="bdt-sh-resume">{}</p></section>'
 
+STATUS = '<b class="bdt-sh-parution">Série finie</b><a class="bdt-tag bdt-sh-genre">Western</a>'
+
 
 def url(name):
     return f"https://www.bedetheque.com/serie-{name}-BD-S.html"
@@ -28,7 +30,7 @@ def db(tmp_path):
         bare, old = SeriesInfo("bedetheque", "1", "Bare", url=url(1)), SeriesInfo("bedetheque", "2", "Old", summary="Vieux.", url=url(2))
         nothing = SeriesInfo("bedetheque", "3", "Nothing", url=url(3))
         lib.cache_put("bedetheque", "series", url(1), NEW_PAGE.format("La série."))
-        lib.cache_put("bedetheque", "series", url(2), NEW_PAGE.format("Autre."))
+        lib.cache_put("bedetheque", "series", url(2), NEW_PAGE.format("Autre.") + STATUS)
         lib.cache_put("bedetheque", "series", url(3), "<h1>Nothing</h1>")
         add(lib, "1", bare, None)
         add(lib, "2", bare, "Le tome.", own="Le tome.")
@@ -55,7 +57,7 @@ def test_only_what_misses_the_right_text_is_put_right(db):
         assert lib.summaries_to_repair()
         said = lib.repair_series_summaries(apply=False)
         assert state(lib) == before and lib.summaries_to_repair()  # a preview
-        assert lib.repair_series_summaries() == said == {"pages": 2, "series": 1, "albums": 2, "done": 1}
+        assert lib.repair_series_summaries() == said == {"pages": 3, "series": 1, "albums": 2, "statuses": 1, "joined": 0, "done": 1}
         series, albums = state(lib)
         assert not lib.summaries_to_repair()
     assert series == {"1": "La série.", "2": "Vieux.", "3": None}
@@ -66,10 +68,54 @@ def test_only_what_misses_the_right_text_is_put_right(db):
 def test_an_album_that_was_right_does_not_ask_to_be_written_again(db):
     with Library(db) as lib:
         with lib.change():
+            lib.store_series_facts(lib.series_id_of(lib.find_album("bedetheque", "5")), {"status": "Série finie", "genres": ["Western"]})
             lib.conn.execute("UPDATE albums SET changed_at = NULL")
         lib.repair_series_summaries()
         changed = {r["source_id"] for r in lib.conn.execute("SELECT source_id FROM albums WHERE changed_at IS NOT NULL")}
     assert "4" in changed and not changed & {"5", "6", "8", "10"}
+
+
+def test_the_status_of_a_series_is_filled_in_and_owed_to_komga(db):
+    with Library(db) as lib:
+        with lib.change():
+            lib.conn.execute("UPDATE albums SET changed_at = NULL")
+        lib.repair_series_summaries()
+        record = lib.series_record(lib.find_album("bedetheque", "5"))
+        assert (record["summary"], record["extra"]["status"], record["extra"]["genres"]) == ("Vieux.", "Série finie", ["Western"])  # its own summary stays
+        assert lib.conn.execute("SELECT changed_at FROM albums WHERE source_id = '5'").fetchone()[0]
+
+
+def test_statuses_alone_are_a_repair(tmp_path):
+    with Library(tmp_path / "lib.sqlite") as lib:
+        lib.delete_meta(SUMMARIES_FILLED)
+        for n in range(50):
+            add(lib, str(n), SeriesInfo("bedetheque", str(n), f"S{n}", summary="Un texte.", url=url(n)), None)
+            lib.cache_put("bedetheque", "series", url(n), STATUS)
+        assert lib.repair_series_summaries()["statuses"] == 50 and not lib.summaries_to_repair()
+
+
+def test_a_page_read_again_brings_a_new_status(two):
+    page = AlbumInfo("bedetheque", "11", "T11", series=SeriesInfo("bedetheque", "1", "Site 1", summary="Texte 1.", url=url(1), extra={"status": "Série finie"}), volume=11, extra={"album_url": "https://x"})
+    with two.change():
+        two.conn.execute("UPDATE albums SET changed_at = NULL")
+    assert two.preview_merge(page) == ["series status: None -> 'Série finie'"]
+    two.merge_album(page)
+    owed = {r[0] for r in two.conn.execute("SELECT source_id FROM albums WHERE changed_at IS NOT NULL")}
+    assert owed == {"11", "12"} and two.preview_merge(page) == []  # every album of the series
+    two.add_series(page.series)
+    with two.change():
+        two.conn.execute("UPDATE albums SET changed_at = NULL")
+    two.add_series(page.series)  # the same again is no change
+    assert not two.conn.execute("SELECT COUNT(*) FROM albums WHERE changed_at IS NOT NULL").fetchone()[0]
+
+
+def test_a_series_of_my_own_has_the_status_too(two):
+    two.cache_put("bedetheque", "series", url(1), NEW_PAGE.format("Texte 1.") + STATUS)
+    album = ident_of(two, "11")
+    two.assign_series(album, "Mon nom")
+    assert two.series_record(album)["extra"]["status"] == "Série finie"
+    two.assign_series(ident_of(two, "21"), "Mon nom")  # from two series now
+    assert "status" not in two.series_record(album)["extra"]
 
 
 def test_a_new_library_has_nothing_to_repair(tmp_path):
@@ -177,6 +223,78 @@ def test_an_album_without_a_number_still_says_its_series(two):
     assert two._site_series_on_page("https://a/BD-78.html") is None  # a page with no album in it
 
 
+def credit(lib, source_id, *names):
+    lib.edit_album(ident_of(lib, source_id), {"credits": {"Writer": list(names)}})
+
+
+def series_of(lib, source_id):
+    row = lib.series_record(ident_of(lib, source_id))
+    return row["source"], row["source_id"]
+
+
+def test_the_name_of_a_series_i_have_puts_the_album_in_it_and_it_stays_there(two):
+    for ident in ("11", "12", "21"):
+        credit(two, ident, "Greg")
+    two.assign_series(ident_of(two, "21"), "site 1")
+    assert series_of(two, "21") == ("bedetheque", "1") and own(two, "site 1") is None  # no second series
+    page = AlbumInfo("bedetheque", "21", "T21", series=SeriesInfo("bedetheque", "2", "Site 2", summary="Texte 2.", url=url(2)), volume=21, extra={"album_url": "https://x"})
+    two.merge_album(page)
+    assert series_of(two, "21") == ("bedetheque", "1")
+    record = two.series_record(ident_of(two, "11"))
+    assert (record["name"], record["url"], record["summary"]) == ("Site 1", url(1), "Texte 1.")  # the series itself is as it was
+    two.assign_series(ident_of(two, "21"), "Ailleurs")  # and out again
+    two.merge_album(page)
+    assert two.get_album(ident_of(two, "21"))["series"] == "Ailleurs"
+
+
+def test_another_series_of_the_same_name_stays_apart(two):
+    credit(two, "11", "Mathieu")
+    credit(two, "12", "Mathieu")
+    credit(two, "21", "Un autre")
+    two.assign_series(ident_of(two, "21"), "Site 1")
+    assert series_of(two, "21")[0] == "manual" and own(two, "Site 1") == (url(2), "Texte 2.")
+
+
+def test_the_page_says_it_is_that_series_whoever_made_it(two):
+    credit(two, "11", "Mathieu")
+    credit(two, "12", "Un autre")
+    album = ident_of(two, "12")
+    two.assign_series(album, "Mon nom")
+    two.assign_series(album, "Site 1")  # back where it comes from
+    assert series_of(two, "12") == ("bedetheque", "1") and own(two, "Mon nom") is None
+
+
+def test_of_several_series_of_that_name_the_one_with_the_most_albums(two):
+    with two.change():
+        two.conn.execute("UPDATE series SET name = 'Même' WHERE source_id IN ('1', '2')")
+        two.conn.execute("INSERT INTO series(source, source_id, name, extra) VALUES ('bedetheque', '0', 'Même', '{}')")  # (nothing in it)
+    two.add_album(AlbumInfo("bedetheque", "23", "T23", series=SeriesInfo("bedetheque", "2", "Même", url=url(2)), volume=23))
+    album = two.add_album(AlbumInfo("bedetheque", "99", "Seul"))
+    two.assign_series(album, "Même")
+    assert series_of(two, "99") == ("bedetheque", "2")
+
+
+def test_an_album_written_by_hand_joins_the_series_too(two, make_cbz):
+    from bdnex.library import manual
+
+    path = make_cbz("T9.cbz")
+    two.add_file(path)
+    album = two.get_album(manual.create(two, path, {"series": "Site 1", "title": "Inconnu", "writer": "Quelqu'un"}, 9))
+    assert album["source"] == "manual" and two.series_record(album["id"])["source_id"] == "1" and own(two, "Site 1") is None
+
+
+def test_the_repair_joins_the_two_series_an_older_bdnex_made(two):
+    for ident in ("11", "21"):
+        credit(two, ident, "Greg")
+    two.assign_series(ident_of(two, "21"), "Provisoire")
+    with two.change():
+        two.conn.execute("UPDATE series SET name = 'Site 1' WHERE source = 'manual'")
+    two.delete_meta(SUMMARIES_FILLED)
+    assert two.repair_series_summaries(apply=False)["joined"] == 1 and own(two, "Site 1") is not None
+    assert two.repair_series_summaries()["joined"] == 1
+    assert own(two, "Site 1") is None and series_of(two, "21") == ("bedetheque", "1")
+
+
 def test_an_import_into_a_series_of_my_own_follows_the_same_rule(two):
     album = two.add_album(AlbumInfo("bedetheque", "99", "T99"))
     two.assign_series(album, "À moi")
@@ -233,7 +351,7 @@ def test_the_command_previews_and_repairs(conf):
         assert lib.summaries_to_repair()
     out = io.StringIO()
     assert import_cmd.run(["--reparse", "--summaries"], out=out) == 0
-    assert "1 of 2 stored series page(s)" in out.getvalue() and "[2/2]" in out.getvalue()
+    assert "3 stored series page(s) read: 1 summaries and 1 statuses" in out.getvalue() and "[3/3]" in out.getvalue()
 
 
 def test_the_server_queues_it_once_and_the_other_tasks_wait_for_it(conf, monkeypatch):
@@ -257,7 +375,7 @@ def test_the_server_queues_it_once_and_the_other_tasks_wait_for_it(conf, monkeyp
     deadline = time.time() + 20
     while any(job.status in ("queued", "running") for job in jobs.jobs.values()) and time.time() < deadline:
         time.sleep(0.05)
-    assert repair.status == "done" and progress_of(repair) == "2/2"
+    assert repair.status == "done" and progress_of(repair) == "3/3"
     with Library(conf, readonly=True) as lib:
         assert state(lib)[0]["1"] == "La série."
     assert not queue_repairs(settings, jobs)  # the next start

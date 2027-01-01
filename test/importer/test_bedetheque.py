@@ -186,6 +186,11 @@ def test_the_summary_of_a_series_is_read_in_every_layout():
     assert parser.parse_series_page(new) == "Les albums parus à ce jour."
     assert parser.parse_series_details(new)["summary"] == "Les albums parus à ce jour."
     assert parser.parse_series_page('<p itemprop="description">Un texte.</p>') == "Un texte."
+    head = ('<a class="bdt-tag bdt-sh-genre">Western</a><a class="bdt-tag bdt-sh-genre">Policier, Western</a> · <b class="bdt-sh-parution">Série finie </b>'
+            '<li title="Origine de la série"><i></i> Franco-Belge</li><li title="Langue de parution"><img src="x"> Français</li>')
+    facts = {"status": "Série finie", "genres": ["Western", "Policier"], "origin": "Franco-Belge", "language": "Français"}
+    assert parser.series_facts(head) == facts  # (only what it has: no summary here)
+    assert {k: parser.parse_series_details(head)[k] for k in facts} == facts
     assert parser.parse_series_page(read(SERIES_HTML, "r")).startswith("Redwin,")
     assert parser.parse_series_page('<p class="bdt-sh-resume"> </p>') is None
     assert parser.parse_series_page("") is None and parser.parse_series_page("itemprop") is None

@@ -25,7 +25,7 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("bdnex import --album 123456 --keep-both ~/comics/Nains-T01-bis.cbz", "the album already has a file: link this one too, as a spare version"),
         ("bdnex import --match --force ~/comics/Nains-T01.cbz", "choose the album of one file again"),
         ("bdnex import --reparse --select series:nains", "rebuild some albums from the pages already stored (offline)"),
-        ("bdnex import --reparse --summaries", "only fill in the series summaries an older bdnex could not read"),
+        ("bdnex import --reparse --summaries", "only fill in the series summaries and statuses an older bdnex could not read"),
     ],
     "candidates": [
         ("bdnex candidates --low", "the files whose match is in doubt, with the other albums each could be"),

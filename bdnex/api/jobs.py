@@ -344,7 +344,7 @@ SPECS: dict[str, Spec] = {
     "watch": Spec("Watch the import sources (automatic import)", True, _import_command, listed=False, lane="site", exclusive=True),  # (copies or moves what arrives)
     "reparse": Spec("Update albums from the stored pages (reparse)", True,
                     _simple("import_reparse", lambda o, s: {"pretend": _preview(o), "query": _terms(o)}), fields=("query",)),
-    "series-summaries": Spec("Fill in the missing series summaries (once)", True,
+    "series-summaries": Spec("Fill in the missing series summaries and statuses (once)", True,
                              _simple("import_reparse", lambda o, s: {"pretend": _preview(o), "summaries": True}), listed=False, exclusive=True),  # (started by the server, see `repairs`)
     "write": Spec("Write tags into the files", True, _write_command("write"), fields=("query",), exclusive=True),
     "move": Spec("Write tags and move the files into the collection", True, _write_command("move"), fields=("query",), exclusive=True),

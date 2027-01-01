@@ -326,41 +326,53 @@ class Library(PathsStore, PeopleStore, AlbumsStore, FilesStore, PagesStore):
 
     def repair_series_summaries(self, apply: bool = True, tick=lambda done, total: None) -> dict[str, int]:
         """What the bdnex that did not know where www.bedetheque.com keeps a series' summary left wrong (#593), put right from the stored pages, with no request; once
-        (the mark is in ``meta``). Only this is touched: a series with no summary whose page has one; a series of your own, which takes the address and
-        summary of the site's series its albums come from (an older bdnex forgot which: :meth:`_site_of_own_series`); an album read
+        (the mark is in ``meta``). Only this is touched: a series with no summary whose page has one; a series without the status its
+        page gives (`Série finie`; with its genres, origin and language); a series of your own, which takes the address and
+        summary of the site's series its albums come from (an older bdnex forgot which: :meth:`_site_of_own_series`), or is joined to it when
+        the library has both under one name (:meth:`join_same_series`); an album read
         from its page that has none of its own, which takes the series' text as an import does; and an album where the series' text was put before
         its own, which keeps its own. What you typed (``edits``) is never changed.
 
-        Returns ``pages`` (looked at), ``series`` and ``albums`` (put right, or that would be), and ``done``: 0 when many pages were read and not one
-        had a summary. That is a layout this bdnex does not know, not a collection without summaries: no mark is left, so a later bdnex tries again."""
-        from bdnex.importer.bedetheque.parser import parse_series_page
+        Returns ``pages`` (looked at), ``series`` and ``albums`` (put right, or that would be), ``statuses`` (series), ``joined`` (albums), and ``done``: 0 when many pages were read and not one
+        had a summary or a status. That is a layout this bdnex does not know, not a collection without summaries: no mark is left, so a later bdnex tries again."""
+        from bdnex.importer.bedetheque.parser import series_facts
 
-        empty = self.conn.execute("SELECT id, url FROM series WHERE source = 'bedetheque' AND url IS NOT NULL AND COALESCE(summary, '') = ''").fetchall()
-        texts, pages = {}, 0
-        for number, row in enumerate(empty, start=1):  # read before anything is written: the slow part holds nobody up
+        lacking = self.conn.execute("""SELECT id, url, COALESCE(summary, '') = '' AS bare FROM series WHERE source = 'bedetheque' AND url IS NOT NULL
+                                       AND (COALESCE(summary, '') = '' OR json_extract(extra, '$.status') IS NULL)""").fetchall()
+        texts, statuses, pages = {}, {}, 0
+        for number, row in enumerate(lacking, start=1):  # read before anything is written: the slow part holds nobody up
             page = self.cache_get("bedetheque", "series", row["url"])
             page = page.decode("utf-8", "replace") if isinstance(page, bytes) else page or ""
             pages += bool(page)
-            if text := parse_series_page(page):
-                texts[row["id"]] = text
-            tick(number, len(empty))
-        mine, addresses = self._albums_of_own_series(), {}  # (the series of your own: no address of theirs, so not among `empty`)
+            facts = series_facts(page)
+            if row["bare"] and facts.get("summary"):
+                texts[row["id"]] = facts["summary"]
+            if facts.get("status"):
+                statuses[row["id"]] = facts
+            tick(number, len(lacking))
+        mine, addresses = self._albums_of_own_series(), {}  # (the series of your own: no address of theirs, so not among `lacking`)
         for album_id, (series_id, url) in mine.items():
             addresses.setdefault(series_id, {})[album_id] = url
-        texts.update({ident: text for ident, urls in addresses.items() if (text := self._site_of_own_series(ident, urls)[1])})
-        site_texts = {url: self._summary_at(url) for _, url in mine.values()}
+        texts.update({ident: text for ident, urls in addresses.items() if (text := self._site_of_own_series(ident, urls)[1].get("summary"))})
+        site_texts = {url: self._facts_at(url).get("summary") for _, url in mine.values()}
         own_texts = {album_id: site_texts[url] for album_id, (_, url) in mine.items()}
-        found = {"pages": pages, "series": len(texts), "albums": 0, "done": int(bool(texts) or pages < UNKNOWN_LAYOUT_AFTER)}
+        joining = [row["id"] for row in self.conn.execute("SELECT a.id FROM albums a JOIN series s ON s.id = a.series_id WHERE s.source = 'manual' ORDER BY a.id").fetchall()
+                   if self._series_to_join(row["id"])]
+        found = {"pages": pages, "series": len(texts), "albums": 0, "statuses": len(statuses), "joined": len(joining), "done": int(bool(texts or statuses) or pages < UNKNOWN_LAYOUT_AFTER)}
         if not apply:
             return {**found, "albums": len(self._albums_to_repair(texts, own_texts))}
         with self.change():
             albums = self._albums_to_repair(texts, own_texts)
             self.conn.executemany("UPDATE series SET summary = ? WHERE id = ? AND COALESCE(summary, '') = ''", [(text, ident) for ident, text in texts.items()])
             self.conn.executemany("UPDATE albums SET summary = ? WHERE id = ?", [(text, ident) for ident, text in albums.items()])
+            for series_id, facts in statuses.items():
+                self.store_series_facts(series_id, facts)
             for album_id, (_, url) in mine.items():
                 self._store_site_series(album_id, url)
             for series_id in addresses:
                 self._follow_the_site(series_id)
+            for album_id in joining:
+                self.join_same_series(album_id)
             if found["done"]:
                 self.set_meta(SUMMARIES_FILLED)
         return {**found, "albums": len(albums)}

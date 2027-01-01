@@ -88,7 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
                     "them into the files.")
     parser.add_argument("query", nargs="*", help="albums to update, same terms as `bdnex ls` (default: all)")
     parser.add_argument("--summaries", action="store_true",
-                        help="only fill in the series summaries an older bdnex could not read, and put right the albums they belong to "
+                        help="only fill in the series summaries and statuses an older bdnex could not read, and put right the albums they belong to "
                              "(`bdnex serve` does it by itself, once)")
     add_pretend(parser, "change")
     add_workers(parser, "album pages read", "import.workers")
@@ -186,15 +186,17 @@ def _repair_summaries(settings, pretend: bool, out) -> int:
         if done % 50 == 0 or done == total:
             print(f"[{done}/{total}] series looked at", file=out)  # (the web page makes its bar of these)
 
-    print("Filling in the series summaries from the stored pages (no download; your files are not touched)", file=out)
+    print("Filling in the series summaries and statuses from the stored pages (no download; your files are not touched)", file=out)
     with Library.for_settings(settings, readonly=pretend) as library:
         found = library.repair_series_summaries(apply=not pretend, tick=tick)
     would = "would be " if pretend else ""
-    print(f"{found['series']:,} of {found['pages']:,} stored series page(s) without a summary in the library have one: {would}filled in", file=out)
+    print(f"{found['pages']:,} stored series page(s) read: {found['series']:,} summaries and {found['statuses']:,} statuses (finished, ongoing...) {would}filled in", file=out)
     print(f"{found['albums']:,} album summaries {would}put right", file=out)
+    if found["joined"]:
+        print(f"{found['joined']:,} album(s) of a series you named by hand {would}put in the series of the same name that the library has from the site", file=out)
     if not found["done"]:
-        print("Not one page has a summary where bdnex looks for it: these pages have a layout it does not know. This will be tried again at the next start.", file=out)
+        print("Not one page has a summary or a status where bdnex looks for them: these pages have a layout it does not know. This will be tried again at the next start.", file=out)
         return 1
-    if (found["series"] or found["albums"]) and not pretend:
+    if (found["series"] or found["albums"] or found["statuses"]) and not pretend:
         print("Run `bdnex write` and `bdnex komga push` to send them to the files and to Komga.", file=out)
     return 0

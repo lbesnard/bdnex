@@ -62,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "read): after bdnex learned to read more of a page. `--select TERM` limits it to some albums "
                              "(same terms as `bdnex ls`); values already in the library are never erased")
     parser.add_argument("--summaries", action="store_true",
-                        help="with --reparse: only fill in the series summaries an older bdnex could not read (`bdnex serve` does it by itself, once)")
+                        help="with --reparse: only fill in the series summaries and statuses an older bdnex could not read (`bdnex serve` does it by itself, once)")
     add_pretend(parser)
     parser.add_argument("-W", "--write", action="store_true",
                         help="afterwards, write ComicInfo.xml into the imported files (in place)")
