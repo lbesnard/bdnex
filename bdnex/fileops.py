@@ -299,8 +299,9 @@ def remove_empty_folders(start, *, stop=None, climb: bool = True) -> list[str]:
 
 def _flush(path: str) -> None:
     """Make sure the bytes are on the disk, not only in the cache, before the file takes its place."""
-    try:
-        with open(path, "rb") as handle:
+    with open(path, "rb") as handle:
+        try:
             os.fsync(handle.fileno())
-    except OSError:
-        pass  # not every file system allows it; the checks that matter were already made
+        except OSError as err:
+            if err.errno not in (errno.EINVAL, errno.ENOSYS, errno.ENOTSUP):
+                raise  # a writeback failure must stop the replacement or move
