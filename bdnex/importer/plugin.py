@@ -90,6 +90,8 @@ class Site:
             answer = net.get(with_({**(params or {}), **(secret or {})}), headers={"User-Agent": "bdnex", **(headers or {})})
         except requests.RequestException as err:  # (its text has the whole address, the key included: only its kind is said)
             raise SourceError(f"{self._title} does not answer ({type(err).__name__})") from None
+        if answer.status_code == 429:
+            raise SourceError(f"{self._title} says it was asked too much at once: wait a minute and try again")
         if answer.status_code != 200:
             raise SourceError(f"{self._title} has no such page" if answer.status_code == 404 else f"{self._title} refused (error {answer.status_code})")
         try:

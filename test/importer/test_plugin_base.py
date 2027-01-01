@@ -117,6 +117,9 @@ def test_what_goes_wrong_is_a_sentence_without_the_key_and_is_not_kept(site, mon
     monkeypatch.setattr(net, "get", lambda *a, **k: SimpleNamespace(status_code=200, content=b"<html>"))
     with pytest.raises(SourceError, match="something else"):
         site.search("nope")
+    monkeypatch.setattr(net, "get", lambda *a, **k: SimpleNamespace(status_code=429, content=b"slow down"))
+    with pytest.raises(SourceError, match="wait a minute"):
+        site.search("nope")
     monkeypatch.setattr(net, "get", lambda *a, **k: SimpleNamespace(status_code=200, content=b"[]"))
     assert site.search("nope") == []
 
