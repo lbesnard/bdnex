@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from bdnex.importer import comicvine  # (its search by name is Comic Vine's own)
 from bdnex.importer.registry import address_source_for, address_sources
 from bdnex.importer.source import SourceError
-from bdnex.library import Library, journal, review_batch as batch
+from bdnex.library import AlbumInfo, Library, journal, review_batch as batch
 from bdnex.library.recheck import store_saved_cover_score
 from fastapi import APIRouter
 from bdnex.api.context import Context
@@ -225,7 +225,7 @@ def router(ctx: Context) -> APIRouter:
     def apply_links(body: Apply) -> dict[str, Any]:
         messages: list[str] = []
         linked: list[str] = []
-        covers: list[tuple[int, Any, str]] = []
+        address_links: list[tuple[int, AlbumInfo, str]] = []
         with Library.for_settings(settings) as lib, journal.record(lib, f"Link {len(body.links)} file(s) to their albums"):  # one step for undo and redo
             files = {f["file_id"]: f for f in files_of(lib, [link.file_id for link in body.links])}
             source = source_of(settings, lib)
@@ -242,7 +242,7 @@ def router(ctx: Context) -> APIRouter:
                     else:
                         info = by_address.album(link.target, file["path"])
                         batch.link_info(lib, row, info)
-                        covers.append((row.album_id, info, file["path"]))
+                        address_links.append((row.album_id, info, file["path"]))
                 except HTTPException:
                     raise
                 except (SourceError, ValueError, KeyError, OSError) as err:
@@ -250,7 +250,7 @@ def router(ctx: Context) -> APIRouter:
                     continue
                 linked.append(file["path"])
                 messages.append(f"{file['name']}: {row.message}")
-            for album_id, info, path in covers:
+            for album_id, info, path in address_links:
                 if hasattr(by_address, "cover"):  # a picture, not the site's API: a help, never a reason to fail
                     kept = by_address.cover(info)
                     if kept and album_id is not None:

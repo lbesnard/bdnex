@@ -72,9 +72,12 @@ def store_saved_cover_score(library: Library, settings, path: str, check: Option
         score = _cover_against_saved(library, settings, path, album, row)
     except Exception as err:  # an optional comparison must not fail the link (including errors from native image libraries)
         logger.debug(f"{path}: cover not compared ({err})")
-        return
-    if score is not None:
-        library.set_file_fields(path, cover_score=score)
+        score = None
+    with library.change():  # the file may have been linked elsewhere while its cover was being read
+        current = library.get_file(path)
+        if current and current["id"] == row["id"] and current["album_id"] == row["album_id"]:
+            if current["cover_score"] != score:
+                library.set_file_fields(path, cover_score=score)
 
 
 def weak_matches(library: Library, settings, terms: list[str], compare: bool = True, store: bool = True,

@@ -179,7 +179,8 @@ def test_a_comicvine_volume_is_planned_with_its_issues_and_linked_one_by_one(env
 
 @pytest.mark.parametrize("entry", ["web", "cli"])
 @pytest.mark.parametrize("case,expected", [("same", 100.0), ("different", "low"), ("off", None), ("missing", None),
-                                            ("unreadable", None), ("bad-saved", None), ("no-opencv", None), ("error", None)])
+                                            ("unreadable", None), ("bad-saved", None), ("no-opencv", None), ("error", None),
+                                            ("relink", None), ("changed-link", None)])
 def test_address_link_compares_saved_cover(env, monkeypatch, entry, case, expected):
     import io
     import zipfile
@@ -197,11 +198,23 @@ def test_address_link_compares_saved_cover(env, monkeypatch, entry, case, expect
         def fail(*args):
             raise RuntimeError("comparison failed")
         monkeypatch.setattr(covers, "sift_similarity", fail)
+    if case == "changed-link":
+        def change_link(*args):
+            with Library.for_settings(settings) as lib:
+                another = lib.add_album(AlbumInfo("site", "2", "Another album"))
+                lib.set_file_album(path, another)
+            return 100.0
+        monkeypatch.setattr(covers, "sift_similarity", change_link)
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr("page.jpg", b"broken" if case == "unreadable" else picture)
+        archive.writestr("page.jpg", b"broken" if case in ("unreadable", "relink") else picture)
     address = "https://comicvine.gamespot.com/x/4000-111/"
     info = AlbumInfo("comicvine", "111", "Example", url=address)
     monkeypatch.setattr(comicvine, "read_issue", lambda settings, text: info)
+    if case == "relink":
+        with Library.for_settings(settings) as lib:
+            album_id = lib.add_album(info)
+            lib.set_file_album(path, album_id)
+            lib.set_file_fields(path, cover_score=100.0)
     downloads = []
 
     def fetch_cover(settings, info):
@@ -226,7 +239,7 @@ def test_address_link_compares_saved_cover(env, monkeypatch, entry, case, expect
     assert downloads == ["111"]
     with Library.for_settings(settings, readonly=True) as lib:
         file = lib.get_file(path)
-        assert lib.get_album(file["album_id"])["source"] == "comicvine"
+        assert lib.get_album(file["album_id"])["source"] == ("site" if case == "changed-link" else "comicvine")
         if expected == "low":
             assert 0 <= file["cover_score"] < settings.cover.match_percentage
         else:
