@@ -51,6 +51,18 @@ def test_the_page_lists_every_option_with_its_kind_default_and_help_and_no_secre
     assert "secret" not in str(listed)
 
 
+def test_keep_locked_is_an_editable_boolean_setting(env, conf):
+    settings, _, _ = env
+    web = client(settings, allow_changes=True)
+    keep = option(web, "komga.keep_locked")
+    assert keep["kind"] == "bool" and keep["editable"] is True
+    assert keep["value"] is False and keep["default"] is False
+    assert change(web, preview=False, **{"komga.keep_locked": True}).status_code == 200
+    assert yaml.safe_load(conf.read_text())["komga"]["keep_locked"] is True
+    assert settings.komga.keep_locked is True
+    assert option(web, "komga.keep_locked")["value"] is True
+
+
 def test_a_preview_shows_the_change_and_writes_nothing(env, conf):
     settings, book, album = env
     before = conf.read_text()

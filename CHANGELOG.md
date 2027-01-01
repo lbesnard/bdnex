@@ -24,6 +24,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **Komga: keep locked fields in every push.** Set `komga.keep_locked: true` in the configuration or Settings page. The default is off,
+  and `--keep-locked` / `--no-keep-locked` override it for one command-line run.
 - **API keys, on the Settings page.** Make a key for a script, a reading app or your reverse proxy, tick what it may do (reading apps, library, tasks, settings, what cannot be undone, keys; read or write) and when it ends, and revoke it alone.
   It is sent as `Authorization: Bearer`, or as the password of an app that asks for one. A proxy that already checks who you are (Authelia, Authentik) can add one to its requests, so the page
   opens with no second login (see the Docker guide). Your password and `api.token` work as before.

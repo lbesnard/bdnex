@@ -37,9 +37,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--with-review", action="store_true",
                         help="push: also send the files whose match waits for a look (`bdnex review`); by default they are "
                              "left out, so that a doubtful match never puts wrong metadata (and a lock) in Komga")
-    parser.add_argument("--keep-locked", action="store_true",
-                        help="push: leave alone a field that is locked in Komga and differs (by default every field that differs is "
-                             "sent: a lock only keeps a Komga rescan from replacing a value, and bdnex's own earlier push set it)")
+    parser.add_argument("--keep-locked", action=argparse.BooleanOptionalAction, default=None,
+                        help="push: leave alone a field that is locked in Komga and differs; --no-keep-locked sends it anyway "
+                             "(default: komga.keep_locked)")
     parser.add_argument("--library", action="append", metavar="NAME",
                         help="scan: the Komga library to scan, by name or id (repeat for several; default: komga.scan_libraries, "
                              "else the one that holds your collection)")
@@ -74,6 +74,8 @@ def execute(args: argparse.Namespace, out=sys.stdout, prompter=None, session=Non
             parser.error("scan takes no query: it scans a whole Komga library")
         return _scan(settings, args, out, session)
     lock = settings.komga.lock and not args.no_lock
+    if args.keep_locked is None:
+        args.keep_locked = settings.komga.keep_locked
     on = out.isatty() if hasattr(out, "isatty") else False
 
     try:
@@ -317,7 +319,7 @@ def _show(plan, found, args, out, on) -> None:
     parts = [(f"{n_books} book(s) and {n_series} series to update", "would update"),
              (f"{same} already up to date", "unchanged")]
     if held:
-        parts.append((f"{held} field(s) locked in Komga left alone (`--keep-locked`; without it they are changed)", "skipped"))
+        parts.append((f"{held} field(s) locked in Komga left alone (`--no-keep-locked` to change them)", "skipped"))
     if found["no_book"]:
         parts.append((f"{len(found['no_book'])} file(s) not in Komga (not scanned yet, or another size)", "skipped"))
     if found["ambiguous"]:

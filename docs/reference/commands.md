@@ -1198,8 +1198,8 @@ See what a Komga server holds for your files (show), or send it the library's me
 
 ```text
 usage: bdnex komga [-h] [--only {books,series}] [--fields LIST] [--no-lock]
-                   [--with-review] [--keep-locked] [--library NAME] [--deep] [--json]
-                   [--missing] [-y] [-n] [-v] [--log-file PATH]
+                   [--with-review] [--keep-locked | --no-keep-locked] [--library NAME]
+                   [--deep] [--json] [--missing] [-y] [-n] [-v] [--log-file PATH]
                    {show,push,scan} [query ...]
 
 ``bdnex komga``: see what a Komga server holds for your files, and send the library's
@@ -1227,10 +1227,9 @@ options:
   --with-review         push: also send the files whose match waits for a look (`bdnex
                         review`); by default they are left out, so that a doubtful
                         match never puts wrong metadata (and a lock) in Komga
-  --keep-locked         push: leave alone a field that is locked in Komga and differs
-                        (by default every field that differs is sent: a lock only
-                        keeps a Komga rescan from replacing a value, and bdnex's own
-                        earlier push set it)
+  --keep-locked, --no-keep-locked
+                        push: leave alone a field that is locked in Komga and differs;
+                        --no-keep-locked sends it anyway (default: komga.keep_locked)
   --library NAME        scan: the Komga library to scan, by name or id (repeat for
                         several; default: komga.scan_libraries, else the one that
                         holds your collection)
