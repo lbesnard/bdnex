@@ -14,6 +14,8 @@ HOME = "https://www.comics.org"
 ROLES = {"script": "Writer", "pencils": "Penciller", "inks": "Inker", "colors": "Colorist", "letters": "Letterer"}
 VOLUME = re.compile(r"#\s*\d+|\b(?:T(?:ome)?|Vol(?:ume)?|v)\.? ?\d+\b", re.I)  # a search finds series: `T01` in the words finds nothing
 
+NOT_NAMES = {"", "typeset", "various", "none", "unknown", "uncredited"}
+
 
 def whole(text):
     return int(text) if re.fullmatch(r"\d+", text or "", re.A) else None
@@ -22,19 +24,19 @@ def whole(text):
 def names(values):
     """The sure names of a credit: without the notes in brackets, `?` (unknown, or a guess) and words such as `typeset`."""
     clean = [re.sub(r"\s*[\[(].*?[\])]", "", value).strip() for value in values or []]
-    return [name for name in clean if "?" not in name and name and not name[0].islower()]
+    return [name for name in clean if "?" not in name and name.lower() not in NOT_NAMES]
 
 
 class Gcd(Site):
     name = "gcd"
     title = "Grand Comics Database"
     address = r"https?://(?:www\.)?comics\.org/(?:api/v2/)?(?:issues?|series)/\d+"
-    search_help = "Searches the names of the series (one request). Without a token, the site answers 30 requests an hour: one or two for a series, and one for each book."
+    search_help = "Searches the names of the series (one request). Without a token, the site answers 30 requests an hour: one or more for a series, then one or two for each book."
 
     def ask(self, path, **params):
         token = self.options.get("token")
         # (without `Accept` the answer is a web page)
-        return self.json(path if path.startswith(HOME) else f"{HOME}/api/v2/{path}/", params,
+        return self.json(path if path.startswith(HOME + "/") else f"{HOME}/api/v2/{path}/", params,
                          headers={"Accept": "application/json", **({"Authorization": f"Token {token}"} if token else {})})
 
     def canonical(self, text):
@@ -68,11 +70,13 @@ class Gcd(Site):
         number, volume = issue["number"], whole(issue["number"])
         unnumbered = number in ("", "[nn]")
         alone = unnumbered and series["issue_count"] == 1
-        inside = issue["stories"]
+        inside, same_cover = issue["stories"], True
         if issue["variant_of"] and not any(story["type"]["name"] == "comic story" for story in inside):  # another printing: its story is told once, on the first
-            inside = self.ask(f"issues/{issue['variant_of']}")["stories"]
+            first = self.ask(f"issues/{issue['variant_of']}")
+            inside = first["stories"]
+            same_cover = first["cover_url"].split("?")[0] == issue["cover_url"].split("?")[0]  # (what follows `?` is a signature)
         stories = [story for story in inside if story["type"]["name"] == "comic story"]  # (not who wrote the preface or drew an advertisement)
-        covers = [story for story in issue["stories"] if story["type"]["name"] == "cover"]
+        covers = [story for story in issue["stories"] or (inside if same_cover else []) if story["type"]["name"] == "cover"]
         credits = {role: list(dict.fromkeys(name for story in stories for name in names(story[key]))) for key, role in ROLES.items()}
         credits["CoverArtist"] = list(dict.fromkeys(name for story in covers for name in names(story["pencils"])))
         # `2000-05-00`: no day known. `key_date` is made for sorting, so only its year is sure.

@@ -31,6 +31,7 @@ def gcd(monkeypatch, tmp_path):
     source.asked, source.sent, source.says = [], [], {}
 
     def get(url, headers=None, **_):
+        assert url.startswith(HOME + "/api/v2/")  # the token goes nowhere else
         source.asked.append(url.removeprefix(HOME + "/api/v2/"))
         source.sent.append(headers)
         said = source.says.get(source.asked[-1], 429)
@@ -77,10 +78,10 @@ def test_an_issue_has_the_credits_of_its_story_and_not_of_its_preface(gcd):
     gcd.says["series/8/"] = SERIES
     gcd.says["issues/12/"] = issue("2", id=12, title="Le départ", isbn="2-205-04965-8", page_count="48.000", cover_url="https://files1.comics.org/a.jpg", stories=[
         story("cover", pencils=["Anne Cover"]), story("foreword, introduction, preface, afterword", script=["Paul Preface"]),
-        story("comic story", script=["Jean Dupont [as JD]", "Luc Peut-être ?"], pencils=["Anne Le Gall"], letters=["typeset", "?"], synopsis="A trip.")])
+        story("comic story", script=["Jean Dupont [as JD]", "Luc Peut-être ?", "e. e. cummings"], pencils=["Anne Le Gall"], letters=["typeset", "?"], synopsis="A trip.")])
     album = gcd.album(HOME + "/issue/12/", "a.cbz")
     assert (album.source, album.source_id, album.series.source_id, album.series.name, album.volume, album.title) == ("gcd", "12", "8", "Hero", 2, "Le départ")
-    assert album.credits == {"Writer": ["Jean Dupont"], "Penciller": ["Anne Le Gall"], "CoverArtist": ["Anne Cover"]}
+    assert album.credits == {"Writer": ["Jean Dupont", "e. e. cummings"], "Penciller": ["Anne Le Gall"], "CoverArtist": ["Anne Cover"]}
     assert (album.year, album.month, album.day, album.pages, album.language, album.publisher) == (1984, None, None, 48, "fr", "Dupond")  # (the month of `key_date` is for sorting)
     assert (album.summary, album.isbn, album.cover_url) == ("A trip.", "2-205-04965-8", "https://files1.comics.org/a.jpg")
     assert album.extra["licence"] == "CC BY-SA 4.0" and album.url == HOME + "/issue/12/"
@@ -106,9 +107,18 @@ def test_an_unknown_part_of_a_date_does_not_move_the_others(gcd, on_sale, date):
 
 def test_another_printing_has_the_authors_of_the_first_and_its_own_cover(gcd):
     gcd.says.update({"series/8/": SERIES, "issues/12/": issue("2", id=12, variant_of=11, variant_name="Deluxe", stories=[story("cover", pencils=["Anne Cover"])]),
-                     "issues/11/": issue("2", id=11, stories=[story("cover", pencils=["Other"]), story("comic story", script=["手塚治虫"])])})
+                     "issues/11/": issue("2", id=11, cover_url="https://files1.comics.org/11.jpg?verify=a", stories=[story("cover", pencils=["Other"]), story("comic story", script=["手塚治虫"])])})
     album = gcd.album(HOME + "/issue/12/", "a.cbz")
     assert (album.source_id, album.extra["printing"]) == ("12", "Deluxe") and album.credits == {"Writer": ["手塚治虫"], "CoverArtist": ["Anne Cover"]}
+    shared, own = (gcd.says.update({f"issues/{n}/": issue("2", id=n, variant_of=11, cover_url=url)}) or gcd.album(f"{HOME}/issue/{n}/", "a.cbz").credits
+                   for n, url in ((13, "https://files1.comics.org/11.jpg?verify=b"), (14, "https://files1.comics.org/14.jpg?verify=c")))
+    assert shared == {"Writer": ["手塚治虫"], "CoverArtist": ["Other"]} and own == {"Writer": ["手塚治虫"]}  # (who drew its own cover is not said)
+
+
+def test_the_token_goes_to_the_site_only(gcd):
+    gcd.says["issues/?series=8&page_size=200"] = listed(issue("1"), next="https://www.comics.org.example/api/v2/issues/?page=2")
+    with pytest.raises(SourceError):
+        gcd.books(HOME + "/series/8/")
 
 
 @pytest.mark.parametrize("text, address", [("http://comics.org/issue/0012/cover/4/", "/issue/12/"), ("https://www.comics.org/api/v2/issues/12/?format=json", "/issue/12/"),
