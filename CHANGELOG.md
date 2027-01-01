@@ -33,6 +33,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 - **Your own sources in a folder.** Put `mysource.py` in `plugins/`, beside `bdnex.yaml` (`/config/plugins` in Docker): nothing to install, and it stays when the
   image is updated. A base class does the requests, the cache, the covers and the pairing by volume: you write how to read a page
   ([step by step](dev/first-plugin.md), with a working example for Open Library). **API:** `/api/comicvine/volumes` is replaced by `/api/browse/sources/search?source=comicvine`.
+- **Amazon plugin example.** Copy one file to the plugins folder to search for books or paste a product link or an ASIN with the `asin:` prefix.
 - **Komga: keep locked fields in every push.** Set `komga.keep_locked: true` in the configuration or Settings page. The default is off,
   and `--keep-locked` / `--no-keep-locked` override it for one command-line run. It keeps the locks of bdnex's own pushes too, so it is best with
   `komga.lock: false`. A preview names the fields left alone, and a book or series with one is no longer counted as `already up to date`.

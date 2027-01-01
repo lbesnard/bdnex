@@ -17,6 +17,11 @@ Copy [`examples/plugins/openlibrary.py`](https://github.com/lbesnard/bdnex/blob/
 Open a file in the Library, press **Match with a different album…**, then **Search for an album**: **Open Library** is in the list. There is nothing to
 restart, now or when you change the file.
 
+You can also copy [`examples/plugins/amazon.py`](https://github.com/lbesnard/bdnex/blob/main/examples/plugins/amazon.py) to search for books
+or paste a product link or an ASIN prefixed with `asin:`. Search uses Amazon France by default. Set `plugins.amazon.tld` to `com`, `de`,
+`es`, `co.uk` or `co.jp` to use another market. The plugin reads Amazon web pages. It may break if the pages change, and Amazon may refuse access.
+Check Amazon's terms before use. If you installed an older Amazon plugin, remove it before copying this file.
+
 ## 2. Look at what the site answers
 
 Find out whether the site has an API, and open two addresses in your browser: a search, and one book. For Open Library:
