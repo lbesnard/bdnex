@@ -78,6 +78,9 @@ Matching works from names. When you already know the page, you can say it yourse
 - **bdtheque.com**: the address of a *series* page, in the same two places.
 - **Comic Vine**: for American and English comics that Bédéthèque does not have. It cannot be matched by name, but it can be searched or given by
   address in the same window. It needs an API key: see [Comic Vine](comicvine.md).
+- **Grand Comics Database** (GCD): comics of every country, also magazines and small publishers. Search a series by name on the web page, or give the address of an issue
+  or of a series (`https://www.comics.org/issue/…/`, `https://www.comics.org/series/…/`). Each file gets the first printing of its number. The site answers 30 requests an hour;
+  with a free account, put your token in `plugins: gcd: token:` for 2000 a day.
 
 ## 3. Review: look, fix, confirm
 
