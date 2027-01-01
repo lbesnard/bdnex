@@ -303,5 +303,6 @@ def _flush(path: str) -> None:
         try:
             os.fsync(handle.fileno())
         except OSError as err:
-            if err.errno not in (errno.EINVAL, errno.ENOSYS, errno.ENOTSUP):
+            # EBADF: Windows refuses to flush a file opened for reading. Opening it for writing instead would fail on a read-only comic.
+            if err.errno not in (errno.EINVAL, errno.ENOSYS, errno.ENOTSUP, errno.EBADF):
                 raise  # a writeback failure must stop the replacement or move
