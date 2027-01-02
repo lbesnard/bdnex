@@ -204,14 +204,14 @@ def create_addresses(settings):
 def test_a_file_in_the_plugins_folder_is_searched_planned_and_linked_like_a_built_in_source(env):
     settings, path, _ = env
     web = client(settings, allow_changes=True)
-    assert [s["name"] for s in web.get("/api/browse/sources").json()["items"]] == ["bedetheque", "comicvine", "bnf", "bdtheque"]
+    assert [s["name"] for s in web.get("/api/browse/sources").json()["items"]] == ["bedetheque", "comicvine", "bnf", "gcd", "bdtheque"]
     registry.plugins_folder().mkdir(parents=True)
     (registry.plugins_folder() / "shop.py").write_text(PLUGIN)
     (registry.plugins_folder() / "bad.py").write_text("import nothing_like_this")
     got = web.get("/api/browse/sources").json()
     assert got["items"][-1] == {"name": "shop", "title": "shop", "search": True, "help": "", "missing": ""}
     assert len(got["problems"]) == 1 and got["problems"][0].startswith("bad.py can not be used: No module named")
-    assert [s["name"] for s in got["items"] if s["search"]] == ["bedetheque", "comicvine", "bnf", "shop"]  # bdtheque.com has no search
+    assert [s["name"] for s in got["items"] if s["search"]] == ["bedetheque", "comicvine", "bnf", "gcd", "shop"]  # bdtheque.com has no search
     found = web.get("/api/browse/sources/search", params={"source": "shop", "q": " a book "})
     assert [(i["url"], i["label"], i["about"], i["type"]) for i in found.json()["items"]] == [  # (an address it does not know is left out: it could not be linked)
         ("https://shop.test/7", "A book", "2001", "album"), ("https://shop.test/s/1", "Books", "", "series")]

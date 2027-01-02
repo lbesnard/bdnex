@@ -30,6 +30,7 @@ ADDRESS_ENTRY_POINT_GROUP = "bdnex.address_sources"
 COVER_BUILTIN = {name: f"bdnex.importer.cover_readers:create_{name}" for name in ("ocr", "openai", "claude")} | {"openai_find": "bdnex.importer.cover_finder:create_openai_find"}
 COVER_ENTRY_POINT_GROUP = "bdnex.cover_readers"
 ADDRESS_BUILTIN = {"comicvine": "bdnex.importer.comicvine:create_addresses", "bnf": "bdnex.importer.bnf:create_addresses",
+                   "gcd": "bdnex.importer.gcd:create_addresses",
                    "bdtheque": "bdnex.importer.bdtheque:create_addresses"}
 
 RESERVED = {*BUILTIN, "manual"}  # names albums are stored under already: an address source can not take them
