@@ -282,7 +282,7 @@ def create_cover_reader(settings):
 ```
 
 A `Reading` has what there is of: `words` (put in the search box), `hits` (pages; the ones of a site that no source reads are left out), `fields` (the edit form's `title`,
-`series`, `volume`, `writer`, `artist`, `publisher`, `collection`, each a `Printed(value, printed)`) and `cost` in dollars. `title`, `help` and `missing()` are as above, and
+`series`, `volume`, `writer`, `artist`, `publisher`, `collection`, and the form's other keys, each a `Printed(value, printed)`, or `Printed(value, source=address)` when a page says it), a `note` (how sure it is) and `cost` in dollars. `title`, `help` and `missing()` are as above, and
 `SourceError` says what is wrong. Nothing is linked from it: the person chooses, and the plan does the rest.
 
 For Google Lens, copy `examples/plugins/google_lens.py` to the plugins folder and set

@@ -972,13 +972,15 @@ const AI_WORDS = {
   "ai.read_ocr": { name: "Read the title on the first page, on this computer", help: "When the names find nothing. Nothing is sent." },
   "ai.read_picture": { name: "Send a small picture of the first page to the AI", help: "The last resort, to read the title. The only picture that is sent without you asking." },
   "ai.read_cover": { name: "Read a cover when I press the button", help: "For one file, in “Match with a different album…”. Nothing is sent before you press it." },
+  "ai.find_cover": { name: "Find the book of a cover on the web when I press the button", help: "The same place, with OpenAI: it recognises the cover, searches the web, and fills in the details with the page each one comes from." },
+  "ai.find_model": { name: "Model that finds a cover on the web", help: "Of OpenAI. Leave it empty for `gpt-6.1-terra`: the small model is not good enough at this." },
 };
 const AI_FIRST = ["ai.provider", "ai.api_key", "ai.max_cost"];  // all that is needed to begin; the rest is folded
 const AI_GROUPS = [
   { name: "New files", keys: ["ai.after_import"] },
   { name: "Files the AI is allowed to check", text: "For both: new files and your library. Untick a kind and the AI never checks it. The boxes on the library card only choose among these, for one run.", keys: AI_KINDS.map(k => k[1]) },
-  { name: "How it may search", text: "“Show prompt” shows what the AI is told, with the settings as they are saved.", keys: ["ai.search_again", "ai.search_series", "ai.search_oneshot", "ai.open_pages", "ai.read_ocr", "ai.read_picture", "ai.read_cover"] },
-  { name: "The model, and your advice", keys: ["ai.model", "ai.hints"] },
+  { name: "How it may search", text: "“Show prompt” shows what the AI is told, with the settings as they are saved.", keys: ["ai.search_again", "ai.search_series", "ai.search_oneshot", "ai.open_pages", "ai.read_ocr", "ai.read_picture", "ai.read_cover", "ai.find_cover"] },
+  { name: "The model, and your advice", keys: ["ai.model", "ai.find_model", "ai.hints"] },
 ];
 
 async function drawAi() {

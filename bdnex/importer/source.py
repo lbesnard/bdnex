@@ -150,6 +150,7 @@ class Printed:
     value: str
     printed: str = ""  # the words of the cover it comes from, shown to the person
     agrees: bool = False  # a second reading found it too
+    source: str = ""  # the address of the page that says it, when it was not read on the cover
 
 
 @dataclass(frozen=True)
@@ -160,6 +161,7 @@ class Reading:
     fields: dict[str, Printed] = field(default_factory=dict)  # a key of the edit form (``title``, ``series``, ``volume``, ``writer``...) -> the detail
     hits: list[Hit] = field(default_factory=list)  # pages it found itself: of Bédéthèque, or of a source that is there
     cost: float = 0.0  # dollars
+    note: str = ""  # a sentence for the person: how sure it is, and why
 
 
 @runtime_checkable

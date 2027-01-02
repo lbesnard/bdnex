@@ -373,6 +373,7 @@ COLUMN_FIELDS = {
     "series": "s.name", "title": "a.title", "year": "a.year",
     "publisher": "(SELECT name FROM publishers WHERE id = a.publisher_id)",
     "collection": "a.collection", "language": "a.language", "pages": "f.page_count", "size": "f.size",
+    "added": "f.added",  # (when the file was first registered, in UTC: a move or a rewrite keeps it)
     "authors": "(SELECT group_concat(name, ', ') FROM (SELECT DISTINCT p.name FROM album_credits c JOIN people p ON p.id = c.person_id WHERE c.album_id = a.id ORDER BY p.name))",
     "genres": "(SELECT group_concat(name, ', ') FROM (SELECT g.name FROM album_genres ag JOIN genres g ON g.id = ag.genre_id WHERE ag.album_id = a.id ORDER BY g.name))",
 }
@@ -524,7 +525,7 @@ def sort_sql(sort: str, strong: float, mean: float = 0.0) -> dict[str, str]:
     return {"file": "LOWER(REPLACE(f.path, RTRIM(f.path, REPLACE(f.path, '/', '')), ''))", "album": "LOWER(a.title)", "link": link_sql(strong),
             "score": SCORE_SQL, "review": "f.review", "colour": level_sql(strong), "rating": "NULLIF(a.rating, 0)", "weighted": ratings.weighted_sql(mean), "volume": "a.volume",
             "kind": "a.kind", "category": "LOWER(NULLIF(a.category, ''))", "format": "f.format", "edition": "LOWER(NULLIF(f.edition, ''))",
-            **{key: sql if key in ("year", "pages", "size") else f"LOWER(NULLIF({sql}, ''))" for key, sql in COLUMN_FIELDS.items()}}
+            **{key: sql if key in ("year", "pages", "size", "added") else f"LOWER(NULLIF({sql}, ''))" for key, sql in COLUMN_FIELDS.items()}}
 
 
 SORTABLE = ("file", "album", "link", "score", "review", "colour", "rating", "weighted", "volume", "kind", "category", "format", "edition", *COLUMN_FIELDS)
