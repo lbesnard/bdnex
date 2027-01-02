@@ -94,6 +94,11 @@ def test_the_look_alikes_kept_do_not_grow_for_ever(monkeypatch):
 
 
 @pytest.mark.parametrize("typed, words, volume, spelling", [
+    ("Agent 23 v02", ["agent", "23", "2"], 2, "v02"),
+    ("Thor v2 - T05", ["thor", "v2", "5"], 5, "t05"),
+    ("Thor v2 - Vol05", ["thor", "v2", "5"], 5, "vol05"),
+    ("Series 05 (v2)", ["series", "5"], 5, None),
+    ("Series v2015", ["series", "v2015"], None, None),
     ("Thor Vol2 - T05", ["thor", "vol2", "5"], 5, "t05"), ("thor vol2", ["thor", "2"], 2, "vol2"), ("Nains Tome 3", ["nains", "3"], 3, None),
     ("yoko tsuno 2", ["yoko", "tsuno", "2"], 2, None), ("1984", ["1984"], None, None), ("300", ["300"], None, None),
     ("Blake_et_Mortimer (Jacobs) [1950]", ["blake", "et", "mortimer"], None, None)])
@@ -188,3 +193,12 @@ def test_the_index_is_made_again_when_the_list_is_replaced(albums):
 
 def test_an_empty_text_lists_nothing(albums):
     assert albums.search("  ") == ([], len(CATALOGUE)) and albums.search("- . (") [0] == []
+
+
+def test_a_name_that_opens_with_v2_keeps_it_as_a_word():
+    from bdnex.importer.matching import query_from_filename
+
+    for name in ("V2 T05.cbz", "V2 Vol05.cbz"):
+        assert read_text(query_from_filename(name)) == (["v2", "5"], 5, None)
+    assert read_text(query_from_filename("V2 Vol05 - Chapitre 7.cbz"))[1] == 5
+    assert read_text(query_from_filename("Thor v2 T05.cbz"))[1] == 5 and read_text("v02")[1] == 2

@@ -17,7 +17,7 @@ from typing import Optional
 
 from bdnex.formatting import human_duration
 from bdnex.importer import covers
-from bdnex.importer.matching import Match
+from bdnex.importer.matching import Match, other_volume
 from bdnex.importer.session_types import ImportReport
 from bdnex.library import editions
 
@@ -91,10 +91,10 @@ class CoverVote:
     def _editions_unknown(self, candidate) -> bool:
         return editions.unknown(self.library, self._album_record(candidate))
 
-    def _best_edition(self, candidate, local: bytes, path: str) -> float:
+    def _best_edition(self, candidate, local: bytes, path: str, enough: float) -> float:
         """The best similarity of the file's cover with the covers of the candidate's editions (0 when it has none, or when covers are not
         downloaded). The editions' covers are requested one at a time, in the site's order (a plain request each), and
-        the first that is the file's (``cover_vote_import_min`` or more: obviously the right album) ends it: an album with many editions is looked at
+        the first that is the file's (``enough`` or more: obviously the right album) ends it: an album with many editions is looked at
         in full, but never further than it takes. A best effort: whatever fails counts as no edition."""
         if not self.settings.cover.download or self._cover_off:
             return 0.0
@@ -104,7 +104,7 @@ class CoverVote:
             if len(options) < 2:
                 return 0.0
             fetch = getattr(self.source, "fetch_cover", None)
-            enough, best = self.settings.match.cover_vote_import_min, 0.0
+            best = 0.0
             for edition in options:
                 if self._cover_off:
                     break
@@ -186,7 +186,8 @@ class CoverVote:
                 missing += 1
         if not firsts:
             return None
-        enough = self.settings.match.cover_vote_import_min
+        # `Series 05 v2` can be two volumes, whose covers look alike: only the cover tells them apart, so every edition of both is compared
+        enough = float("inf") if other_volume(path) is not None else self.settings.match.cover_vote_import_min
         if max(sim for sim, _ in firsts) >= enough:
             return firsts, missing  # a cover is the file's: obviously the right album, nothing more to fetch
         # nobody's main cover is the file's, but a reprint's may be: every edition of each album, one album after the other, until one is
@@ -202,7 +203,7 @@ class CoverVote:
                     continue
                 if lagging and self._editions_unknown(match.candidate):
                     next(pages, None)  # (the pages come in the order of the albums: this one is in the library when it has come)
-                similarity = max(similarity, self._best_edition(match.candidate, local, path))
+                similarity = max(similarity, self._best_edition(match.candidate, local, path, enough))
                 found = max(found, similarity)
                 scored.append((similarity, match))
         except covers.CoverUnavailable:

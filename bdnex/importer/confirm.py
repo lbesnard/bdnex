@@ -143,7 +143,7 @@ def _title_numbers(query: str, album: dict) -> set[int]:
 
 
 def _volume_signal(path: str, album: dict, ev: Evidence) -> None:
-    from bdnex.importer.matching import explicit_volume, query_from_filename, volumes_for
+    from bdnex.importer.matching import explicit_volume, other_volume, query_from_filename, volumes_for
 
     stem = os.path.splitext(os.path.basename(path))[0]
     volume, special = album.get("volume"), SPECIAL.search(stem)
@@ -155,6 +155,8 @@ def _volume_signal(path: str, album: dict, ev: Evidence) -> None:
     wanted = volumes_for(path)
     if volume is None or not wanted or not query_from_filename(path):
         return
+    if len(wanted) > 1 and other_volume(path) in _title_numbers(query_from_filename(path), album):
+        wanted = wanted[:1]  # `Cyborg 009 v02`: 9 is the title's
     if volume in wanted:
         ev.agree.append(f"tome {volume}")
         return
