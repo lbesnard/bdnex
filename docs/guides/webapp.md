@@ -171,7 +171,7 @@ Each change is one step that Undo takes back, and needs `api.allow_changes`. The
 ## Choose the columns of the Library's table
 
 The **▾** on a column header opens the list of fields: **+** adds one right after that column, **−** takes one away. Volume, series, title, year, authors, publisher, collection, category, genres,
-language, kind, edition, format, pages, size and the usual ones. A click on a header sorts by it. The choice is kept in your browser; *Put the usual columns back* undoes it.
+language, kind, edition, format, pages, size, added (when the file came into the library) and the usual ones. A click on a header sorts by it. The choice is kept in your browser; *Put the usual columns back* undoes it.
 
 ## Wishlist
 
