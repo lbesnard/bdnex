@@ -36,6 +36,17 @@ def lens(monkeypatch):
     return reader
 
 
+def detailed(size):
+    """A page as busy as a drawn cover: blocks of colours that no PNG makes small."""
+    import random
+
+    import pymupdf
+
+    rng, (width, height) = random.Random(3), size
+    small = pymupdf.Pixmap(pymupdf.csRGB, width // 16, height // 16, rng.randbytes(3 * (width // 16) * (height // 16)), False)
+    return pymupdf.Pixmap(small, width, height).tobytes("jpeg", jpg_quality=90)
+
+
 def test_one_press_is_one_search_with_a_small_picture_and_no_file_name(lens):
     lens.says.append((200, {"visual_matches": [{"link": "https://a.test/1", "title": "One", "source": "A"}, {"title": "no link"}, {"link": "https://b.test/2"},
                                                {"link": "https://a.test/1", "title": "Again"}]}))
@@ -44,7 +55,27 @@ def test_one_press_is_one_search_with_a_small_picture_and_no_file_name(lens):
     (_, upload, sent), (_, search, asked) = lens.asked
     assert (upload, search) == ("https://serpapi.com/image", "https://serpapi.com/search.json") and asked["params"]["image_id"] == "77"
     name, picture, _ = sent["files"]["image"]
-    assert name == "cover.png" and picture.startswith(b"\x89PNG") and len(picture) <= 500_000 and "private" not in repr(lens.asked)
+    assert name == "cover.jpg" and picture.startswith(b"\xff\xd8") and len(picture) <= 500_000 and "private" not in repr(lens.asked)
+
+
+def test_a_detailed_cover_is_sent_800_pixels_wide_and_drawn_again(lens):
+    from bdnex.importer import covers
+
+    for size in ((1600, 2200), (800, 1100)):  # (the second already has the right width: what is hidden in the file still stays here)
+        page = detailed(size) + b"HIDDEN"
+        lens.asked, lens.says = [], [(200, {"image_id": "77"}), (200, {})]
+        lens.look(page)
+        _, picture, kind = lens.asked[0][2]["files"]["image"]
+        assert covers.image_size(picture)[0] == 800 and kind == "image/jpeg" and b"HIDDEN" not in picture
+
+
+def test_a_cover_that_is_still_too_big_is_sent_smaller(lens, monkeypatch):
+    from bdnex.importer import covers
+
+    monkeypatch.setitem(type(lens).look.__globals__, "LARGEST", 250_000)
+    lens.says.append((200, {}))
+    lens.look(detailed((1600, 2200)))
+    assert covers.image_size(lens.asked[0][2]["files"]["image"][1])[0] == 600
 
 
 @pytest.mark.parametrize("said", [{"error": "Google Lens hasn't returned any results for this query."}, {"visual_matches": None}])

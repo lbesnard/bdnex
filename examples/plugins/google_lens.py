@@ -6,6 +6,7 @@ SerpApi has a free plan with a number of searches a month. Google Lens finds the
 
 import logging
 
+import pymupdf
 import requests
 
 from bdnex import net, pictures
@@ -14,6 +15,12 @@ from bdnex.importer.source import Hit, Reading, SourceError
 HOME = "https://serpapi.com"
 logging.getLogger("urllib3.connectionpool").addFilter(lambda line: "/search.json" not in line.getMessage())  # (a debug line has the whole address, the key included)
 LARGEST = 500_000  # bytes: SerpApi takes no bigger picture
+
+
+def drawn(page, width):
+    """The page drawn again as a JPEG: a PNG of that size is too big for SerpApi."""
+    small = pictures.small_png(page, width)
+    return pymupdf.Pixmap(small[0]).tobytes("jpeg", jpg_quality=88) if small else None
 
 
 class GoogleLens:
@@ -50,10 +57,10 @@ class GoogleLens:
 
     def look(self, page, name=""):  # (the name of the file is not sent)
         # Always drawn again, so nothing hidden in the file goes out with the picture.
-        picture = next((small[0] for width in (600, 300) if (small := pictures.small_png(page, width)) and len(small[0]) <= LARGEST), None)
+        picture = next((small for width in (800, 600, 400) if (small := drawn(page, width)) and len(small) <= LARGEST), None)  # (a volume number is lost under 800)
         if picture is None:
             raise SourceError("This cover can not be made into a small picture")
-        sent = self.ask("POST", "/image", data={"api_key": self.key}, files={"image": ("cover.png", picture, "image/png")})
+        sent = self.ask("POST", "/image", data={"api_key": self.key}, files={"image": ("cover.jpg", picture, "image/jpeg")})
         if not sent.get("image_id"):
             raise SourceError("SerpApi did not take the picture")
         found = self.ask("GET", "/search.json", params={"engine": "google_lens", "image_id": sent["image_id"], "api_key": self.key})

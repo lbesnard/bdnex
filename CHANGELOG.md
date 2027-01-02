@@ -30,7 +30,6 @@ One interface: the web page. The command line stays the core, and the page runs 
   book, the details printed on the cover can start the form of an album of your own; each comes with the words it was read from, and what those do not hold is dropped ([guide](guides/webapp.md)).
   Another service can be added as a plugin. New switch: `ai.read_cover`.
 - **Google Lens cover search plugin example.** With a SerpApi key, search one cover by picture and choose a matching page.
-||||||| 8a01bc7
 - **Find the book of a cover on the web.** In **Search by the cover**, *OpenAI: find the book on the web* recognises the cover, searches, and fills in the details of the album, each with the page it
   comes from; what no page says is left out. The same book in Bédéthèque's list is one click away. One file at a time, on a button, 2 to 5 cents. New settings: `ai.find_cover`, `ai.find_model`.
 - **The French national library (BnF) is a source**, free and without a key: in the list of **Search for an album**, for the books Bédéthèque does not have. By hand only: an import never asks it.
