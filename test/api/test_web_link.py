@@ -549,3 +549,37 @@ def test_a_cover_is_never_sent_when_changes_are_off_or_by_another_site(env):
     body = {"file_id": file_id(settings, path), "service": "ocr"}
     assert client(settings).post("/api/browse/cover/read", json=body, headers=HEADERS).status_code == 403
     assert client(settings, allow_changes=True).post("/api/browse/cover/read", json=body).status_code == 403
+
+
+@pytest.mark.parametrize("entry", ["web", "cli"])
+def test_a_file_can_be_linked_by_isbn(env, monkeypatch, entry):
+    import io
+
+    from bdnex import net
+    from bdnex.importer.bnf import Bnf
+    from bdnex.ui import import_cmd
+    from importer.test_bnf import answer
+
+    settings, path, _ = env
+    address = "isbn:978-0-306-40615-7"
+    asked = []
+    monkeypatch.setattr(net, "get", lambda url, **_: asked.append(url) or types.SimpleNamespace(
+        status_code=200, content=answer(cb1q=[("200", "aExample")])))
+    monkeypatch.setattr(Bnf, "cover", lambda self, info: None)
+    if entry == "web":
+        web = client(settings, allow_changes=True)
+        fid = file_id(settings, path)
+        response = web.post("/api/browse/link/plan", json={"file_ids": [fid], "text": address}, headers=HEADERS)
+        assert response.status_code == 200, response.text
+        plan = response.json()
+        assert plan["source"] == "bnf" and plan["title"] == "Example"
+        done = web.post("/api/browse/link/apply", json={"source": "bnf", "links": [
+            {"file_id": fid, "target": plan["rows"][0]["target"]["id"]}]}, headers=HEADERS)
+        assert done.status_code == 200 and done.json()["linked"] == 1, done.text
+    else:
+        monkeypatch.setattr(import_cmd.context, "settings", lambda *a, **kw: settings)
+        assert import_cmd.run(["--database-only", "--album", address, path], out=io.StringIO()) == 0
+    assert len(asked) == 1
+    with Library.for_settings(settings, readonly=True) as lib:
+        album = lib.get_album(lib.get_file(path)["album_id"])
+        assert (album["source"], album["source_id"], album["title"]) == ("bnf", "cb1q", "Example")

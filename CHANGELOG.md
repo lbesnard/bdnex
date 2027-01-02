@@ -33,6 +33,7 @@ One interface: the web page. The command line stays the core, and the page runs 
 - **Find the book of a cover on the web.** In **Search by the cover**, *OpenAI: find the book on the web* recognises the cover, searches, and fills in the details of the album, each with the page it
   comes from; what no page says is left out. The same book in Bédéthèque's list is one click away. One file at a time, on a button, 2 to 5 cents. New settings: `ai.find_cover`, `ai.find_model`.
 - **The French national library (BnF) is a source**, free and without a key: in the list of **Search for an album**, for the books Bédéthèque does not have. By hand only: an import never asks it.
+- **BnF: search by ISBN-10 or ISBN-13**, or give an `isbn:…` address in **Paste a link** or `import --album`.
 - **One search for every source, on the web page.** *Choose the album of this file* has one box with a list beside it: Bédéthèque (offline, as before), Comic Vine, and any
   plugin that can search. **An address or a number** is now **Paste a link** (a number is still taken). A series of Comic Vine no longer offers *Use for this file*.
 - **Your own sources in a folder.** Put `mysource.py` in `plugins/`, beside `bdnex.yaml` (`/config/plugins` in Docker): nothing to install, and it stays when the
