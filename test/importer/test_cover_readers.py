@@ -83,7 +83,7 @@ def test_claude_is_given_the_picture_and_the_name_too():
 
 def test_what_is_missing_is_said_before_anything_is_sent(made, monkeypatch):
     readers = registry.load_cover_readers(made.settings())[0]
-    assert list(readers) == ["ocr", "openai", "claude"] and readers["ocr"].sends == ""
+    assert list(readers) == ["ocr", "openai", "claude", "openai_find"] and readers["ocr"].sends == ""
     assert "ANTHROPIC_API_KEY" in readers["claude"].missing()  # the other provider: its own key, never the one of OpenAI
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-y")
     assert not readers["claude"].missing()

@@ -181,6 +181,8 @@ class Ai(_Section):
     read_ocr: bool = True
     read_picture: bool = False
     read_cover: bool = True  # one file, and only when the person presses the button
+    find_cover: bool = True  # the same, with a search on the web
+    find_model: str = ""  # of OpenAI; empty: `cover_finder.MODEL`
 
 
 class Trash(_Section):

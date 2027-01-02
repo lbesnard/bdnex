@@ -47,7 +47,7 @@ def test_each_way_of_choosing_is_a_folded_section_and_opening_one_folds_the_othe
     page.wait("document.querySelector('#dialog details.link-sec:nth-of-type(4)[open]') && document.querySelectorAll('#dialog details.link-sec[open]').length === 1")
     assert page.run(state) == [False, False, False, True]
     help_ = page.wait("document.querySelector('#dialog details.link-sec[open] .hint').textContent.includes(' or ') && document.querySelector('#dialog details.link-sec[open] .hint').textContent")
-    assert help_.startswith("The page of an album or a series, from Bédéthèque, Comic Vine, BnF or bdtheque.com.") and "comicvine.api_key" in help_
+    assert help_.startswith("The page of an album or a series, from Bédéthèque, Comic Vine, BnF, Grand Comics Database or bdtheque.com.") and "comicvine.api_key" in help_
 
 
 def test_one_search_box_asks_the_source_that_is_picked_and_keeps_the_words(dialog):
@@ -58,8 +58,8 @@ def test_one_search_box_asks_the_source_that_is_picked_and_keeps_the_words(dialo
             {status: 200, headers: {'Content-Type': 'application/json'}})); };""")
     page.click("#dialog details.link-sec:nth-of-type(2) summary")
     where, hits = "document.querySelector('#dialog select.where')", "document.querySelectorAll('#dialog details.link-sec[open] .hit')"
-    page.wait(f"{where}.options.length === 3")
-    assert page.run(f"return [{where}.value, ...[...{where}.options].map(o => o.textContent)];") == ["bedetheque", "Bédéthèque", "Comic Vine", "BnF"]  # (bdtheque.com has no search)
+    page.wait(f"{where}.options.length === 4")
+    assert page.run(f"return [{where}.value, ...[...{where}.options].map(o => o.textContent)];") == ["bedetheque", "Bédéthèque", "Comic Vine", "BnF", "Grand Comics Database"]  # (bdtheque.com has no search)
     page.run("document.querySelector('#dialog details.link-sec[open] input[type=search]').value = 'nains';")
     page.click("#dialog details.link-sec[open] form.row button")
     page.wait(f"{hits}.length > 1")
@@ -157,7 +157,7 @@ HERE = "document.querySelector('#dialog details.link-sec:nth-of-type(3)')"
 def read_cover(page):
     page.run(READ)
     page.click("#dialog details.link-sec:nth-of-type(3) summary")
-    page.wait(f"{HERE}.querySelector('select').options.length === 3")
+    page.wait(f"{HERE}.querySelector('select').options.length === 4")
     assert page.run(f"return [{HERE}.querySelector('select').value, window.sent.length];") == ["ocr", 0]
     page.click("#dialog details.link-sec:nth-of-type(3) button.primary")
     page.wait(f"{HERE}.querySelectorAll('.cover-read tr').length === 3")
@@ -184,3 +184,17 @@ def test_the_details_of_the_cover_only_fill_what_is_empty_in_the_form_and_a_name
     page.wait("document.querySelector('#dialog .bulk-form')")
     form = page.run("""return Object.fromEntries([...document.querySelectorAll('#dialog .bulk-row')].map(r => [r.querySelector('label').textContent, (r.querySelector('input,textarea') || {}).value]));""")
     assert form["Publisher"] == "<b>Soleil</b>" and "Jarry, Nicolas" in form["Artist(s)"] and not form["Title"]  # (its album has a title: it stays)
+
+
+def test_a_book_found_on_the_web_shows_its_pages_and_the_same_book_in_the_list(dialog):
+    page = dialog
+    page.run(READ.replace("printed: 'ANOTHER TITLE', agrees: true", "source: 'https://www.shop.test/a?b=1', agrees: false").replace("printed: 'x', agrees: false", "source: 'javascript:alert(1)', agrees: false")
+             .replace("words: 'nains'", "note: 'Found: <i>it agrees</i>', words: 'nains'"))
+    page.click("#dialog details.link-sec:nth-of-type(3) summary")
+    page.wait(f"{HERE}.querySelector('select').options.length === 4")
+    page.click("#dialog details.link-sec:nth-of-type(3) button.primary")
+    page.wait(f"{HERE}.querySelectorAll('.hits .hit').length")  # Bédéthèque's list, searched with the words it gave
+    links = page.run(f"return [...{HERE}.querySelectorAll('.cover-read a')].map(a => [a.textContent, a.href]);")
+    assert links == [["shop.test", "https://www.shop.test/a?b=1"]]  # (an address that is not one is only text)
+    text = page.run(f"return {HERE}.textContent;")
+    assert "Found: <i>it agrees</i>" in text and "The nearest in Bédéthèque's list:" in text and page.errors == []

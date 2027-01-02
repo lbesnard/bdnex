@@ -599,6 +599,7 @@ The **Imports** page is where the flow is read and finished:
 - **The status**: the watch on or off, the time of the next automatic import (the page refreshes itself, with a spinner and "12 of 51" while an import runs), and **Import now**.
 - **To check**: the [Library](webapp.md#the-library)'s own list (its filters, forms and actions) of what waits in the holding folder: each file with its match, its score and its cover.
   Fix what is wrong, tick the good ones and press **Write and move the N ticked**: their tags are written and they move into the collection (`bdnex undo` takes it back).
+  **Sort**, at the end of the line that counts the files, puts the **newest first** instead of going by folder, and says when each one came in.
 - **Left in the inbox**: what was not imported, and why: *rejected* files with the reason, files *already in the library* (**compare** shows both side by side, with their covers,
   format, size, pages and sharpness; one click trashes the inbox copy, and the arrows go to the next), and *failed* ones. **Clear the N imported originals…** empties a `copy` source
   of what is already in the library.

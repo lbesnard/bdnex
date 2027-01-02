@@ -135,7 +135,7 @@ A file that already has an edition is left alone. See [Editions](checking-matche
 ### Choose the album of a file
 
 **Match with a different album…** (on a card), or **Match the N ticked with an album…** (toolbar) opens one window with: **likely albums** (best first, with a score),
-**Search for an album** (Bédéthèque's whole list, offline, words in any order; or pick **Comic Vine**, [setup](comicvine.md), **BnF**, the French national library, or one of your
+**Search for an album** (Bédéthèque's whole list, offline, words in any order; or pick **Comic Vine**, [setup](comicvine.md), **BnF**, the French national library, **Grand Comics Database**, or one of your
 [plugins](../dev/plugins.md) in the list beside the box), **Search by the cover** ([below](#search-by-the-cover)), and **Paste a link** (the page of an album, or of a whole series: each file gets its volume). A table shows the album each file would get; untick a file to leave it, then **Link N files**.
 
 ### Write to the files, move them, send to Komga: Actions
@@ -171,7 +171,7 @@ Each change is one step that Undo takes back, and needs `api.allow_changes`. The
 ## Choose the columns of the Library's table
 
 The **▾** on a column header opens the list of fields: **+** adds one right after that column, **−** takes one away. Volume, series, title, year, authors, publisher, collection, category, genres,
-language, kind, edition, format, pages, size and the usual ones. A click on a header sorts by it. The choice is kept in your browser; *Put the usual columns back* undoes it.
+language, kind, edition, format, pages, size, added (when the file came into the library) and the usual ones. A click on a header sorts by it. The choice is kept in your browser; *Put the usual columns back* undoes it.
 
 ## Wishlist
 
@@ -256,7 +256,14 @@ For a file whose name says nothing. In **Match with a different album…**, for 
 | --- | --- | --- |
 | **This computer (OCR)** | nothing (a language file of 1 MB is downloaded once) | the letters it could read: drawn ones are often missed |
 | **OpenAI**, **Claude** | the first page, made small, and the file's name when its box is ticked | the title, and the details printed on the cover |
+| **OpenAI: find the book on the web** | the same | which book it is, and its details, each with the page it comes from |
 | a [plugin](../dev/plugins.md#looking-at-a-cover) | what it says | words, details or pages it found |
+
+**Find the book on the web** does more than read. The model recognises the cover, searches the web, and gives the series, the volume, the title, the people, the publisher, the ISBN, the date, the
+pages and a summary. Each detail shows the site it was read on: open it to check. bdnex drops a detail whose page the search did not return, and a value the form would refuse (an ISBN with a wrong
+digit). The same book in Bédéthèque's list is shown under it, to link the file in one click; when there is none, create the album from the details. It takes 10 to 20 seconds, sometimes up to two
+minutes, and costs 2 to 5 cents (the usual price is shown before you press the button, what it really cost after). It says which *edition* the cover is: an English cover gives the English one. It uses `ai.find_model` (empty: `gpt-6.1-terra`), not the model of the other
+actions: on 13 covers the small model was wrong, and sure of it, on one. `ai.find_cover: false` turns it off.
 
 The AI needs its key ([AI settings](checking-matches.md)); it uses the model chosen there. The price is shown before, and what it cost after. `ai.read_cover: false` turns it off.
 

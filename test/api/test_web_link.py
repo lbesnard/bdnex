@@ -204,14 +204,14 @@ def create_addresses(settings):
 def test_a_file_in_the_plugins_folder_is_searched_planned_and_linked_like_a_built_in_source(env):
     settings, path, _ = env
     web = client(settings, allow_changes=True)
-    assert [s["name"] for s in web.get("/api/browse/sources").json()["items"]] == ["bedetheque", "comicvine", "bnf", "bdtheque"]
+    assert [s["name"] for s in web.get("/api/browse/sources").json()["items"]] == ["bedetheque", "comicvine", "bnf", "gcd", "bdtheque"]
     registry.plugins_folder().mkdir(parents=True)
     (registry.plugins_folder() / "shop.py").write_text(PLUGIN)
     (registry.plugins_folder() / "bad.py").write_text("import nothing_like_this")
     got = web.get("/api/browse/sources").json()
     assert got["items"][-1] == {"name": "shop", "title": "shop", "search": True, "help": "", "missing": ""}
     assert len(got["problems"]) == 1 and got["problems"][0].startswith("bad.py can not be used: No module named")
-    assert [s["name"] for s in got["items"] if s["search"]] == ["bedetheque", "comicvine", "bnf", "shop"]  # bdtheque.com has no search
+    assert [s["name"] for s in got["items"] if s["search"]] == ["bedetheque", "comicvine", "bnf", "gcd", "shop"]  # bdtheque.com has no search
     found = web.get("/api/browse/sources/search", params={"source": "shop", "q": " a book "})
     assert [(i["url"], i["label"], i["about"], i["type"]) for i in found.json()["items"]] == [  # (an address it does not know is left out: it could not be linked)
         ("https://shop.test/7", "A book", "2001", "album"), ("https://shop.test/s/1", "Books", "", "series")]
@@ -530,13 +530,13 @@ def test_a_plugin_that_looks_at_covers_is_offered_and_only_pages_bdnex_can_read_
     (registry.plugins_folder() / "bad.py").write_text("import nothing_like_this")
     web = client(settings, allow_changes=True)
     got = web.get("/api/browse/sources").json()
-    assert [c["name"] for c in got["covers"]] == ["ocr", "openai", "claude", "finder"] and got["covers"][-1]["sends"] == "Finder Inc."
+    assert [c["name"] for c in got["covers"]] == ["ocr", "openai", "claude", "openai_find", "finder"] and got["covers"][-1]["sends"] == "Finder Inc."
     assert len(got["problems"]) == 1  # said once, though the file was tried as both kinds
     fid = file_id(settings, path)
     ask = lambda **body: web.post("/api/browse/cover/read", json={"file_id": fid, "service": "finder", **body}, headers=HEADERS)  # noqa: E731
     found = ask().json()
     assert [i["label"] for i in found["items"]] == ["Nains", "Fell"] and found["left_out"] == 1
-    assert found["fields"] == {"title": {"value": "A", "printed": "A", "agrees": True}} and (found["words"], found["cost"]) == ("words", 0.01)
+    assert found["fields"] == {"title": {"value": "A", "printed": "A", "agrees": True, "source": ""}} and (found["words"], found["cost"]) == ("words", 0.01)
     assert ask(service="nope").status_code == 404 and ask(file_id=9999).status_code == 404
     off = ask(service="openai")
     assert off.status_code == 409 and "no API key" in off.json()["detail"]
@@ -549,3 +549,37 @@ def test_a_cover_is_never_sent_when_changes_are_off_or_by_another_site(env):
     body = {"file_id": file_id(settings, path), "service": "ocr"}
     assert client(settings).post("/api/browse/cover/read", json=body, headers=HEADERS).status_code == 403
     assert client(settings, allow_changes=True).post("/api/browse/cover/read", json=body).status_code == 403
+
+
+@pytest.mark.parametrize("entry", ["web", "cli"])
+def test_a_file_can_be_linked_by_isbn(env, monkeypatch, entry):
+    import io
+
+    from bdnex import net
+    from bdnex.importer.bnf import Bnf
+    from bdnex.ui import import_cmd
+    from importer.test_bnf import answer
+
+    settings, path, _ = env
+    address = "isbn:978-0-306-40615-7"
+    asked = []
+    monkeypatch.setattr(net, "get", lambda url, **_: asked.append(url) or types.SimpleNamespace(
+        status_code=200, content=answer(cb1q=[("200", "aExample")])))
+    monkeypatch.setattr(Bnf, "cover", lambda self, info: None)
+    if entry == "web":
+        web = client(settings, allow_changes=True)
+        fid = file_id(settings, path)
+        response = web.post("/api/browse/link/plan", json={"file_ids": [fid], "text": address}, headers=HEADERS)
+        assert response.status_code == 200, response.text
+        plan = response.json()
+        assert plan["source"] == "bnf" and plan["title"] == "Example"
+        done = web.post("/api/browse/link/apply", json={"source": "bnf", "links": [
+            {"file_id": fid, "target": plan["rows"][0]["target"]["id"]}]}, headers=HEADERS)
+        assert done.status_code == 200 and done.json()["linked"] == 1, done.text
+    else:
+        monkeypatch.setattr(import_cmd.context, "settings", lambda *a, **kw: settings)
+        assert import_cmd.run(["--database-only", "--album", address, path], out=io.StringIO()) == 0
+    assert len(asked) == 1
+    with Library.for_settings(settings, readonly=True) as lib:
+        album = lib.get_album(lib.get_file(path)["album_id"])
+        assert (album["source"], album["source_id"], album["title"]) == ("bnf", "cb1q", "Example")

@@ -20,6 +20,22 @@ ROLES = {"070": "Writer", "440": "Penciller", "410": "Colorist"}  # the codes of
 VOLUME = re.compile(r"\bT(?:ome)?\.? ?\d+\b", re.I)  # the catalogue has a field for it: `T01` in the words finds nothing
 
 
+def isbn_question(text):
+    isbn = re.sub(r"[-\s]", "", text).upper()
+    if re.fullmatch(r"[0-9]{9}[0-9X]", isbn):
+        if sum(weight * (10 if digit == "X" else int(digit)) for weight, digit in enumerate(reversed(isbn), 1)) % 11:
+            return None
+    elif re.fullmatch(r"97[89][0-9]{10}", isbn):
+        if sum((1, 3)[i % 2] * int(digit) for i, digit in enumerate(isbn)) % 10:
+            return None
+        if isbn.startswith("978"):  # books printed before 2007 may have only the ISBN-10
+            check = -sum(weight * int(digit) for weight, digit in zip(range(10, 1, -1), isbn[3:12])) % 11
+            isbn += f" {isbn[3:12]}{'X' if check == 10 else check}"
+    else:
+        return None
+    return f'bib.isbn any "{isbn}" and bib.doctype any "a"'
+
+
 class Record:
     """One book of an answer."""
 
@@ -61,8 +77,8 @@ class Record:
 class Bnf(Site):
     name = "bnf"
     title = "BnF"
-    address = r"https?://catalogue\.bnf\.fr/ark:/12148/cb\w+"
-    search_help = "Searches the French national library (one request): words of the title, the series and the authors, all of them in the same book."
+    address = r"https?://catalogue\.bnf\.fr/ark:/12148/cb\w+|isbn:"
+    search_help = "Searches the French national library (one request): words of the title, the series and the authors, all of them in the same book, or an ISBN."
 
     def ask(self, question, most):
         """The records that answer, each kept: choosing one of them asks nothing more."""
@@ -73,9 +89,12 @@ class Bnf(Site):
         return [Record(xml) for xml in found]
 
     def search(self, text):
-        words = VOLUME.sub(" ", text.replace("’", "'"))
-        words = " ".join(re.findall(r"[\w']+", words))  # (no quote or sign: they have a meaning in the question)
-        records = self.ask(f'bib.anywhere all "{words}" and bib.doctype any "a"', 20) if words else []  # (a: printed books, no film and no disc)
+        if question := isbn_question(text):
+            records = self.ask(question, 20)
+        else:
+            words = VOLUME.sub(" ", text.replace("’", "'"))
+            words = " ".join(re.findall(r"[\w']+", words))  # (no quote or sign: they have a meaning in the question)
+            records = self.ask(f'bib.anywhere all "{words}" and bib.doctype any "a"', 20) if words else []  # (a: printed books, no film and no disc)
         hits = []
         for record in sorted(records, key=lambda r: "fre" not in r.parts(["101"], "a")):  # the French editions first, each in the catalogue's order
             album = record.album(self.name)
@@ -85,7 +104,21 @@ class Bnf(Site):
                             " · ".join(str(part) for part in (authors, album.publisher, album.year, record.first(["101"], "a") if album.language != "fr" else "") if part)))
         return hits
 
+    def propose(self, text, paths):
+        if text.strip()[:5].lower() == "isbn:":  # the plan keeps the address of the book it shows, so that very book is linked
+            text = self.book(text).url
+        return super().propose(text, paths)
+
     def book(self, address):
+        address = address.strip()
+        if address[:5].lower() == "isbn:":
+            question = isbn_question(address[5:])
+            if not question:
+                raise SourceError("Enter a valid ISBN.")
+            found = self.ask(question, 1)
+            if not found:
+                raise SourceError("The BnF has no such book for this ISBN.")
+            return found[0].album(self.name)  # the first book in the catalogue's order
         ark = re.search(r"ark:/12148/cb\w+", address).group()
         kept = self.store.get(ark, self.keep_days)
         if kept:

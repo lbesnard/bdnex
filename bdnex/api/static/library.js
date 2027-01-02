@@ -57,6 +57,8 @@ const ACTIONS = [
 ];
 // A file's size in MB, short enough for a corner of a cover: one decimal under 10 MB (a 0.4 MB file is not "0"), whole above, empty when unknown.
 const megabytes = b => b == null || b === "" ? "" : b < 1e7 ? Math.max(0.1, b / 1e6).toFixed(1) + " MB" : Math.round(b / 1e6).toLocaleString("en") + " MB";
+// When the file came into the library, in the reader's own time (the server keeps UTC)
+const addedOn = item => item.fields && item.fields.added ? new Date(item.fields.added.replace(" ", "T") + "Z").toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
 const sizeLine = item => item.fields && item.fields.size != null ? el("div", { class: "sz", title: "Size of the file" }, megabytes(item.fields.size)) : null;
 const actionIcon = action => el("span", { class: "act-icon", "aria-hidden": "true" }, action.icon === "komga" ? bookIcon() : action.icon);
 
@@ -485,7 +487,10 @@ function libraryDialogs(host) {
       coverHelp.textContent = r.missing ? `Not ready: ${r.missing}.` : r.help + (r.sends ? ` The cover is sent to ${r.sends} when you press the button.` : "");
     };
     reader.addEventListener("change", turnReader);
-    const LABELS = { series: "Series", volume: "Volume", title: "Title", writer: "Writer", artist: "Artist", people: "Names", publisher: "Publisher", collection: "Collection" };
+    const LABELS = { series: "Series", volume: "Volume", title: "Title", writer: "Writer", artist: "Artist", people: "Names", publisher: "Publisher", collection: "Collection",
+      alternate_number: "Special", inker: "Inker", colorist: "Colours", letterer: "Letterer", coverartist: "Cover artist", cycle: "Cycle", isbn: "ISBN", year: "Year", month: "Month", day: "Day", pages: "Pages", language: "Language", genres: "Genres", summary: "Summary" };
+    // (the page a detail comes from: a link only when it is one)
+    const pageOf = address => { try { const u = new URL(address); return /^https?:$/.test(u.protocol) ? el("a", { href: u.href, target: "_blank", rel: "noopener noreferrer" }, u.hostname.replace(/^www\./, "")) : address; } catch (e) { return address; } };
     const lookAtCover = async () => {
       const r = readers.find(x => x.name === reader.value), stop = working(r.sends ? `${r.sends} is reading the cover…` : "Reading the cover…");
       coverFound.replaceChildren(thinking("Reading the cover…"));
@@ -502,7 +507,7 @@ function libraryDialogs(host) {
         const tick = el("input", { type: "checkbox", checked: key !== "people", "aria-label": "use " + LABELS[key] });
         if (part) part.addEventListener("change", () => { tick.checked = !!part.value; });
         return { key, f, tick, part, node: el("tr", {}, el("td", {}, tick), el("th", {}, LABELS[key] || key), el("td", {}, f.value, part ? el("div", {}, part) : null),
-          el("td", { class: "hint" }, f.printed ? `“${f.printed}”` : ""), el("td", {}, f.agrees ? el("span", { class: "ok", title: "This computer read it on the cover too" }, "✓ read twice") : el("span", { class: "hint" }, "please check"))) };
+          el("td", { class: "hint" }, f.source ? pageOf(f.source) : f.printed ? `“${f.printed}”` : ""), el("td", {}, f.source ? "" : f.agrees ? el("span", { class: "ok", title: "This computer read it on the cover too" }, "✓ read twice") : el("span", { class: "hint" }, "please check"))) };
       });
       const use = () => {
         const values = {};
@@ -513,15 +518,25 @@ function libraryDialogs(host) {
         bulkDialog(ids, values);
       };
       const item = state.items.find(i => i.file_id === ids[0]) || {};
+      const fromWeb = rows.some(r => r.f.source), inList = el("div", { class: "hits" });
+      // a book found on the web has its real title: the same book in Bédéthèque's list is one click away (offline). Also by the series and the number: a foreign edition has another title
+      if (fromWeb && got.words) {
+        const said = key => (got.fields[key] || {}).value, asks = new Set([got.words, said("series") && said("volume") ? `${said("series")} ${said("volume")}` : got.words]);
+        Promise.all([...asks].map(q => api("/api/albumlist/search", { params: { q, series: "false", albums: "true" } }))).then(all => {
+          const near = [...new Map(all.flatMap(r => r.items.slice(0, 2)).map(h => [h.url, h])).values()];
+          inList.replaceChildren(el("p", { class: "hint" }, near.length ? "The nearest in Bédéthèque's list:" : "Bédéthèque's list has no album of that name."), ...near.map(h => hitRow(h, h.about || "")));
+        }).catch(() => {});
+      }
       coverFound.replaceChildren(
-        got.items.length ? el("div", { class: "hits" }, got.items.map(h => hitRow(h, h.about || "", true))) : "",
+        got.note ? el("p", {}, got.note) : "",
+        got.items.length ? el("div", { class: "hits" }, got.items.map(h => hitRow(h, h.about || "", true))) : "", inList,
         got.left_out ? el("p", { class: "hint" }, `${got.left_out} page(s) of sites bdnex does not read are left out.`) : "",
-        got.words ? el("div", {}, el("p", { class: "hint" }, "Correct what was read, then search it:"),
+        got.words ? el("div", {}, el("p", { class: "hint" }, fromWeb ? "Search it in Bédéthèque, or in another source:" : "Correct what was read, then search it:"),
           el("form", { class: "row", onsubmit: e => { e.preventDefault(); words.value = read.value; words.closest("details").open = true; lookFor(); } }, read, el("button", { class: "primary", type: "submit" }, "Search these words"))) : "",
         rows.length ? el("div", {}, el("table", { class: "cover-read" }, el("tbody", {}, rows.map(r => r.node))),
-          el("p", { class: "hint" }, "Only what is printed on the cover. If no site has the book, start from this: a form opens, and nothing is saved before you check it."),
+          el("p", { class: "hint" }, (fromWeb ? "Each detail has the page it comes from: open one to check it." : "Only what is printed on the cover.") + " If no site bdnex reads has the book, start from this: a form opens, and nothing is saved before you check it."),
           el("button", { type: "button", onclick: use }, item.album_id ? "Fill the empty fields of its album…" : "Create the album from the cover…")) : "",
-        !got.words && !rows.length && !got.items.length ? el("p", { class: "hint" }, "Nothing could be read on this cover.") : "",
+        !got.words && !rows.length && !got.items.length && !got.note ? el("p", { class: "hint" }, "Nothing could be read on this cover.") : "",
         got.cost ? el("p", { class: "hint" }, `Cost: $${got.cost.toFixed(4)}`) : "");
     };
     api("/api/browse/sources").then(got => {
@@ -622,6 +637,21 @@ async function drawLibrary(params, page = { id: "library" }) {
   const state = { sort: "", desc: false, treeFilter: null, onlyCheck: params.get("check") === "1", folders: new Set(params.getAll("folder")), facets: new Set(params.getAll("facet")), search: (params.get("q") || "").trim(), open: new Set([""]), tab: ((params.getAll("facet").length && !params.getAll("folder").length)) ? "filters" : "folders", scope: scoped ? (scopes.includes(params.get("scope")) || isRun(params.get("scope")) ? params.get("scope") : "to check") : "",
                   items: [], count: 0, current: null, ticked: new Set(), last: null, virtual: ["virtual", "after"].includes(params.get("show")), counts: null,
                   view: ["details", "small", "large", "compare"].includes(localStorage.getItem("bdnex.libview")) ? localStorage.getItem("bdnex.libview") : "details" };
+  // The order of the Imports page outlives a redraw (the page draws itself again when an import ends), not the visit: a new one starts in the folders' order.
+  const SORT_KEY = "bdnex.imports.sort";
+  if (scoped) { try { Object.assign(state, JSON.parse(sessionStorage.getItem(SORT_KEY) || "{}")); } catch (e) { /* the folders' order */ } }
+  function sortBy(key, desc) {
+    state.sort = key; state.desc = desc;
+    if (scoped) { try { sessionStorage.setItem(SORT_KEY, JSON.stringify({ sort: key, desc })); } catch (e) { /* only for this drawing */ } drawOrder(); }
+    load(false);
+  }
+  // (the Imports page) the order as a box, because the small and large icons and a phone have no header to click. An order chosen on a header is named in it.
+  const orderBox = el("select", { "aria-label": "order of the files", onchange: () => sortBy(orderBox.value === "newest" ? "added" : "", orderBox.value === "newest") });
+  function drawOrder() {
+    const now = !state.sort ? "" : state.sort === "added" && state.desc ? "newest" : "column", named = FIELD_COLUMNS[state.sort];
+    orderBox.replaceChildren(...[["", "By folder"], ["newest", "Newest first"], ...(now === "column" ? [["column", "By " + (named ? (named.name || named.label).toLowerCase() : state.sort === "file" ? "file name" : state.sort === "colour" ? "colour" : "rating")]] : [])]
+      .map(([value, text]) => el("option", { value, selected: value === now }, text)));
+  }
   const readTree = () => {
     const q = new URLSearchParams();
     if (state.virtual) q.set("virtual", "true");
@@ -985,7 +1015,7 @@ async function drawLibrary(params, page = { id: "library" }) {
           el("figure", {}, siteBox, said)),
         el("div", { class: "cap" }, item.name, item.spare ? el("span", { class: "tag" }, "spare") : null),
         el("div", { class: "cap2" }, item.album || "no album"),
-        sizeLine(item),
+        sizeLine(item), addedLine(item),
         el("div", { class: "vs-foot" },
           item.cover != null ? el("span", { class: "tag " + (item.cover >= 60 ? "ok" : item.cover >= 30 ? "warn" : "bad"), title: "How much the two covers look alike (0-100)" }, `covers ${Math.round(item.cover)}%`) : el("span", { class: "hint" }, "not compared"),
           el("button", { type: "button", class: "linkish", onclick: e => { if (modified(e)) return; e.stopPropagation(); openFile(item); } }, "details")));
@@ -1004,7 +1034,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         el("input", { type: "checkbox", class: "tk", "aria-label": "tick " + item.name, checked: state.ticked.has(item.file_id),
           onclick: e => { e.stopPropagation(); tick(index, e.target.checked, e.shiftKey); } }), dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted), readOver(item), item.corrupted ? brokenMark() : null, heart(item, drawTable), readEye(item), el("span", { class: "fmt-corner" }, formatBadge(item.format))),
       el("div", { class: "cap" }, shownName(item), item.spare ? el("span", { class: "tag" }, "spare") : null, moveMark(item)),
-      sizeLine(item),
+      sizeLine(item), addedLine(item),
       state.view === "large" && item.album ? el("div", { class: "cap2" }, item.album) : null));
     table.replaceChildren(el("div", { class: "lib-grid " + state.view }, tiles));
     drawBar();
@@ -1024,6 +1054,8 @@ async function drawLibrary(params, page = { id: "library" }) {
     const what = [folder !== toFolder ? "move" : name !== toName ? "rename" : "", format !== toFormat ? "convert" : ""].filter(Boolean).join(" + ") || "rename";
     return el("span", { class: "tag warn move-mark", title: `Now: ${item.now}\nAfter Write, convert and move: ${item.dest}` }, el("span", { "aria-hidden": "true" }, "\u21E2 "), what);
   }
+  // when the files are in the order they came in, each says when (a line here, the Added column in the table): nothing more to read in the other orders
+  const addedLine = (item, style = "sz") => state.sort === "added" && addedOn(item) ? el("div", { class: style, title: "Added to the library" }, addedOn(item)) : null;
   function fileCell(item) {
     const mb = item.fields && item.fields.size != null ? el("small", { class: "hint size-hint", title: "Size of the file" }, " " + megabytes(item.fields.size)) : null;  // (always in view: the Size column is far to the right)
     if (!state.virtual) return [item.name, mb, item.spare ? el("span", { class: "tag" }, "spare") : null];
@@ -1042,7 +1074,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       el("td", {}, dot(item.level), ratingMini(item.rating, item.votes, true, item.weighted)),
       // on a phone the other columns are hidden: the album and where a move would put the file go under the name (see .lib-table .sub)
       el("td", { class: state.virtual ? "vpath" : null, title: state.virtual ? "Now: " + item.now : null }, heart(item, drawTable), readEye(item) || (state.items.some(i => i.read) ? el("span", { class: "read-eye none", "aria-hidden": "true" }) : null), formatBadge(item.format), " ", item.corrupted ? brokenMark() : null, fileCell(item),
-        el("div", { class: "sub" }, item.album || "no album"), state.virtual ? null : item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : refusedNote(item, "sub")),
+        addedLine(item, "sub added-line"), el("div", { class: "sub" }, item.album || "no album"), state.virtual ? null : item.dest ? el("div", { class: "sub dest-line" }, "→ ", item.dest) : refusedNote(item, "sub")),
       drawnColumns().map(key => el("td", { class: key === "dest" ? "dest" : null, "data-col": key }, FIELD_COLUMNS[key].cell(item)))));
     const sized = columnWidths();
     table.replaceChildren(el("table", { class: "lib-table" + (sized ? " sized" : ""), style: sized ? `width:${sized.reduce((a, b) => a + b, 0)}px` : null }, sized ? el("colgroup", {}, sized.map(w => el("col", { style: `width:${w}px` }))) : null, el("thead", {}, el("tr", {}, el("th", {}, allBox()),
@@ -1074,6 +1106,7 @@ async function drawLibrary(params, page = { id: "library" }) {
     format: { label: "Format", cell: item => (item.format || "").toUpperCase() },
     pages: { label: "Pages", cell: field("pages") },
     size: { label: "Size", cell: item => megabytes(item.fields && item.fields.size) },
+    added: { label: "Added", cell: addedOn },
     link: { label: "Link", cell: item => item.link || "" },
     score: { label: "Score", cell: item => item.score != null ? item.score.toFixed(0) : "" },
     review: { label: "Review", cell: item => item.review ? item.review.replace(/^checked=/, "") : "" },
@@ -1085,10 +1118,12 @@ async function drawLibrary(params, page = { id: "library" }) {
     return [...DEFAULT_COLUMNS];
   }
   // (the virtual library has no *Would go to*: its File column is that)
-  const drawnColumns = () => shownColumns().filter(key => !(state.virtual && key === "dest"));
+  // (sorted by the day they were added, with no such column: it is shown first, for as long as that order lasts)
+  const addedForNow = () => state.sort === "added" && !shownColumns().includes("added");
+  const drawnColumns = () => [...(addedForNow() ? ["added"] : []), ...shownColumns().filter(key => !(state.virtual && key === "dest"))];
   function setColumns(keys) {
     if (keys) localStorage.setItem(COLUMNS_KEY, JSON.stringify(keys)); else localStorage.removeItem(COLUMNS_KEY);
-    localStorage.removeItem(WIDTHS_KEY); localStorage.removeItem(WIDTHS_KEY + ".virtual");  // the widths were those of the other columns
+    ["", ".virtual", ".added", ".virtual.added"].forEach(end => localStorage.removeItem(WIDTHS_KEY + end));  // the widths were those of the other columns
     drawTable();
   }
   let closeColumnMenu = () => {};
@@ -1128,7 +1163,7 @@ async function drawLibrary(params, page = { id: "library" }) {
   // Column widths, as in a spreadsheet: drag the right edge of a header; a double-click on an edge puts them all back. Kept in the browser. Only on a wide screen (a phone
   // shows three columns, sized by the page); a table never sized keeps its automatic widths.
   const WIDTHS_KEY = "bdnex.libcols", MIN_COLUMN = 36;
-  const widthsKey = () => WIDTHS_KEY + (state.virtual ? ".virtual" : "");
+  const widthsKey = () => WIDTHS_KEY + (state.virtual ? ".virtual" : "") + (addedForNow() ? ".added" : "");
   const wide = () => window.matchMedia("(min-width: 901px)").matches;
   function columnWidths() {
     if (!wide()) return null;
@@ -1159,13 +1194,13 @@ async function drawLibrary(params, page = { id: "library" }) {
   function sortHead(key, label, what) {
     const on = state.sort === key;
     return el("button", { class: "sort-head" + (on ? " on" : ""), title: "Sort by " + what + (on ? (state.desc ? " (now Z→A, click for the path order)" : " (now A→Z, click to turn it round)") : ""), "aria-sort": on ? (state.desc ? "descending" : "ascending") : "none",
-      onclick: e => { e.stopPropagation(); if (!on) { state.sort = key; state.desc = false; } else if (!state.desc) state.desc = true; else { state.sort = ""; state.desc = false; } load(false); } },
+      onclick: e => { e.stopPropagation(); if (!on) sortBy(key, false); else if (!state.desc) sortBy(key, true); else sortBy("", false); } },
       label, on ? (state.desc ? " ▼" : " ▲") : "");
   }
 
   // The little box of the ★ header changed which rating is shown: what is sorted by a rating follows, and the stars everywhere are drawn again.
   function changedRating() {
-    if (state.sort === "rating" || state.sort === "weighted") { state.sort = ratingSortKey(); load(false); } else { drawTable(); drawDetail(); }
+    if (state.sort === "rating" || state.sort === "weighted") sortBy(ratingSortKey(), state.desc); else { drawTable(); drawDetail(); }
   }
 
   // ---------------------------------------------------------------- ticking files
@@ -1642,6 +1677,7 @@ async function drawLibrary(params, page = { id: "library" }) {
       ...scopes.map(v => el("option", { value: v, selected: v === state.scope }, v === "to check" ? "imported files in the _unsorted folder (waiting for your check)" : v === "any time" ? "any time" : "imported from the folders in the " + v)));
     return el("div", { class: "row" }, el("label", {}, "Show ", pick), el("span", { class: "hint" }, state.scope === "to check" ? "What the watch imported and nobody accepted yet." : "Only the files that came in this window are listed and counted."));
   }
+  if (scoped) drawOrder();
   libraryShellNode = shell = el("div", { class: "lib", onclick: e => { if (e.target === shell) setPanel(false); } },
     el("div", { class: "panel lib-side" },
       el("div", { class: "lib-side-top" },  // stays at the top of the panel while the folders scroll under it
@@ -1650,7 +1686,7 @@ async function drawLibrary(params, page = { id: "library" }) {
         scoped ? null : el("div", { class: "find-wrap" }, findBox, finding, clearFind), findList, tabs),
       pickHint, treeBox, filterBox,
       el("div", { class: "lib-side-foot" }, el("button", { type: "button", class: "primary", onclick: () => setPanel(false) }, "Show the files"))),
-    el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, status, barMark, bar, detail, table, more));
+    el("div", { class: "lib-main" }, scoped ? windowBox() : null, searchForm, chips, checkNote, scoped ? el("div", { class: "lib-status" }, status, el("label", { class: "hint" }, "Sort ", orderBox)) : status, barMark, bar, detail, table, more));
   render(...header(page.title || "Library", page.subtitle || "Your folders, coloured by what they need: green confirmed, cyan auto matched, orange medium match, red doubtful or no album. Pick folders or filters to see their files."), ...(page.top ? [page.top] : []), shell, ...(page.bottom ? [page.bottom] : []));
   document.addEventListener("keydown", onListKey);  // (the same: it takes itself off when another page replaces this one)
   document.addEventListener("keydown", onCardKey);  // (once the page is there: it takes itself off when another page replaces it)

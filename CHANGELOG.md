@@ -24,15 +24,24 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **The Imports page can list the newest files first:** **Sort**, at the end of the line that says how many files there are. Each file then says when it was added. The usual order, by folder, is
+  still the one a new visit starts with. *Added* is also a column of the Library's table.
+- **The Grand Comics Database (GCD) is a source**, free and without a key: comics of every country, also magazines and small publishers. Search a series by name, or paste the address of an issue or a series;
+  each file gets the first printing of its number. By hand only: an import never asks it. A token of your account (`plugins: gcd: token:`) raises its limit of 30 requests an hour.
 - **Search by the cover.** For one file, and only when you press the button: this computer (OCR, free), OpenAI or Claude reads the title on the cover, for you to correct and search. When no site has the
   book, the details printed on the cover can start the form of an album of your own; each comes with the words it was read from, and what those do not hold is dropped ([guide](guides/webapp.md)).
   Another service can be added as a plugin. New switch: `ai.read_cover`.
+- **Google Lens cover search plugin example.** With a SerpApi key, search one cover by picture and choose a matching page.
+- **Find the book of a cover on the web.** In **Search by the cover**, *OpenAI: find the book on the web* recognises the cover, searches, and fills in the details of the album, each with the page it
+  comes from; what no page says is left out. The same book in Bédéthèque's list is one click away. One file at a time, on a button, 2 to 5 cents. New settings: `ai.find_cover`, `ai.find_model`.
 - **The French national library (BnF) is a source**, free and without a key: in the list of **Search for an album**, for the books Bédéthèque does not have. By hand only: an import never asks it.
+- **BnF: search by ISBN-10 or ISBN-13**, or give an `isbn:…` address in **Paste a link** or `import --album`.
 - **One search for every source, on the web page.** *Choose the album of this file* has one box with a list beside it: Bédéthèque (offline, as before), Comic Vine, and any
   plugin that can search. **An address or a number** is now **Paste a link** (a number is still taken). A series of Comic Vine no longer offers *Use for this file*.
 - **Your own sources in a folder.** Put `mysource.py` in `plugins/`, beside `bdnex.yaml` (`/config/plugins` in Docker): nothing to install, and it stays when the
   image is updated. A base class does the requests, the cache, the covers and the pairing by volume: you write how to read a page
   ([step by step](dev/first-plugin.md), with a working example for Open Library). **API:** `/api/comicvine/volumes` is replaced by `/api/browse/sources/search?source=comicvine`.
+- **Amazon plugin example.** Copy one file to the plugins folder to search for books or paste a product link or an ASIN with the `asin:` prefix.
 - **Komga: keep locked fields in every push.** Set `komga.keep_locked: true` in the configuration or Settings page. The default is off,
   and `--keep-locked` / `--no-keep-locked` override it for one command-line run. It keeps the locks of bdnex's own pushes too, so it is best with
   `komga.lock: false`. A preview names the fields left alone, and a book or series with one is no longer counted as `already up to date`.
