@@ -24,6 +24,8 @@ One interface: the web page. The command line stays the core, and the page runs 
 
 ### Also
 
+- **The Imports page can list the newest files first:** **Sort**, at the end of the line that says how many files there are. Each file then says when it was added. The usual order, by folder, is
+  still the one a new visit starts with. *Added* is also a column of the Library's table.
 - **Search by the cover.** For one file, and only when you press the button: this computer (OCR, free), OpenAI or Claude reads the title on the cover, for you to correct and search. When no site has the
   book, the details printed on the cover can start the form of an album of your own; each comes with the words it was read from, and what those do not hold is dropped ([guide](guides/webapp.md)).
   Another service can be added as a plugin. New switch: `ai.read_cover`.
