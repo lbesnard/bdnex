@@ -530,13 +530,13 @@ def test_a_plugin_that_looks_at_covers_is_offered_and_only_pages_bdnex_can_read_
     (registry.plugins_folder() / "bad.py").write_text("import nothing_like_this")
     web = client(settings, allow_changes=True)
     got = web.get("/api/browse/sources").json()
-    assert [c["name"] for c in got["covers"]] == ["ocr", "openai", "claude", "finder"] and got["covers"][-1]["sends"] == "Finder Inc."
+    assert [c["name"] for c in got["covers"]] == ["ocr", "openai", "claude", "openai_find", "finder"] and got["covers"][-1]["sends"] == "Finder Inc."
     assert len(got["problems"]) == 1  # said once, though the file was tried as both kinds
     fid = file_id(settings, path)
     ask = lambda **body: web.post("/api/browse/cover/read", json={"file_id": fid, "service": "finder", **body}, headers=HEADERS)  # noqa: E731
     found = ask().json()
     assert [i["label"] for i in found["items"]] == ["Nains", "Fell"] and found["left_out"] == 1
-    assert found["fields"] == {"title": {"value": "A", "printed": "A", "agrees": True}} and (found["words"], found["cost"]) == ("words", 0.01)
+    assert found["fields"] == {"title": {"value": "A", "printed": "A", "agrees": True, "source": ""}} and (found["words"], found["cost"]) == ("words", 0.01)
     assert ask(service="nope").status_code == 404 and ask(file_id=9999).status_code == 404
     off = ask(service="openai")
     assert off.status_code == 409 and "no API key" in off.json()["detail"]

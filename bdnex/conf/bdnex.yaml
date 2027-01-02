@@ -73,6 +73,8 @@ ai:                                     # let a language model review the matche
   read_ocr: true                        # when the names find nothing: read the title on the first page, on this computer (OCR; a language file of 1 MB is downloaded once)
   read_picture: false                   # the AI may, as a last resort: look at a small picture of the first page to read its title. The only picture that is sent without you asking
   read_cover: true                      # when you press the button for one file (Match with a different album…): the AI may read what is printed on its cover. Nothing is sent before
+  find_cover: true                      # when you press the button for one file: a model of OpenAI may find the book of its cover on the web, and fill in its details. Nothing is sent before
+  find_model: ""                        # the model of OpenAI that does it (empty: gpt-6.1-terra): it needs a better one than reading names
 
 trash:
   dir: .bdnex-trash                     # replaced files wait here, inside `collection_path` (see `bdnex trash`)

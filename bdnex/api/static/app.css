@@ -974,4 +974,4 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 
 /* "Search by the cover": the picture beside what was read on it */
 .cover-look { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; } .cover-look > img, .cover-look > :first-child { width: 130px; flex: none; border-radius: 8px; } .cover-look > div:last-child { flex: 1 1 320px; min-width: 0; }
-.cover-read { width: 100%; margin: 10px 0; } .cover-read th { text-align: left; } .cover-read td, .cover-read th { padding: 5px 6px; vertical-align: top; overflow-wrap: anywhere; }
+.cover-read { width: 100%; margin: 10px 0; } .cover-read th { text-align: left; } .cover-read td, .cover-read th { padding: 5px 6px; vertical-align: top; overflow-wrap: anywhere; } .cover-read th, .cover-read .hint { overflow-wrap: break-word; }

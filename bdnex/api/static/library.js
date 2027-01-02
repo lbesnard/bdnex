@@ -487,7 +487,10 @@ function libraryDialogs(host) {
       coverHelp.textContent = r.missing ? `Not ready: ${r.missing}.` : r.help + (r.sends ? ` The cover is sent to ${r.sends} when you press the button.` : "");
     };
     reader.addEventListener("change", turnReader);
-    const LABELS = { series: "Series", volume: "Volume", title: "Title", writer: "Writer", artist: "Artist", people: "Names", publisher: "Publisher", collection: "Collection" };
+    const LABELS = { series: "Series", volume: "Volume", title: "Title", writer: "Writer", artist: "Artist", people: "Names", publisher: "Publisher", collection: "Collection",
+      alternate_number: "Special", inker: "Inker", colorist: "Colours", letterer: "Letterer", coverartist: "Cover artist", cycle: "Cycle", isbn: "ISBN", year: "Year", month: "Month", day: "Day", pages: "Pages", language: "Language", genres: "Genres", summary: "Summary" };
+    // (the page a detail comes from: a link only when it is one)
+    const pageOf = address => { try { const u = new URL(address); return /^https?:$/.test(u.protocol) ? el("a", { href: u.href, target: "_blank", rel: "noopener noreferrer" }, u.hostname.replace(/^www\./, "")) : address; } catch (e) { return address; } };
     const lookAtCover = async () => {
       const r = readers.find(x => x.name === reader.value), stop = working(r.sends ? `${r.sends} is reading the cover…` : "Reading the cover…");
       coverFound.replaceChildren(thinking("Reading the cover…"));
@@ -504,7 +507,7 @@ function libraryDialogs(host) {
         const tick = el("input", { type: "checkbox", checked: key !== "people", "aria-label": "use " + LABELS[key] });
         if (part) part.addEventListener("change", () => { tick.checked = !!part.value; });
         return { key, f, tick, part, node: el("tr", {}, el("td", {}, tick), el("th", {}, LABELS[key] || key), el("td", {}, f.value, part ? el("div", {}, part) : null),
-          el("td", { class: "hint" }, f.printed ? `“${f.printed}”` : ""), el("td", {}, f.agrees ? el("span", { class: "ok", title: "This computer read it on the cover too" }, "✓ read twice") : el("span", { class: "hint" }, "please check"))) };
+          el("td", { class: "hint" }, f.source ? pageOf(f.source) : f.printed ? `“${f.printed}”` : ""), el("td", {}, f.source ? "" : f.agrees ? el("span", { class: "ok", title: "This computer read it on the cover too" }, "✓ read twice") : el("span", { class: "hint" }, "please check"))) };
       });
       const use = () => {
         const values = {};
@@ -515,15 +518,25 @@ function libraryDialogs(host) {
         bulkDialog(ids, values);
       };
       const item = state.items.find(i => i.file_id === ids[0]) || {};
+      const fromWeb = rows.some(r => r.f.source), inList = el("div", { class: "hits" });
+      // a book found on the web has its real title: the same book in Bédéthèque's list is one click away (offline). Also by the series and the number: a foreign edition has another title
+      if (fromWeb && got.words) {
+        const said = key => (got.fields[key] || {}).value, asks = new Set([got.words, said("series") && said("volume") ? `${said("series")} ${said("volume")}` : got.words]);
+        Promise.all([...asks].map(q => api("/api/albumlist/search", { params: { q, series: "false", albums: "true" } }))).then(all => {
+          const near = [...new Map(all.flatMap(r => r.items.slice(0, 2)).map(h => [h.url, h])).values()];
+          inList.replaceChildren(el("p", { class: "hint" }, near.length ? "The nearest in Bédéthèque's list:" : "Bédéthèque's list has no album of that name."), ...near.map(h => hitRow(h, h.about || "")));
+        }).catch(() => {});
+      }
       coverFound.replaceChildren(
-        got.items.length ? el("div", { class: "hits" }, got.items.map(h => hitRow(h, h.about || "", true))) : "",
+        got.note ? el("p", {}, got.note) : "",
+        got.items.length ? el("div", { class: "hits" }, got.items.map(h => hitRow(h, h.about || "", true))) : "", inList,
         got.left_out ? el("p", { class: "hint" }, `${got.left_out} page(s) of sites bdnex does not read are left out.`) : "",
-        got.words ? el("div", {}, el("p", { class: "hint" }, "Correct what was read, then search it:"),
+        got.words ? el("div", {}, el("p", { class: "hint" }, fromWeb ? "Search it in Bédéthèque, or in another source:" : "Correct what was read, then search it:"),
           el("form", { class: "row", onsubmit: e => { e.preventDefault(); words.value = read.value; words.closest("details").open = true; lookFor(); } }, read, el("button", { class: "primary", type: "submit" }, "Search these words"))) : "",
         rows.length ? el("div", {}, el("table", { class: "cover-read" }, el("tbody", {}, rows.map(r => r.node))),
-          el("p", { class: "hint" }, "Only what is printed on the cover. If no site has the book, start from this: a form opens, and nothing is saved before you check it."),
+          el("p", { class: "hint" }, (fromWeb ? "Each detail has the page it comes from: open one to check it." : "Only what is printed on the cover.") + " If no site bdnex reads has the book, start from this: a form opens, and nothing is saved before you check it."),
           el("button", { type: "button", onclick: use }, item.album_id ? "Fill the empty fields of its album…" : "Create the album from the cover…")) : "",
-        !got.words && !rows.length && !got.items.length ? el("p", { class: "hint" }, "Nothing could be read on this cover.") : "",
+        !got.words && !rows.length && !got.items.length && !got.note ? el("p", { class: "hint" }, "Nothing could be read on this cover.") : "",
         got.cost ? el("p", { class: "hint" }, `Cost: $${got.cost.toFixed(4)}`) : "");
     };
     api("/api/browse/sources").then(got => {
