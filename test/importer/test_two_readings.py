@@ -85,3 +85,27 @@ def test_the_cover_says_which_reading_is_right_and_nothing_is_linked_without_it(
     assert matches[0].doubt
     found = env.session._vote(path, matches)
     assert (found and found[0].volume) == volume
+
+
+@pytest.mark.parametrize("name, volume", [("Signal 02 v1.cbz", 2), ("Signal T01.cbz", 1)])
+def test_every_edition_of_both_volumes_is_compared_before_one_is_chosen(tmp_path, monkeypatch, name, volume):
+    """The file is a reprint of volume 2; the covers of a series look alike, so volume 1 is 45% alike, which is enough when the name says one volume."""
+    from helpers import FakeWeb
+    from importer.test_cover_check import art, cbz_with_cover, env_for, jpeg
+
+    from bdnex.importer import session_vote
+    from bdnex.library.editions import Ranked
+
+    env = env_for(FakeWeb(), check=True, download=True)
+    env.source._index = [Candidate(str(n), f"https://www.bedetheque.com/BD-Signal-Tome-{n}-{n}.html", f"signal {n}", n) for n in (1, 2)]
+    pictures = {n: jpeg(art(n + 10)) for n in (1, 2)}
+    env.source.guess_cover_url = lambda candidate: f"https://covers.test/{candidate.source_id}"
+    env.source.fetch_cover = lambda url: pictures[int(url[-1])]
+    monkeypatch.setattr(session_vote.covers, "sift_similarity", lambda local, online: 45.0 if online == pictures[1] else 10.0)
+    monkeypatch.setattr(env.session, "_editions_unknown", lambda candidate: False)
+    monkeypatch.setattr(session_vote.editions, "editions_of", lambda library, album: [{"id": album["source_id"] + n} for n in "ab"])
+    monkeypatch.setattr(session_vote.editions, "download_covers", lambda *args, **more: 1)
+    monkeypatch.setattr(session_vote.editions, "rank", lambda settings, album, options, *more: [Ranked(options[0], {"2b": 85.0}.get(options[0]["id"], 5.0), None)])
+    path = cbz_with_cover(tmp_path, name, 1)
+    found = env.session._vote(path, find_matches(env.source, path))
+    assert found[0].volume == volume
