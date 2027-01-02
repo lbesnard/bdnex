@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from bdnex.importer.matching import Match, explicit_volume, numeric_title, query_from_filename, small_number
+from bdnex.importer.matching import Match, explicit_volume, numeric_title, other_volume, query_from_filename, small_number
 from bdnex.importer.bedetheque.sitemap import NOISE_WORDS, STOPWORDS as _STOP
 from bdnex.importer.source import Candidate
 from bdnex.library.query import fold
@@ -57,6 +57,15 @@ def title_and_volume(path: str) -> tuple[list[str], Optional[int]]:
     return words, volume
 
 
+def volumes_of(paths: list[str]) -> list[Optional[int]]:
+    """The volume of each file of a folder. Together they say what one name cannot: in ``Series 01 v2``, ``Series 02 v2`` the number before `v2`
+    changes, so it is the volume; in ``Cyborg 009 v01``, ``Cyborg 009 v02`` every name has it, so it is the title."""
+    numbers = [{int(n) for n in re.findall(r"(?<!\w)\d{1,3}(?!\w)", query_from_filename(path))} for path in paths]
+    in_every = set.intersection(*numbers) if numbers else set()
+    others = [other_volume(path) for path in paths]
+    return [title_and_volume(path)[1] if other is None or other in in_every else other for path, other in zip(paths, others)]
+
+
 def _shared_prefix(lists: list[list[str]]) -> list[str]:
     prefix = []
     for words in zip(*lists):
@@ -73,7 +82,7 @@ def classify(paths: list[str]) -> Optional[str]:
     if len(paths) < 2:
         return None
     parsed = [title_and_volume(path) for path in paths]
-    words, volumes = [w for w, _ in parsed], [v for _, v in parsed]
+    words, volumes = [w for w, _ in parsed], volumes_of(paths)
     if all(v is not None for v in volumes) and len(set(volumes)) == len(volumes):
         if len("".join(_shared_prefix(words))) >= MIN_SHARED_LETTERS:
             return SERIES
@@ -119,7 +128,7 @@ def propose_series(source, paths: list[str], matches: dict[str, list[Match]]) ->
     mapped by volume, asking the source again for ``<series> <volume>`` when their own matches lack the
     right album. Files with no volume, or no such album, are left out of the mapping.
     """
-    volumes = {path: title_and_volume(path)[1] for path in paths}
+    volumes = dict(zip(paths, volumes_of(paths)))
     numbered = [path for path in paths if volumes[path] is not None]
     if len(numbered) < 2:
         return None
@@ -143,6 +152,8 @@ def propose_series(source, paths: list[str], matches: dict[str, list[Match]]) ->
         return None
     if not _plausible(names[key], paths):
         return None  # the votes agree, but the series has nothing in common with the names: do not suggest it
+    if any(other_volume(path) not in (None, volumes[path]) and not re.search(rf"(?<!\d)0*{other_volume(path)}(?!\d)", names[key]) for path in numbered):
+        return None  # `Series 05 v1`, `Series 05 v2`: no such number in the series' name, so these may be two scans of volume 5 (each file is matched alone)
     proposal = SeriesProposal(names[key], key, with_volume=len(numbered), total=len(paths))
     for path in numbered:
         found = _album_in_series(source, key, names[key], volumes[path], matches.get(path, []), path)
@@ -230,7 +241,7 @@ def propose_for_series(source, key: str, name: str, paths: list[str],
                        matches: dict[str, list[Match]]) -> Optional[SeriesProposal]:
     """The album of one given series for each file, by volume number: what to offer for the rest of a folder once the
     user has picked an album of that series for one of its files. ``None`` when no file finds its volume."""
-    volumes = {path: title_and_volume(path)[1] for path in paths}
+    volumes = dict(zip(paths, volumes_of(paths)))
     numbered = [path for path in paths if volumes[path] is not None]
     proposal = SeriesProposal(name, key, with_volume=len(numbered), total=len(paths))
     for path in numbered:

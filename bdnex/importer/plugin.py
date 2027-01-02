@@ -113,7 +113,7 @@ class Site:
         return text.strip().split("#")[0]
 
     def propose(self, text: str, paths: list[str]) -> Proposal:
-        from bdnex.importer.folders import title_and_volume
+        from bdnex.importer.folders import volumes_of
 
         address = self.canonical(text)
         books = self.books(address)
@@ -127,7 +127,7 @@ class Site:
         by_number = {}
         for book in books:
             by_number.setdefault(book.number, book)
-        numbers = {path: title_and_volume(path)[1] for path in paths}
+        numbers = dict(zip(paths, volumes_of(paths)))
         rows = {path: Offer(by_number[n].address, by_number[n].label) for path, n in numbers.items() if n is not None and n in by_number}
         return Proposal(self._title, rows, [Offer(book.address, book.label) for book in books], f"{len(rows)} of {len(paths)} file(s) find their volume.")
 

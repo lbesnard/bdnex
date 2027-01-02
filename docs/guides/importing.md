@@ -66,7 +66,11 @@ of the library: `bdnex check` lists them (skipped, duplicate or never seen) and 
    (no network). `T01`, `Tome 1`, `Vol. 3` and `v03` (with no space after `v`) in the name say which volume it is.
    They take priority over a bare number: `Apocalypse Mania - CYCLE 2 - Tome 01` is volume 1,
    and `CYCLE 2` is part of the title. `T` and `Tome` take priority over `Vol`, then `v`.
-   A `v2` in parentheses or brackets is treated as a file version. A matching volume number
+   A `v2` in parentheses or brackets is treated as a file version.
+   With another number before it, a bare `v2` can mean two things: `Series 05 v2` is volume 2, or another scan of volume 5. bdnex keeps both, and the covers decide
+   (or you do, when you are there to answer); the name alone never links such a file. When the number belongs to the series' name (`Cyborg 009 v02`) there is nothing to ask,
+   and a folder with `01 v2`, `02 v2`, `03 v2` is volumes 1 to 3.
+   A matching volume number
    raises the score and a different one caps it below *strong*. If two albums with the requested volume have the same score,
    the one whose name starts with the exact numbered title before the volume marker comes first. Both scores stay the same.
    A second try uses the series and

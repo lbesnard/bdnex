@@ -164,6 +164,22 @@ def explicit_volume(path: str) -> Optional[int]:
     return int(found.group(1) or found.group(2) or found.group(3)) if found else None
 
 
+def other_volume(path: str) -> Optional[int]:
+    """The second volume a name with a bare ``v2`` can mean: 5 for ``Series 05 v2`` (volume 2, or another scan of volume 5?) and 9 for
+    ``Cyborg 009 v02``. Only the album says which it is (see :func:`number_of_title`), and else its cover. ``None``: one reading only."""
+    text = _plain_name(path)
+    marker = preferred_volume_marker(text)
+    if marker is None or not re.match(r"v\d", marker.group(0), re.I):
+        return None
+    before = re.findall(r"(?<!\w)\d{1,3}(?!\w)", text[:marker.start()])
+    return int(before[-1]) if before and int(before[-1]) != explicit_volume(path) else None
+
+
+def number_of_title(number: Optional[int], cand: Candidate) -> bool:
+    """Is ``number`` a word of this album's name, its volume aside (``cyborg 009 2``, volume 2: yes for 9)?"""
+    return number is not None and number != cand.volume and number in {int(t) for t in cand.name.split() if t.isdigit()}
+
+
 def queries_for(path: str) -> list[str]:
     """Queries to try for a file, from the most to the least specific.
 
@@ -182,6 +198,9 @@ def queries_for(path: str) -> list[str]:
     if folder and not set(folder.lower().split()) <= {w.lower() for w in words}:
         queries.append(f"{folder} {query}")
     names = group_words(path)
+    if other_volume(path) is not None:  # `Series 05 v2` read as another scan of volume 5
+        text = _plain_name(path)
+        queries.append(re.sub(r"\s+", " ", text[:preferred_volume_marker(text).start()]).strip())
     if names:  # the same name with its authors: found by albums whose address carries them (a series that shares its name with others)
         queries.append(f"{query} {names}")
     return queries
@@ -237,10 +256,11 @@ def numeric_title(tokens: list[str]) -> tuple[list[str], Optional[int]]:
 
 def volumes_for(path: str) -> list[int]:
     """The volume number(s) a file name asks for: the one after a numeric title (``14-18 - T02``: 2, not 14, 18 and 2),
-    else every number that looks like a volume."""
+    both readings of ``Series 05 v2``, else every number that looks like a volume."""
     said = explicit_volume(path)
     if said is not None:
-        return [said]
+        other = other_volume(path)
+        return [said] if other is None else [said, other]
     title, volume = numeric_title(query_from_filename(path).lower().split())
     return [volume] if title and volume is not None else volumes_in(query_from_filename(path))
 
@@ -494,7 +514,10 @@ def find_matches(source, path: str, limit: int = 5) -> list[Match]:
     series_only = {sid for sid, (_, _, by_series) in best.items() if by_series}
     ranked = sorted(((c, sc) for c, sc, _ in best.values()), key=lambda hit: hit[1], reverse=True)
     hits = ranked[:limit + 3]
-    matches = rerank(query_from_filename(path), hits, volumes_for(path), source,  # volumes are read from the file name only
+    wanted, other = volumes_for(path), other_volume(path)  # volumes are read from the file name only
+    if any(c.volume == wanted[0] and number_of_title(other, c) for c, _ in hits if other is not None):
+        wanted = wanted[:1]  # `Cyborg 009 v02`: there is a `Cyborg 009` with a volume 2, so 9 is not the volume
+    matches = rerank(query_from_filename(path), hits, wanted, source,
                      integral=integral_file, integral_numbered=integral_file and explicit_volume(path) is None,
                      languages=languages_named(os.path.splitext(os.path.basename(path))[0]), bare_numbers=explicit_volume(path) is None)
     matches = [replace(m, score=min(TITLE_TAIL_FLOOR, m.ceiling), parts=(*m.parts, f"the address ends with the file's whole title: at least {TITLE_TAIL_FLOOR:g}"))
@@ -550,6 +573,9 @@ def _doubts(source, path: str, matches: list[Match], embedded: Optional[dict], n
                - max((was.get(m.candidate.source_id, m.score) for m in matches[1:] if m.candidate.source_id != first.candidate.source_id), default=-1e9))
         if gap < margin:
             reason = f"another album is only {max(gap, 0):.0f} point(s) behind"
+    other = other_volume(path)
+    if not reason and other is not None and not number_of_title(other, first.candidate):
+        reason = f"the name can mean volume {explicit_volume(path)}, or another version of volume {other}"
     if not reason:
         reason = ranker.doubt(matches, source)
     if not reason:

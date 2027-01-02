@@ -33,7 +33,7 @@ from bdnex.importer.matching import explicit_volume, query_from_filename, series
 ])
 def test_the_number_the_name_says_is_the_volume(name, volume):
     path = "/comics/" + name
-    assert explicit_volume(path) == volume and volumes_for(path) == [volume]
+    assert explicit_volume(path) == volume and volumes_for(path)[0] == volume  # (`Agent 23 v02` can also be volume 23: test_two_readings)
     assert title_and_volume(path)[1] == volume
 
 
@@ -62,7 +62,7 @@ def test_a_time_is_not_a_volume_glued_to_the_title(name, volumes):
 
 
 @pytest.mark.parametrize("name, query, explicit, volumes", [
-    ("Agent 23 v02.cbz", "Agent 23 2", 2, [2]),
+    ("Agent 23 v02.cbz", "Agent 23 2", 2, [2, 23]),
     ("Series 05 (v2).cbz", "Series 05", None, [5]),
     ("Series 05 [v2].cbz", "Series 05", None, [5]),
     ("Series (v2).cbz", "Series", None, []),
