@@ -65,3 +65,46 @@ def test_a_pasted_address_is_asked_for_and_an_unknown_one_is_said(bnf):
     with pytest.raises(SourceError, match="no such book"):
         bnf.album("https://catalogue.bnf.fr/ark:/12148/cb9z", "a.cbz")
     assert bnf.search(" - ") == [] and len(bnf.asked) == 2  # no word: nothing to ask
+
+
+@pytest.mark.parametrize("text,forms", [
+    ("0306406152", "0306406152"), ("0-8044-2957-x", "080442957X"), ("0 306 40615 2", "0306406152"),
+    ("9780306406157", "9780306406157 0306406152"), ("978-0-8044-2957-3", "9780804429573 080442957X"),
+    ("979 1 23456 789 6", "9791234567896"),
+])
+def test_a_book_is_searched_by_isbn(bnf, text, forms):
+    from urllib.parse import parse_qs, urlsplit
+
+    bnf.says = answer(cb1q=[("200", "aExample")])
+    hit, = bnf.search(text)
+    assert hit.label == "Example" and len(bnf.asked) == 1
+    assert parse_qs(urlsplit(bnf.asked[0]).query)["query"] == [f'bib.isbn any "{forms}" and bib.doctype any "a"']
+    assert bnf.album(hit.address, "a.cbz").source_id == "cb1q" and len(bnf.asked) == 1
+
+
+def test_a_pasted_isbn_selects_the_first_record(bnf):
+    from urllib.parse import parse_qs, urlsplit
+
+    address = " ISBN:978-0 306-40615-7 "
+    bnf.says = answer(cb2s=[("200", "aFirst")], cb1q=[("200", "aSecond")])
+    assert registry.address_source_for(bnf.settings, address).name == "bnf"
+    album = bnf.album(address, "a.cbz")
+    assert (album.source_id, album.title, album.url) == ("cb2s", "First", "https://catalogue.bnf.fr/ark:/12148/cb2s")
+    assert len(bnf.asked) == 1
+    assert parse_qs(urlsplit(bnf.asked[0]).query)["query"] == ['bib.isbn any "9780306406157 0306406152" and bib.doctype any "a"']
+
+
+def test_a_missing_or_invalid_isbn_is_said(bnf):
+    with pytest.raises(SourceError, match="no such book"):
+        bnf.album("isbn:9791234567896", "a.cbz")
+    with pytest.raises(SourceError, match="valid ISBN"):
+        bnf.album("isbn:9780306406158", "a.cbz")
+    assert len(bnf.asked) == 1
+
+
+def test_the_plan_of_an_isbn_keeps_the_book_it_shows(bnf):
+    bnf.says = answer(cb1q=[("200", "aShown")], cb2s=[("200", "aOther")])
+    plan = bnf.propose("isbn:9780306406157", ["a.cbz"])
+    assert plan.rows["a.cbz"].id == "https://catalogue.bnf.fr/ark:/12148/cb1q" and plan.title == "Shown"
+    with pytest.raises(SourceError, match="valid ISBN"):
+        bnf.propose("isbn:9780306406157#9780306406158", ["a.cbz"])

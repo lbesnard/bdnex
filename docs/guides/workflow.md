@@ -73,8 +73,8 @@ Matching works from names. When you already know the page, you can say it yourse
 - **Bédéthèque**: for one file, `bdnex import --album https://www.bedetheque.com/BD-...-245127.html file.cbz` (the number at the end of the address,
   `245127`, works too). Nothing is asked, and a file that was already imported is redone. On the web page it is **Match with a different album…**,
   which takes an album's address or number, or the address of a series page (each ticked file then gets its volume).
-- **BnF**, the French national library: for the French books Bédéthèque does not have. Search it by words on the web page, or give the address of a book
-  (`https://catalogue.bnf.fr/ark:/12148/cb…`).
+- **BnF**, the French national library: for the French books Bédéthèque does not have. Search it by words or ISBN on the web page, or give the address of a book
+  (`https://catalogue.bnf.fr/ark:/12148/cb…` or `isbn:…`, which takes the first book found).
 - **bdtheque.com**: the address of a *series* page, in the same two places.
 - **Comic Vine**: for American and English comics that Bédéthèque does not have. It cannot be matched by name, but it can be searched or given by
   address in the same window. It needs an API key: see [Comic Vine](comicvine.md).

@@ -232,7 +232,7 @@ def router(ctx: Context) -> APIRouter:
             raise HTTPException(409, str(err) if isinstance(err, SourceError) else f"{title_of(reader)}: {err or type(err).__name__}") from err
         known = [hit for hit in found.hits if ON_MAIN.match(hit.address) or address_source_for(settings, hit.address)][:MAX_HITS]
         request.state.detail = {"service": body.service, "cost": round(found.cost, 5)}
-        return {"words": found.words, "cost": found.cost, "fields": {key: {"value": f.value, "printed": f.printed, "agrees": f.agrees} for key, f in found.fields.items()},
+        return {"words": found.words, "cost": found.cost, "note": found.note, "fields": {key: {"value": f.value, "printed": f.printed, "agrees": f.agrees, "source": f.source} for key, f in found.fields.items()},
                 "items": [{"id": h.address, "label": h.label, "url": h.address, "about": h.detail, "type": "series" if h.series else "album"} for h in known],
                 "left_out": len(found.hits) - len(known)}  # (pages of a site no source reads)
 

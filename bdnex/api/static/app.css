@@ -579,6 +579,11 @@ input:disabled, textarea:disabled, select:disabled { opacity: .55; background: v
 .lib-bar { position: sticky; top: 46px; z-index: 8; background: var(--bg); padding: 8px 0; margin: 0 0 6px; border-bottom: 1px solid var(--line); }
 .lib-bar.stuck { box-shadow: 0 -46px 0 var(--bg); }
 .lib-bar-mark { height: 0; }
+/* the Imports page: how many files, and their order at the end of the same line (a quiet box: it takes no line of its own, on a phone either) */
+.lib-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.lib-status > p { margin: 0; }
+.lib-status label { flex: none; margin: 0; }
+.lib-status select { width: auto; border: 0; box-shadow: none; background-color: var(--bg); padding-top: 4px; padding-bottom: 4px; font-size: inherit; color: var(--text); }
 @media (max-width: 900px) {
   /* tucked under the top bar, and its background is painted upward over whatever gap a phone leaves (a pixel or two of the list showed above the buttons) */
   .lib-bar { top: 50px; gap: 6px; padding: 12px 0 6px; }
@@ -969,4 +974,4 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 
 /* "Search by the cover": the picture beside what was read on it */
 .cover-look { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; } .cover-look > img, .cover-look > :first-child { width: 130px; flex: none; border-radius: 8px; } .cover-look > div:last-child { flex: 1 1 320px; min-width: 0; }
-.cover-read { width: 100%; margin: 10px 0; } .cover-read th { text-align: left; } .cover-read td, .cover-read th { padding: 5px 6px; vertical-align: top; overflow-wrap: anywhere; }
+.cover-read { width: 100%; margin: 10px 0; } .cover-read th { text-align: left; } .cover-read td, .cover-read th { padding: 5px 6px; vertical-align: top; overflow-wrap: anywhere; } .cover-read th, .cover-read .hint { overflow-wrap: break-word; }

@@ -43,6 +43,7 @@ ACTIONS = (  # (the switch in the `ai` section, what it lets the model do)
     ("read_ocr", "read the title on the first page, on this computer (OCR), when the names find nothing"),
     ("read_picture", "as a last resort, look at a small picture of the first page to read its title: the only picture that is sent without you asking"),
     ("read_cover", "when you press the button for one file: read the title and the details printed on its cover"),
+    ("find_cover", "when you press the button for one file: find the book of its cover on the web, and its details (OpenAI only)"),
 )
 SEARCHES = {"any": "search_again", "series": "search_series", "oneshot": "search_oneshot"}  # how the list is searched again -> the switch it needs
 
@@ -117,13 +118,14 @@ def choose_words(settings) -> str:
 
 def prompts(settings) -> dict[str, str]:
     """The words sent for each action, as they are now (the hints included), for the page: a search is a part of the first ones."""
-    from bdnex.importer import cover_readers
+    from bdnex.importer import cover_finder, cover_readers
 
     model = Model("", "", "", hints=settings.ai.hints)
     find, check = model.instructions(choose_words(settings)), model.instructions(CHECK)
     out = dict.fromkeys(("find_missing", "change_doubtful", "check_medium"), find) | {"doubt_strong": check, "open_pages": "(nothing is sent to the AI for this: bdnex opens the page and compares the cover by itself)",
                                                                                                                 "read_ocr": "(nothing more is sent than the words read, "
-                                                                                                                            "with the next question)", "read_picture": model.instructions(READ), "read_cover": model.instructions(cover_readers.READ + cover_readers.WITH_NAME)}
+                                                                                                                            "with the next question)", "read_picture": model.instructions(READ), "read_cover": model.instructions(cover_readers.READ + cover_readers.WITH_NAME),
+           "find_cover": cover_finder.FIND + cover_finder.WITH_NAME}
     return out | {switch: f"(added to the words that find an album, when this is on)\n\n{SEARCH}\n{WAYS[way]}" for way, switch in SEARCHES.items()}
 
 
@@ -270,6 +272,7 @@ class Model:
     sleep: Callable[[float], None] = time.sleep
     spent: float = 0.0
     hints: str = ""  # the person's own advice (`ai.hints`)
+    tries: int = TRIES
 
     def instructions(self, fixed: str) -> str:
         """What the model is told: the fixed words, then the person's hints. The answer's form and what is done with it are not in its hands."""
@@ -283,11 +286,11 @@ class Model:
     def cost(self, tokens_in: int, tokens_out: int) -> float:
         return (tokens_in * self.prices[0] + tokens_out * self.prices[1]) / 1e6
 
-    def ask(self, instructions: str, schema: dict, content: Question) -> dict:
-        """``content``: the text of the question, a picture, or both. ``{"answer": the object or None, "why": why there is none, "in": tokens, "out": tokens}``. Raises :class:`AiError` when it is no use to go on."""
+    def ask(self, instructions: str, schema: dict, content: Question, more: Optional[dict] = None) -> dict:
+        """``content``: the text of the question, a picture, or both. ``{"answer": the object or None, "why": why there is none, "in": tokens, "out": tokens}``. ``more``: what is added to the question (a tool); then ``"reply"`` is all that came back. Raises :class:`AiError` when it is no use to go on."""
         make, read = PROVIDERS[self.provider]
         url, headers, payload = make(self.name, self.key, self.instructions(instructions), schema, content)
-        reply = self._send(url, headers, payload)
+        reply = self._send(url, headers, payload | (more or {}))
         usage = reply.get("usage") or {}
         used = {"in": int(usage.get("input_tokens") or 0), "out": int(usage.get("output_tokens") or 0)}
         self.spent += self.cost(used["in"], used["out"])
@@ -298,11 +301,11 @@ class Model:
             answer, why = None, "unreadable answer"
         if answer is not None and not isinstance(answer, dict):
             answer, why = None, "unreadable answer"
-        return {"answer": plain(answer), "why": plain(why), **used}
+        return {"answer": plain(answer), "why": plain(why), **used, **({"reply": reply} if more else {})}
 
     def _send(self, url: str, headers: dict, payload: dict) -> dict:
         said = ""
-        for attempt in range(TRIES):
+        for attempt in range(self.tries):
             if attempt:
                 self.sleep(20.0 * attempt)
             try:
