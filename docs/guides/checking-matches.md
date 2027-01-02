@@ -248,6 +248,7 @@ Each action has its own switch, in the `ai` section of the configuration and on 
 | `ai.read_ocr` | on | (nothing is sent) read the title on the first page on your computer, when the names find nothing |
 | `ai.read_picture` | **off** | as a last resort, look at a small picture of the first page to read its title |
 | `ai.read_cover` | on | read the cover of one file, when **you** press the button ([Search by the cover](webapp.md#search-by-the-cover)): never in a run |
+| `ai.find_cover` | on | find the book of a cover on the web, with OpenAI (`ai.find_model`), when **you** press the button: never in a run |
 
 What it never does, whatever the switches: confirm a file, look at one you confirmed, unlink one, change, move or delete a comic file, or decide a
 duplicate (an album that already has a file is left to you). An album of another volume than the file's name says is never taken.
